@@ -75,6 +75,8 @@ public sealed class UiFonts : IDisposable
     public Font Initial { get; private set; } = null!;
     public UiFonts(Control owner) { _owner = owner; Reset(); owner.FontChanged += Changed; }
     void Changed(object? sender, EventArgs e) => Reset();
+    /// <summary>Refaz as fontes a partir da fonte atual do dono (depois de uma troca de DPI, que nem sempre dispara FontChanged).</summary>
+    public void Refresh() => Reset();
     void Reset()
     {
         Release();

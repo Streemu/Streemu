@@ -42,8 +42,12 @@ public sealed class AppState
     public bool DicaBarraVista { get; set; }
     /// <summary>Hora (ms Unix) da atividade mais nova que a pessoa já viu no painel de atividade: o ponto do ícone só acende com algo depois dela.</summary>
     public long AtividadeVista { get; set; }
-    /// <summary>Escala da interface (Ctrl + / Ctrl -): 1 = normal, de 0,8 a 1,75.</summary>
+    /// <summary>OBSOLETO: escala única, sem saber em que monitor foi escolhida. Escolhida a 125% e aplicada a 300% ela deixava a interface enorme e a barra lateral fora de medida. Substituída por <see cref="InterfaceScaleByDpi"/>; o valor antigo é ignorado.</summary>
     public double InterfaceScale { get; set; } = 1;
+    /// <summary>Escala da interface (Ctrl + / Ctrl -) de cada DPI do Windows (96, 120, 144, 288...): 1 = normal, de 0,8 a 1,75. Cada monitor lembra a sua.</summary>
+    public Dictionary<int, double> InterfaceScaleByDpi { get; set; } = new();
+    /// <summary>Escala guardada para este DPI (1 quando a pessoa nunca ajustou nele).</summary>
+    public double InterfaceScaleFor(int dpi) => InterfaceScaleByDpi.TryGetValue(dpi, out var scale) ? scale : 1;
     /// <summary>Tema claro escolhido no botão da barra lateral; o padrão é o escuro.</summary>
     public bool TemaClaro { get; set; }
     /// <summary>Selo "AO VIVO" sobre a tela de quem transmite: escondido pelo usuário (padrão: aparece), canto (0 = cima/esquerda, 1 = cima/direita, 2 e 3 = embaixo) e abrir a própria live ao começar.</summary>

@@ -13,7 +13,10 @@ public sealed partial class MainForm
 
     void InitScale()
     {
-        double wanted = double.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_ESCALA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var test) ? test : _state.InterfaceScale;
+        bool forcedByTest = double.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_ESCALA"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var test);
+        double wanted = forcedByTest ? test : _state.InterfaceScaleFor(DeviceDpi);
+        // Outro monitor (outro DPI): cada um tem a sua escala, senão a de 125% valeria também a 300%. A barra lateral desenha à mão e só se refaz com a escala.
+        if (!forcedByTest) DpiChanged += (_, e) => BeginInvoke(() => ApplyUserScale(_state.InterfaceScaleFor(e.DeviceDpiNew), save: false));
         _scaleFilter = new ScaleKeyFilter(this); Application.AddMessageFilter(_scaleFilter); // pega Ctrl + / Ctrl - antes de qualquer controle (a cadeia do ProcessCmdKey não chegava aqui no teste com a tecla de verdade)
         Disposed += (_, _) => Application.RemoveMessageFilter(_scaleFilter!);
         if (Math.Abs(wanted - 1) < .001) return;
@@ -79,6 +82,6 @@ public sealed partial class MainForm
         PerformLayout();
         Invalidate(true);
         AjustarAlturaMinima(); // MainForm.Janela.cs: com a escala maior, a barra lateral precisa de mais altura
-        if (save) { _state.InterfaceScale = next; if (!Automated) _state.Save(); }
+        if (save) { _state.InterfaceScaleByDpi[DeviceDpi] = next; if (!Automated) _state.Save(); }
     }
 }

@@ -333,6 +333,19 @@ public sealed class SidePanel : Control
 
     int Dp(int at96) => UiScale.Dp(this, at96);
 
+    /// <summary>
+    /// A barra desenha tudo à mão e guarda as linhas medidas num DPI: ao ir para outro monitor (ex.: 125% → 300%) o selo BETA, os nomes e a foto ficavam
+    /// com as medidas do monitor antigo. Refaz a largura, as fontes e as linhas no DPI novo.
+    /// </summary>
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        if (Dock == DockStyle.Left) Width = Dp(_collapsed ? RailAt96 : OpenAt96);
+        _fonts.Refresh();
+        _rows = BuildRows();
+        Invalidate();
+    }
+
     // ------------------------------------------------------------------ linhas (a mesma conta serve para desenhar e para o clique)
 
     /// <summary>

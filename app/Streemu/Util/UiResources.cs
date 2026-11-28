@@ -218,7 +218,7 @@ public static class UiBrand
     public const string TituloDaTelaMumu = "Cantinho da Mumu";
     /// <summary>A página de apoio voluntário no site (plano 035): o app só leva até ela, sem valor nem forma de pagamento.</summary>
     public const string UrlApoio = "https://www.streemu.com.br/apoie";
-    public const string Mark = "gato.png", SleepingMumu = "mumu-dormindo.png", PopcornMumu = "mumu-pipoca.png";
+    public const string Mark = "gato.png", SleepingMumu = "mumu-dormindo.png", PopcornMumu = "mumu-pipoca.png", NewsMumu = "mumu-novidades.png";
     /// <summary>O logo inteiro (o gato dormindo com o "Streemu"), de 2026-11-19; <c>gato.png</c> é o mesmo gato recortado, para onde só cabe um quadrado.</summary>
     public const string Wordmark = "logo.png";
     const float WordmarkAspect = 800f / 161; // medida de Arte/logo.png

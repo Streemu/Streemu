@@ -32,7 +32,7 @@ public sealed class NovidadesTela : UserControl
     readonly NovidadesFaixa _faixa = new();
     readonly NovidadesCartao _cartao = new();
     readonly NovidadesLeitura _leitura = new();
-    readonly ArtView _mumu = new(UiBrand.PopcornMumu);
+    readonly ArtView _mumu = new(UiBrand.NewsMumu);
     IReadOnlyList<VersaoNovidade> _versoes = [];
     string _rotulo;
     Disposicao _disposicao = Disposicao.Estreita;

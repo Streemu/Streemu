@@ -93,7 +93,8 @@ public sealed class MumuRecadosCartao : MumuCartaoBase
             string data = r.Data is { } d ? d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) : "";
             if (data.Length > 0)
             {
-                int wData = TextRenderer.MeasureText(g, data, FontePequena, Size.Empty, Linha).Width;
+                // folga: a medida exata cortava a data com reticência ("2…") por arredondamento do texto
+                int wData = TextRenderer.MeasureText(g, data, FontePequena, Size.Empty, Linha).Width + D(6);
                 TextRenderer.DrawText(g, data, FontePequena, new Rectangle(x, it.Cabecalho.Y, wData, it.Cabecalho.Height), Theme.TextMuted, Linha | TextFormatFlags.VerticalCenter);
                 x += wData + D(10);
             }

@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "d3c9ed8c8ee3646cf8cac98d30a8b95770765173",
-    "notas":  "- Troca a Mumu da pipoca pela Mumu com controle na tela Novidades",
+    "privado":  "c536e262602581c838444d14777b50d41629db83",
+    "notas":  "- Corrige a caixa de feedback no modo claro e a data cortada nos recados da Mumu",
     "obrigatoria":  false
 }

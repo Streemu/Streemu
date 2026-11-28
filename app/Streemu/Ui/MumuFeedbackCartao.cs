@@ -78,14 +78,21 @@ public sealed class MumuFeedbackCartao : MumuCartaoBase
 
     void AplicarCores()
     {
-        _caixa.BackColor = Theme.SurfaceInput; _caixa.ForeColor = Theme.Text;
+        AplicarCoresDaCaixa();
         _comNome.Fundo = _comNome.BackColor = Theme.SurfaceRaised; _comNome.ForeColor = Theme.Text; _comNome.Invalidate();
         Theme.StyleButton(_enviar, true);
     }
 
+    void AplicarCoresDaCaixa() { _caixa.BackColor = Theme.SurfaceInput; _caixa.ForeColor = Theme.Text; }
+
+    /// <summary>
+    /// A caixa fica de fora: depois deste aviso o <see cref="ThemeSwitch"/> ainda troca as cores antigas pelas novas em cada controle, e uma caixa já na cor nova
+    /// era convertida de novo (branco do claro virava cinza escuro, com texto cinza). Sem mexer aqui, ela é convertida uma vez só.
+    /// </summary>
     protected override void AoMudarTema()
     {
-        AplicarCores();
+        _comNome.Fundo = _comNome.BackColor = Theme.SurfaceRaised; _comNome.ForeColor = Theme.Text; _comNome.Invalidate();
+        Theme.StyleButton(_enviar, true);
         base.AoMudarTema();
     }
 

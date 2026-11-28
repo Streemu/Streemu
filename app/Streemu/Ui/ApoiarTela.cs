@@ -119,7 +119,8 @@ public sealed class ApoiarTela : Control
         Invalidate();
     }
 
-    void AoMudarOTema() { BackColor = Theme.Surface; Invalidate(true); }
+    // A arte tem versão clara (mumu-apoio-claro.png): descarta a do tema antigo para a próxima pintura carregar a certa.
+    void AoMudarOTema() { BackColor = Theme.Surface; LiberarArte(); _fonte?.Dispose(); _fonte = null; Invalidate(true); }
 
     // ------------------------------------------------------------------ desenho
 
@@ -177,7 +178,7 @@ public sealed class ApoiarTela : Control
         if (destino.Width <= 0 || destino.Height <= 0) return;
         if (_fonte == null)
         {
-            try { _fonte = UiBrand.LoadArt("mumu-apoio.png"); }
+            try { _fonte = UiBrand.LoadArt(UiBrand.ThemedName("mumu-apoio.png")); }
             catch (Exception ex) { Log.Info("Apoiar: a arte não carregou: " + ex.Message); return; }
         }
         if (_arte == null || _arteTamanho != destino.Size)

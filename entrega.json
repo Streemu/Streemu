@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "5464723961335af9113205bd7f91fa6560f17766",
-    "notas":  "- Corrige a interface enorme e a barra lateral fora de medida ao trocar de monitor/DPI",
+    "privado":  "0d746aae84ce601e9d7bdb32d745fbea52b35029",
+    "notas":  "- Adiciona a arte clara da tela Apoiar e troca por tema",
     "obrigatoria":  false
 }

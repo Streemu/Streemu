@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Quarto da Mumu:** o Cantinho da Mumu ganhou a ilustração dela no PC, com a gata dormindo, de fundo da tela.
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
 
 ### Melhorias

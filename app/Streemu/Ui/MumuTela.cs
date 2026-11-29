@@ -64,6 +64,7 @@ public sealed class MumuTela : UserControl
     const int ConteudoMaxDp = 620, LargoMinDp = 720, ArteMinDp = 220, ArteMaxDp = 460, ArteEstreitaDp = 200;
 
     readonly MumuArte _mumu = new();
+    readonly MumuFundo _fundo = new();
     readonly MumuTexto _titulo = new(UiBrand.TituloDaTelaMumu, true);
     readonly MumuRecadosCartao _recados = new();
     readonly MumuFeedbackCartao _feedback = new(TextoFeedback);
@@ -78,7 +79,7 @@ public sealed class MumuTela : UserControl
         _redes.BotaoClicado += () => AbrirLink(MumuLinks.Instagram);
         _feedback.AlturaMudou += Arrumar;
         Controls.AddRange([_mumu, _titulo, _recados, _feedback, _redes]);
-        VisibleChanged += (_, _) => Arrumar();
+        VisibleChanged += (_, _) => { if (!Visible) _fundo.Liberar(); Arrumar(); };
         ClientSizeChanged += (_, _) => Arrumar();
         FontChanged += (_, _) => Arrumar();
         Theme.Changed += AplicarCores;
@@ -115,6 +116,39 @@ public sealed class MumuTela : UserControl
         Invalidate(true);
     }
 
+    bool _largo;
+
+    /// <summary>Sem recado novo a Mumu dorme no quarto que enche o fundo da aba; acordada, ela vem numa pose, na coluna de sempre.</summary>
+    bool ComFundo => !_mumu.Acordada;
+
+    /// <summary>Pinta, em <paramref name="g"/>, o pedaço do fundo da aba que fica atrás de <paramref name="filho"/>; os cartões e o título usam para não deixar faixa lisa sobre a arte.</summary>
+    public static void PintarFundoDe(Control filho, Graphics g)
+    {
+        if (filho.Parent is not MumuTela tela)
+        {
+            using var liso = new SolidBrush(filho.Parent?.BackColor ?? Theme.Surface);
+            g.FillRectangle(liso, filho.ClientRectangle);
+            return;
+        }
+        g.TranslateTransform(-filho.Left, -filho.Top);
+        tela.PintarFundo(g);
+        g.ResetTransform();
+    }
+
+    void PintarFundo(Graphics g)
+    {
+        using (var liso = new SolidBrush(Theme.Surface)) g.FillRectangle(liso, 0, 0, ClientSize.Width, ClientSize.Height);
+        if (ComFundo) _fundo.Pintar(g, new Rectangle(Point.Empty, ClientSize), esmaecido: !_largo);
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) => PintarFundo(e.Graphics);
+
+    protected override void OnScroll(ScrollEventArgs se)
+    {
+        base.OnScroll(se);
+        Invalidate(true); // a arte fica parada na janela; os cartões passam por cima
+    }
+
     // Escondida, o layout mediria tudo errado: arruma quando aparece, como a tela Novidades.
     void Arrumar()
     {
@@ -132,9 +166,18 @@ public sealed class MumuTela : UserControl
         int pad = Math.Max(D(48), D(UiMetrics.PagePadding) + D(8)), padY = D(32), gap = D(UiMetrics.Gap);
         var scroll = AutoScrollPosition; // os Bounds abaixo são em coordenadas de tela; a rolagem desloca tudo
         int util = Math.Max(1, ClientSize.Width - 2 * pad); // ClientSize já desconta a barra de rolagem quando ela aparece
-        bool largo = util >= D(LargoMinDp);
+        bool largo = _largo = util >= D(LargoMinDp);
         int arte, x, largura, y;
-        if (largo)
+        _mumu.Visible = !ComFundo;
+        if (ComFundo)
+        {
+            // a Mumu é o fundo: os cartões ficam na direita (largo) ou no alto da tela (estreito), por cima da arte
+            largura = Math.Min(D(ConteudoMaxDp), largo ? (int)(util * .52) : util); // largo: deixa a metade esquerda livre para a Mumu aparecer inteira
+            x = largo ? ClientSize.Width - pad - largura : pad + Math.Max(0, (util - largura) / 2);
+            Cartoes(x, padY, largura, scroll, out y);
+            _mumu.Bounds = Rectangle.Empty;
+        }
+        else if (largo)
         {
             // a coluna da Mumu leva ~40% da largura útil (era ~30%): ela é o destaque da aba
             arte = Math.Clamp((int)(util * .4), D(ArteMinDp), D(ArteMaxDp));
@@ -154,7 +197,7 @@ public sealed class MumuTela : UserControl
             _mumu.Bounds = new Rectangle(x + (largura - arte) / 2, padY + scroll.Y, arte, (int)(arte * 1.25));
             Cartoes(x, _mumu.Bottom - scroll.Y + gap, largura, scroll, out y);
         }
-        int fim = Math.Max(y, _mumu.Bottom - scroll.Y) + padY;
+        int fim = Math.Max(y, ComFundo ? 0 : _mumu.Bottom - scroll.Y) + padY;
         int sobra = (ClientSize.Height - fim) / 2;
         if (sobra > 0)
         {
@@ -185,7 +228,7 @@ public sealed class MumuTela : UserControl
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) Theme.Changed -= AplicarCores;
+        if (disposing) { Theme.Changed -= AplicarCores; _fundo.Dispose(); }
         base.Dispose(disposing);
     }
 }
@@ -226,7 +269,7 @@ public sealed class MumuTexto : Control
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        using (var fundo = new SolidBrush(Parent?.BackColor ?? Theme.Surface)) e.Graphics.FillRectangle(fundo, ClientRectangle);
+        MumuTela.PintarFundoDe(this, e.Graphics);
         TextRenderer.DrawText(e.Graphics, Text, Fonte, ClientRectangle, _titulo ? Theme.Text : Theme.TextMuted, Quebra);
     }
 

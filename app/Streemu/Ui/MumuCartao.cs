@@ -67,7 +67,7 @@ public abstract class MumuCartaoBase : Panel
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         var g = e.Graphics;
-        using (var fundo = new SolidBrush(Parent?.BackColor ?? Theme.Surface)) g.FillRectangle(fundo, ClientRectangle);
+        MumuTela.PintarFundoDe(this, g);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Theme.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), D(UiMetrics.Radius + 4));
         using (var raised = new SolidBrush(Theme.SurfaceRaised)) g.FillPath(raised, path);

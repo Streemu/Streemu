@@ -40,7 +40,7 @@ static class Program
         var results = new List<string>();
         int failed = 0;
         CaminhoMidia.Ligar((tipo, dados) => { lock (Midia) Midia.Add((tipo, dados)); });
-        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "mpv-linhas", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram" })
+        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram" })
         {
             if (Environment.GetEnvironmentVariable("VIEWER_CASE_FILTER") is { } filter && name != filter) continue;
             try { CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)); lock (Midia) Midia.Clear(); await Check(name); ConferirMidia(name); results.Add($"OK    player-{name}"); }
@@ -63,9 +63,9 @@ static class Program
             await Task.Delay(20000);
             return 0;
         }
-        if (name == "vulkan-worked")
+        if (name is "vulkan-worked" or "d3d11-prefere-sem-mpv" or "d3d11-prefere-falha")
         {
-            // o Vulkan que funciona: confirma o vídeo e segue rodando
+            // o Vulkan que funciona: confirma o vídeo e segue rodando (também a volta de uma live que preferiu o Direct3D 11 e ele não abriu)
             Console.Error.WriteLine(VideoLine);
             Console.Error.WriteLine(StatusLine);
             await Task.Delay(20000);
@@ -137,6 +137,11 @@ static class Program
             || args.Any(a => a.StartsWith("--framedrop=", StringComparison.Ordinal) && a != "--framedrop=vo")
             || Array.IndexOf(args, "--framedrop=vo") < Array.IndexOf(args, "--profile=low-latency"))
             return 2;
+        // LIV-178 (confirmada em 2026-11-30): o perfil liga video-latency-hacks, que faz o mpv tocar a metade da velocidade num monitor de 60 Hz; o "no" tem que
+        // vir DEPOIS do perfil (a ordem decide), e só uma vez
+        if (args.Count(a => a == "--video-latency-hacks=no") != 1 || args.Any(a => a.StartsWith("--video-latency-hacks=", StringComparison.Ordinal) && a != "--video-latency-hacks=no")
+            || Array.IndexOf(args, "--video-latency-hacks=no") < Array.IndexOf(args, "--profile=low-latency"))
+            return 2;
         File.AppendAllText(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!, "d3d11\n");
         string name = Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE")!;
         if (QuedaD3D(name))
@@ -158,7 +163,7 @@ static class Program
         }
         // d3d11-device-lost-retry: o driver ainda voltando na 1ª abertura do mpv, já de volta na 2ª; d3d11-device-lost-twice: não volta
         int abertura = File.ReadAllLines(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!).Count(l => l == "d3d11");
-        bool semHardware = name is "d3d11-fails" or "d3d11-device-lost-twice" || name == "d3d11-device-lost-retry" && abertura == 1;
+        bool semHardware = name is "d3d11-fails" or "d3d11-device-lost-twice" or "d3d11-prefere-falha" || name == "d3d11-device-lost-retry" && abertura == 1;
         Console.WriteLine(semHardware ? "STREEMU_D3D11 no 1280 720 1.7778" : "STREEMU_D3D11 d3d11va 1280 720 1.7778");
         Console.WriteLine("STREEMU_MPV_STATUS -0.012 9 2");
         await Task.Delay(20000);
@@ -171,6 +176,7 @@ static class Program
     static async Task Check(string name)
     {
         if (name == "mpv-linhas") { ConferirLinhasMpv(); return; }
+        if (name == "player-por-fps") { ConferirPlayerPorFps(); return; }
         string trace = Path.GetTempFileName();
         Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", name);
         Environment.SetEnvironmentVariable("VIEWER_FAKE_TRACE", trace);
@@ -183,10 +189,12 @@ static class Program
         {
             UseHardware = name != "cpu-error",
             AvoidVulkan = name == "d3d11-cooldown" || QuedaD3D(name),
+            // live acima de 60 FPS: o Direct3D 11 é só preferido, e a volta é o ffplay com Vulkan (não a CPU)
+            PreferDirect3D = name.StartsWith("d3d11-prefere"),
             PrepareDirect3D = direct3D ? () =>
             {
                 Interlocked.Increment(ref preparations);
-                return name.StartsWith("d3d11-install") ? installation.Task : Task.FromResult<string?>(mpv);
+                return name.StartsWith("d3d11-install") ? installation.Task : Task.FromResult<string?>(name == "d3d11-prefere-sem-mpv" ? null : mpv);
             } : null,
         };
         int vulkanFailures = 0, rejected = 0, worked = 0;
@@ -271,6 +279,24 @@ static class Program
                             "O mpv instalado atrasado reabriu uma live encerrada ou já recuperada.");
                         return;
                     }
+                }
+                if (name.StartsWith("d3d11-prefere"))
+                {
+                    // d3d11-prefere: abre direto pelo mpv, sem passar pelo Vulkan. -sem-mpv: o mpv não ficou disponível e -falha: ele abriu sem hardware;
+                    // nos dois a volta é o ffplay com Vulkan (nunca a CPU) e o Vulkan que funciona segue rodando
+                    bool direto = name == "d3d11-prefere";
+                    string trilha = direto ? "d3d11" : name == "d3d11-prefere-sem-mpv" ? "gpu" : "d3d11,gpu";
+                    await Until(() => ReadTrace(trace) == trilha && viewer.Running && viewer.Decoder == (direto ? "d3d11va" : "vulkan_solicitado"));
+                    await Task.Delay(500);
+                    Require(ReadTrace(trace) == trilha && viewer.Running, $"{name}: abriu player a mais ou perdeu o player ({ReadTrace(trace)}).");
+                    Require(vulkanFailures == 0 && exits == 0 && viewer.FellBackToCpu == null, $"{name}: tratou como falha do Vulkan, encerrou a live ou caiu na CPU.");
+                    Require(restarts == (name == "d3d11-prefere-falha" ? 1 : 0), $"{name}: avisou o transmissor em uma hora errada ({restarts}).");
+                    Require(rejected == (name == "d3d11-prefere-falha" ? 1 : 0), $"{name}: registro da rejeição do Direct3D 11 incorreto ({rejected}).");
+                    Require(Log.Lines.Any(l => l.Contains("live acima de 60 FPS; abrindo pelo Direct3D 11")), $"{name}: faltou o log da escolha do Direct3D 11.");
+                    Require(Log.Lines.Any(l => l.Contains("abrindo pelo ffplay com Vulkan")) == !direto, $"{name}: o log da volta ao Vulkan não bate.");
+                    Require(!Log.Lines.Any(l => l.Contains("decodificando na CPU")), $"{name}: o log fala de CPU.");
+                    if (!direto) Require(viewer.UsingHardware, $"{name}: a volta não ficou no Vulkan.");
+                    return;
                 }
                 bool naCpu = name is "d3d11-fails" or "d3d11-device-lost-twice";
                 string expected = name == "d3d11-cooldown" ? "d3d11" : name == "d3d11-fails" ? "gpu,d3d11,cpu"
@@ -472,6 +498,9 @@ static class Program
         "d3d11-device-lost-twice" => "tentativa:vulkan/vulkan/inicio falha:renderizacao/dispositivo_removido tentativa:d3d11va/d3d11/recuperacao falha:decodificacao/d3d11_sem_hardware tentativa:d3d11va/d3d11/recuperacao falha:decodificacao/d3d11_sem_hardware tentativa:cpu/sdl/recuperacao video recuperada",
         "d3d11-fails" => "tentativa:vulkan/vulkan/inicio falha:renderizacao/sem_memoria tentativa:d3d11va/d3d11/recuperacao falha:decodificacao/d3d11_sem_hardware tentativa:cpu/sdl/recuperacao video recuperada",
         "d3d11-cooldown" => "tentativa:d3d11va/d3d11/inicio video",
+        "d3d11-prefere" => "tentativa:d3d11va/d3d11/inicio video",
+        "d3d11-prefere-sem-mpv" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_indisponivel tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-prefere-falha" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_sem_hardware tentativa:vulkan/vulkan/recuperacao video recuperada",
         "d3d11-queda-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/srt_estourou",
         "d3d11-queda-conexao" or "d3d11-fim-sem-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/conexao_caiu",
         "d3d11-fecha-janela" or "d3d11-live-acabou" => "tentativa:d3d11va/d3d11/inicio video",
@@ -491,6 +520,20 @@ static class Program
             lock (Midia) if (Midia.Count >= n && CaminhoMidia.Pendentes == 0) return;
             await Task.Delay(20);
         }
+    }
+
+    /// <summary>A regra pura de qual player abre a live pela taxa de quadros (como o transmissor anuncia, ex.: "1440p 120 FPS").</summary>
+    static void ConferirPlayerPorFps()
+    {
+        foreach (var q in new[] { "1440p 120 FPS", "Fonte 90 FPS", "1080p 120 FPS", "720p 90 FPS", "fonte 144 fps", "1440p120FPS" })
+            Require(PlayerPorFps.AbrePeloDirect3D(q), $"\"{q}\" (acima de 60 FPS) devia abrir pelo Direct3D 11.");
+        foreach (var q in new[] { "1080p 60 FPS", "Fonte 60 FPS", "720p 30 FPS", "1440p 30 FPS", "Fonte 0 FPS" })
+            Require(!PlayerPorFps.AbrePeloDirect3D(q), $"\"{q}\" (até 60 FPS) devia seguir o caminho de sempre.");
+        foreach (var q in new string?[] { null, "", "   ", "sem número", "1440p", "FPS", "120", "999999 FPS" })
+            Require(!PlayerPorFps.AbrePeloDirect3D(q), $"\"{q ?? "(nulo)"}\" não diz o FPS: devia seguir o caminho de sempre.");
+        // o texto de verdade vem de Preset.Short; confere que o formato que o transmissor anuncia continua entendido
+        Require(PlayerPorFps.AbrePeloDirect3D(Preset.Pick(1440, 120).Short) && PlayerPorFps.AbrePeloDirect3D(Preset.Pick(0, 90).Short)
+            && !PlayerPorFps.AbrePeloDirect3D(Preset.Pick(1080, 60).Short), "O texto de Preset.Short não é entendido pela regra.");
     }
 
     /// <summary>As linhas do mpv (stdout e stderr) e o aviso, sem abrir processo.</summary>

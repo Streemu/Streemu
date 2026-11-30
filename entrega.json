@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "b3afeefd774883645401f35fa04886eacbfe15d4",
-    "notas":  "- Corrige os artefatos visuais da aba da Mumu ao redimensionar",
+    "privado":  "14a13b3b7fd5685497787deb6c17043933f35a0e",
+    "notas":  "- Abre pelo mpv as lives acima de 60 FPS e corrige a LIV-178",
     "obrigatoria":  false
 }

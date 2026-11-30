@@ -618,6 +618,8 @@ public sealed partial class MainForm
             UseHardware = _hwDecode.Checked,
             // O Vulkan já deixou a imagem borrada na RTX série 50. Tentamos Direct3D 11 nesse caso.
             AvoidVulkan = EvitarVulkan(),
+            // acima de 60 FPS o ffplay só mostra ~60 quadros/s (Media/PlayerPorFps.cs): abre pelo Direct3D 11 e, se ele falhar, volta ao Vulkan
+            PreferDirect3D = PlayerPorFps.AbrePeloDirect3D(_room?.Members.FirstOrDefault(m => m.Id == link.PeerId)?.Live?.Quality),
             PrepareDirect3D = _hwDecode.Checked && !Automated ? PrepararPlayerDirect3D : null,
         };
         if (TestDir != null) v.ExtraArgs = new[] { "-volume", "0" };

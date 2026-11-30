@@ -49,6 +49,9 @@ public sealed class Viewer
     int _retryDirect3DAfterReset;
     long _deviceLostAtMs;
     bool _direct3DActive;
+    // O Direct3D 11 foi só PREFERIDO nesta abertura (live acima de 60 FPS, PreferDirect3D) e ainda não houve falha do Vulkan: se ele não ficar disponível
+    // ou falhar, a volta é o ffplay com Vulkan (o que a live usaria hoje), não a CPU. Vale uma vez: depois da volta, o caminho de recuperação é o normal.
+    bool _direct3DOnlyPreferred;
     sealed record PlayerFailure(string Reason, Telemetria.MotivoMidia Motivo);
     /// <summary>A última linha de estado do mpv (<c>--term-status-msg</c>): áudio menos vídeo, descartes e os FPS que o mpv lê do fluxo (nulo se não disse).</summary>
     internal sealed record Direct3DSample(int? AudioVideoMs, int RenderDrops, int DecoderDrops, int? Fps = null);
@@ -222,6 +225,11 @@ public sealed class Viewer
     public bool Running => _player is { HasExited: false };
     public bool UseHardware { get; set; } = true;
     public bool AvoidVulkan { get; init; }
+    /// <summary>
+    /// Abre pelo Direct3D 11 mesmo com o Vulkan liberado (live acima de 60 FPS, ver <see cref="PlayerPorFps"/>). Diferente de <see cref="AvoidVulkan"/>:
+    /// se o Direct3D 11 faltar ou falhar, volta ao ffplay com Vulkan em vez da CPU, que não decodifica 3440x1440 a 120 FPS.
+    /// </summary>
+    public bool PreferDirect3D { get; init; }
     public Func<Task<string?>>? PrepareDirect3D { get; init; }
     string? _direct3DExecutable;
     public string Decoder => _direct3DActive ? (UsingHardware ? "d3d11va" : "inicializando_d3d11") : (UsingHardware ? "vulkan_solicitado" : "cpu");
@@ -305,8 +313,13 @@ public sealed class Viewer
         Volatile.Write(ref _retryDirect3DAfterReset, 0);
         _midia.NovaLive();
         _midia.Preparar(Telemetria.GatilhoMidia.Inicio);
-        if (UseHardware && AvoidVulkan && PrepareDirect3D != null)
+        _direct3DOnlyPreferred = false;
+        if (UseHardware && (AvoidVulkan || PreferDirect3D) && PrepareDirect3D != null)
+        {
+            _direct3DOnlyPreferred = !AvoidVulkan;
+            if (_direct3DOnlyPreferred) Log.Info("Player: live acima de 60 FPS; abrindo pelo Direct3D 11 (o ffplay só mostra cerca de 60 quadros por segundo).");
             _ = TryDirect3DAsync(null, restartSender: false);
+        }
         else
             Launch(UseHardware && !AvoidVulkan);
     }
@@ -534,6 +547,7 @@ public sealed class Viewer
                     if (!IsPreview && PrepareDirect3D != null)
                     {
                         // reset do driver: se o Direct3D 11 também falhar logo em seguida, vale uma segunda tentativa (TryRetryDirect3DAfterReset)
+                        _direct3DOnlyPreferred = false; // o Vulkan acabou de falhar: voltar a ele seria um laço
                         _deviceLostAtMs = Environment.TickCount64;
                         Volatile.Write(ref _retryDirect3DAfterReset, fallback.Motivo == Telemetria.MotivoMidia.DispositivoRemovido ? 1 : 0);
                         _midia.Preparar(Telemetria.GatilhoMidia.Recuperacao);
@@ -583,7 +597,7 @@ public sealed class Viewer
         {
             _midia.Comecar(Telemetria.GatilhoMidia.Outro, Telemetria.CaminhoMidia.CaminhoDoPlayer("d3d11va", "d3d11", IsPreview, OpenAt))
                 .Falhou(Telemetria.EtapaMidia.Decodificacao, Telemetria.MotivoMidia.D3d11Indisponivel);
-            RecoverOnCpu(vulkanFailure == null ? "Direct3D 11 indisponível" : $"{vulkanFailure}; Direct3D 11 indisponível", restartSender);
+            RecoverFromDirect3D(vulkanFailure == null ? "Direct3D 11 indisponível" : $"{vulkanFailure}; Direct3D 11 indisponível", restartSender);
             return;
         }
         Log.Info(vulkanFailure == null ? "Player: abrindo a live com Direct3D 11."
@@ -655,7 +669,7 @@ public sealed class Viewer
             tentativa.Falhou(Telemetria.EtapaMidia.Renderizacao, Telemetria.MotivoMidia.D3d11NaoAbriu);
             if (TryRetryDirect3DAfterReset()) return;
             Direct3DRejected?.Invoke();
-            RecoverOnCpu("não consegui abrir o player Direct3D 11", restartSender: false);
+            RecoverFromDirect3D("não consegui abrir o player Direct3D 11", restartSender: false);
             return;
         }
 
@@ -687,7 +701,7 @@ public sealed class Viewer
                 // só a falha de abrir (sem hardware ou sem vídeo): quem já desenhou e caiu depois não foi o driver ainda voltando
                 if (outcome != 1 && TryRetryDirect3DAfterReset()) return;
                 if (outcome == 2) Direct3DRejected?.Invoke();
-                RecoverOnCpu("o player Direct3D 11 não conseguiu manter a reprodução");
+                RecoverFromDirect3D("o player Direct3D 11 não conseguiu manter a reprodução");
             }
             else
             {
@@ -769,11 +783,13 @@ public sealed class Viewer
             "--access-references=no", "--autoload-files=no", "--sid=no", "--no-osc", "--drag-and-drop=no",
             "--profile=low-latency", "--video-sync=audio",
             // LIV-178 (campo, 2026-11-25): live de 3440x1370 a 120 FPS: o mpv mostrava o vídeo a cerca de metade da velocidade (áudio menos vídeo
-            // crescendo ~0,5 s por segundo) com os dois contadores de descarte em 0, até o buffer do SRT encher e o mpv sair. O modo "vo" já era o padrão
-            // do perfil e não descartou nada, então este argumento só deixa a escolha explícita; NÃO é a correção e não se sabe a causa. Não use "decoder":
-            // o manual do mpv não o recomenda, e descartar na decodificação do H.264 pode estragar a imagem até o próximo quadro-chave, com uma oscilação
-            // de rede já disparando isso por causa do video-sync=audio com latência baixa. A causa fica para confirmar em campo pela linha
-            // "Player (mpv): ..." do log (descartes e áudio menos vídeo ao longo da live); mexer na sincronia (ex.: video-latency-hacks) só depois desse dado.
+            // crescendo ~0,5 s por segundo) com os dois contadores de descarte em 0, até o buffer do SRT encher e o mpv sair. Causa confirmada em
+            // 2026-11-30: o perfil low-latency liga video-latency-hacks, e num monitor de 60 Hz o mpv tocava 12 s de vídeo em 24,6 s (avsync crescendo
+            // ~1 s por segundo, 0 descartes). Com "--video-latency-hacks=no" (a ORDEM importa: tem que vir depois do perfil, que liga a opção) o mesmo teste
+            // deu 12,6 s e descartou o excedente (716 quadros), que é o certo em 60 Hz; em 165 Hz deu 12,6 s e 0 descartes.
+            "--video-latency-hacks=no",
+            // "vo" já era o padrão do perfil; fica explícito. Não use "decoder": o manual do mpv não o recomenda, e descartar na decodificação do H.264
+            // pode estragar a imagem até o próximo quadro-chave, com uma oscilação de rede já disparando isso por causa do video-sync=audio com latência baixa.
             "--framedrop=vo",
             "--vo=gpu-next", "--gpu-api=d3d11",
             "--gpu-context=d3d11", "--hwdec=d3d11va", "--hwdec-software-fallback=no",
@@ -825,6 +841,21 @@ public sealed class Viewer
             }
             finally { _reopening = false; }
         });
+    }
+
+    /// <summary>
+    /// O Direct3D 11 não ficou disponível ou não manteve a reprodução. Se ele foi só preferido (<see cref="PreferDirect3D"/>), volta ao ffplay com Vulkan,
+    /// que é o que a live usaria sem a preferência; se o Vulkan falhar depois, segue a recuperação de sempre. Nos outros casos (inclusive
+    /// <see cref="AvoidVulkan"/>), cai na CPU como antes.
+    /// </summary>
+    void RecoverFromDirect3D(string reason, bool restartSender = true)
+    {
+        if (!_direct3DOnlyPreferred || !UseHardware) { RecoverOnCpu(reason, restartSender); return; }
+        _direct3DOnlyPreferred = false;
+        Log.Info($"[aviso] Player: {reason}; abrindo pelo ffplay com Vulkan.");
+        _midia.Preparar(Telemetria.GatilhoMidia.Recuperacao);
+        if (restartSender) Relaunch(() => Launch(true));
+        else if (!_stopRequested) Launch(true);
     }
 
     void RecoverOnCpu(string reason, bool restartSender = true)

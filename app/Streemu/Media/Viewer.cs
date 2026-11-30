@@ -56,6 +56,25 @@ public sealed class Viewer
     /// <summary>A última linha de estado do mpv (<c>--term-status-msg</c>): áudio menos vídeo, descartes e os FPS que o mpv lê do fluxo (nulo se não disse).</summary>
     internal sealed record Direct3DSample(int? AudioVideoMs, int RenderDrops, int DecoderDrops, int? Fps = null);
     volatile Direct3DSample? _direct3DSample;
+    volatile bool _videoSeen;
+    long _srtDiscarded;
+
+    /// <summary>
+    /// O player (ffplay ou mpv) abriu e já mostrou vídeo neste ciclo de vida. Volta a falso a cada abertura ou reabertura do player. O aviso de qualidade
+    /// da live (<c>QualidadeDaLive</c>) só começa a medir depois disto: antes não há imagem para ficar borrada.
+    /// </summary>
+    public bool VideoSeen => _videoSeen;
+
+    /// <summary>
+    /// Pacotes que o SRT do player desistiu de esperar desde que o Viewer existe (total; quem mede faz a diferença). Vem das linhas <c>RCV-DROPPED N packet(s)</c>
+    /// do stderr do ffplay e do mpv (<see cref="SrtDescartes"/>): é o que vira borrão na imagem.
+    /// </summary>
+    public long SrtDiscarded => Interlocked.Read(ref _srtDiscarded);
+
+    void CountSrtDrops(string line)
+    {
+        if (SrtDescartes.Contar(line) is > 0 and var n) Interlocked.Add(ref _srtDiscarded, n);
+    }
 
     /// <summary>
     /// O mpv terminou ("End of file") numa live que já estava mostrando, sem a pessoa fechar a janela, sem o app pedir e sem o transmissor encerrar a live.
@@ -427,6 +446,7 @@ public sealed class Viewer
     void Launch(bool hardware)
     {
         _direct3DActive = false;
+        _videoSeen = false;
         Sync.Reset();
         Tools.PassphraseHint = _passphrase;
         var args = new List<string>
@@ -490,12 +510,14 @@ public sealed class Viewer
         }
         p = Tools.Start(Tools.Ffplay, args, "ffplay", redirectStdin: _localTap != null, hideWindow: true, onStderr: l =>
         {
+            CountSrtDrops(l);
             // vídeo confirmado no ffplay: a descrição do vídeo e depois a linha de estado com vídeo (A-V/M-V), que só vem com o laço de exibição rodando
             if (!tentativa.TemVideo && !_stopRequested)
             {
                 if (achado == null && ParseVideoLine(l) is { } v) achado = v.Size;
                 else if (achado is { } t && l.Contains(" aq=") && (l.Contains("A-V") || l.Contains("M-V")))
                 {
+                    _videoSeen = true;
                     tentativa.VideoOk(() => new JsonObject { ["resolucao"] = Telemetria.CaminhoMidia.Resolucao(t.Width, t.Height) });
                     if (hardware) _ = ConfirmVulkanWorkedAsync();
                 }
@@ -609,6 +631,7 @@ public sealed class Viewer
     void LaunchDirect3D()
     {
         _direct3DActive = true;
+        _videoSeen = false;
         _direct3DSample = null;
         UsingHardware = false;
         StartedAt = DateTime.Now;
@@ -622,7 +645,7 @@ public sealed class Viewer
         try
         {
             player = Tools.Start(_direct3DExecutable!, Direct3DArgs(), "mpv-live", redirectStdin: false,
-                onStderr: run.Observe,
+                onStderr: line => { CountSrtDrops(line); run.Observe(line); },
                 onStdout: line =>
                 {
                     const string prefix = "STREEMU_D3D11 ";
@@ -654,6 +677,7 @@ public sealed class Viewer
                         Volatile.Write(ref result, 1);
                         run.Playing.Restart(); // o "tempo assistido" do evento de queda conta daqui
                         Log.Info("Player: decodificação por hardware confirmada pelo Direct3D 11.");
+                        _videoSeen = true;
                         var tamanho = VideoSize;
                         tentativa.VideoOk(() => tamanho is { } t ? new JsonObject { ["resolucao"] = Telemetria.CaminhoMidia.Resolucao(t.Width, t.Height) } : null);
                     }
@@ -822,6 +846,7 @@ public sealed class Viewer
         var old = _player;
         if (old is not { HasExited: false } || _reopening) return;
         _reopening = true;
+        _videoSeen = false; // a imagem some até o próximo quadro-chave: o aviso de qualidade recomeça quando ela voltar
         OpenAt = at;
         Task.Run(() =>
         {

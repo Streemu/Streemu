@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Só as regras puras do aviso de qualidade da live: o avaliador (espelho do Android), a conta do SRT RCV-DROPPED e a montagem da amostra. Sem janela, player nem rede. -->
+    <Compile Include="../../app/Streemu/Media/AvaliadorDeQualidade.cs" Link="AvaliadorDeQualidade.cs" />
+    <Compile Include="../../app/Streemu/Media/SrtDescartes.cs" Link="SrtDescartes.cs" />
+    <Compile Include="../../app/Streemu/Media/QualidadeDaLive.cs" Link="QualidadeDaLive.cs" />
+  </ItemGroup>
+</Project>

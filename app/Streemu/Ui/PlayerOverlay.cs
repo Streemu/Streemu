@@ -47,6 +47,15 @@ public sealed class PlayerOverlay : Form
     readonly ReportHook? _reportHook;
     bool _reportAvailable = true, _reportHover;
     readonly LiveHeaderOverlay _header = new(); // com uma live só no palco: cabeçalho por cima do vídeo, que some junto com a barra
+    /// <summary>
+    /// O aviso de qualidade desta live (rede ruim ou reconectando): uma pílula por player, presa ao canto de cima à direita do vídeo DELE e que NÃO some com a barra.
+    /// Cada player tem o seu avaliador e a sua leitura da ligação dele (<see cref="QualityFeed"/>); sem leitura (a prévia da própria live) não há aviso.
+    /// </summary>
+    readonly QualityPillOverlay _pill = new();
+    readonly QualityFeed? _feed;
+    readonly QualidadeDaLive? _qualidade;
+    readonly System.Windows.Forms.Timer? _qualityTimer;
+    long _qualityAtMs;
     /// <summary>Teste (STREEMU_TEST_PANEL=1): abre o painel "Ao vivo agora" sozinho assim que o vídeo aparece.</summary>
     bool _openPanelForTest = Environment.GetEnvironmentVariable("STREEMU_TEST_PANEL") == "1";
     IntPtr _focusBack, _focusBackFromWindow;
@@ -70,16 +79,23 @@ public sealed class PlayerOverlay : Form
     /// </summary>
     public sealed record ReportHook(Func<DenunciaAlvo?> Target, Action<DenunciaAlvo, Func<byte[]?>?> Open, Action<string> Notice);
 
-    /// <summary>Cria a barra para este player; ela se fecha sozinha quando o player fecha. <paramref name="report"/> liga o botão de denunciar (a prévia da própria live não tem).</summary>
-    public static PlayerOverlay ShowFor(Viewer viewer, Func<string> quality, Func<IReadOnlyList<RosterEntry>> people, IMiniPlayerStore? mini = null, Action<string>? notify = null, PlayerStage? stage = null, ReportHook? report = null)
+    /// <summary>
+    /// De onde vem a leitura de rede do aviso de qualidade desta live: <see cref="Read"/> devolve os totais do túnel da ligação DELA (lido a cada ~2 s na thread da tela)
+    /// e <see cref="Label"/> é o id da ligação, que vai no log para separar as lives. Uma por player: nunca divida entre lives.
+    /// </summary>
+    public sealed record QualityFeed(Func<LeituraDeRede> Read, string Label);
+
+    /// <summary>Cria a barra para este player; ela se fecha sozinha quando o player fecha. <paramref name="report"/> liga o botão de denunciar (a prévia da própria live não tem); <paramref name="feed"/> liga o aviso de qualidade.</summary>
+    public static PlayerOverlay ShowFor(Viewer viewer, Func<string> quality, Func<IReadOnlyList<RosterEntry>> people, IMiniPlayerStore? mini = null, Action<string>? notify = null, PlayerStage? stage = null, ReportHook? report = null, QualityFeed? feed = null)
     {
-        var overlay = new PlayerOverlay(viewer, quality, people, mini, notify, stage, report);
+        var overlay = new PlayerOverlay(viewer, quality, people, mini, notify, stage, report, feed);
         viewer.Exited += () => { if (overlay.IsHandleCreated) overlay.BeginInvoke(overlay.Close); };
         return overlay;
     }
 
-    PlayerOverlay(Viewer viewer, Func<string> quality, Func<IReadOnlyList<RosterEntry>> people, IMiniPlayerStore? mini, Action<string>? notify, PlayerStage? stage, ReportHook? report)
+    PlayerOverlay(Viewer viewer, Func<string> quality, Func<IReadOnlyList<RosterEntry>> people, IMiniPlayerStore? mini, Action<string>? notify, PlayerStage? stage, ReportHook? report, QualityFeed? feed)
     {
+        _feed = feed;
         _reportHook = report;
         _store = mini;
         _notify = notify;
@@ -87,7 +103,7 @@ public sealed class PlayerOverlay : Form
         _viewer = viewer;
         _input = new PlayerInput(viewer.Audio, () => Cursor.Position, () => viewer.Window.TryGetBounds(out var b) ? b : null,
                                  p => _popup.Visible && _popup.Bounds.Contains(p), // sobre a lista de pessoas a roda é dela
-                                 () => [viewer.Window.Handle, IsHandleCreated ? Handle : IntPtr.Zero, _header.Handle]);
+                                 () => [viewer.Window.Handle, IsHandleCreated ? Handle : IntPtr.Zero, _header.Handle, _pill.Handle]);
         _quality = quality;
         _people = people;
         FormBorderStyle = FormBorderStyle.None;
@@ -100,6 +116,48 @@ public sealed class PlayerOverlay : Form
         _hotkey = PlayerHotkey.Attach(ToggleSmallFromHotkey, text => { Log.Info(text); notify?.Invoke(text); });
         _ = Handle; // cria a janela escondida: o relógio roda sem ela aparecer
         _tick.Start();
+        if (feed != null)
+        {
+            _qualidade = new QualidadeDaLive(Log.Info, feed.Label);
+            _qualidade.Mudou += _pill.Present;
+            _qualityAtMs = Environment.TickCount64;
+            _qualityTimer = new System.Windows.Forms.Timer { Interval = QualitySampleMs };
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_AVISO_QUALIDADE") == "1") StartQualityShowcase();
+            else _qualityTimer.Tick += (_, _) => SampleQuality();
+            _qualityTimer.Start();
+        }
+    }
+
+    static int _showcaseCount;
+
+    /// <summary>Vitrine de teste (<c>STREEMU_TEST_AVISO_QUALIDADE=1</c>): a pílula passa pelos estados do aviso a cada 4 s, cada player começando num estado diferente, para ver o desenho sem perda de rede de verdade.</summary>
+    void StartQualityShowcase()
+    {
+        ResultadoDaQualidade[] estados = [
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Alerta, CausaDaQualidade.Rede, EstadoDoAviso.Alerta),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Rede, EstadoDoAviso.Ruim),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Reconectando, EstadoDoAviso.Ruim),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, EstadoDoAviso.Normalizado),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, EstadoDoAviso.Bom) ];
+        int i = Interlocked.Increment(ref _showcaseCount) - 1, passo = 0;
+        _qualityTimer!.Tick += (_, _) => { if (++passo % 2 == 0) _pill.Present(estados[i++ % estados.Length]); };
+        _pill.Present(estados[i++ % estados.Length]);
+    }
+
+    /// <summary>De quanto em quanto tempo a qualidade da live é amostrada (a janela das contas do <see cref="AvaliadorDeQualidade"/>: 2 s, como no Android).</summary>
+    const int QualitySampleMs = 2000;
+
+    /// <summary>
+    /// Uma amostra de 2 s desta live: o túnel da ligação dela (conectado, bytes, pacotes recebidos e perdidos, ida e volta) e o player dela (rodando, já com vídeo,
+    /// pacotes que o SRT desistiu de esperar). Reabrir o player (janela pequena, volta para a CPU) zera o avaliador, que só volta a medir quando a imagem volta.
+    /// </summary>
+    void SampleQuality()
+    {
+        if (_qualidade == null || _feed == null) return;
+        long now = Environment.TickCount64;
+        double seconds = Math.Clamp((now - _qualityAtMs) / 1000.0, 0.5, 10);
+        _qualityAtMs = now;
+        _qualidade.Passo(new LeituraDeQualidade(_feed.Read(), _viewer.Running && !_viewer.Reopening, _viewer.VideoSeen, _viewer.SrtDiscarded), seconds);
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -248,7 +306,14 @@ public sealed class PlayerOverlay : Form
         _roster.OverflowClicked += TogglePeopleList;
         _viewer.Audio.Changed += RefreshAudio;
         _input.Used += () => _lastMove = DateTime.Now; // roda ou M sem mexer o mouse: a barra aparece para mostrar o volume novo
-        FormClosed += (_, _) => { if (_stage != null) _stage.Placed -= FollowStage; _tick.Stop(); _viewer.Audio.Changed -= RefreshAudio; _popup.Dispose(); _tip.Dispose(); _input.Dispose(); _hotkey.Dispose(); _header.Dispose(); };
+        FormClosed += (_, _) =>
+        {
+            if (_stage != null) _stage.Placed -= FollowStage;
+            _tick.Stop();
+            _qualityTimer?.Stop(); _qualityTimer?.Dispose();
+            if (_qualidade != null) _qualidade.Mudou -= _pill.Present;
+            _viewer.Audio.Changed -= RefreshAudio; _popup.Dispose(); _tip.Dispose(); _input.Dispose(); _hotkey.Dispose(); _header.Dispose(); _pill.Dispose();
+        };
     }
 
     void OnVolumeDragged(int percent)
@@ -271,7 +336,7 @@ public sealed class PlayerOverlay : Form
     void OnTick()
     {
         bool stageHidden = !_small && _stage is { HostHidden: true };
-        if (stageHidden || !VideoRect(out var video) || _viewer.Window.IsMinimized || _viewer.Window.IsHidden) { HideBar(); _header.Place(null, false, IntPtr.Zero); return; }
+        if (stageHidden || !VideoRect(out var video) || _viewer.Window.IsMinimized || _viewer.Window.IsHidden) { HideBar(); _header.Place(null, false, IntPtr.Zero); _pill.Place(null, 0, IntPtr.Zero); return; }
         FollowOwner();
         KeepSmallOnTop();
         KeepSmallShape();
@@ -287,7 +352,20 @@ public sealed class PlayerOverlay : Form
         bool recent = DateTime.Now - _lastMove < HideAfter || _volume.Capture || _dragging;
         // Barra sempre à vista numa faixa embaixo do vídeo (eab521a, 2026-11-15) tirava a imersão (2026-11-16): voltou a sumir também no palco.
         if ((onVideo || onBar) && recent) ShowBar(video); else HideBar();
-        _header.Place(HeaderCaption, Visible, _viewer.Window.Handle, Handle);
+        PlaceHeaderAndPill(video);
+    }
+
+    /// <summary>
+    /// Põe o cabeçalho (live única) e o aviso de qualidade no lugar. A pílula do aviso fica no canto de cima à direita do vídeo, logo ABAIXO da faixa do cabeçalho
+    /// quando ele está por cima do vídeo (live única: a pílula "AO VIVO" dele ocupa o canto de cima à direita) e rente ao alto do vídeo quando o cabeçalho tem
+    /// faixa própria acima do vídeo (várias lives) ou não existe (janela pequena). Não depende da barra: fica à vista enquanto o avaliador mandar. Cada live tem a sua.
+    /// </summary>
+    void PlaceHeaderAndPill(Rectangle? video)
+    {
+        var caption = HeaderCaption;
+        var window = _viewer.Window.Handle;
+        _header.Place(caption, Visible, window, Handle, _pill.Handle);
+        _pill.Place(video, caption?.Area.Height ?? 0, window, _header.Handle, Handle);
     }
 
     /// <summary>Cabeçalho por cima do vídeo: só com esta live sozinha no palco (com várias, cada uma tem o seu numa faixa do palco).</summary>
@@ -325,7 +403,9 @@ public sealed class PlayerOverlay : Form
     /// <summary>O palco mexeu nos vídeos (janela arrastada, redimensionada, barra lateral deslizando): a barra, se está à vista, vai junto na hora.</summary>
     void FollowStage()
     {
-        _header.Place(HeaderCaption, Visible, _viewer.Window.Handle, Handle);
+        // com o app minimizado ou na bandeja os vídeos somem junto, mas o palco guarda as posições: a pílula só se põe com o palco à vista (o relógio da barra faz o mesmo)
+        bool hostHidden = !_small && _stage is { HostHidden: true };
+        PlaceHeaderAndPill(!hostHidden && VideoRect(out var placed) ? placed : null);
         if (!Visible || !VideoRect(out var video)) return;
         var bounds = BarBounds(video);
         if (Bounds != bounds) Bounds = bounds;
@@ -359,7 +439,7 @@ public sealed class PlayerOverlay : Form
         _popup.ShowAbove(this, _roster.RectangleToScreen(_roster.ChipBounds), _people());
     }
 
-    void PlaceAbovePlayer() => PlayerWindowOrder.PlaceAbove(this, _viewer.Window.Handle, _header.Handle);
+    void PlaceAbovePlayer() => PlayerWindowOrder.PlaceAbove(this, _viewer.Window.Handle, _header.Handle, _pill.Handle);
 
     // ------------------------------------------------------------------ denunciar a live (spec 029, E3)
 
@@ -394,7 +474,7 @@ public sealed class PlayerOverlay : Form
         var window = _viewer.Window.Handle;
         if (window == IntPtr.Zero) return null;
         _viewer.Window.TryGetClientBounds(out var video);
-        try { return DenunciaCaptura.Capturar(window, video, () => { HideBar(); _header.Place(null, false, IntPtr.Zero); }); }
+        try { return DenunciaCaptura.Capturar(window, video, () => { HideBar(); _header.Place(null, false, IntPtr.Zero); _pill.Place(null, 0, IntPtr.Zero); }); }
         finally { RestoreBarAfterCapture(); }
     }
 
@@ -403,7 +483,7 @@ public sealed class PlayerOverlay : Form
         _lastMove = DateTime.Now; // conta como mouse recente: a barra volta e some pelo tempo de sempre
         if (IsDisposed) return;
         if (VideoRect(out var video)) ShowBar(video);
-        _header.Place(HeaderCaption, Visible, _viewer.Window.Handle, Handle);
+        PlaceHeaderAndPill(VideoRect(out var placed) ? placed : null);
     }
 
     /// <summary>A bandeira (cabo e bandeirola cheia, na grade de 24 do <see cref="UiIcons"/>), vermelha; branca com o mouse por cima, apagada quando não dá para denunciar.</summary>

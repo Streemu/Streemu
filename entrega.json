@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "14a13b3b7fd5685497787deb6c17043933f35a0e",
-    "notas":  "- Abre pelo mpv as lives acima de 60 FPS e corrige a LIV-178",
+    "privado":  "642ead625f2a1226906333a5127ebd71b1298def",
+    "notas":  "- Adiciona a vitrine de teste do aviso de qualidade (STREEMU_TEST_AVISO_QUALIDADE)\n- Ignora o ++SUPPRESSED do SRT na conta de descartes\n- Mostra a pilula de qualidade no canto do video de cada live\n- Adiciona as regras do aviso de qualidade da live (quem assiste)",
     "obrigatoria":  false
 }

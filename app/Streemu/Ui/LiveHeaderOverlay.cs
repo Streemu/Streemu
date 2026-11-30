@@ -40,8 +40,8 @@ internal sealed class LiveHeaderOverlay : Form
         }
     }
 
-    /// <summary>Mostra o cabeçalho inteiro (<paramref name="full"/>) ou só a pílula; <paramref name="caption"/> nulo esconde. <paramref name="bar"/>: a barra de controles do mesmo player.</summary>
-    public void Place(StageCaption? caption, bool full, IntPtr player, IntPtr bar = default)
+    /// <summary>Mostra o cabeçalho inteiro (<paramref name="full"/>) ou só a pílula; <paramref name="caption"/> nulo esconde. <paramref name="ours"/>: as outras janelas nossas coladas no mesmo player (a barra de controles e o aviso de qualidade).</summary>
+    public void Place(StageCaption? caption, bool full, IntPtr player, params IntPtr[] ours)
     {
         if (caption == null || player == IntPtr.Zero) { if (Visible) Hide(); return; }
         bool changed = caption != _caption || full != _full;
@@ -52,7 +52,7 @@ internal sealed class LiveHeaderOverlay : Form
         if (changed) { ShapeAsPill(!full); Invalidate(); }
         PlayerWindowOrder.Follow(this, player, ref _owner);
         if (!Visible) Show();
-        PlayerWindowOrder.PlaceAbove(this, player, bar);
+        PlayerWindowOrder.PlaceAbove(this, player, ours);
     }
 
     int Dp(int at96) => UiScale.Dp(this, at96);

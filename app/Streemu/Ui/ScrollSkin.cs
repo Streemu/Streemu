@@ -13,6 +13,7 @@ namespace Streemu.Ui;
 public sealed class ScrollSkin : NativeWindow
 {
     const int WM_NCPAINT = 0x85, WM_PAINT = 0xF, WM_VSCROLL = 0x115, WM_MOUSEWHEEL = 0x20A, WM_PRINT = 0x317, WM_NCLBUTTONDOWN = 0xA1, WM_MOUSEMOVE = 0x200, WM_LBUTTONUP = 0x202, WM_CAPTURECHANGED = 0x215;
+    const int WM_SIZE = 0x5, WM_WINDOWPOSCHANGED = 0x47;
     const int SB_VERT = 1, SB_LINEUP = 0, SB_LINEDOWN = 1, SB_PAGEUP = 2, SB_PAGEDOWN = 3, SB_THUMBTRACK = 5, SB_ENDSCROLL = 8, SIF_ALL = 0x1F;
     const int HTVSCROLL = 7, PRF_NONCLIENT = 2;
     const int OBJID_VSCROLL = unchecked((int)0xFFFFFFFB), STATE_SYSTEM_INVISIBLE = 0x8000, STATE_SYSTEM_UNAVAILABLE = 1;
@@ -40,6 +41,14 @@ public sealed class ScrollSkin : NativeWindow
     readonly List<Control> _parents = new();
     /// <summary>Arrasto do traço em andamento (nulo = parado): posição do mouse e da rolagem ao começar, e o quanto de rolagem cabe no trilho.</summary>
     (int StartY, int StartPos, int FreeTrack, int MaxPos)? _drag;
+
+    [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hwnd, int barra, bool mostrar);
+
+    /// <summary>Some com a barra horizontal do Windows (a do Streemu é só vertical): painel com AutoScroll a recebe se um filho fica largo por um instante, e ela vem sem a cara do app. Chame em cada WndProc do painel.</summary>
+    public static void EsconderHorizontal(Control control)
+    {
+        if (control.IsHandleCreated) _ = ShowScrollBar(control.Handle, 0, false);
+    }
 
     public static void Attach(Control control)
     {
@@ -134,7 +143,7 @@ public sealed class ScrollSkin : NativeWindow
     {
         switch (m.Msg)
         {
-            case WM_NCPAINT: case WM_PAINT: case WM_VSCROLL: case WM_MOUSEWHEEL: Paint(IntPtr.Zero); break;
+            case WM_NCPAINT: case WM_PAINT: case WM_VSCROLL: case WM_MOUSEWHEEL: case WM_SIZE: case WM_WINDOWPOSCHANGED: Paint(IntPtr.Zero); break; // ao redimensionar o Windows repinta a barra por conta própria e ela piscava branca
             case WM_PRINT when ((long)m.LParam & PRF_NONCLIENT) != 0: Paint(m.WParam); break; // DrawToBitmap (as fotos dos testes) pede a janela inteira
         }
     }

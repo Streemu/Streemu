@@ -62,6 +62,8 @@ public sealed class MumuTela : UserControl
     public const string TextoFeedback = "Qualquer opinião serve: o que gostou, o que incomodou, o que faltou. A gente lê tudo com carinho.";
     public const string TextoRedes = "Siga o Streemu no Instagram para ver as novidades e encontrar quem também usa.";
     const int ConteudoMaxDp = 620, LargoMinDp = 720, ArteMinDp = 220, ArteMaxDp = 460, ArteEstreitaDp = 200;
+    // Com a Mumu dormindo, a arte e os cartões passam do modo estreito ao largo gradualmente nesta faixa de largura útil, em vez de trocar de uma vez (pedido de 2026-11-30).
+    const int MisturaDeDp = 560, MisturaAteDp = 860;
 
     readonly MumuArte _mumu = new();
     readonly MumuFundo _fundo = new();
@@ -69,10 +71,13 @@ public sealed class MumuTela : UserControl
     readonly MumuRecadosCartao _recados = new();
     readonly MumuFeedbackCartao _feedback = new(TextoFeedback);
     readonly MumuCartao _redes = new("Onde nos encontrar");
-    bool _arrumando;
+    bool _arrumando, _mexendo;
+    // Passos de arrasto da borda chegam em rajada: o fundo sai barato enquanto a largura muda e refina quando ela assenta.
+    readonly System.Windows.Forms.Timer _assentou = new() { Interval = 160 };
 
     public MumuTela()
     {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Dock = DockStyle.Fill; AutoScroll = true; BackColor = Theme.Surface; ForeColor = Theme.Text;
         _redes.Texto = TextoRedes;
         _redes.TextoDoBotao = "Abrir o Instagram";
@@ -80,10 +85,21 @@ public sealed class MumuTela : UserControl
         _feedback.AlturaMudou += Arrumar;
         Controls.AddRange([_mumu, _titulo, _recados, _feedback, _redes]);
         VisibleChanged += (_, _) => { if (!Visible) _fundo.Liberar(); Arrumar(); };
-        ClientSizeChanged += (_, _) => Arrumar();
+        _assentou.Tick += (_, _) => { _assentou.Stop(); _mexendo = false; Invalidate(true); };
+        ClientSizeChanged += (_, _) => { _mexendo = true; _assentou.Stop(); _assentou.Start(); Arrumar(); };
         FontChanged += (_, _) => Arrumar();
         Theme.Changed += AplicarCores;
+        ScrollSkin.Attach(this); // sem isto a barra de rolagem vinha com a cara do Windows
         AplicarCores();
+    }
+
+    /// <summary>
+    /// WS_EX_COMPOSITED: o campo e o botão do feedback são controles nativos e o Windows os move copiando os pixels velhos; ao encolher a janela na horizontal sobravam
+    /// retângulos escuros e "Enviar" cortado sobre a arte (vídeo de 2026-11-30). Pintada a árvore inteira fora da tela, o quadro sai inteiro de uma vez, como em Configurações.
+    /// </summary>
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x02000000; return cp; }
     }
 
     public MumuArte Mumu => _mumu;
@@ -116,7 +132,7 @@ public sealed class MumuTela : UserControl
         Invalidate(true);
     }
 
-    bool _largo;
+    double _mistura; // 0 = estreito, 1 = largo (só vale com a Mumu dormindo)
 
     /// <summary>Sem recado novo a Mumu dorme no quarto que enche o fundo da aba; acordada, ela vem numa pose, na coluna de sempre.</summary>
     bool ComFundo => !_mumu.Acordada;
@@ -138,7 +154,7 @@ public sealed class MumuTela : UserControl
     void PintarFundo(Graphics g)
     {
         using (var liso = new SolidBrush(Theme.Surface)) g.FillRectangle(liso, 0, 0, ClientSize.Width, ClientSize.Height);
-        if (ComFundo) _fundo.Pintar(g, new Rectangle(Point.Empty, ClientSize), esmaecido: !_largo);
+        if (ComFundo) _fundo.Pintar(g, new Rectangle(Point.Empty, ClientSize), mistura: _mistura, rapido: _mexendo);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) => PintarFundo(e.Graphics);
@@ -154,8 +170,38 @@ public sealed class MumuTela : UserControl
     {
         if (_arrumando || IsDisposed || !Visible || ClientSize.Width <= 0) return;
         _arrumando = true;
-        try { Colocar(); }
+        try
+        {
+            // Pôr a altura da rolagem faz a barra vertical entrar e encolher o ClientSize no meio do Colocar, e o ClientSizeChanged daí cai no _arrumando e é ignorado:
+            // os cartões ficavam medidos para a largura sem barra (17 px a mais), abria a barra horizontal e o layout saía torto. Repete até a largura assentar.
+            for (int volta = 0; volta < 3; volta++)
+            {
+                int largura = ClientSize.Width;
+                Colocar();
+                bool deslocada = SoltarRolagemHorizontal();
+                if (!deslocada && ClientSize.Width == largura) break;
+            }
+        }
         finally { _arrumando = false; }
+    }
+
+    /// <summary>
+    /// Esta tela só rola na vertical, mas o AutoScroll rola também na horizontal quando um filho passa da borda enquanto a janela encolhe: o conteúdo andava para a esquerda
+    /// (título cortado, cartões atrás da barra lateral) e o Windows copiava pixels velhos nesse deslocamento (a Mumu aparecia duas vezes, vídeo de 2026-11-30).
+    /// Devolve verdadeiro se havia deslocamento e ele foi desfeito (os filhos então precisam ser colocados de novo).
+    /// </summary>
+    bool SoltarRolagemHorizontal()
+    {
+        if (AutoScrollPosition.X == 0) return false;
+        AutoScrollPosition = new Point(0, -AutoScrollPosition.Y);
+        Invalidate(true);
+        return true;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        ScrollSkin.EsconderHorizontal(this);
+        base.WndProc(ref m);
     }
 
     void Colocar()
@@ -166,14 +212,17 @@ public sealed class MumuTela : UserControl
         int pad = Math.Max(D(48), D(UiMetrics.PagePadding) + D(8)), padY = D(32), gap = D(UiMetrics.Gap);
         var scroll = AutoScrollPosition; // os Bounds abaixo são em coordenadas de tela; a rolagem desloca tudo
         int util = Math.Max(1, ClientSize.Width - 2 * pad); // ClientSize já desconta a barra de rolagem quando ela aparece
-        bool largo = _largo = util >= D(LargoMinDp);
+        bool largo = util >= D(LargoMinDp);
         int arte, x, largura, y;
         _mumu.Visible = !ComFundo;
         if (ComFundo)
         {
             // a Mumu é o fundo: os cartões ficam na direita (largo) ou no alto da tela (estreito), por cima da arte
-            largura = Math.Min(D(ConteudoMaxDp), largo ? (int)(util * .52) : util); // largo: deixa a metade esquerda livre para a Mumu aparecer inteira
-            x = largo ? ClientSize.Width - pad - largura : pad + Math.Max(0, (util - largura) / 2);
+            _mistura = Mistura(util, D);
+            int larguraLarga = Math.Min(D(ConteudoMaxDp), (int)(util * .52)); // largo: deixa a metade esquerda livre para a Mumu aparecer inteira
+            int larguraEstreita = Math.Min(D(ConteudoMaxDp), util);
+            largura = Entre(larguraEstreita, larguraLarga, _mistura);
+            x = Entre(pad + Math.Max(0, (util - larguraEstreita) / 2), ClientSize.Width - pad - larguraLarga, _mistura);
             Cartoes(x, padY, largura, scroll, out y);
             _mumu.Bounds = Rectangle.Empty;
         }
@@ -205,8 +254,17 @@ public sealed class MumuTela : UserControl
             fim += sobra;
         }
         AutoScrollMinSize = new Size(0, fim);
-        Invalidate();
+        Invalidate(true);
     }
+
+    /// <summary>De 0 a 1 conforme a largura útil cruza a faixa de transição, com partida e chegada suaves (smoothstep).</summary>
+    static double Mistura(int util, Func<int, int> d)
+    {
+        double t = Math.Clamp((util - d(MisturaDeDp)) / (double)(d(MisturaAteDp) - d(MisturaDeDp)), 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+
+    static int Entre(int de, int ate, double t) => (int)Math.Round(de + (ate - de) * t);
 
     /// <summary>Título e cartões em coluna a partir de <paramref name="y"/>; devolve onde o primeiro cartão começa e, em <paramref name="fim"/>, onde o último termina.</summary>
     int Cartoes(int x, int y, int largura, Point scroll, out int fim)
@@ -228,7 +286,7 @@ public sealed class MumuTela : UserControl
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Theme.Changed -= AplicarCores; _fundo.Dispose(); }
+        if (disposing) { Theme.Changed -= AplicarCores; _assentou.Dispose(); _fundo.Dispose(); }
         base.Dispose(disposing);
     }
 }

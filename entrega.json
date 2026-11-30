@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "64710e477249a74d5f9e3d3e784a55e804aabd54",
-    "notas":  "- Quarto da Mumu: mesma arte escura nos dois temas, no desenho do mockup\n- Quarto da Mumu claro: cores mais vivas e degrade so depois da Mumu\n- Quarto da Mumu claro: personagens na paleta lavanda do tema claro\n- Cantinho da Mumu: versao clara do quarto, em tons de lavanda\n- Cantinho da Mumu: usa o quarto dela como fundo da aba",
+    "privado":  "b3afeefd774883645401f35fa04886eacbfe15d4",
+    "notas":  "- Corrige os artefatos visuais da aba da Mumu ao redimensionar",
     "obrigatoria":  false
 }

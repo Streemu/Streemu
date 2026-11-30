@@ -12,34 +12,62 @@ public sealed class MumuFundo : IDisposable
     const float MumuNaArte = .437f; // onde a Mumu está na ilustração (fração da largura)
     Bitmap? _composto;
     Size _tamanho;
-    bool _clara, _esmaecido;
+    const int Passos = 16; // a mistura é quantizada: um passo a cada ~1/16 da faixa de transição basta para parecer contínua sem recompor a cada pixel
+    Bitmap? _arte; // decodificada uma vez por vez que a aba aparece: decodificar o PNG de 1,3 MB a cada passo do arrasto era o grosso do custo
+    bool _clara, _rapido;
+    int _passo = -1;
 
-    /// <summary>Pinta o fundo de <paramref name="area"/> em <paramref name="g"/>. <paramref name="esmaecido"/> deixa a arte discreta (janela estreita, sem coluna para ela).</summary>
-    public void Pintar(Graphics g, Rectangle area, bool esmaecido)
+    /// <summary>
+    /// Pinta o fundo de <paramref name="area"/> em <paramref name="g"/>. <paramref name="mistura"/> vai de 0 (janela estreita: a arte cobre tudo, discreta) a 1 (larga: a Mumu na
+    /// coluna esquerda) e passa pelo meio com os dois desenhos misturados, para a arte não saltar quando a largura cruza o limite. <paramref name="rapido"/> usa uma redução barata:
+    /// no arrasto da borda a composição em qualidade a cada passo travava a janela e deixava restos de desenho.
+    /// </summary>
+    public void Pintar(Graphics g, Rectangle area, double mistura, bool rapido = false)
     {
         if (area.Width <= 0 || area.Height <= 0) return;
+        int passo = (int)Math.Round(Math.Clamp(mistura, 0, 1) * Passos);
         try
         {
-            if (_composto == null || _tamanho != area.Size || _clara != Theme.IsLight || _esmaecido != esmaecido) Compor(area.Size, esmaecido);
+            if (_composto == null || _tamanho != area.Size || _clara != Theme.IsLight || _passo != passo || (_rapido && !rapido)) Compor(area.Size, passo, rapido);
         }
         catch (Exception ex) { Log.Info($"Fundo da Mumu não carregou: {ex.Message}"); return; }
         g.DrawImageUnscaled(_composto!, area.Location);
     }
 
-    void Compor(Size tamanho, bool esmaecido)
+    void Compor(Size tamanho, int passo, bool rapido)
     {
-        Liberar();
-        using var arte = UiBrand.LoadArt(UiBrand.RoomMumu);
-        var composto = new Bitmap(tamanho.Width, tamanho.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        using (var gr = Graphics.FromImage(composto))
+        DescartarComposto();
+        var arte = _arte ??= UiBrand.LoadArt(UiBrand.RoomMumu);
+        var composto = Nova(tamanho);
+        using (var gr = Preparar(composto, rapido))
         {
-            gr.Clear(Theme.Surface);
-            gr.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            gr.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            if (esmaecido) { DesenharCobrindo(gr, arte, tamanho); Cobrir(gr, new Rectangle(Point.Empty, tamanho), Theme.Surface, 215); }
-            else DesenharArte(gr, arte, tamanho);
+            if (passo < Passos) { DesenharCobrindo(gr, arte, tamanho); Cobrir(gr, new Rectangle(Point.Empty, tamanho), Theme.Surface, 215); }
+            if (passo == Passos) DesenharArte(gr, arte, tamanho);
+            else if (passo > 0) MisturarLargo(gr, arte, tamanho, passo, rapido);
         }
-        _composto = composto; _tamanho = tamanho; _clara = Theme.IsLight; _esmaecido = esmaecido;
+        _composto = composto; _tamanho = tamanho; _clara = Theme.IsLight; _passo = passo; _rapido = rapido;
+    }
+
+    static Bitmap Nova(Size tamanho) => new(tamanho.Width, tamanho.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+
+    static Graphics Preparar(Bitmap alvo, bool rapido)
+    {
+        var gr = Graphics.FromImage(alvo);
+        gr.Clear(Theme.Surface);
+        gr.InterpolationMode = rapido ? InterpolationMode.Bilinear : InterpolationMode.HighQualityBicubic;
+        gr.PixelOffsetMode = rapido ? PixelOffsetMode.Default : PixelOffsetMode.HighQuality;
+        return gr;
+    }
+
+    /// <summary>Desenha a versão larga numa folha à parte e a põe por cima da estreita com a opacidade do passo.</summary>
+    static void MisturarLargo(Graphics destino, Bitmap arte, Size tamanho, int passo, bool rapido)
+    {
+        using var folha = Nova(tamanho);
+        using (var gr = Preparar(folha, rapido)) DesenharArte(gr, arte, tamanho);
+        var matriz = new System.Drawing.Imaging.ColorMatrix { Matrix33 = passo / (float)Passos };
+        using var atributos = new System.Drawing.Imaging.ImageAttributes();
+        atributos.SetColorMatrix(matriz);
+        destino.DrawImage(folha, new Rectangle(Point.Empty, tamanho), 0, 0, tamanho.Width, tamanho.Height, GraphicsUnit.Pixel, atributos);
     }
 
     /// <summary>
@@ -63,9 +91,11 @@ public sealed class MumuFundo : IDisposable
     {
         var cor = Theme.Surface;
         var direita = new Rectangle(onde.Right - (int)(onde.Width * .30f), onde.Top, (int)(onde.Width * .30f) + 1, onde.Height);
-        using (var d = new LinearGradientBrush(direita, Color.FromArgb(0, cor), cor, LinearGradientMode.Horizontal)) g.FillRectangle(d, direita);
+        // TileFlipXY: com o modo padrão o GDI+ pinta uma coluna/linha de 1 px com a cor do outro extremo na ponta do degradê, e aqui o outro extremo é a cor escura
+        // da tela: virava uma linha preta fina sobre o rosto da Mumu (vídeo de 2026-11-30).
+        using (var d = new LinearGradientBrush(direita, Color.FromArgb(0, cor), cor, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipXY }) g.FillRectangle(d, direita);
         var alto = new Rectangle(onde.Left, onde.Top, onde.Width, (int)(onde.Height * .14f));
-        using var c = new LinearGradientBrush(alto, cor, Color.FromArgb(0, cor), LinearGradientMode.Vertical);
+        using var c = new LinearGradientBrush(alto, cor, Color.FromArgb(0, cor), LinearGradientMode.Vertical) { WrapMode = WrapMode.TileFlipXY };
         g.FillRectangle(c, alto);
     }
 
@@ -83,10 +113,18 @@ public sealed class MumuFundo : IDisposable
         g.FillRectangle(veu, onde);
     }
 
-    public void Liberar()
+    void DescartarComposto()
     {
         _composto?.Dispose();
         _composto = null;
+    }
+
+    /// <summary>Solta o composto e a arte decodificada (a aba sumiu); voltam sozinhos na próxima pintura.</summary>
+    public void Liberar()
+    {
+        DescartarComposto();
+        _arte?.Dispose();
+        _arte = null;
     }
 
     public void Dispose() => Liberar();

@@ -141,12 +141,9 @@ public sealed class AtividadesPopup : Form
     /// <summary>Painel com rolagem só na vertical: a barra horizontal do Windows nunca aparece, mesmo que algo fique largo demais por um instante.</summary>
     sealed class RolagemSoVertical : Panel
     {
-        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hwnd, int barra, bool mostrar);
-        const int SbHorz = 0;
-
         protected override void WndProc(ref Message m)
         {
-            if (IsHandleCreated) ShowScrollBar(Handle, SbHorz, false);
+            ScrollSkin.EsconderHorizontal(this);
             base.WndProc(ref m);
         }
     }

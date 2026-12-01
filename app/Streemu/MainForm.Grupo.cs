@@ -639,7 +639,7 @@ public sealed partial class MainForm
         };
         _linkViewers[sid] = v;
         var stage = _playerStage ??= new PlayerStage(this);
-        stage.Add(v, () => StreamCaption(link.PeerId), () => AvatarOfMember(link.PeerId)); // antes do Start: o ffplay novo já abre no lugar que a janela de streams reservou
+        stage.Add(v, () => StreamCaption(link.PeerId), () => AvatarOfMember(link.PeerId), () => _room?.Find(link.PeerId)?.Visual); // antes do Start: o ffplay novo já abre no lugar que a janela de streams reservou
         v.Start(link.Relay.Port, link.Tunnel.Passphrase, LatenciaDoEspectador(link), $"{UiBrand.Name} — {link.PeerNick}");
         PlayerOverlay.ShowFor(v, () => _room?.Members.FirstOrDefault(m => m.Id == link.PeerId)?.Live?.Quality ?? "", () => WatchersRoster(link), new AppStateMiniStore(_state, !Automated), text => Ui(() => Notify(text)), stage, DenunciaDoPlayer(link), QualidadeDaLigacao(link)); // MainForm.Denuncia.cs; MainForm.QualidadeLive.cs
         _groupStatus.Text = DefaultStatus();
@@ -926,6 +926,7 @@ public sealed partial class MainForm
         UpdateLiveSummary(friends);
         SetLiveCards();
         RefreshSide();
+        AtualizarVisualDosGrupos(); // MainForm.Grupos.cs: a tela Grupos só refaz se o visual de algum membro mudou
         _preparation?.RefreshFriends(ComNomesDaTela(friends)); // MainForm.Apelidos.cs
         if (_room.Connected && !_groupStatus.Text.StartsWith("Conectando") && !_groupStatus.Text.StartsWith("Preparando")
             && !_groupStatus.Text.StartsWith("Transmissão pausada"))

@@ -329,12 +329,14 @@ local function desenharPessoas(s, w, mx)
         local tx = px + 20 * s + 2 * r + 14 * s
         local direita = (not p.junto and p.e and p.e ~= '') and largura(p.e, 18 * s) + 12 * s or 0
         local maxCar = math.max(4, math.floor((px + pw - 18 * s - direita - tx) / (19 * s * 0.52)))
+        -- cn: a cor do nome que o servidor deu à pessoa (insígnias, spec 042), no mesmo formato de p.c; sem ela (app antigo, pessoa sem cor) o nome segue na cor do tema
+        local corNome = p.cn or COR.texto
         if p.p and p.p ~= '' then
-            texto(tx, cy - 11 * s, 4, 19 * s, esc(cortar(p.n, maxCar)), COR.texto)
+            texto(tx, cy - 11 * s, 4, 19 * s, esc(cortar(p.n, maxCar)), corNome)
             texto(tx, cy + 13 * s, 4, 16 * s, esc(p.p), COR.apagado)
             if p.junto and p.e and p.e ~= '' then texto(tx + largura(p.p, 16 * s), cy + 13 * s, 4, 16 * s, esc(' · ' .. p.e), corDoTom(p.t)) end
         else
-            texto(tx, cy, 4, 19 * s, esc(cortar(p.n, maxCar)), COR.texto)
+            texto(tx, cy, 4, 19 * s, esc(cortar(p.n, maxCar)), corNome)
         end
         if direita > 0 then texto(px + pw - 18 * s, cy, 6, 18 * s, esc(p.e), corDoTom(p.t)) end
     end

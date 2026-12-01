@@ -48,7 +48,7 @@ public static class LiveCaptionPainter
         int split = text.IndexOf(" · ", StringComparison.Ordinal);
         if (!parts.Avatar.IsEmpty) Streemu.Ui.Avatars.AvatarBadge.Draw(g, parts.Avatar, caption.Avatar, split < 0 ? text : text[..split], 0);
         Color nameInk = onStage ? Theme.StageText : Theme.Text, restInk = onStage ? Theme.StageTextMuted : Theme.TextMuted;
-        DrawText(g, parts.Text, text, font, nameInk, restInk);
+        DrawText(g, parts.Text, text, font, nameInk, restInk, caption.Visual, onStage);
     }
 
     /// <summary>Só a pílula vermelha "● AO VIVO", ocupando <paramref name="pill"/>.</summary>
@@ -64,14 +64,15 @@ public static class LiveCaptionPainter
         TextRenderer.DrawText(g, "AO VIVO", small, new Rectangle(pill.X + dp(20), pill.Y, pill.Width - dp(22), pill.Height), Theme.OnMedia, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
-    static void DrawText(Graphics g, Rectangle area, string text, Font font, Color nameInk, Color restInk)
+    static void DrawText(Graphics g, Rectangle area, string text, Font font, Color nameInk, Color restInk, Streemu.Net.VisualPublico? visual, bool onStage)
     {
         var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
         int split = text.IndexOf(" · ", StringComparison.Ordinal);
         string name = split < 0 ? text : text[..split], rest = split < 0 ? "" : text[split..];
         using var bold = new Font(font, FontStyle.Bold);
         int nameWidth = Math.Min(area.Width, TextRenderer.MeasureText(g, name, bold, Size.Empty, TextFormatFlags.NoPadding).Width);
-        TextRenderer.DrawText(g, name, bold, new Rectangle(area.X, area.Y, nameWidth, area.Height), nameInk, flags);
+        // a cor do nome do vis, sem insígnia; sobre o preto do palco (que não muda com o tema) vale sempre a variante escura da cor
+        NomeDePessoa.Draw(g, new Rectangle(area.X, area.Y, nameWidth, area.Height), name, visual, bold, offline: false, corPadrao: nameInk, flags: flags, temaClaro: onStage ? false : null);
         if (rest.Length > 0) TextRenderer.DrawText(g, rest, font, new Rectangle(area.X + nameWidth, area.Y, Math.Max(0, area.Width - nameWidth), area.Height), restInk, flags);
     }
 }

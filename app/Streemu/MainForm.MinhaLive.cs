@@ -22,7 +22,10 @@ public sealed partial class MainForm
     readonly VolumeSlider _badgeOpacity = new() { Minimum = 30, Width = 260, Height = 30, Margin = new Padding(0, 2, 0, 0), AccessibleName = "Opacidade do sinal" };
     readonly Label _badgeOpacityText = new() { AutoSize = true, ForeColor = Theme.TextMuted, Margin = new Padding(8, 8, 0, 0) };
     readonly CheckBox _badgeBlink = new ToggleSwitch { Text = "Piscar (a cada segundo)", AutoSize = true };
-    readonly Button _badgeTest = new() { Text = "Ver como fica (5 s)", AutoSize = true };
+    readonly CheckBox _badgeViewersOn = new ToggleSwitch { Text = "Mostrar quem está assistindo (foto e nome) no sinal", AutoSize = true };
+    readonly Segmented _badgeViewersMode = new("Fotos sempre", "Só quando alguém entra ou sai");
+    readonly CheckBox _badgeCenterOnWide = new ToggleSwitch { Text = "Em monitor largo, perto do centro", AutoSize = true };
+    readonly Button _badgeTest =new() { Text = "Ver como fica (5 s)", AutoSize = true };
     readonly ComboBox _badgeCorner = new RoundedComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
     readonly CheckBox _openMyLive = new ToggleSwitch { Text = "Abrir a minha live na janela de streams quando eu começar a transmitir", AutoSize = true };
     readonly CheckBox _ofertaNoJogoOn = new ToggleSwitch { Text = "Avisar por cima do jogo quando a live ficar abaixo de 60 FPS", AutoSize = true };
@@ -45,7 +48,15 @@ public sealed partial class MainForm
         _badgeOpacity.Value = Math.Clamp(_state.LiveBadgeOpacity, 30, 100);
         _badgeOpacityText.Text = $"{_badgeOpacity.Value}%";
         _badgeBlink.Checked = _state.LiveBadgeBlink;
-        _badgeOn.CheckedChanged += (_, _) => { _state.LiveBadgeHidden = !_badgeOn.Checked; _state.Save(); _badge?.Run(_badgeOn.Checked); };
+        _badgeViewersOn.Checked = !_state.LiveBadgeViewersHidden;
+        _badgeViewersMode.Selected = Math.Clamp(_state.LiveBadgeViewersMode, 0, 1);
+        _badgeCenterOnWide.Checked = _state.LiveBadgeCenterOnWide;
+        _badgeViewersOn.CheckedChanged += (_, _) => { _badgeViewersMode.Enabled = _badgeViewersOn.Checked; SaveBadgeLook(); };
+        _badgeViewersMode.Enabled = _badgeViewersOn.Checked;
+        _badgeViewersMode.SelectedChanged += _ => SaveBadgeLook();
+        _badgeCenterOnWide.CheckedChanged += (_, _) => SaveBadgeLook();
+        _badgeOn.CheckedChanged += (_, _) => { _state.LiveBadgeHidden = !_badgeOn.Checked; _badgeViewersOn.Enabled = _badgeOn.Checked; _state.Save(); _badge?.Run(_badgeOn.Checked); };
+        _badgeViewersOn.Enabled = _badgeOn.Checked;
         _badgeStyle.SelectedChanged += _ => SaveBadgeLook();
         _badgeSize.SelectedChanged += _ => SaveBadgeLook();
         _badgeOpacity.ValueChanged += _ => { _badgeOpacityText.Text = $"{_badgeOpacity.Value}%"; SaveBadgeLook(); };
@@ -63,18 +74,19 @@ public sealed partial class MainForm
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_SELO_LOOK")?.Split(',') is [var st, var sz, var op, var bl, var co] && int.TryParse(st, out var i1) && int.TryParse(sz, out var i2) && int.TryParse(op, out var i3) && int.TryParse(co, out var i5))
         {
             _badge.Look = new BadgeLook(BadgeStyles.FromSaved(i1), i2, i3, bl == "1", (BadgeCorner)i5);
-            _badge.ShowSample(60);
+            _badge.ShowSample(60, int.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_SELO_ESPECTADORES"), out var n) ? n : 3);
         }
     }
 
     BadgeLook BadgeLookFromState() => new(BadgeStyles.FromSaved(_state.LiveBadgeStyle), _state.LiveBadgeSize, _state.LiveBadgeOpacity, _state.LiveBadgeBlink,
-        (BadgeCorner)Math.Clamp(_state.LiveBadgeCorner, 0, 3));
+        (BadgeCorner)Math.Clamp(_state.LiveBadgeCorner, 0, 3), !_state.LiveBadgeViewersHidden, (ViewersMode)Math.Clamp(_state.LiveBadgeViewersMode, 0, 1), _state.LiveBadgeCenterOnWide);
 
     /// <summary>Guarda a escolha do usuário e já aplica no selo (se ele está à vista, muda na hora; o botão "Ver como fica" mostra um exemplo).</summary>
     void SaveBadgeLook()
     {
         _state.LiveBadgeStyle = (int)(_badgeStyle.Selected == 1 ? BadgeStyle.Pill : BadgeStyle.Dot); _state.LiveBadgeSize = _badgeSize.Selected; _state.LiveBadgeOpacity = _badgeOpacity.Value;
         _state.LiveBadgeBlink = _badgeBlink.Checked; _state.LiveBadgeCorner = Math.Max(0, _badgeCorner.SelectedIndex);
+        _state.LiveBadgeViewersHidden = !_badgeViewersOn.Checked; _state.LiveBadgeViewersMode = _badgeViewersMode.Selected; _state.LiveBadgeCenterOnWide = _badgeCenterOnWide.Checked;
         _state.Save();
         if (_badge != null) { _badge.Look = BadgeLookFromState(); _badge.ShowSample(3); }
     }
@@ -94,7 +106,9 @@ public sealed partial class MainForm
         }
         var opacity = Row("Opacidade:", _badgeOpacity, _badgeOpacityText);
         var test = Row("", _badgeTest);
-        Control[] sinal = [_badgeOn, Row("Estilo:", _badgeStyle), Row("Tamanho:", _badgeSize), opacity, Row("Lugar:", _badgeCorner), Row("", _badgeBlink), test,
+        var wide = Row("", _badgeCenterOnWide);
+        wide.Visible = Screen.AllScreens.Any(s => LiveViewersLayout.IsWide(s.Bounds)); // só faz sentido em monitor largo (spec 040, 5.4)
+        Control[] sinal = [_badgeOn, Row("Estilo:", _badgeStyle), Row("Tamanho:", _badgeSize), opacity, Row("Lugar:", _badgeCorner), Row("", _badgeBlink), Row("", _badgeViewersOn), Row("Mostrar:", _badgeViewersMode), wide, test,
             Streemu.Ui.AjusteBlocos.Nota("O sinal é só para você: ele não vai para a transmissão. Com o jogo em tela cheia exclusiva o Windows não deixa nada por cima dele, então ele só aparece sobre jogo em janela ou sem bordas. A barra lateral e a bandeja mostram que você está ao vivo de qualquer jeito. A prévia da sua live usa o vídeo que já está sendo enviado (não abre outra conexão); ela só custa decodificar esse vídeo.", alinhadaAoInterruptor: false)];
         Control[] live = [_openMyLive, _somNaLiveOn, Streemu.Ui.AjusteBlocos.Nota("O som toca no Streemu de quem assiste (quem acabou de entrar não o ouve) e o sino de silenciar dele o cala. Quem está numa versão antiga não ouve.")];
         Control[] avancados = [_ofertaNoJogoOn, Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso aparece só na janela do Streemu.")];
@@ -104,8 +118,14 @@ public sealed partial class MainForm
     LiveBadgeState? ReadBadgeState()
     {
         if (!_sender.Running || _sender.Current is not { } c) return null;
-        return new LiveBadgeState(MonitorBounds(c.Source), WatchingCount, DateTimeOffset.FromUnixTimeMilliseconds(_liveSinceMs), _senderPaused);
+        var viewers = BadgeViewers();
+        // o selo conta só quem já conectou, para o número bater com as fotos (spec 040, Q2); WatchingCount segue contando todas as ligações
+        return new LiveBadgeState(MonitorBounds(c.Source), viewers.Count, DateTimeOffset.FromUnixTimeMilliseconds(_liveSinceMs), _senderPaused, viewers);
     }
+
+    /// <summary>Quem assiste e já conectou (mesma regra do som), o mais recente primeiro; nome local e foto como no resto do app.</summary>
+    List<BadgeViewer> BadgeViewers() => EspectadoresConectados().AsEnumerable().Reverse()
+        .Select(id => new BadgeViewer(id, NomeNaTela(id, _room?.Friends.FirstOrDefault(f => f.Id == id)?.Nick ?? "?"), AvatarOfMember(id))).ToList();
 
     /// <summary>O monitor onde a live acontece: o do jogo (captura de janela) ou o próprio monitor escolhido.</summary>
     static Rectangle MonitorBounds(CaptureSource source)

@@ -11,6 +11,8 @@ public sealed class SeletorDeAmigo : Control
 {
     const int AlturaAt96 = 50, PadAt96 = 14, AvatarAt96 = 30, MinLarguraAt96 = 190;
     readonly Font _fonte = UiTypography.Create(UiTypography.Body, FontStyle.Bold);
+    readonly Insignias.DicaDeInsignia _dica = new();
+    const string ChaveDaDica = "atual";
     IReadOnlyList<AmigoParaArquivo> _amigos = [];
     string? _escolhido;
     bool _hover;
@@ -31,15 +33,22 @@ public sealed class SeletorDeAmigo : Control
     {
         int pad = UiScale.Dp(this, PadAt96);
         int texto = Atual is { } a ? TextRenderer.MeasureText(a.Apelido, _fonte).Width : TextRenderer.MeasureText("Escolher amigo", _fonte).Width;
-        int largura = pad + UiScale.Dp(this, AvatarAt96) + pad + texto + pad + UiScale.Dp(this, 16) + pad;
+        int largura = pad + UiScale.Dp(this, AvatarAt96) + pad + texto + NomeDePessoa.Reserva(this, Atual?.Visual) + pad + UiScale.Dp(this, 16) + pad;
         return new Size(Math.Max(UiScale.Dp(this, MinLarguraAt96), largura), UiScale.Dp(this, AlturaAt96));
     }
 
     protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; _dica.Esconder(this); Invalidate(); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); _dica.Atualizar(this, ChaveDaDica, e.Location); }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
-    protected override void OnClick(EventArgs e) { base.OnClick(e); AbrirLista(); }
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        // clique na insígnia (spec 042, 8.1) abre o cartão; no resto do botão abre a lista, como antes (Enter e Espaço não passam por aqui com mouse: abrem a lista)
+        if (e is MouseEventArgs { Button: MouseButtons.Left } m && _dica.TentarAbrirCartao(this, ChaveDaDica, m.Location)) return;
+        AbrirLista();
+    }
     protected override bool IsInputKey(Keys key) => key is Keys.Enter or Keys.Space or Keys.Down || base.IsInputKey(key);
     protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode is Keys.Enter or Keys.Space or Keys.Down) { AbrirLista(); e.Handled = true; } }
 
@@ -65,8 +74,19 @@ public sealed class SeletorDeAmigo : Control
         if (Atual is { } amigo) x = DesenharAvatar(g, amigo, x, lado) + pad;
         string texto = Atual?.Apelido ?? "Escolher amigo";
         int seta = UiScale.Dp(this, 16);
-        var area = new Rectangle(x, 0, Math.Max(1, Width - x - pad - seta - pad), Height);
-        TextRenderer.DrawText(g, texto, _fonte, area, Atual != null ? Theme.Text : Theme.TextMuted, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+        int fimDoTexto = Width - pad - seta - pad;
+        _dica.Esquecer(); // a área é refeita abaixo; trocar para quem não tem insígnia não deixa a velha valendo
+        // a insígnia fica antes da seta, no fim da linha (spec 042); "Escolher amigo" (sem ninguém) não é nome de pessoa e segue como era
+        int slotLargura = NomeDePessoa.LarguraDoSlot(this, Atual?.Visual);
+        if (slotLargura > 0)
+        {
+            var slot = new Rectangle(fimDoTexto - slotLargura, 0, slotLargura, Height);
+            _dica.Registrar(ChaveDaDica, NomeDePessoa.DrawInsignia(g, slot, Atual!.Visual, false, this), Atual!.Visual);
+            fimDoTexto = slot.Left - UiScale.Dp(this, NomeDePessoa.FolgaDp);
+        }
+        var area = new Rectangle(x, 0, Math.Max(1, fimDoTexto - x), Height);
+        NomeDePessoa.Draw(g, area, texto, Atual?.Visual, _fonte, offline: false, corPadrao: Atual != null ? Theme.Text : Theme.TextMuted,
+            flags: TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
         UiIcons.Draw(g, UiIcon.ChevronDown, new Rectangle(Width - pad - seta, (Height - seta) / 2, seta, seta), Theme.TextMuted);
     }
 
@@ -90,5 +110,5 @@ public sealed class SeletorDeAmigo : Control
         return r.Right;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { _lista?.Dispose(); _fonte.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { _lista?.Dispose(); _dica.Dispose(); _fonte.Dispose(); } base.Dispose(disposing); }
 }

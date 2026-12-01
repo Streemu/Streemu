@@ -191,6 +191,7 @@ internal static class SettingsLayout
         if (control is CampoArredondado campo) { campo.Width = Math.Min(campo.LarguraPadrao, width); return; }
         if (control is Segmented segmented) { segmented.FitWidth(width); return; }
         if (control is OptionList list) { list.FitWidth(width); return; }
+        if (control is Insignias.SeletorDeVisual chips) { chips.FitWidth(width); return; }
         if (control is FlowLayoutPanel flow)
         {
             if (flow.FlowDirection == FlowDirection.LeftToRight) flow.WrapContents = true;

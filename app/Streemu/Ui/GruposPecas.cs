@@ -1,3 +1,4 @@
+using Streemu.Net;
 using Streemu.Util;
 
 namespace Streemu.Ui;
@@ -104,6 +105,51 @@ sealed class ConteudoAcao : PainelManual
 }
 
 /// <summary>
+/// O nome de um membro na lista "Pessoas do grupo" (spec 042, 6): era um <see cref="Label"/>; agora pinta com <see cref="NomeDePessoa"/> para ter a cor do nome e a insígnia
+/// no fim do espaço do nome (antes do "Remover"). Sem <c>vis</c> o texto sai igual ao do rótulo (mesma fonte e cor herdadas, recuo de 2 dp, reticências, sem atalho com "&amp;").
+/// A altura é a da linha toda, centrando o texto: a insígnia é mais alta que uma linha de texto.
+/// </summary>
+sealed class NomeDeMembro : Control
+{
+    readonly VisualPublico? _visual;
+    readonly Insignias.DicaDeInsignia _dica = new();
+    const string ChaveDaDica = "membro";
+
+    public NomeDeMembro(string nome, VisualPublico? visual)
+    {
+        Text = nome; _visual = visual; AccessibleName = nome; AccessibleRole = AccessibleRole.StaticText;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = _dica.Atualizar(this, ChaveDaDica, e.Location) ? Cursors.Hand : Cursors.Default; }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _dica.Esconder(this); Cursor = Cursors.Default; }
+    /// <summary>Clique na insígnia abre o cartão com a arte inteira (spec 042, 8.1); no resto da linha não há ação, como antes.</summary>
+    protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); if (e.Button == MouseButtons.Left) _dica.TentarAbrirCartao(this, ChaveDaDica, e.Location); }
+    protected override void Dispose(bool disposing) { if (disposing) _dica.Dispose(); base.Dispose(disposing); }
+
+    /// <summary>A altura mínima da linha para a insígnia caber inteira (zero sem insígnia).</summary>
+    public int AlturaDaInsignia => NomeDePessoa.LarguraDoSlot(this, _visual, segueEscala: false); // a fonte do nome só segue o DPI: a insígnia também
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        int recuo = UiScale.Dp(this, 2); // o recuo que o Label do Windows põe antes da letra
+        var area = new Rectangle(recuo, 0, Math.Max(0, Width - recuo), Height);
+        int slotLargura = NomeDePessoa.LarguraDoSlot(this, _visual, segueEscala: false);
+        if (slotLargura > 0)
+        {
+            var slot = new Rectangle(Width - slotLargura, 0, slotLargura, Height);
+            _dica.Registrar(ChaveDaDica, NomeDePessoa.DrawInsignia(g, slot, _visual, false, this, segueEscala: false), _visual);
+            area.Width = Math.Max(0, slot.Left - NomeDePessoa.Dp(this, NomeDePessoa.FolgaDp, segueEscala: false) - area.X);
+        }
+        NomeDePessoa.Draw(g, area, Text, _visual, Font, offline: false, corPadrao: ForeColor,
+            flags: TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix, fundo: BackColor);
+    }
+}
+
+/// <summary>
 /// O miolo do cartão de um grupo: nome (com reticências se não couber) e "N pessoas · você é ..." à esquerda, os botões à direita; se a largura não der para
 /// os dois, os botões descem para baixo do texto. Para o dono, embaixo, as pessoas do grupo com "Remover".
 /// </summary>
@@ -113,9 +159,9 @@ sealed class ConteudoGrupo : PainelManual
     readonly Button _principal, _secundario;
     readonly Label? _pessoas;
     readonly Panel? _linha;
-    readonly List<(Label Nome, Button Remover)> _membros;
+    readonly List<(NomeDeMembro Nome, Button Remover)> _membros;
 
-    public ConteudoGrupo(Label nome, Label detalhe, Button principal, Button secundario, IEnumerable<(Label, Button)> membros)
+    public ConteudoGrupo(Label nome, Label detalhe, Button principal, Button secundario, IEnumerable<(NomeDeMembro, Button)> membros)
     {
         _nome = nome; _detalhe = detalhe; _principal = principal; _secundario = secundario;
         _membros = membros.ToList();
@@ -187,14 +233,17 @@ sealed class ConteudoGrupo : PainelManual
         var capt = _pessoas.GetPreferredSize(Size.Empty);
         if (aplicar) _pessoas.Location = new Point(-Recuo, y);
         y += capt.Height;
+        // a insígnia (mais alta que o texto) pede linha mais alta; se alguém tem, todas as linhas crescem juntas para a lista manter um ritmo só
+        int alturaDaInsignia = _membros.Max(m => m.Nome.AlturaDaInsignia);
         foreach (var (nome, remover) in _membros)
         {
             var r = remover.GetPreferredSize(Size.Empty);
-            int alturaLinha = Math.Max(Dp(30), r.Height);
+            int alturaLinha = Math.Max(Math.Max(Dp(30), r.Height), alturaDaInsignia);
             if (aplicar)
             {
                 remover.SetBounds(largura - r.Width, y, r.Width, alturaLinha);
-                nome.SetBounds(-Recuo, y + (alturaLinha - LinhaDe(nome)) / 2, Math.Max(1, largura - r.Width - gap + Recuo), LinhaDe(nome));
+                // o nome ocupa a linha toda: o texto se centra sozinho e a insígnia cabe (o Label de antes tinha só a altura do texto, no meio da linha)
+                nome.SetBounds(-Recuo, y, Math.Max(1, largura - r.Width - gap + Recuo), alturaLinha);
             }
             y += alturaLinha + Dp(4);
         }

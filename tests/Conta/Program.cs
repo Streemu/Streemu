@@ -661,6 +661,78 @@ Caso("nome-da-sala-so-vale-com-conta-ja-com-nome-e-depois-da-troca-recente", asy
     Exige(c.AdotarNomeDaSala("Caio") && c.Nome == "Caio", "passado o tempo, vale");
 });
 
+// ---------------------------------------------------------------- insígnia e cor do nome (spec 042, 4.3)
+
+Caso("visual-ler-200-traz-itens-e-escolha-com-o-token", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/insignia" && m == "GET"
+        ? (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-convencida", "lilas", "rosa-degrade"), ["insignia"] = "mumu-convencida", ["cor"] = "rosa-degrade", ["esconder"] = true })
+        : (404, new JsonObject());
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.Falha == FalhaDoVisual.Nenhuma && r.Itens!.SequenceEqual(["mumu-convencida", "lilas", "rosa-degrade"]) && r.Insignia == "mumu-convencida" && r.Cor == "rosa-degrade" && r.Esconder, "200: itens, insígnia, cor e esconder");
+    Exige(f.Pedidos.Last().Cabecalhos["authorization"] == "Bearer sa1.carga.assinatura", "vai com o token da conta");
+    f.Rota = (m, p, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray(), ["insignia"] = null, ["cor"] = null });
+    r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.Itens!.Count == 0 && r.Insignia == null && r.Cor == null && !r.Esconder, "conta sem nada: lista vazia, campos nulos e esconder falso");
+    f.Rota = (m, p, b) => (200, new JsonObject { ["ok"] = true });
+    Exige((await c.ObterVisualAsync()).Falha == FalhaDoVisual.Outra, "200 sem a lista de itens não é uma leitura boa");
+});
+
+Caso("visual-escolher-post-leva-o-corpo-e-devolve-o-que-o-servidor-guardou", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/insignia" && m == "POST" ? (200, new JsonObject { ["ok"] = true, ["insignia"] = "mumu-convencida", ["cor"] = null, ["esconder"] = false }) : (404, new JsonObject());
+    var r = await c.EscolherVisualAsync(new JsonObject { ["insignia"] = "mumu-convencida", ["esconder"] = false });
+    Exige(r.Ok && r.Itens == null && r.Insignia == "mumu-convencida" && r.Cor == null && !r.Esconder, "200: o que o servidor guardou, sem lista de itens");
+    var p = f.Pedidos.Last();
+    Exige(p.Metodo == "POST" && p.Corpo!["insignia"]!.GetValue<string>() == "mumu-convencida" && !p.Corpo["esconder"]!.GetValue<bool>(), "o corpo vai como veio");
+});
+
+Caso("visual-erros-cada-motivo-tem-o-seu", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (403, new JsonObject { ["erro"] = "item_indisponivel" });
+    var r = await c.EscolherVisualAsync(new JsonObject { ["cor"] = "rosa-degrade" });
+    Exige(!r.Ok && r.Falha == FalhaDoVisual.ItemIndisponivel && !string.IsNullOrEmpty(r.Texto), "403: item indisponível");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject { ["erro"] = "nao_encontrado" });
+    Exige((await c.ObterVisualAsync()).Falha == FalhaDoVisual.SemRota && (await c.EscolherVisualAsync(new JsonObject { ["cor"] = null })).Falha == FalhaDoVisual.SemRota, "404 na leitura e na escolha: servidor sem a rota");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (400, new JsonObject { ["erro"] = "requisicao_invalida" });
+    Exige((await c.EscolherVisualAsync(new JsonObject())).Falha == FalhaDoVisual.Outra, "400: outro");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (500, null!);
+    Exige((await c.ObterVisualAsync()).Falha == FalhaDoVisual.Outra, "500 sem corpo: outro");
+    f.Rota = (m, p, b) => (-1, null!);
+    r = await c.ObterVisualAsync();
+    Exige(r.Falha == FalhaDoVisual.SemRede && c.TemConta, "sem rede: nada se apaga");
+});
+
+Caso("visual-401-renova-uma-vez-e-continua-401-e-sessao-sem-apagar-a-conta", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    int tentativas = 0;
+    f.Rota = (m, p, b) =>
+    {
+        if (p == "/conta/renovar") return (200, Sessao("sa1.renovado.ok", Agora() + 3600));
+        if (p == "/conta/insignia") return ++tentativas == 1 ? (401, new JsonObject { ["erro"] = "token_recusado" }) : (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("lilas") });
+        return (404, new JsonObject());
+    };
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && tentativas == 2 && f.Pedidos.Last(x => x.Path == "/conta/insignia").Cabecalhos["authorization"] == "Bearer sa1.renovado.ok", "o 401 renova o token e repete uma vez");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r2.x", Agora() + 3600)) : (401, new JsonObject { ["erro"] = "token_recusado" });
+    r = await c.ObterVisualAsync();
+    Exige(r.Falha == FalhaDoVisual.Sessao && c.TemConta, "401 que continua: sessão, e a conta fica");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r3.x", Agora() + 3600)) : (401, new JsonObject { ["erro"] = "conta_invalida" });
+    r = await c.EscolherVisualAsync(new JsonObject { ["esconder"] = true });
+    Exige(r.Falha == FalhaDoVisual.Sessao && r.Texto == Conta.FraseSessaoEncerrada && !c.TemConta, "conta_invalida apaga a conta local, como na troca de nome");
+});
+
+Caso("visual-sem-conta-nao-chama-o-servidor", async () =>
+{
+    var (c, _, f) = Novo();
+    var r = await c.ObterVisualAsync();
+    Exige(r.Falha == FalhaDoVisual.Sessao && f.Pedidos.Count == 0, "sem conta: sessão, sem pedido");
+});
+
 // ---------------------------------------------------------------- ids do aparelho (spec 029, seção 8.2)
 
 static bool Hex16(string? v) => v is { Length: 16 } && v.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));

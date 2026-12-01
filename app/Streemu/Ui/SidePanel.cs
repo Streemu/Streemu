@@ -1,5 +1,7 @@
 using System.Drawing.Drawing2D;
+using Streemu.Net;
 using Streemu.Ui.Avatars;
+using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 namespace Streemu.Ui;
@@ -17,8 +19,8 @@ public enum UpdateState { Idle, Checking, Available, Updating }
 /// <summary>Você está ao vivo: o jogo, quantos assistem e se a prévia da sua própria live está aberta (a linha "Minha live" da barra).</summary>
 public sealed record SideSelf(string Game, int Watching, bool Previewing);
 
-/// <summary>Membro do grupo. <paramref name="Offline"/>: está com o app fechado (plano 019, etapa 7); não tem live, não abre nada ao clicar e só aparece com a barra aberta.</summary>
-public sealed record SideFriend(string Id, string Nick, string Detail, bool Live, bool OnScreen, AvatarImage? Avatar, bool Offline = false);
+/// <summary>Membro do grupo. <paramref name="Offline"/>: está com o app fechado (plano 019, etapa 7); não tem live, não abre nada ao clicar e só aparece com a barra aberta. <paramref name="Visual"/>: insígnia e cor do nome (spec 042); o trilho recolhido não desenha nome, então não mostra insígnia.</summary>
+public sealed record SideFriend(string Id, string Nick, string Detail, bool Live, bool OnScreen, AvatarImage? Avatar, bool Offline = false, VisualPublico? Visual = null);
 
 /// <summary>
 /// A barra lateral da janela principal (modelo A + C, 2026-11-09): aberta (236) mostra Início, "Em tela", quem está AO VIVO e quem está ONLINE; recolhida
@@ -58,6 +60,7 @@ public sealed class SidePanel : Control
     readonly UiFonts _fonts;
     string _profileName = "";
     AvatarImage? _profileImage;
+    VisualPublico? _profileVisual;
     int _friendScroll, _focusRow;
     Rectangle _friendsViewport;
     int _navigationBottom, _footerTop;
@@ -71,10 +74,10 @@ public sealed class SidePanel : Control
     public string? GroupFilterText { get => _groupFilterText; set { if (_groupFilterText == value) return; _groupFilterText = value; _rows = BuildRows(); Invalidate(); } }
     string? _groupFilterText;
     public event Action<Rectangle>? GroupFilterClicked;
-    public void SetProfile(string name, AvatarImage? image)
+    public void SetProfile(string name, AvatarImage? image, VisualPublico? visual = null)
     {
-        if (_profileName == name && ReferenceEquals(image, _profileImage)) return;
-        (_profileName, _profileImage) = (name, image); Invalidate();
+        if (_profileName == name && ReferenceEquals(image, _profileImage) && Equals(_profileVisual, visual)) return;
+        (_profileName, _profileImage, _profileVisual) = (name, image, visual); Invalidate();
     }
     /// <summary>Quadro a quadro do GIF: o mesmo ritmo (100 ms) do avatar da lista do grupo; só roda com o mouse sobre um avatar animado.</summary>
     readonly System.Windows.Forms.Timer _clock = new() { Interval = 100 };
@@ -183,6 +186,9 @@ public sealed class SidePanel : Control
     DiagState _diag = DiagState.Hidden;
     string _diagTitle = "", _diagDetail = "";
     readonly ToolTip _tip = new() { InitialDelay = 300, AutoPopDelay = 15000 };
+    /// <summary>A dica com o nome da insígnia (spec 042): uma área por amigo, mais "perfil" para o cabeçalho; só vale com a barra aberta (o trilho não desenha insígnia).</summary>
+    readonly DicaDeInsignia _dicaInsignia = new();
+    const string ChaveDoPerfil = "perfil";
 
     /// <summary>
     /// Indicador do diagnóstico automático (spec 009), acima da bandeira: ✓ verde = o servidor confirmou tudo há pouco; ✗ vermelho = falhando
@@ -234,7 +240,7 @@ public sealed class SidePanel : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _fonts.Dispose(); _themeMotion.Dispose(); _problemFlashTimer.Dispose(); _clock.Stop(); _clock.Dispose(); _widthClock.Stop(); _widthClock.Dispose(); _tip.Dispose(); }
+        if (disposing) { _fonts.Dispose(); _themeMotion.Dispose(); _problemFlashTimer.Dispose(); _clock.Stop(); _clock.Dispose(); _widthClock.Stop(); _widthClock.Dispose(); _tip.Dispose(); _dicaInsignia.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -330,6 +336,9 @@ public sealed class SidePanel : Control
         _rows = BuildRows();
         Invalidate();
     }
+
+    /// <summary>Teste (vitrine das insígnias): rola a lista de amigos <paramref name="px"/> pixels (o fim, se passar) para fotografar quem fica abaixo da dobra.</summary>
+    public void RolarAmigos(int px) { _friendScroll = px; _rows = BuildRows(); Invalidate(); }
 
     int Dp(int at96) => UiScale.Dp(this, at96);
 
@@ -479,12 +488,16 @@ public sealed class SidePanel : Control
         }
         return rows.OrderBy(r => r.Bounds.Y).ThenBy(r => r.Bounds.X).ToList();
     }
+    /// <summary>A chave da dica/clique da insígnia da linha <paramref name="i"/> (o perfil ou o amigo), ou nulo: o trilho recolhido não desenha insígnia, então não tem clique.</summary>
+    string? ChaveDaInsignia(int i) => Rail || i < 0 ? null : _rows[i].Kind == Kind.Profile ? ChaveDoPerfil : _rows[i].Kind == Kind.Friend ? _rows[i].Friend?.Id : null;
     int RowAt(Point p) { for (int i = 0; i < _rows.Count; i++) if (_rows[i].Kind != Kind.Section && (_rows[i].Kind != Kind.Friend || _friendsViewport.Contains(p)) && _rows[i].Bounds.Contains(p)) return i; return -1; }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         int now = RowAt(e.Location);
+        // a dica da insígnia vale a cada movimento (o mouse anda dentro da mesma linha); o trilho recolhido não desenha insígnia
+        _dicaInsignia.Atualizar(this, ChaveDaInsignia(now), e.Location);
         if (now == _hover) return;
         _hover = now;
         var kind = now >= 0 ? _rows[now].Kind : Kind.Section;
@@ -504,7 +517,7 @@ public sealed class SidePanel : Control
         Invalidate();
     }
 
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = -1; _tip.SetToolTip(this, null); UpdateClock(); Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = -1; _tip.SetToolTip(this, null); _dicaInsignia.Esconder(this); UpdateClock(); Invalidate(); }
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
@@ -513,6 +526,7 @@ public sealed class SidePanel : Control
         int i = RowAt(e.Location);
         if (e.Button != MouseButtons.Left || i < 0) return;
         Focus(); _focusRow = i;
+        if (_dicaInsignia.TentarAbrirCartao(this, ChaveDaInsignia(i), e.Location)) { Invalidate(); return; } // clique na insígnia abre o cartão (spec 042, 8.1); no resto da linha segue como antes
         if (_rows[i].Kind == Kind.Friend) ClickFriend(_rows[i], e.Location);
         else Activate(_rows[i]);
     }
@@ -660,12 +674,22 @@ public sealed class SidePanel : Control
                 if (!Rail)
                 {
                     int x = avatar.Right + Dp(10), width = Math.Max(0, row.Bounds.Right - x);
+                    // a insígnia fica no fim da linha do cabeçalho (spec 042), com a altura toda dele; o nome e o status terminam antes
+                    int slotWidth = NomeDePessoa.LarguraDoSlot(this, _profileVisual);
+                    if (slotWidth > 0)
+                    {
+                        var slot = new Rectangle(row.Bounds.Right - Dp(4) - slotWidth, row.Bounds.Y, slotWidth, row.Bounds.Height);
+                        _dicaInsignia.Registrar(ChaveDoPerfil, NomeDePessoa.DrawInsignia(g, slot, _profileVisual, false, this), _profileVisual);
+                        width = Math.Max(0, Math.Min(width, slot.Left - Dp(NomeDePessoa.FolgaDp) - x));
+                    }
                     // no estado normal ("Na sala do grupo como ...") só o nome, centrado, como no desenho; o status só aparece quando diz algo (sem conexão, aviso...)
                     bool normal = _status.StartsWith("Na sala do grupo como", StringComparison.OrdinalIgnoreCase);
-                    if (normal) TextRenderer.DrawText(g, _profileName, Font, new Rectangle(x, row.Bounds.Y, width, row.Bounds.Height), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
+                    if (normal) NomeDePessoa.Draw(g, new Rectangle(x, row.Bounds.Y, width, row.Bounds.Height), _profileName, _profileVisual, Font, false,
+                        corPadrao: Theme.Text, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter);
                     else
                     {
-                        TextRenderer.DrawText(g, _profileName, Font, new Rectangle(x, row.Bounds.Y + Dp(6), width, Dp(24)), Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
+                        NomeDePessoa.Draw(g, new Rectangle(x, row.Bounds.Y + Dp(6), width, Dp(24)), _profileName, _profileVisual, Font, false,
+                            corPadrao: Theme.Text, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                         TextRenderer.DrawText(g, _status, SmallFont, new Rectangle(x, row.Bounds.Y + Dp(30), width, Dp(22)), Theme.TextMuted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding);
                     }
                 }
@@ -946,12 +970,27 @@ public sealed class SidePanel : Control
         else DrawOnlineDot(g, av);
         if (Rail) return;
         int textX = av.Right + Dp(10);
-        int tagWidth = f.Live && !f.OnScreen ? Dp(66) : 0; // o botão "Assistir" do desenho; quem já está em tela não tem botão
+        // o botão "Assistir" do desenho; quem já está em tela não tem botão. Com insígnia o botão vira só o olho: texto + insígnia + "Assistir" deixavam ~31 dp de nome ("Amig...")
+        bool compacto = NomeDePessoa.TemInsignia(f.Visual);
+        int tagWidth = f.Live && !f.OnScreen ? Dp(compacto ? 32 : 66) : 0;
         var text = new Rectangle(textX, r.Y, Math.Max(0, r.Right - textX - tagWidth - Dp(6)), r.Height);
         var bold = _fonts.Bold;
-        TextRenderer.DrawText(g, f.Nick, bold, new Rectangle(text.X, text.Y + Dp(4), text.Width, text.Height / 2 - Dp(2)), f.Offline ? Theme.TextMuted : Theme.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | Clipped);
+        // a insígnia vai para o fim da linha (spec 042): um espaço fixo na ponta direita, com a altura toda da linha; o botão "Assistir", se há, fica à esquerda dela
+        // (decisão de 2026-11-30: a insígnia fecha a linha), e o nome e o status terminam antes dos dois. Sem insígnia não há espaço nenhum e tudo fica como sempre foi.
+        int slotWidth = NomeDePessoa.LarguraDoSlot(this, f.Visual);
+        int tagRight = r.Right - Dp(4);
+        if (slotWidth > 0)
+        {
+            var slot = new Rectangle(r.Right - Dp(4) - slotWidth, r.Y, slotWidth, r.Height);
+            _dicaInsignia.Registrar(f.Id, NomeDePessoa.DrawInsignia(g, slot, f.Visual, f.Offline, this), f.Visual);
+            tagRight = slot.Left - Dp(6);
+            int fimDoTexto = (tagWidth > 0 ? tagRight - tagWidth : slot.Left) - Dp(NomeDePessoa.FolgaDp);
+            text.Width = Math.Max(0, Math.Min(text.Width, fimDoTexto - text.X));
+        }
+        NomeDePessoa.Draw(g, new Rectangle(text.X, text.Y + Dp(4), text.Width, text.Height / 2 - Dp(2)), f.Nick, f.Visual, bold, f.Offline,
+            corPadrao: f.Offline ? Theme.TextMuted : Theme.Text, flags: TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | Clipped, fundo: Theme.SurfaceRaised);
         DrawFriendStatus(g, f, new Rectangle(text.X, text.Y + text.Height / 2, text.Width, text.Height / 2 - Dp(4)));
-        if (f.Live && !f.OnScreen) DrawWatchButton(g, new Rectangle(r.Right - tagWidth - Dp(4), r.Y + (r.Height - Dp(24)) / 2, tagWidth, Dp(24)), hover);
+        if (f.Live && !f.OnScreen) DrawWatchButton(g, new Rectangle(tagRight - tagWidth, r.Y + (r.Height - Dp(24)) / 2, tagWidth, Dp(24)), hover, compacto);
     }
 
     /// <summary>A segunda linha do amigo: bolinha vermelha e "AO VIVO", o olho e "Assistindo", ou o detalhe de sempre ("online").</summary>
@@ -972,10 +1011,11 @@ public sealed class SidePanel : Control
         TextRenderer.DrawText(g, f.Detail, SmallFont, line, Theme.TextMuted, flags);
     }
 
-    void DrawWatchButton(Graphics g, Rectangle r, bool hover)
+    void DrawWatchButton(Graphics g, Rectangle r, bool hover, bool compacto = false)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var path = Theme.RoundedPath(r, r.Height / 2)) using (var fill = new SolidBrush(hover ? Theme.AccentHover : Theme.Accent)) g.FillPath(fill, path);
+        if (compacto) { int lado = Dp(16); UiIcons.Draw(g, UiIcon.Eye, new Rectangle(r.X + (r.Width - lado) / 2, r.Y + (r.Height - lado) / 2, lado, lado), Theme.AccentText); return; }
         TextRenderer.DrawText(g, "Assistir", SmallFont, r, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | Clipped);
     }
 

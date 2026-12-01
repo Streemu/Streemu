@@ -214,6 +214,14 @@ public static class UiBrand
     public const string Name = "Streemu";
     /// <summary>O nome do item da barra lateral onde a Mumu fala com a pessoa (spec 031, D1): curto, para caber ao lado dos outros.</summary>
     public const string NomeDaAbaMumu = "Mumu";
+    /// <summary>O nome da insígnia para a dica (tooltip), com acento (spec 042). Cada insígnia nova do catálogo ganha o seu aqui.</summary>
+    public const string NomeDaInsigniaMumuConvencida = "Mumu convencida";
+    /// <summary>A frase do cartão da insígnia (spec 042, 8.1): curta, com o jeito da insígnia. Cada insígnia nova ganha a sua aqui.</summary>
+    public const string FraseDaInsigniaMumuConvencida = "Só quem chegou primeiro tem. E ela sabe disso.";
+    /// <summary>O cartão da insígnia quando a arte inteira não chega (sem rede, 404, arquivo ruim, 10 s): fica o recorte e esta linha (spec 042, 8.1).</summary>
+    public const string ArteDaInsigniaFalhou = "Não deu para carregar a arte completa agora. Tente de novo mais tarde.";
+    /// <summary>Nome acessível e dica do X do cartão da insígnia.</summary>
+    public const string FecharCartaoDaInsignia = "Fechar";
     /// <summary>O título da tela da Mumu (spec 031, D1): o item da barra é "Mumu", a tela se chama "Cantinho da Mumu".</summary>
     public const string TituloDaTelaMumu = "Cantinho da Mumu";
     /// <summary>A página de apoio voluntário no site (plano 035): o app só leva até ela, sem valor nem forma de pagamento.</summary>

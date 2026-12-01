@@ -8,6 +8,8 @@ public sealed partial class MainForm
     SettingsView? _settingsPage;
     /// <summary>A página Perfil: o cartão da conta entra nela depois da montagem (MainForm.Conta.cs), quando o servidor tem contas.</summary>
     TableLayoutPanel? _paginaPerfil;
+    /// <summary>A linha "Como seus amigos veem:" do cartão do Perfil (cor e insígnia do nome); o RefreshSide a atualiza quando o visual próprio muda.</summary>
+    PreviaDoNome? _previaDoNome;
 
     /// <summary>Reutiliza os controles e seus eventos; apenas a categoria escolhida fica na área rolável.</summary>
     Control BuildSettingsPage(Control transmitDetails)
@@ -15,7 +17,10 @@ public sealed partial class MainForm
         _settingsPage = new SettingsView();
         _chooseAvatar.Text = "Escolher imagem";
         var avatarLigado = BuildAvatarOptions(); // liga o avatar e seus eventos; o PerfilLayout remonta os mesmos controles no cartão novo
-        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, DiscordJoinOption())));
+        _previaDoNome = new PreviaDoNome(() => _nick.Text, VisualProprio);
+        _nick.TextChanged += (_, _) => _previaDoNome.Atualizar(); // a prévia mostra o que a pessoa está digitando
+        _menuVisual = CriarMenuDeVisual(); // MainForm.Visual.cs
+        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _previaDoNome, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, DiscordJoinOption(), _menuVisual)));
         avatarLigado.Dispose(); // já sem filhos: os controles foram para o cartão
         _settingsPage.AddCategory("Aparência", PaginaAparencia());
         _settingsPage.AddCategory("Assistir", PaginaAssistir());

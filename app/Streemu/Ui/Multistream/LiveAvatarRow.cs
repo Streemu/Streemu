@@ -97,7 +97,7 @@ public sealed class LiveAvatarRow : Control
         var name = new Rectangle(cell.X + Dp(4), av.Bottom + Dp(10), cell.Width - Dp(8), Dp(20));
         using var bold = new Font(Font, FontStyle.Bold);
         const TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-        TextRenderer.DrawText(g, card.Nick, bold, name, card.Watching ? Theme.TextMuted : Theme.Text, flags);
+        NomeDePessoa.Draw(g, name, card.Nick, card.Visual, bold, offline: card.Watching, corPadrao: card.Watching ? Theme.TextMuted : Theme.Text, flags: flags, fundo: Theme.Surface); // cor do vis, sem insígnia
         TextRenderer.DrawText(g, card.Watching ? "em tela" : card.Game, Font, new Rectangle(name.X, name.Bottom, name.Width, Dp(18)), Theme.TextMuted, flags);
     }
 }

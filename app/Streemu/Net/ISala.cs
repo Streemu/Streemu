@@ -51,5 +51,5 @@ public interface ISala : IDisposable
     event Action<string>? LiveEncerrada { add { } remove { } }
 }
 
-/// <summary>Membro do grupo que não está conectado agora (só a sala com conta sabe quem são).</summary>
-public sealed record Ausente(string Id, string Nick);
+/// <summary>Membro do grupo que não está conectado agora (só a sala com conta sabe quem são). <paramref name="Visual"/>: a insígnia continua aparecendo, esmaecida, com a pessoa offline (spec 042, 6).</summary>
+public sealed record Ausente(string Id, string Nick, VisualPublico? Visual = null);

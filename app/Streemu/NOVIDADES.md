@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Quem está assistindo no sinal de ao vivo:** o sinal sobre a tela mostra a foto de quem assiste e avisa "Bia entrou". Dá para desligar ou deixar só quando alguém entra ou sai, em Ajustes > Aparência.
 - **Aviso de rede na live:** quando a rede oscila e a imagem borra, aparece uma bolinha no canto do vídeo: amarela, vermelha ou verde quando volta ao normal. Clique para ler a frase.
 - **Quarto da Mumu:** o Cantinho da Mumu ganhou a ilustração dela no PC, com a gata dormindo, de fundo da tela.
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.

@@ -7,7 +7,8 @@ namespace Streemu.Net;
 /// <summary>Resposta de uma operação de grupo. <see cref="Texto"/> é em português, diz a próxima ação e nunca leva token nem convite de OUTRO grupo.</summary>
 public sealed record ResultadoGrupo(bool Ok, string? Erro = null, string? Texto = null, string? Id = null, string? Nome = null, string? Convite = null, bool Acabou = false);
 
-public sealed record MembroInfo(string Id, string Apelido, string Papel);
+/// <summary><paramref name="Visual"/>: insígnia e cor do nome que o servidor mandou em <c>vis</c> (spec 042); nulo = sem nada ou campo que este app não conhece.</summary>
+public sealed record MembroInfo(string Id, string Apelido, string Papel, VisualPublico? Visual = null);
 
 /// <summary>O que o grupo diz de si para um membro (<c>GET /grupos/&lt;id&gt;</c>). <see cref="Convite"/> vem preenchido para todo membro.</summary>
 public sealed record GrupoInfo(string Id, string Nome, string Papel, string? Convite, IReadOnlyList<MembroInfo> Membros);
@@ -101,7 +102,7 @@ public sealed partial class Conta
         if (r == null) return (null, texto);
         if (r.Status != HttpStatusCode.OK || r.Json == null) { var f = Falha(r); if (f.Erro is "nao_membro" or "nao_encontrado") await AtualizarGruposAsync(); return (null, f.Texto); }
         var membros = (r.Json["membros"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
-            .Select(m => new MembroInfo(m["id"]?.GetValue<string>() ?? "", m["apelido"]?.GetValue<string>() ?? "", m["papel"]?.GetValue<string>() ?? "membro")).ToList();
+            .Select(m => new MembroInfo(m["id"]?.GetValue<string>() ?? "", m["apelido"]?.GetValue<string>() ?? "", m["papel"]?.GetValue<string>() ?? "membro", VisualPublico.Parse(m["vis"]))).ToList();
         return (new GrupoInfo(r.Json["id"]?.GetValue<string>() ?? grupoId, r.Json["nome"]?.GetValue<string>() ?? "", r.Json["papel"]?.GetValue<string>() ?? "membro",
             r.Json["convite"]?.GetValue<string>(), membros), null);
     }

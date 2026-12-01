@@ -57,6 +57,7 @@ public sealed partial class MainForm : IStageHost
         LigarMenuAmigo(_side); // MainForm.MenuAmigo.cs
         _stageCanvas.CaptionDragged += (from, at, done) => CaptionDragged?.Invoke(from, at, done);
         _liveCards.Picked += PickLiveCard;
+        Filme.MpvUi.VisualDe = id => _room?.Find(id)?.Visual; // a cor do nome na lista "Na sessão" do mpv (spec 042; MainForm.Insignias.cs)
         _side.Slid += FinishSlide;
         _side.SizeChanged += (_, _) => { _playerStage?.Relayout(); RepintarConteudoDuranteDeslize(); }; // a barra desliza: os vídeos acompanham a cada passo
         InitPreparation();
@@ -86,6 +87,7 @@ public sealed partial class MainForm : IStageHost
         if (testView == "grupos") Shown += (_, _) => BeginInvoke(async () => { for (int i = 0; i < 50 && _gruposTela == null; i++) await Task.Delay(200); MostrarGrupos(); }); // teste: abre a tela Grupos (ela só existe depois de o servidor dizer que tem contas)
         if (testView == "transmitir") Shown += (_, _) => BeginInvoke(() => OpenGoLive(changing: false));
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_FOTO") is { Length: > 0 } fotoArquivo) Shown += (_, _) => BeginInvoke(async () => await TesteFotoDaJanelaAsync(fotoArquivo)); // MainForm.BarraTeste.cs
+        if (testView == "insignias") Shown += (_, _) => BeginInvoke(async () => await VitrineDeInsigniasAsync()); // MainForm.Insignias.cs
         if (testView == "encerrar") Shown += (_, _) => BeginInvoke(async () => await TesteEncerrarBarraAsync()); // MainForm.BarraTeste.cs
     }
 
@@ -297,18 +299,21 @@ public sealed partial class MainForm : IStageHost
     /// <summary>Quem está na sala, ao vivo ou online, para a barra lateral e o trilho.</summary>
     void RefreshSide()
     {
+        if (_vitrineInsignias) return; // MainForm.Insignias.cs: a vitrine mostra a barra com dados de mentira e a sala não pode sobrescrever
+        ConferirMenuDeVisual(); // MainForm.Visual.cs: lê a insígnia e a cor da conta uma vez ao entrar e some o cartão sem conta
         var friends = FiltrarPorGrupo(_room?.Friends ?? Enumerable.Empty<Member>()) // seletor de grupo da barra (MainForm.Grupos.cs)
             .OrderByDescending(f => f.Live != null).ThenBy(f => NomeNaTela(f))
-            .Select(f => new SideFriend(f.Id, NomeNaTela(f), DetalheComAcompanhar(f.Id, f.Live?.Game ?? "online"), f.Live != null, IsWatching(f.Id), _friendAvatars?.ImageOf(f.Id)))
+            .Select(f => new SideFriend(f.Id, NomeNaTela(f), DetalheComAcompanhar(f.Id, f.Live?.Game ?? "online"), f.Live != null, IsWatching(f.Id), _friendAvatars?.ImageOf(f.Id), Visual: f.Visual))
             .ToList();
         friends.AddRange(AusentesParaBarra()); // por último, em ordem alfabética (MainForm.Apelidos.cs); a sala antiga não tem ausentes
         GuardarNomesReais();
         var view = _preparationView ? SideView.Transmit : _settingsView ? SideView.Settings : _stageView ? SideView.Stage : _filmeView ? SideView.Filme
             : _arquivosView ? SideView.Arquivos : _gruposView ? SideView.Grupos : _novidadesView ? SideView.Novidades : _mumuView ? SideView.Mumu : _apoiarView ? SideView.Apoiar : SideView.Home;
         var self = SelfForSide();
-        _side.SetProfile(Nick, MyAvatarImage());
+        _side.SetProfile(Nick, MyAvatarImage(), VisualProprio());
+        _previaDoNome?.Atualizar();
         _side.SetData(friends, _playerStage?.Count ?? 0, view, _groupStatus.Text, self);
-        _flyout?.Panel.SetProfile(Nick, MyAvatarImage());
+        _flyout?.Panel.SetProfile(Nick, MyAvatarImage(), VisualProprio());
         _flyout?.Panel.SetData(friends, _playerStage?.Count ?? 0, view, _groupStatus.Text, self);
     }
 
@@ -343,6 +348,7 @@ public sealed partial class MainForm : IStageHost
     /// <summary>Os cartões grandes e a fileira de avatares da home mostram as mesmas pessoas.</summary>
     void SetLiveCards()
     {
+        if (CartoesDaVitrine()) return; // MainForm.Insignias.cs: a vitrine mostra os cartões de mentira
         var cards = LiveCards();
         _liveCards.SetCards(cards);
         UpdateLiveSummary(_room?.Friends.ToList() ?? []);

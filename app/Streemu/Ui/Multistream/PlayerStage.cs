@@ -7,8 +7,8 @@ namespace Streemu.Ui.Multistream;
 /// A janela principal vista pelo palco (spec 006, janela única): onde os vídeos podem ficar, se o palco está à vista e o que fazer quando as streams
 /// mudam. Quem implementa é a janela principal do app (<c>MainForm.Janela.cs</c>); o palco só conversa com esta interface.
 /// </summary>
-/// <summary>O cabeçalho de um vídeo: onde fica (pixels de tela), o texto ("Amigo · Jogo · ao vivo há 12 min") e o avatar de quem transmite (nulo = a inicial colorida).</summary>
-public sealed record StageCaption(Rectangle Area, string Text, Streemu.Ui.Avatars.AvatarImage? Avatar);
+/// <summary>O cabeçalho de um vídeo: onde fica (pixels de tela), o texto ("Amigo · Jogo · ao vivo há 12 min") e o avatar de quem transmite (nulo = a inicial colorida). <paramref name="Visual"/>: só a cor do nome vale aqui, sem insígnia (spec 042).</summary>
+public sealed record StageCaption(Rectangle Area, string Text, Streemu.Ui.Avatars.AvatarImage? Avatar, Streemu.Net.VisualPublico? Visual = null);
 
 /// <summary>Um vídeo aberto que ainda não mostrou o primeiro quadro: onde ele vai ficar (pixels de tela), a frase e se já passou do tempo razoável.</summary>
 public sealed record StageLoading(Rectangle Area, string Text, bool TimedOut);
@@ -60,6 +60,7 @@ public sealed class PlayerStage : IDisposable
     readonly List<Viewer> _tiles = new();
     readonly Dictionary<Viewer, Func<string?>> _captions = new();
     readonly Dictionary<Viewer, Func<Streemu.Ui.Avatars.AvatarImage?>> _avatars = new();
+    readonly Dictionary<Viewer, Func<Streemu.Net.VisualPublico?>> _visuais = new();
     readonly Dictionary<Viewer, IntPtr> _owned = new();
     readonly HashSet<Viewer> _small = new();
     readonly Dictionary<Viewer, DateTime> _addedAt = new();
@@ -111,11 +112,12 @@ public sealed class PlayerStage : IDisposable
     public Rectangle? TargetOf(Viewer viewer) => _targets.TryGetValue(viewer, out var r) ? r : null;
 
     /// <summary>Acrescenta a peça. <paramref name="caption"/> dá a legenda sobre o vídeo ("Amigo · Jogo · ao vivo há 12 min").</summary>
-    public void Add(Viewer viewer, Func<string?>? caption = null, Func<Streemu.Ui.Avatars.AvatarImage?>? avatar = null)
+    public void Add(Viewer viewer, Func<string?>? caption = null, Func<Streemu.Ui.Avatars.AvatarImage?>? avatar = null, Func<Streemu.Net.VisualPublico?>? visual = null)
     {
         if (_tiles.Contains(viewer)) return;
         if (caption != null) _captions[viewer] = caption;
         if (avatar != null) _avatars[viewer] = avatar;
+        if (visual != null) _visuais[viewer] = visual;
         viewer.OpenAt = PlannedRect(_tiles.Count + 1, _tiles.Count);
         _tiles.Add(viewer);
         _addedAt[viewer] = DateTime.UtcNow;
@@ -127,7 +129,7 @@ public sealed class PlayerStage : IDisposable
     public void Remove(Viewer viewer)
     {
         if (!_tiles.Remove(viewer)) return;
-        _captions.Remove(viewer); _avatars.Remove(viewer); _owned.Remove(viewer); _small.Remove(viewer); _addedAt.Remove(viewer);
+        _captions.Remove(viewer); _avatars.Remove(viewer); _visuais.Remove(viewer); _owned.Remove(viewer); _small.Remove(viewer); _addedAt.Remove(viewer);
         if (_emphasized == viewer || _tiles.Count < 2) _emphasized = null;
         _host.StreamsChanged(_tiles.Count);
         Relayout();
@@ -192,7 +194,7 @@ public sealed class PlayerStage : IDisposable
     {
         if (Managed is not [var solo] || solo != viewer || TargetOf(viewer) is not { } video) return null;
         var area = new Rectangle(video.X, video.Y, video.Width, Math.Min(CaptionHeight, video.Height));
-        return new StageCaption(area, _captions.GetValueOrDefault(viewer)?.Invoke() ?? "", _avatars.GetValueOrDefault(viewer)?.Invoke());
+        return new StageCaption(area, _captions.GetValueOrDefault(viewer)?.Invoke() ?? "", _avatars.GetValueOrDefault(viewer)?.Invoke(), _visuais.GetValueOrDefault(viewer)?.Invoke());
     }
 
     List<Viewer> Managed => _tiles.Where(t => !_small.Contains(t)).ToList();
@@ -283,7 +285,7 @@ public sealed class PlayerStage : IDisposable
             var video = VideoIn(cells[i], n, AspectOf(managed[i]));
             // a faixa ocupa a largura da célula, não a do vídeo: com vídeo 4:3 ou em pé ela ficava tão estreita que a pílula AO VIVO cobria a foto e o
             // nome (bateria de estresse, 2026-11-20)
-            if (CaptionFor(n) > 0) captions.Add(new StageCaption(new Rectangle(cells[i].X, video.Y - CaptionHeight, cells[i].Width, CaptionHeight), _captions.GetValueOrDefault(managed[i])?.Invoke() ?? "", _avatars.GetValueOrDefault(managed[i])?.Invoke()));
+            if (CaptionFor(n) > 0) captions.Add(new StageCaption(new Rectangle(cells[i].X, video.Y - CaptionHeight, cells[i].Width, CaptionHeight), _captions.GetValueOrDefault(managed[i])?.Invoke() ?? "", _avatars.GetValueOrDefault(managed[i])?.Invoke(), _visuais.GetValueOrDefault(managed[i])?.Invoke()));
             var target = shown ? video : new Rectangle(Parked, video.Size);
             targets[managed[i]] = target;
             Place(managed[i], target);

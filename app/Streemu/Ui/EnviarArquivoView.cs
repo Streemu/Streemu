@@ -3,8 +3,8 @@ using Streemu.Util;
 
 namespace Streemu.Ui;
 
-/// <summary>Um amigo online que pode receber: o id da sala, o apelido e o índice da cor do avatar.</summary>
-public sealed record AmigoParaArquivo(string Id, string Apelido, int Cor);
+/// <summary>Um amigo online que pode receber: o id da sala, o apelido e o índice da cor do avatar. <paramref name="Visual"/>: insígnia e cor do nome (spec 042).</summary>
+public sealed record AmigoParaArquivo(string Id, string Apelido, int Cor, Streemu.Net.VisualPublico? Visual = null);
 
 /// <summary>Uma linha de "Em andamento": o pedido e o que a linha mostra.</summary>
 public sealed record PedidoNaTela(string Pedido, DadosDaLinha Dados);

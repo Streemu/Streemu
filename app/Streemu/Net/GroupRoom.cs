@@ -9,7 +9,8 @@ namespace Streemu.Net;
 /// <summary>O que um amigo está transmitindo, como a sala do grupo mostra para todos.</summary>
 public sealed record LiveInfo(string StreamId, string Game, string Quality, long SinceUnixMs, int Watching);
 
-public sealed record Member(string Id, string Nick, string Version, LiveInfo? Live);
+/// <summary><paramref name="Visual"/>: insígnia e cor do nome que o servidor mandou em <c>vis</c> (spec 042); nulo = sem nada ou campo que este app não conhece.</summary>
+public sealed record Member(string Id, string Nick, string Version, LiveInfo? Live, VisualPublico? Visual = null);
 
 /// <summary>
 /// Sala do grupo no Worker (relay/worker.js, Durable Object). Cada app aberto fica conectado por WebSocket e
@@ -361,7 +362,7 @@ public sealed class GroupRoom : ISala
                     if (o["ao_vivo"] is JsonObject v && v["sala"]?.GetValue<string>() is string sala && sala != "")
                         live = new LiveInfo(sala, v["jogo"]?.GetValue<string>() ?? "", v["qualidade"]?.GetValue<string>() ?? "",
                             v["desde"]?.GetValue<long>() ?? 0, v["assistindo"]?.GetValue<int>() ?? 0);
-                    list.Add(new Member(id, o["apelido"]?.GetValue<string>() ?? "amigo", o["versao"]?.GetValue<string>() ?? "", live));
+                    list.Add(new Member(id, o["apelido"]?.GetValue<string>() ?? "amigo", o["versao"]?.GetValue<string>() ?? "", live, VisualPublico.Parse(o["vis"])));
                 }
                 // Mesmo id duas vezes: a sala manda fechar a conexão antiga quando a pessoa volta, mas ela ainda pode vir na lista
                 // até o fechamento ser processado. Fica uma linha por pessoa (a que está ao vivo, senão a mais nova). Ids DIFERENTES
@@ -371,7 +372,7 @@ public sealed class GroupRoom : ISala
                     GrupoNome = m["grupo"]?["nome"]?.GetValue<string>() ?? GrupoNome;
                     var aus = new List<Ausente>();
                     foreach (var node in m["ausentes"]?.AsArray() ?? new JsonArray())
-                        if (node is JsonObject a && a["id"]?.GetValue<string>() is string aid) aus.Add(new Ausente(aid, a["apelido"]?.GetValue<string>() ?? "amigo"));
+                        if (node is JsonObject a && a["id"]?.GetValue<string>() is string aid) aus.Add(new Ausente(aid, a["apelido"]?.GetValue<string>() ?? "amigo", VisualPublico.Parse(a["vis"])));
                     lock (_gate) _ausentes = aus;
                 }
                 SetMembers(list);

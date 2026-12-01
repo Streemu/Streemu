@@ -1,0 +1,283 @@
+using Streemu.Net;
+using Streemu.Ui.Insignias;
+using Streemu.Util;
+
+namespace Streemu;
+
+/// <summary>
+/// O cartão "Insígnia e cor" do Perfil (spec 042, 4.3): lê o que a conta tem, mostra, e grava cada clique no servidor (<c>GET/POST /conta/insignia</c>). As regras do que aparece e do que
+/// se manda são do <see cref="EscolhaDeVisual"/>; o desenho é do <see cref="MenuDeVisual"/>. Aqui fica só a orquestração: ler, salvar em fila, a escolha otimista e a nota de estado.
+/// </summary>
+public sealed partial class MainForm
+{
+    enum LeituraDoVisual { Nunca, Carregando, Ok, Falhou }
+
+    const string NotaSalvando = "Salvando…", NotaSalvo = "Salvo. Seus amigos já veem assim.";
+    const string NotaSemRedeAoSalvar = "Sem conexão com o servidor. Sua escolha não foi salva; tente de novo.";
+    const string NotaSessaoExpirada = "Sua sessão expirou. Entre na conta de novo.";
+    const string NotaItemSumiu = "Esse item não está mais na sua conta.";
+
+    MenuDeVisual? _menuVisual;
+    LeituraDoVisual _visualLeitura = LeituraDoVisual.Nunca;
+    DateTime _visualUltimaLeitura;
+    string? _visualDaConta;
+    bool _visualSemRotaLogado;
+    /// <summary>O que o servidor guardou (a última resposta dele).</summary>
+    EstadoDoVisual? _visualConfirmado;
+    /// <summary>O que a pessoa quer agora: o que o menu mostra marcado. É o que o laço de envio persegue; difere do confirmado enquanto há clique por salvar.</summary>
+    EstadoDoVisual? _visualMostrado;
+    bool _visualEnviando;
+    /// <summary>O último <c>vis</c> que a sala difundiu de mim (para notar uma mudança vinda de fora); <see cref="_visualSalaVista"/> diz se já houve a primeira anotação.</summary>
+    VisualPublico? _visualDaSalaVisto;
+    bool _visualSalaVista;
+    /// <summary>
+    /// O visual otimista: do clique até a sala difundir o novo <c>vis</c> (aí volta a nada), para a prévia e a barra mudarem na hora. É um par (ativo, valor) porque
+    /// "esconder a insígnia sem cor nenhuma" é um visual nulo que ainda assim vale mais que o da sala.
+    /// </summary>
+    bool _visualEscolhidoAtivo;
+    VisualPublico? _visualEscolhido;
+    /// <summary>Se a sala não difundir o visual até aqui, a escolha otimista cai (a sala pode estar fora do ar): nunca fica presa para sempre. Nulo = ainda salvando.</summary>
+    DateTime? _visualEscolhidoAte;
+    int _visualNotaVersao;
+    static readonly TimeSpan EsperaDaSala = TimeSpan.FromSeconds(30), TentarDeNovo = TimeSpan.FromSeconds(30), NotaSalvaVisivel = TimeSpan.FromSeconds(3), Reler = TimeSpan.FromSeconds(60);
+
+    MenuDeVisual CriarMenuDeVisual()
+    {
+        var menu = new MenuDeVisual();
+        menu.EscolheuInsignia += id => EscolherNoMenu(e => EscolhaDeVisual.ComInsignia(e, id));
+        menu.EscolheuCor += id => EscolherNoMenu(e => EscolhaDeVisual.ComCor(e, id));
+        menu.MudouDeTamanho += () => _settingsPage?.RelayoutPage();
+        return menu;
+    }
+
+    // ------------------------------------------------------------------ o visual otimista (prévia e barra)
+
+    /// <summary>
+    /// Verdadeiro (e o visual em <paramref name="visual"/>) enquanto a escolha do Perfil vale mais que a da sala. Cai quando a sala já difunde a mesma insígnia e cor, ou depois de
+    /// <see cref="EsperaDaSala"/> sem ela difundir. Na vitrine nunca cai (não há sala).
+    /// </summary>
+    bool VisualEscolhidoNoPerfil(out VisualPublico? visual)
+    {
+        visual = null;
+        if (!_visualEscolhidoAtivo) return false;
+        if (!_vitrineInsignias)
+        {
+            var sala = VisualDaSalaOuDeTeste();
+            if ((sala?.Insignia == _visualEscolhido?.Insignia && sala?.Cor == _visualEscolhido?.Cor) || (_visualEscolhidoAte is { } ate && DateTime.UtcNow > ate))
+            {
+                _visualEscolhidoAtivo = false; _visualEscolhido = null; _visualEscolhidoAte = null;
+                return false;
+            }
+        }
+        visual = _visualEscolhido;
+        return true;
+    }
+
+    /// <summary>Põe o que o menu mostra marcado como visual otimista e repinta a prévia do nome e a barra lateral.</summary>
+    void AplicarVisualNaTela(bool otimista)
+    {
+        if (otimista && _visualMostrado is { } e)
+        {
+            var atual = VisualDaSalaOuDeTeste(); // o nível e a moldura não são desta tela: ficam os que a sala já difunde
+            _visualEscolhido = EscolhaDeVisual.Rascunho(e, atual?.Nivel, atual?.Moldura);
+            _visualEscolhidoAtivo = true;
+            _visualEscolhidoAte = null;
+        }
+        else { _visualEscolhidoAtivo = false; _visualEscolhido = null; _visualEscolhidoAte = null; }
+        _previaDoNome?.Atualizar();
+        if (_vitrineInsignias) _side.SetProfile(string.IsNullOrWhiteSpace(_nick.Text) ? Nick : _nick.Text, null, VisualProprio()); // o RefreshSide não roda na vitrine
+        else RefreshSide();
+    }
+
+    // ------------------------------------------------------------------ ler
+
+    /// <summary>
+    /// Chamado a cada <see cref="RefreshSide"/> (barato): some o cartão sem conta, zera tudo ao trocar de conta, lê o que a conta tem uma vez ao entrar e, se a leitura falhou
+    /// (sem rede, servidor ainda sem a rota), tenta de novo com o Perfil aberto a cada <see cref="TentarDeNovo"/>.
+    /// </summary>
+    void ConferirMenuDeVisual()
+    {
+        if (_menuVisual == null) return;
+        string? id = _conta is { TemConta: true } conta ? conta.ContaId ?? "?" : null;
+        if (id != _visualDaConta) { _visualDaConta = id; ZerarVisual(); }
+        if (id != null) ConferirVisualDaSala();
+        if (id == null || _visualLeitura == LeituraDoVisual.Carregando) return;
+        bool perfilAberto = _settingsView && _settingsPage?.SelectedCategory == "Perfil";
+        var desde = DateTime.UtcNow - _visualUltimaLeitura;
+        // com o Perfil aberto, relê de tempos em tempos: um item concedido ou retirado pela moderação depois da primeira leitura aparece (ou some) sem reiniciar o app
+        if (_visualLeitura == LeituraDoVisual.Nunca
+            || perfilAberto && !_visualEnviando && (_visualLeitura == LeituraDoVisual.Falhou && desde > TentarDeNovo || _visualLeitura == LeituraDoVisual.Ok && desde > Reler))
+            _ = CarregarVisualAsync();
+    }
+
+    /// <summary>
+    /// A sala difundiu outra insígnia ou cor para MIM (concessão ou retirada pela moderação, escolha em outro aparelho): relê a conta na hora, para o menu refletir sem esperar o
+    /// Perfil abrir ou os 60 s. O eco da minha própria escolha (a sala já diz o que o servidor confirmou) não relê. Com leitura ou envio em curso, espera: não registra a mudança e o
+    /// próximo <see cref="RefreshSide"/> (a cada segundo) tenta de novo. É só uma comparação por chamada; a leitura de 60 s com o Perfil aberto segue como rede de segurança
+    /// (cobre concessão que não muda o <c>vis</c>, como uma insígnia nova que a pessoa ainda não escolheu).
+    /// </summary>
+    void ConferirVisualDaSala()
+    {
+        if (_room is not { Connected: true } sala || sala.Find(sala.MyId) is not { } eu) return;
+        var agora = eu.Visual;
+        if (!_visualSalaVista) { _visualSalaVista = true; _visualDaSalaVisto = agora; return; } // a primeira vez só anota: a leitura de entrada já traz tudo
+        if (!EscolhaDeVisual.MudouInsigniaOuCor(_visualDaSalaVisto, agora) || EscolhaDeVisual.SalaJaDiz(_visualConfirmado, agora)) { _visualDaSalaVisto = agora; return; }
+        if (_visualLeitura == LeituraDoVisual.Carregando || _visualEnviando) return;
+        _visualDaSalaVisto = agora;
+        _ = CarregarVisualAsync();
+    }
+
+    /// <summary>Saiu da conta ou entrou em outra: nada do que era da anterior fica na tela, na barra nem na fila.</summary>
+    void ZerarVisual()
+    {
+        _visualSalaVista = false; _visualDaSalaVisto = null;
+        _visualConfirmado = _visualMostrado = null;
+        _visualLeitura = LeituraDoVisual.Nunca;
+        _visualNotaVersao++;
+        bool tinhaEscolha = _visualEscolhidoAtivo;
+        _visualEscolhidoAtivo = false; _visualEscolhido = null; _visualEscolhidoAte = null;
+        _menuVisual?.Esconder();
+        if (tinhaEscolha) _previaDoNome?.Atualizar();
+    }
+
+    async Task CarregarVisualAsync()
+    {
+        var conta = _conta;
+        if (conta == null || _menuVisual == null || _visualLeitura == LeituraDoVisual.Carregando) return;
+        var daConta = _visualDaConta;
+        bool primeira = _visualConfirmado == null && _visualLeitura == LeituraDoVisual.Nunca;
+        _visualLeitura = LeituraDoVisual.Carregando;
+        _visualUltimaLeitura = DateTime.UtcNow;
+        if (primeira) _menuVisual.Carregando();
+        var r = await conta.ObterVisualAsync();
+        if (IsDisposed || daConta != _visualDaConta) return; // saiu da conta (ou trocou) durante a leitura: o ZerarVisual já cuidou de tudo
+        if (r.Ok && r.Itens != null)
+        {
+            _visualLeitura = LeituraDoVisual.Ok;
+            var lido = new EstadoDoVisual(r.Itens, r.Insignia, r.Cor, r.Esconder);
+            _visualConfirmado = lido;
+            if (_visualEnviando && _visualMostrado is { } pedido) _visualMostrado = pedido with { Itens = lido.Itens }; // há clique por salvar: a escolha dele vale; só a lista de itens se renova
+            else _visualMostrado = lido;
+            _menuVisual.Mostrar(_visualMostrado);
+            return;
+        }
+        _visualLeitura = LeituraDoVisual.Falhou;
+        if (r.Falha == FalhaDoVisual.SemRota)
+        {
+            if (!_visualSemRotaLogado) { _visualSemRotaLogado = true; Log.Info("Insígnia e cor: o servidor ainda não tem a rota /conta/insignia (404). O cartão fica sem escolha por enquanto."); }
+            _menuVisual.SemRota();
+            return;
+        }
+        _menuVisual.FalhouAoCarregar(r.Falha switch
+        {
+            FalhaDoVisual.SemRede => "Sem conexão com o servidor. Não deu para carregar; o app tenta de novo sozinho.",
+            FalhaDoVisual.Sessao => NotaSessaoExpirada,
+            _ => "O servidor não respondeu como esperado. Não deu para carregar; o app tenta de novo sozinho.",
+        });
+    }
+
+    // ------------------------------------------------------------------ escolher e salvar
+
+    void EscolherNoMenu(Func<EstadoDoVisual, EstadoDoVisual> muda)
+    {
+        if (_visualMostrado is not { } atual || _menuVisual == null) return;
+        _visualMostrado = muda(atual);
+        AplicarVisualNaTela(otimista: true);
+        if (_vitrineInsignias) { NotaPassageira(NotaSalvo); return; } // a vitrine não fala com o servidor
+        DizerNotaDoVisual(NotaSalvando, erro: false);
+        if (!_visualEnviando) _ = EnviarVisualAsync();
+    }
+
+    /// <summary>
+    /// A fila de envio: enquanto o que a pessoa quer difere do que o servidor guardou, manda a diferença. Cliques seguidos não fazem fila de pedidos: o que está em voo termina e o
+    /// laço compara de novo com o que a pessoa quer agora, então só a última escolha de cada fileira chega ao servidor, sem corrida entre dois pedidos.
+    /// </summary>
+    async Task EnviarVisualAsync()
+    {
+        var conta = _conta;
+        if (conta == null || _menuVisual == null) return;
+        var daConta = _visualDaConta;
+        _visualEnviando = true;
+        try
+        {
+            for (int envios = 0; _visualConfirmado is { } enviado && _visualMostrado is { } desejado && EscolhaDeVisual.CorpoDoPost(enviado, desejado) is { } corpo; envios++)
+            {
+                if (envios >= 4) { Log.Info("Insígnia e cor: o servidor guardou algo diferente do pedido; mantenho o que ele guardou."); AdotarOQueOServidorGuardou(); return; }
+                var r = await conta.EscolherVisualAsync(corpo);
+                if (IsDisposed || daConta != _visualDaConta) return;
+                if (!r.Ok) { FalhouAoSalvar(r); return; }
+                _visualConfirmado = EscolhaDeVisual.ComRespostaDoServidor(enviado, r);
+            }
+            _visualEscolhidoAte = DateTime.UtcNow + EsperaDaSala; // salvo: a sala difunde logo e o visual otimista sai; se não difundir, cai neste prazo
+            NotaPassageira(NotaSalvo);
+        }
+        finally { _visualEnviando = false; }
+    }
+
+    /// <summary>O servidor não aceitou: volta à escolha anterior (a que ele confirmou) e diz o motivo e a próxima ação.</summary>
+    void FalhouAoSalvar(ResultadoVisual r)
+    {
+        AdotarOQueOServidorGuardou();
+        switch (r.Falha)
+        {
+            case FalhaDoVisual.SemRede: DizerNotaDoVisual(NotaSemRedeAoSalvar, erro: true); break;
+            case FalhaDoVisual.Sessao: DizerNotaDoVisual(NotaSessaoExpirada, erro: true); break;
+            case FalhaDoVisual.ItemIndisponivel:
+                DizerNotaDoVisual(NotaItemSumiu, erro: true);
+                // a lista de itens mudou no servidor: lê de novo (o item some do menu quando ela chegar)
+                _ = CarregarVisualAsync();
+                break;
+            case FalhaDoVisual.SemRota:
+                if (!_visualSemRotaLogado) { _visualSemRotaLogado = true; Log.Info("Insígnia e cor: o servidor ainda não tem a rota /conta/insignia (404)."); }
+                _visualLeitura = LeituraDoVisual.Falhou;
+                _menuVisual?.SemRota();
+                break;
+            default: DizerNotaDoVisual(r.Texto ?? "O servidor não aceitou a escolha. Tente de novo em instantes.", erro: true); break;
+        }
+    }
+
+    /// <summary>Descarta o que estava só na tela: o menu, a prévia e a barra voltam ao que o servidor guardou.</summary>
+    void AdotarOQueOServidorGuardou()
+    {
+        _visualMostrado = _visualConfirmado;
+        if (_visualMostrado != null) _menuVisual?.Marcar(_visualMostrado);
+        AplicarVisualNaTela(otimista: false);
+    }
+
+    // ------------------------------------------------------------------ a nota de estado
+
+    void DizerNotaDoVisual(string? texto, bool erro)
+    {
+        _visualNotaVersao++; // cancela a limpeza agendada por uma nota passageira anterior
+        _menuVisual?.DizerNota(texto, erro);
+    }
+
+    /// <summary>A nota some sozinha depois de <see cref="NotaSalvaVisivel"/>, a não ser que outra nota tenha vindo no meio.</summary>
+    void NotaPassageira(string texto)
+    {
+        DizerNotaDoVisual(texto, erro: false);
+        int versao = _visualNotaVersao;
+        _ = Task.Delay(NotaSalvaVisivel).ContinueWith(_ => Ui(() => { if (versao == _visualNotaVersao) _menuVisual?.DizerNota(null, erro: false); }), TaskScheduler.Default);
+    }
+
+    // ------------------------------------------------------------------ vitrine (STREEMU_TEST_INSIGNIAS_TELA=perfil, sem rede)
+
+    /// <summary>
+    /// A vitrine do Perfil enche o cartão com dados de mentira (todos os itens, a insígnia e uma cor marcadas) e não fala com o servidor. STREEMU_TEST_VISUAL=vazio (conta sem itens),
+    /// erro-rede (cartão cheio com o aviso de falha ao salvar) ou sem-rota (servidor sem a rota) mostra os outros estados.
+    /// </summary>
+    void PrepararVitrineDoMenuDeVisual()
+    {
+        if (_menuVisual == null) return;
+        _visualDaConta = "vitrine"; // o RefreshSide não roda na vitrine, mas se rodasse não deveria zerar o que está aqui
+        _visualLeitura = LeituraDoVisual.Ok;
+        var modo = Environment.GetEnvironmentVariable("STREEMU_TEST_VISUAL")?.ToLowerInvariant();
+        var cheio = new EstadoDoVisual([.. CatalogoDeInsignias.InsigniasConhecidas, .. CatalogoDeInsignias.CoresConhecidas], CatalogoDeInsignias.MumuConvencida, CatalogoDeInsignias.RosaDegrade, false);
+        var estado = modo == "vazio" ? new EstadoDoVisual([], null, null, false) : cheio;
+        _visualConfirmado = _visualMostrado = estado;
+        if (modo == "sem-rota") { _menuVisual.SemRota(); return; }
+        _menuVisual.Mostrar(estado);
+        if (modo == "erro-rede") _menuVisual.DizerNota(NotaSemRedeAoSalvar, erro: true);
+        if (modo != "vazio") AplicarVisualNaTela(otimista: true); // a prévia mostra o que está marcado
+    }
+}

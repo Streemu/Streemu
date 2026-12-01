@@ -78,7 +78,7 @@ public sealed partial class MainForm
         if (_room == null) return Array.Empty<LiveCard>();
         return _room.Friends.Where(f => f.Live != null).OrderBy(f => f.Nick)
             .Select(f => new LiveCard(f.Id, NomeNaTela(f), f.Live!.Game, f.Live.Quality, _liveThumbs.Get(f.Live.StreamId),
-                                      _links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id), _friendAvatars?.ImageOf(f.Id))).ToList();
+                                      _links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id), _friendAvatars?.ImageOf(f.Id), f.Visual)).ToList();
     }
 
     /// <summary>

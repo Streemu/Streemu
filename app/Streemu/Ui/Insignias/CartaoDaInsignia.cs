@@ -1,0 +1,429 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using Streemu.Net;
+using Streemu.Util;
+
+namespace Streemu.Ui.Insignias;
+
+/// <summary>
+/// O cartão que abre ao clicar numa insígnia (spec 042, 8.1): a arte inteira (320 dp), o nome da insígnia e a frase. Abre com o recorte redondo do rosto, que o app
+/// já tem, sobre um brilho na cor do nome da pessoa; quando a arte inteira chega do site, o círculo "abre" até o quadrado de cantos arredondados. O recorte foi tirado
+/// da própria arte, então o rosto fica no mesmo lugar e a troca parece a arte se revelando. Se a arte não vem, fica o recorte e uma linha calma, sem janela de erro.
+/// Janela sem borda como os popups do app (<see cref="ListaDeAmigosPopup"/>); fecha com Esc, com o X ou com um clique fora. Um cartão por vez: abrir outro fecha o anterior.
+/// Uso: <c>CartaoDaInsignia.Mostrar(this, RectangleToScreen(areaDaInsignia), vis.Insignia, vis);</c>
+/// </summary>
+public sealed class CartaoDaInsignia : Form
+{
+    // Medidas em dp (passam por UiScale.Dp do dono). Arte de 320 dp (spec 8.1); a margem de 16 dp deixa o brilho em volta da arte aparecer.
+    const int MargemDp = 16, ArteDp = 320, RaioDp = 14, RaioDaArteDp = 10, EspacoNomeDp = 14, EspacoFraseDp = 4, EspacoFalhaDp = 10, MargemBaixoDp = 18;
+    const int BotaoDp = 32, FolgaDoBotaoDp = 8, DistanciaDaAncoraDp = 8, SubidaDp = 8, AnelDp = 2, FolgaDoAnelDp = 4, PassoDoHaloDp = 2, PassosDoHalo = 6;
+    /// <summary>O recorte de 128 px é o rosto tirado da arte inteira com 44,9 % do lado dela (medido no PNG de 1024 px): 320 x 0,449 = 144 dp mantém a mesma escala.</summary>
+    const int RecorteDp = 144;
+
+    const int AberturaMs = 160, RevelarMs = 380, VoltaDoCarregandoMs = 1100, EsperaDoCarregandoMs = 200, QuadroMs = 15, CliqueQueFechouMs = 2000;
+
+    // Transparências (0 a 255) sobre as cores do tema; não são cores novas. O claro pede menos brilho: o lilás do claro é escuro e pesaria no fundo claro.
+    const int Transparente = 0, AlfaBrilhoEscuro = 120, AlfaBrilhoClaro = 70, AlfaHaloEscuro = 16, AlfaHaloClaro = 10, AlfaAnel = 150, AlfaFundoDoBotao = 215;
+
+    static CartaoDaInsignia? _aberto;
+    // O clique na própria insígnia com o cartão aberto: a desativação fecha o cartão no "mouse down", e o clique (no "mouse up") o reabriria; vira só "fechar".
+    // Guarda onde estava o mouse ao fechar: só conta se o mouse down foi em cima da mesma insígnia (um clique lento, segurando o botão, também só fecha).
+    static (long Quando, string? Id, Point Mouse) _fechouPorFora;
+
+    readonly Control _dono;
+    readonly string _id;
+    readonly Rectangle _ancora;
+    readonly VisualPublico _visDoRecorte;
+    readonly Color? _corDoNome;
+    readonly CancellationTokenSource _cancelar = new();
+    readonly System.Windows.Forms.Timer _quadro = new() { Interval = QuadroMs };
+    readonly Stopwatch _desdeQueAbriu = new();
+    readonly Stopwatch _desdeQueChegou = new();
+    readonly BotaoFechar _fechar;
+    readonly ToolTip _dica = new();
+    Font? _fonteNome, _fonteFrase, _fonteFalha;
+    Bitmap? _arte; // já no tamanho da área da arte, em pixels reais
+    bool _carregando = true, _falhou, _fechando;
+    int _topoFinal;
+    long _esperaDaRevelacaoMs; // quanto a abertura do círculo espera o cartão terminar de aparecer
+    double _revelado; // 0 = só o recorte redondo; 1 = a arte inteira no quadrado
+    Rectangle _areaDaArte, _areaDoRecorte, _areaDoNome, _areaDaFrase, _areaDaFalha;
+
+    /// <summary>Abre o cartão da insígnia perto de <paramref name="ancoraNaTela"/> (o retângulo da insígnia clicada, em coordenadas de tela).
+    /// Se já houver um cartão aberto, ele fecha antes. Id fora do catálogo não abre nada.</summary>
+    public static void Mostrar(Control dono, Rectangle ancoraNaTela, string? insigniaId, VisualPublico? vis = null)
+    {
+        if (!CatalogoDeInsignias.Conhece(insigniaId) || dono.IsDisposed) return;
+        var (quando, idFechado, mouse) = _fechouPorFora;
+        _fechouPorFora = default;
+        if (Environment.TickCount64 - quando < CliqueQueFechouMs && idFechado == insigniaId && ancoraNaTela.Contains(mouse)) return;
+        if (_aberto is { IsDisposed: false } anterior) anterior.Close();
+        var cartao = new CartaoDaInsignia(dono, insigniaId!, ancoraNaTela, vis);
+        _aberto = cartao;
+        cartao.Abrir();
+    }
+
+    CartaoDaInsignia(Control dono, string id, Rectangle ancora, VisualPublico? vis)
+    {
+        _dono = dono; _id = id; _ancora = ancora;
+        _visDoRecorte = new VisualPublico(id, null, null, null); // sem nível: a fase 1 não mostra moldura nem faixa no cartão (spec 8.1)
+        _corDoNome = CatalogoDeInsignias.CorDoNome(vis?.Cor);
+        FormBorderStyle = FormBorderStyle.None;
+        AutoScaleMode = AutoScaleMode.None; // as medidas vêm do dono (UiScale.Dp); escalar de novo dobraria o tamanho num monitor de outro DPI
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        KeyPreview = true;
+        Text = CatalogoDeInsignias.Nome(id);
+        AccessibleName = Text;
+        AccessibleDescription = CatalogoDeInsignias.Frase(id);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        _fechar = new BotaoFechar { AccessibleName = UiBrand.FecharCartaoDaInsignia };
+        _fechar.Click += (_, _) => Close();
+        _dica.SetToolTip(_fechar, UiBrand.FecharCartaoDaInsignia);
+        Controls.Add(_fechar);
+        _quadro.Tick += (_, _) => Quadro();
+        Deactivate += (_, _) =>
+        {
+            if (_fechando) return;
+            _fechouPorFora = (Environment.TickCount64, _id, Cursor.Position);
+            BeginInvoke(new Action(() => { if (!IsDisposed) Close(); })); // fechar dentro do próprio Deactivate deixa a troca de janela ativa pela metade
+        };
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get { var cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } // WS_EX_TOOLWINDOW: fora do Alt+Tab; sem CS_DROPSHADOW (a sombra do Windows é quadrada)
+    }
+
+    int Dp(int v) => UiScale.Dp(_dono, v);
+
+    /// <summary>Fonte em pixels, a partir dos pontos do <see cref="UiTypography"/>: segue o DPI do monitor do dono e a escala do usuário, não o DPI do sistema.</summary>
+    Font Fonte(float pontos, FontStyle estilo = FontStyle.Regular) =>
+        UiTypography.Create((float)(pontos / 72 * _dono.DeviceDpi * UiScale.Factor(_dono)), estilo, GraphicsUnit.Pixel);
+
+    void Abrir()
+    {
+        _fonteNome = Fonte(UiTypography.Heading, FontStyle.Bold);
+        _fonteFrase = Fonte(UiTypography.Body);
+        _fonteFalha = Fonte(UiTypography.Caption);
+        var tamanho = Medir();
+        var dono = _dono.FindForm();
+        var tela = Screen.FromControl(dono ?? _dono).WorkingArea;
+        int distancia = Dp(DistanciaDaAncoraDp);
+        // ao lado da insígnia (ela costuma estar na barra lateral, à esquerda), com o alto da arte perto da altura dela; sem espaço dos lados, embaixo ou em cima
+        int x = _ancora.Right + distancia, y = _ancora.Top - Dp(MargemDp);
+        if (x + tamanho.Width > tela.Right) x = _ancora.Left - distancia - tamanho.Width;
+        if (x < tela.Left)
+        {
+            x = _ancora.Left + (_ancora.Width - tamanho.Width) / 2;
+            y = _ancora.Bottom + distancia + tamanho.Height <= tela.Bottom ? _ancora.Bottom + distancia : _ancora.Top - distancia - tamanho.Height;
+        }
+        x = Math.Clamp(x, tela.Left, Math.Max(tela.Left, tela.Right - tamanho.Width));
+        _topoFinal = Math.Clamp(y, tela.Top, Math.Max(tela.Top, tela.Bottom - tamanho.Height));
+        Bounds = new Rectangle(x, _topoFinal + Dp(SubidaDp), tamanho.Width, tamanho.Height); // antes de criar a janela, para ela nascer no DPI do monitor certo
+        Arredondar();
+        Opacity = 0;
+        _desdeQueAbriu.Start();
+        if (dono != null) Show(dono); else Show();
+        Activate();
+        _quadro.Start();
+        _ = CarregarAsync();
+    }
+
+    /// <summary>Calcula as áreas (em pixels reais) e devolve o tamanho do cartão. A linha de falha só ocupa espaço depois que a arte falhou.</summary>
+    Size Medir()
+    {
+        int margem = Dp(MargemDp), arte = Dp(ArteDp), largura = margem * 2 + arte;
+        _areaDaArte = new Rectangle(margem, margem, arte, arte);
+        var (cx, cy) = CentroDoRosto(_id);
+        int recorte = Dp(RecorteDp);
+        _areaDoRecorte = new Rectangle(margem + (int)Math.Round(arte * cx) - recorte / 2, margem + (int)Math.Round(arte * cy) - recorte / 2, recorte, recorte);
+        int botao = Dp(BotaoDp), folga = Dp(FolgaDoBotaoDp);
+        _fechar.Bounds = new Rectangle(_areaDaArte.Right - folga - botao, _areaDaArte.Top + folga, botao, botao);
+        int y = _areaDaArte.Bottom + Dp(EspacoNomeDp);
+        _areaDoNome = new Rectangle(margem, y, arte, _fonteNome!.Height);
+        y = _areaDoNome.Bottom + Dp(EspacoFraseDp);
+        _areaDaFrase = new Rectangle(margem, y, arte, Altura(CatalogoDeInsignias.Frase(_id), _fonteFrase!, arte));
+        y = _areaDaFrase.Bottom;
+        if (_falhou)
+        {
+            y += Dp(EspacoFalhaDp);
+            _areaDaFalha = new Rectangle(margem, y, arte, Altura(UiBrand.ArteDaInsigniaFalhou, _fonteFalha!, arte));
+            y = _areaDaFalha.Bottom;
+        }
+        return new Size(largura, y + Dp(MargemBaixoDp));
+    }
+
+    const TextFormatFlags FlagsDoTexto = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl | TextFormatFlags.NoPadding;
+
+    static int Altura(string texto, Font fonte, int largura) => TextRenderer.MeasureText(texto, fonte, new Size(largura, int.MaxValue), FlagsDoTexto).Height;
+
+    /// <summary>
+    /// Onde fica o centro do recorte do rosto dentro da arte inteira (fração do lado), para o círculo nascer em cima do rosto. Medido no PNG da Mumu convencida
+    /// em 2026-12-01, casando o recorte de 128 px com a arte reduzida. Insígnia nova sem medida: o centro.
+    /// </summary>
+    static (double X, double Y) CentroDoRosto(string id) => id == CatalogoDeInsignias.MumuConvencida ? (0.512, 0.512) : (0.5, 0.5);
+
+    void Arredondar()
+    {
+        using var caminho = Theme.RoundedPath(new Rectangle(0, 0, Width, Height), Dp(RaioDp));
+        Region = new Region(caminho); // o Control descarta a região antiga ao receber a nova (ver ListaDeAmigosPopup)
+    }
+
+    async Task CarregarAsync()
+    {
+        var ct = _cancelar.Token;
+        int lado = _areaDaArte.Width;
+        Bitmap? pronta = null;
+        try
+        {
+            using var arte = await ObterArte(ct);
+            if (arte != null && !ct.IsCancellationRequested) pronta = await Task.Run(() => NoTamanho(arte, lado), ct);
+        }
+        catch { pronta = null; } // a arte é enfeite: qualquer falha vira o recorte com a linha de falha, nunca janela de erro
+        if (IsDisposed || ct.IsCancellationRequested) { pronta?.Dispose(); return; }
+        _carregando = false;
+        if (pronta == null)
+        {
+            _falhou = true;
+            int altura = Medir().Height;
+            var tela = Screen.FromControl(this).WorkingArea;
+            if (_topoFinal + altura > tela.Bottom) _topoFinal = Math.Max(tela.Top, tela.Bottom - altura);
+            Bounds = new Rectangle(Left, _topoFinal, Width, altura);
+            Arredondar();
+            Invalidate(true);
+            return;
+        }
+        _arte = pronta;
+        // O círculo abre na arte toda vez, também com a arte do cache (pedido de 2026-12-01: a abertura é o charme do cartão).
+        // Arte que chega antes de o cartão terminar de aparecer espera a abertura acabar: com o cartão ainda transparente, a animação passaria sem ser vista.
+        // Quem desligou as animações do Windows vê a arte direto, como os outros movimentos do app (UiMotion).
+        if (!UiMotion.Enabled) { _revelado = 1; Invalidate(true); return; }
+        _esperaDaRevelacaoMs = Math.Max(0, AberturaMs - _desdeQueAbriu.ElapsedMilliseconds);
+        _desdeQueChegou.Restart();
+        _quadro.Start();
+        Invalidate(true);
+    }
+
+    Task<Bitmap?> ObterArte(CancellationToken ct)
+    {
+#if DEBUG
+        // vitrine do cartão (docs/VARIAVEIS-DE-TESTE.md): um PNG local no lugar do site, ou "falha"; só existe no Debug, o Release sempre pede ao ArteInteira
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_ARTE_INTEIRA") is { Length: > 0 } teste)
+            return Task.Run(async () =>
+            {
+                if (int.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_ARTE_INTEIRA_ATRASO"), out int atraso) && atraso > 0) await Task.Delay(atraso, ct);
+                if (teste.Equals("falha", StringComparison.OrdinalIgnoreCase) || !File.Exists(teste)) return null;
+                using var imagem = Image.FromStream(new MemoryStream(File.ReadAllBytes(teste)));
+                return (Bitmap?)new Bitmap(imagem);
+            }, ct);
+#endif
+        return ArteInteira.ObterAsync(_id, ct);
+    }
+
+    /// <summary>A arte reduzida uma vez para o lado da área (o quadrado do centro, se não vier quadrada): reduzir 1024 px a cada quadro da animação pesaria.</summary>
+    static Bitmap NoTamanho(Bitmap arte, int lado)
+    {
+        int menor = Math.Min(arte.Width, arte.Height);
+        var origem = new Rectangle((arte.Width - menor) / 2, (arte.Height - menor) / 2, menor, menor);
+        var pronta = new Bitmap(lado, lado, PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(pronta);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.CompositingQuality = CompositingQuality.HighQuality;
+        using var atributos = new ImageAttributes();
+        atributos.SetWrapMode(WrapMode.TileFlipXY); // sem a borda clara que o bicúbico puxa de fora da imagem
+        g.DrawImage(arte, new Rectangle(0, 0, lado, lado), origem.X, origem.Y, origem.Width, origem.Height, GraphicsUnit.Pixel, atributos);
+        return pronta;
+    }
+
+    static double Suave(double t) => 1 - Math.Pow(1 - Math.Clamp(t, 0, 1), 3);
+
+    void Quadro()
+    {
+        double abertura = Suave(_desdeQueAbriu.Elapsed.TotalMilliseconds / AberturaMs);
+        if (Opacity < 1)
+        {
+            Opacity = abertura;
+            Top = _topoFinal + (int)Math.Round(Dp(SubidaDp) * (1 - abertura));
+        }
+        if (_desdeQueChegou.IsRunning) _revelado = Suave((_desdeQueChegou.Elapsed.TotalMilliseconds - _esperaDaRevelacaoMs) / RevelarMs);
+        bool girando = _carregando && _desdeQueAbriu.ElapsedMilliseconds >= EsperaDoCarregandoMs;
+        if (girando || _desdeQueChegou.IsRunning) Invalidate(true);
+        if (_revelado >= 1) _desdeQueChegou.Reset();
+        if (abertura >= 1 && !_carregando && !_desdeQueChegou.IsRunning) _quadro.Stop(); // nada fica animando depois de pronto
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape) { Close(); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e) => e.Cancel = true; // as medidas são as do monitor do dono; o cartão nasce nele e não se arrasta
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _fechando = true;
+        _quadro.Stop();
+        _cancelar.Cancel();
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        if (ReferenceEquals(_aberto, this)) _aberto = null;
+        base.OnFormClosed(e);
+    }
+
+    // ------------------------------------------------------------------ pintura
+
+    /// <summary>O brilho segue a cor do nome de quem tem a insígnia (é o cartão dela); sem cor, o lilás suave do tema.</summary>
+    Color CorDoBrilho => _corDoNome ?? Theme.AccentSoft;
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.Clear(Theme.SurfaceRaised);
+        if (_revelado < 1) DesenharMedalha(g, 1 - _revelado);
+        if (_arte != null && _revelado > 0) DesenharArte(g, _revelado);
+        TextRenderer.DrawText(g, CatalogoDeInsignias.Nome(_id), _fonteNome, _areaDoNome, Theme.Text,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, CatalogoDeInsignias.Frase(_id), _fonteFrase, _areaDaFrase, Theme.TextMuted, FlagsDoTexto);
+        if (_falhou) TextRenderer.DrawText(g, UiBrand.ArteDaInsigniaFalhou, _fonteFalha, _areaDaFalha, Theme.TextMuted, FlagsDoTexto);
+        using var contorno = Theme.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), Dp(RaioDp));
+        using var caneta = new Pen(Theme.Border, Math.Max(1, Dp(1)));
+        g.DrawPath(caneta, contorno);
+    }
+
+    /// <summary>O recorte redondo sobre um brilho na cor do nome, com um anel fino; enquanto a arte não chega, um arco curto corre pelo anel.</summary>
+    void DesenharMedalha(Graphics g, double forca)
+    {
+        var cor = CorDoBrilho;
+        var circulo = _areaDoRecorte;
+        int raioBrilho = (int)(circulo.Width * 0.95);
+        var brilho = new Rectangle(circulo.X + circulo.Width / 2 - raioBrilho, circulo.Y + circulo.Height / 2 - raioBrilho, raioBrilho * 2, raioBrilho * 2);
+        using (var caminho = new GraphicsPath())
+        {
+            caminho.AddEllipse(brilho);
+            using var pincel = new PathGradientBrush(caminho)
+            {
+                CenterColor = Color.FromArgb((int)((Theme.IsLight ? AlfaBrilhoClaro : AlfaBrilhoEscuro) * forca), cor),
+                SurroundColors = [Color.FromArgb(Transparente, cor)],
+            };
+            g.FillEllipse(pincel, brilho);
+        }
+        var anel = Rectangle.Inflate(circulo, Dp(FolgaDoAnelDp), Dp(FolgaDoAnelDp));
+        bool girando = _carregando && _desdeQueAbriu.ElapsedMilliseconds >= EsperaDoCarregandoMs;
+        // carregando, o anel fica mais apagado e só o arco que corre tem a cor cheia (no claro, um arco em Accent sobre o anel lilás não se via)
+        using (var caneta = new Pen(Color.FromArgb((int)(AlfaAnel * forca / (girando ? 2 : 1)), cor), Dp(AnelDp))) g.DrawEllipse(caneta, anel);
+        if (girando)
+        {
+            float angulo = (float)(_desdeQueAbriu.Elapsed.TotalMilliseconds % VoltaDoCarregandoMs / VoltaDoCarregandoMs * 360) - 90;
+            using var arco = new Pen(cor, Dp(AnelDp)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawArc(arco, anel, angulo, 70);
+        }
+        if (CatalogoDeInsignias.Imagem(_visDoRecorte, circulo.Width) is { } recorte) // o bitmap é do catálogo: só desenha, nunca descarta
+        {
+            var antes = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic; // a arte do rosto vai até 128 px; em 150 % o círculo tem 216 px
+            g.DrawImage(recorte, circulo, 0, 0, recorte.Width, recorte.Height, GraphicsUnit.Pixel);
+            g.InterpolationMode = antes;
+        }
+    }
+
+    /// <summary>A arte inteira, recortada por uma forma que vai do círculo do rosto (0) ao quadrado de cantos arredondados (1), com um halo suave por trás.</summary>
+    void DesenharArte(Graphics g, double t)
+    {
+        var de = _areaDoRecorte; var para = _areaDaArte;
+        var forma = new Rectangle(Lerp(de.X, para.X, t), Lerp(de.Y, para.Y, t), Lerp(de.Width, para.Width, t), Lerp(de.Height, para.Height, t));
+        int raio = Lerp(de.Width / 2, Dp(RaioDaArteDp), t);
+        var cor = CorDoBrilho;
+        int alfaHalo = (int)((Theme.IsLight ? AlfaHaloClaro : AlfaHaloEscuro) * t);
+        using (var pincelHalo = new SolidBrush(Color.FromArgb(alfaHalo, cor)))
+            for (int i = PassosDoHalo; i >= 1; i--) // contornos crescentes e quase transparentes somam um brilho que esmaece para fora
+            {
+                int crescer = Dp(PassoDoHaloDp) * i;
+                using var halo = Theme.RoundedPath(Rectangle.Inflate(forma, crescer, crescer), raio + crescer);
+                g.FillPath(pincelHalo, halo);
+            }
+        using var caminho = Theme.RoundedPath(forma, raio);
+        using var textura = new TextureBrush(_arte!, WrapMode.Clamp); // pintar pelo pincel (e não com SetClip) deixa a borda da forma sem serrilhado
+        textura.TranslateTransform(para.X, para.Y);
+        g.FillPath(textura, caminho);
+    }
+
+    static int Lerp(int a, int b, double t) => (int)Math.Round(a + (b - a) * t);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _quadro.Dispose(); _dica.Dispose(); _cancelar.Dispose();
+            _fonteNome?.Dispose(); _fonteFrase?.Dispose(); _fonteFalha?.Dispose();
+            _arte?.Dispose(); _arte = null;
+            Region?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// O X do cartão: um controle de verdade (foco pelo teclado, Enter e espaço, nome acessível) pintado à mão por cima da arte, com o fundo do cartão quase opaco
+    /// para o X aparecer em qualquer parte da ilustração.
+    /// </summary>
+    sealed class BotaoFechar : Control
+    {
+        bool _emCima;
+
+        public BotaoFechar()
+        {
+            SetStyle(ControlStyles.SupportsTransparentBackColor | ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.Selectable, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.PushButton;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _emCima = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _emCima = false; Invalidate(); }
+        protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode is Keys.Enter or Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); }
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new Acessivel(this);
+
+        void Pressionar() => OnClick(EventArgs.Empty);
+
+        sealed class Acessivel(BotaoFechar botao) : ControlAccessibleObject(botao)
+        {
+            public override string DefaultAction => "Pressionar";
+            public override void DoDefaultAction() => botao.Pressionar();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var area = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var fundo = new SolidBrush(_emCima ? Theme.NeutralHover : Color.FromArgb(AlfaFundoDoBotao, Theme.SurfaceRaised))) g.FillEllipse(fundo, area);
+            if (Focused && ShowFocusCues)
+            {
+                using var foco = new Pen(Theme.Accent, Math.Max(2, Width / 16f));
+                g.DrawEllipse(foco, Rectangle.Inflate(area, -1, -1));
+            }
+            float meio = Width / 2f, braco = Width * 0.16f;
+            using var x = new Pen(Theme.Text, Math.Max(1.5f, Width / 18f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(x, meio - braco, meio - braco, meio + braco, meio + braco);
+            g.DrawLine(x, meio - braco, meio + braco, meio + braco, meio - braco);
+        }
+    }
+}

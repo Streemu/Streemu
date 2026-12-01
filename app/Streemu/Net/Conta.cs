@@ -22,6 +22,34 @@ public sealed record ResultadoConta(bool Ok, string? Erro = null, string? Texto 
 
 public sealed record ResultadoEntrada(bool Ok, string? Url, string? Texto);
 
+/// <summary>Por que a leitura ou a escolha da insígnia e da cor (spec 042, 4.3) não deu certo; cada motivo pede um texto e uma ação diferentes na tela.</summary>
+public enum FalhaDoVisual
+{
+    /// <summary>Deu certo.</summary>
+    Nenhuma,
+    /// <summary>Sem rede, servidor fora ou token vencido sem como renovar: a escolha não foi salva, mas a conta continua valendo.</summary>
+    SemRede,
+    /// <summary>O servidor não reconhece mais a sessão (401 depois de renovar).</summary>
+    Sessao,
+    /// <summary>403: o item não está (mais) na conta. A tela relê a lista.</summary>
+    ItemIndisponivel,
+    /// <summary>404: o servidor publicado ainda não tem a rota (o app sai antes do relay).</summary>
+    SemRota,
+    /// <summary>Qualquer outra resposta (400, 429, 500, corpo que não é o combinado).</summary>
+    Outra,
+}
+
+/// <summary>O que a conta tem e o que ela escolheu mostrar (<c>GET /conta/insignia</c>). <see cref="Esconder"/> guarda a insígnia mas não a mostra.</summary>
+public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insignia, string? Cor, bool Esconder);
+
+/// <summary>
+/// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
+/// </summary>
+public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false)
+{
+    public bool Ok => Falha == FalhaDoVisual.Nenhuma;
+}
+
 /// <summary>O que a página do site faz em nome do app, com a conta já entrada (plano 019, etapa 6). O pedido sai preso à conta.</summary>
 public enum AcaoConta
 {
@@ -305,6 +333,51 @@ public sealed partial class Conta : IDisposable
         Changed?.Invoke();
         return true;
     }
+
+    // ------------------------------------------------------------------ insígnia e cor do nome (spec 042, 4.3)
+
+    /// <summary>Lê o que a conta tem e o que está escolhido (<c>GET /conta/insignia</c>). Nada é guardado aqui: a tela guarda em memória.</summary>
+    public Task<ResultadoVisual> ObterVisualAsync() => ChamarVisualAsync(HttpMethod.Get, null);
+
+    /// <summary>
+    /// Grava a escolha (<c>POST /conta/insignia</c>): o <paramref name="corpo"/> leva só os campos que mudam (<c>insignia</c>, <c>cor</c>, <c>esconder</c>; ver <c>EscolhaDeVisual.CorpoDoPost</c>).
+    /// A resposta traz o que o servidor guardou, que é o que vale.
+    /// </summary>
+    public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo) => ChamarVisualAsync(HttpMethod.Post, corpo);
+
+    /// <summary>No molde do <see cref="MudarNomeAsync"/>: renova o token e tenta de novo uma vez no 401; falha de rede já vem como resultado do <see cref="ChamarAsync"/>.</summary>
+    async Task<ResultadoVisual> ChamarVisualAsync(HttpMethod metodo, JsonObject? corpo)
+    {
+        ChamadaResultado? r = null;
+        bool tinhaConta = TemConta;
+        for (int tentativa = 0; tentativa < 2; tentativa++)
+        {
+            var token = await AcessoAsync(forcar: tentativa == 1);
+            if (token == null)
+                return TemConta ? new(FalhaDoVisual.SemRede, TextoSemRede) : new(FalhaDoVisual.Sessao, tinhaConta ? FraseSessaoEncerrada : "Entre na sua conta primeiro.");
+            r = await ChamarAsync(metodo, "/conta/insignia", corpo, token);
+            if (r.SemRede) return new(FalhaDoVisual.SemRede, TextoSemRede);
+            if (r.Status != HttpStatusCode.Unauthorized) break;
+        }
+        if (r!.Status == HttpStatusCode.OK && r.Json is { } j)
+        {
+            var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
+            if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
+            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder);
+        }
+        var erro = TextoDoJson(r.Json?["erro"]);
+        if (r.Status == HttpStatusCode.Unauthorized)
+        {
+            if (erro == "conta_invalida") Apagar();
+            return new(FalhaDoVisual.Sessao, FraseSessaoEncerrada);
+        }
+        if (r.Status == HttpStatusCode.Forbidden) return new(FalhaDoVisual.ItemIndisponivel, "Esse item não está mais na sua conta.");
+        if (r.Status == HttpStatusCode.NotFound) return new(FalhaDoVisual.SemRota, "O servidor ainda não tem esta escolha. Tente de novo mais tarde.");
+        return new(FalhaDoVisual.Outra, "O servidor não aceitou a escolha. Tente de novo em instantes.");
+    }
+
+    /// <summary>Texto de um campo do JSON, ou nulo se não é texto ou está vazio (servidor novo ou antigo nunca derruba a leitura).</summary>
+    static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
 
     // ------------------------------------------------------------------ denúncia (spec 029, E3)
 

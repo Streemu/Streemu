@@ -5,7 +5,10 @@ using Streemu.Util;
 namespace Streemu.Ui;
 
 /// <summary>O que o selo mostra agora: em que monitor, quantos assistem, desde quando e se a transmissão está pausada (o jogo saiu da frente).</summary>
-public sealed record LiveBadgeState(Rectangle Monitor, int Watching, DateTimeOffset Since, bool Paused);
+public sealed record LiveBadgeState(Rectangle Monitor, int Watching, DateTimeOffset Since, bool Paused, IReadOnlyList<BadgeViewer>? Viewers = null);
+
+/// <summary>Um espectador conectado para a pilha de fotos do selo (spec 040): o mais recente primeiro. Sem foto, o selo desenha a inicial colorida.</summary>
+public sealed record BadgeViewer(string Id, string Name, Ui.Avatars.AvatarImage? Photo);
 
 public enum BadgeCorner { TopLeft, TopRight, BottomLeft, BottomRight }
 
@@ -22,7 +25,11 @@ public static class BadgeStyles
 }
 
 /// <summary>As escolhas do usuário para o selo (Ajustes > Aparência). Tamanho: 0 pequeno, 1 médio, 2 grande. Opacidade de 30 a 100 %.</summary>
-public sealed record BadgeLook(BadgeStyle Style = BadgeStyle.Dot, int Size = 1, int OpacityPercent = 75, bool Blink = false, BadgeCorner Corner = BadgeCorner.TopLeft);
+public sealed record BadgeLook(BadgeStyle Style = BadgeStyle.Dot, int Size = 1, int OpacityPercent = 75, bool Blink = false, BadgeCorner Corner = BadgeCorner.TopLeft,
+    bool ShowViewers = true, ViewersMode ViewersMode = ViewersMode.Always, bool CenterOnWide = false);
+
+/// <summary>Quando a pilha de fotos aparece: sempre, ou só por alguns segundos quando alguém entra ou sai (spec 040, seção 6).</summary>
+public enum ViewersMode { Always = 0, OnChange = 1 }
 
 /// <summary>
 /// O sinal de que você está ao vivo, sobre a tela de quem transmite: sem ele, o único aviso era o som de entrada e saída de espectador. Por padrão é só uma
@@ -62,6 +69,12 @@ public sealed class LiveBadge : Form
     readonly System.Windows.Forms.Timer _raise = new() { Interval = 250 };
     readonly HashSet<uint> _loggedCover = new();
     LiveBadgeState? _state, _sample;
+    BadgeGeometry? _geo;
+    ViewersFrame? _frame;
+    IReadOnlyList<ShownViewer> _shown = Array.Empty<ShownViewer>();
+    readonly ViewersTimeline _timeline = new();
+    readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
+    bool _wasSampling;
     DateTime _sampleUntil = DateTime.MinValue;
     bool _tick, _enabled, _excluded, _warned, _exclusive;
     int _coveredTicks;
@@ -91,6 +104,7 @@ public sealed class LiveBadge : Form
         SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
         _ = Handle; // cria a janela escondida para aplicar a marca de "fora da captura" antes de aparecer
         _clock.Tick += (_, _) => Refresh_();
+        _anim.Tick += (_, _) => AnimationTick();
         _raise.Tick += (_, _) => KeepOnTop();
     }
 
@@ -196,13 +210,20 @@ public sealed class LiveBadge : Form
     }
 
     /// <summary>Mostra o selo por alguns segundos no monitor principal, mesmo sem transmitir, para o usuário ver como ficou a escolha dele.</summary>
-    public void ShowSample(int seconds = 5)
+    public void ShowSample(int seconds = 5, int viewers = 3)
     {
-        _sample = new LiveBadgeState(Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080), 2, DateTimeOffset.UtcNow.AddMinutes(-12), Paused: false);
+        var people = SampleViewers(viewers);
+        _sample = new LiveBadgeState(Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080), people.Count, DateTimeOffset.UtcNow.AddMinutes(-12), Paused: false, people);
         _sampleUntil = DateTime.Now.AddSeconds(seconds);
         UpdateClock();
         Refresh_();
     }
+
+    // "Ver como fica": só iniciais, nunca a foto de ninguém de verdade
+    static readonly string[] SampleNames = { "Bia", "Caio", "Rê", "Duda", "Edu", "Fê", "Gabi", "Hugo", "Isa", "Jo", "Kau", "Lu", "Malu", "Nico", "Ozzy", "Pri" };
+
+    static List<BadgeViewer> SampleViewers(int count) =>
+        Enumerable.Range(0, Math.Clamp(count, 0, SampleNames.Length)).Select(i => new BadgeViewer($"exemplo-{i}", SampleNames[i], null)).ToList();
 
     void UpdateClock() => _clock.Enabled = _enabled || DateTime.Now < _sampleUntil;
 
@@ -212,21 +233,69 @@ public sealed class LiveBadge : Form
         var before = _state;
         _state = !_excluded ? null : sampling ? _sample : _enabled ? _read() : null; // sem a marca de "fora da captura" os amigos veriam o selo: melhor não mostrar
         if (_state == null) { if (Visible) Hide(); UpdateClock(); return; }
-        if (before == null || before.Since != _state.Since) { _warned = false; _exclusive = false; _coveredTicks = 0; _loggedCover.Clear(); } // live nova: avisa e registra de novo
+        bool newLive = before == null || before.Since != _state.Since;
+        if (newLive) { _warned = false; _exclusive = false; _coveredTicks = 0; _loggedCover.Clear(); } // live nova: avisa e registra de novo
+        if (newLive || sampling != _wasSampling) _timeline.Reset(); // lista nova de espectadores: ninguém "entra" só por já estar lá
+        _wasSampling = sampling;
+        var now = DateTime.UtcNow;
+        _timeline.Update(_state.Viewers ?? Array.Empty<BadgeViewer>(), now);
         _tick = !_tick;
-        var size = Measure();
-        Size = size;
-        using (var path = Shape(new Rectangle(Point.Empty, size))) Region = new Region(path);
-        Location = Place(_state.Monitor, size);
+        Relayout();
         // piscar = alterna a opacidade a cada segundo. Nunca 1,0: com opacidade total o WinForms tira o estilo "layered" da janela e ela deixaria de ser transparente
-        // ao clique (o jogo deixaria de receber o mouse nesse canto).
-        Opacity = Math.Min(0.99, _look.OpacityPercent / 100.0 * (_look.Blink && !_tick && !_state.Paused ? 0.55 : 1.0));
+        // ao clique (o jogo deixaria de receber o mouse nesse canto). Quando alguém entra ou sai, o selo fica bem visível por uns segundos (spec 040, 4.4).
+        double baseOpacity = _look.ShowViewers && _timeline.RecentChange(now) ? 1.0 : _look.OpacityPercent / 100.0 * (_look.Blink && !_tick && !_state.Paused ? 0.55 : 1.0);
+        Opacity = Math.Min(0.99, baseOpacity);
         if (!sampling) CheckBlocked();
         if (!Visible) Show();
         KeepOnTop();
         _raise.Start();
+        _anim.Enabled = _timeline.Animating(now);
         Invalidate();
     }
+
+    /// <summary>Repinta em ritmo de animação (~60 por segundo) só enquanto algo se mexe; o resto do tempo o relógio de 1 s basta.</summary>
+    void AnimationTick()
+    {
+        if (!Visible || _state == null || !_timeline.Animating(DateTime.UtcNow)) _anim.Stop();
+        if (_state == null) return;
+        Relayout();
+        Invalidate();
+    }
+
+    void Relayout()
+    {
+        ApplyShape(Measure());
+        Location = Place(_state!.Monitor, Size);
+    }
+
+    bool Mirrored => _look.Corner is BadgeCorner.TopRight or BadgeCorner.BottomRight;
+
+    bool ViewersVisible(DateTime now) =>
+        _look.ShowViewers && _shown.Count > 0 && (_look.ViewersMode == ViewersMode.Always || _timeline.RecentChange(now));
+
+    ViewersFrame BuildFrame(DateTime now)
+    {
+        int photo = PhotoPx();
+        var text = _timeline.Announcement(now) is { } join ? LiveBadgeViewersView.MeasureAnnouncement(join, photo) : null;
+        return new ViewersFrame(_shown, LiveViewersLayout.Fit(_shown.Count), photo, Mirrored, text);
+    }
+
+    /// <summary>Tamanho da janela e sua forma: só o vermelho de sempre, ou o vermelho mais a parte escura com as fotos (spec 040).</summary>
+    void ApplyShape(Size red)
+    {
+        var now = DateTime.UtcNow;
+        _shown = _timeline.Shown(now);
+        _frame = ViewersVisible(now) ? BuildFrame(now) : null;
+        _geo = _frame != null ? LiveBadgeViewersView.Arrange(red, _frame) : null;
+        Size = _geo?.Total ?? red;
+        var old = Region;
+        if (_geo is { } geo) Region = LiveBadgeViewersView.OutlineOf(geo, Shape);
+        else using (var path = Shape(new Rectangle(Point.Empty, red))) Region = new Region(path);
+        old?.Dispose();
+    }
+
+    // a foto cresce com a altura do monitor, para o selo não ficar minúsculo em 4K com escala baixa (spec 040, 5.1)
+    int PhotoPx() => LiveViewersLayout.PhotoPx(MonitorScale.Of(_state!.Monitor, DeviceDpi), _state.Monitor.Height, _look.Size);
 
     GraphicsPath Shape(Rectangle r)
     {
@@ -236,8 +305,10 @@ public sealed class LiveBadge : Form
         return path;
     }
 
-    Point Place(Rectangle monitor, Size size)
+    Point Place(Rectangle screen, Size size)
     {
+        // em monitor largo, a opção "perto do centro" ancora na faixa 16:9 do meio, onde o olhar de quem joga está (spec 040, 5.4)
+        var monitor = _look.CenterOnWide ? LiveViewersLayout.CentralArea(screen) : screen;
         int m = LogicalToDeviceUnits(MarginAt96);
         int x = _look.Corner is BadgeCorner.TopLeft or BadgeCorner.BottomLeft ? monitor.Left + m : monitor.Right - m - size.Width;
         int y = _look.Corner is BadgeCorner.TopLeft or BadgeCorner.TopRight ? monitor.Top + m : monitor.Bottom - m - size.Height;
@@ -273,31 +344,42 @@ public sealed class LiveBadge : Form
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.Clear(_state?.Paused == true ? Theme.Neutral : Theme.Error);
-        if (_look.Style == BadgeStyle.Pill) { DrawPill(g); return; }
+        var redColor = _state?.Paused == true ? Theme.Neutral : Theme.Error;
+        var red = _geo?.Red ?? new Rectangle(Point.Empty, Size);
+        g.Clear(_geo != null ? Theme.Backdrop : redColor); // com a parte escura, a borda serrilhada do corte não pode mostrar uma fresta vermelha
+        if (_geo is { } geo) PaintViewersSide(g, geo, redColor);
+        if (_look.Style == BadgeStyle.Pill) { DrawPill(g, red); return; }
         // um aro claro fino: a bolinha vermelha continua visível sobre fundo escuro, claro ou vermelho
         float w = Math.Max(1.5f, LogicalToDeviceUnits(2));
         using (var edge = new Pen(Theme.MediaEdge, w))
-            g.DrawEllipse(edge, new RectangleF(w / 2, w / 2, Width - w - 1, Height - w - 1));
+            g.DrawEllipse(edge, new RectangleF(red.X + w / 2, red.Y + w / 2, red.Width - w - 1, red.Height - w - 1));
     }
 
-    void DrawPill(Graphics g)
+    void PaintViewersSide(Graphics g, BadgeGeometry geo, Color redColor)
+    {
+        LiveBadgeViewersView.Draw(g, geo, _frame!);
+        using var path = Shape(geo.Red);
+        using var fill = new SolidBrush(redColor);
+        g.FillPath(fill, path); // o vermelho por cima do fundo escuro, que passa por baixo dele
+    }
+
+    void DrawPill(Graphics g, Rectangle r)
     {
         int pad = LogicalToDeviceUnits(12), d = LogicalToDeviceUnits(9);
-        var dot = new Rectangle(pad, (Height - d) / 2, d, d);
+        var dot = new Rectangle(r.X + pad, r.Y + (r.Height - d) / 2, d, d);
         using (var white = new SolidBrush(_tick || _state?.Paused == true ? Theme.OnMedia : Theme.OnMediaDim)) g.FillEllipse(white, dot); // a bolinha pisca, como em gravação
         using var bold = PillFont(FontStyle.Bold);
         using var plain = PillFont(FontStyle.Regular);
-        var live = new Rectangle(dot.Right + LogicalToDeviceUnits(8), 0, Width, Height);
+        var live = new Rectangle(dot.Right + LogicalToDeviceUnits(8), r.Y, r.Width, r.Height);
         var liveSize = TextRenderer.MeasureText("AO VIVO", bold, Size.Empty, TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, "AO VIVO", bold, live, Theme.OnMedia, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        var detail = new Rectangle(live.X + liveSize.Width + LogicalToDeviceUnits(10), 0, Width, Height);
+        var detail = new Rectangle(live.X + liveSize.Width + LogicalToDeviceUnits(10), r.Y, r.Width, r.Height);
         TextRenderer.DrawText(g, Detail(), plain, detail, Theme.OnMediaSoft, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _clock.Stop(); _clock.Dispose(); _raise.Stop(); _raise.Dispose(); }
+        if (disposing) { _clock.Stop(); _clock.Dispose(); _anim.Stop(); _anim.Dispose(); _raise.Stop(); _raise.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -74,9 +74,7 @@ public sealed partial class MainForm
         var gs = _conta.Grupos;
         var agora = DateTime.Now;
         foreach (var velho in _gruposInfo.Keys.Where(k => gs.All(g => g.Id != k)).ToList()) _gruposInfo.Remove(velho);
-        _gruposLista.Mostrar(gs.Select(g => _gruposInfo.TryGetValue(g.Id, out var d)
-            ? new GrupoLinha(g.Id, g.Nome, d.Info.Papel, d.Info.Membros)
-            : new GrupoLinha(g.Id, g.Nome, null, null)).ToList());
+        _gruposLista.Mostrar(LinhasDeGrupos());
         if (!_gruposCarregando && _conta.TemConta && gs.Any(g => !_gruposInfo.TryGetValue(g.Id, out var d) || agora - d.Em > TimeSpan.FromMinutes(1)))
             _ = CarregarInfosAsync();
     }
@@ -96,7 +94,30 @@ public sealed partial class MainForm
             }
         }
         finally { _gruposCarregando = false; }
-        Ui(() => { if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(_conta.Grupos.Select(g => _gruposInfo.TryGetValue(g.Id, out var d) ? new GrupoLinha(g.Id, g.Nome, d.Info.Papel, d.Info.Membros) : new GrupoLinha(g.Id, g.Nome, null, null)).ToList()); });
+        Ui(() => { if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(LinhasDeGrupos()); });
+    }
+
+    /// <summary>As linhas da tela: o que o servidor de grupos disse, com a insígnia e a cor de cada membro trocadas pelas que a sala difunde agora (spec 042).</summary>
+    List<GrupoLinha> LinhasDeGrupos() =>
+        (_conta?.Grupos ?? []).Select(g => (_gruposInfo.TryGetValue(g.Id, out var d) ? new GrupoLinha(g.Id, g.Nome, d.Info.Papel, d.Info.Membros) : new GrupoLinha(g.Id, g.Nome, null, null))
+            .ComVisualDaSala(VisualDaSalaDe)).ToList();
+
+    (bool Conhece, VisualPublico? Visual) VisualDaSalaDe(string id)
+    {
+        if (_room is not { } sala) return (false, null);
+        if (sala.Find(id) is { } membro) return (true, membro.Visual);
+        foreach (var a in sala.Ausentes) if (a.Id == id) return (true, a.Visual);
+        return (false, null);
+    }
+
+    /// <summary>
+    /// A sala mudou (chamado de <see cref="RefreshMembers"/>): com a tela Grupos aberta, uma insígnia ou cor nova de um membro aparece na hora. Só refaz os cartões se o visual de alguém
+    /// mudou de fato; o resto das mudanças da sala (entrar, sair, live) passa só pela comparação.
+    /// </summary>
+    void AtualizarVisualDosGrupos()
+    {
+        if (!_gruposView || _gruposLista == null || _conta == null || _gruposInfo.Count == 0) return;
+        _gruposLista.MostrarSeMudou(LinhasDeGrupos());
     }
 
     async Task ExecutarGrupoAsync(Func<Task> f)

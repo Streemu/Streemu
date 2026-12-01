@@ -1,4 +1,5 @@
 using Streemu.Ui.Avatars;
+using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 namespace Streemu.Ui;
@@ -19,7 +20,10 @@ public sealed class RosterPopup : Form
         Dock = DockStyle.Fill, BackColor = Theme.SurfaceRaised, ForeColor = Theme.Text, TabStop = false,
     };
     readonly System.Windows.Forms.Timer _clock = new() { Interval = 100 };
+    readonly DicaDeInsignia _dica = new();
     IReadOnlyList<RosterEntry> _entries = Array.Empty<RosterEntry>();
+    /// <summary>A largura do espaço da insígnia no fim da linha, igual para todas as linhas (zero se ninguém da lista tem insígnia: a lista fica como sempre foi).</summary>
+    int _slot;
     int _hoverRow = -1;
     /// <summary>Quem foi clicado para ficar animado (GIF parado por padrão; clicar de novo solta).</summary>
     string? _pinned;
@@ -33,8 +37,13 @@ public sealed class RosterPopup : Form
         Padding = new Padding(1);
         _list.ItemHeight = LogicalToDeviceUnits(RowAt96);
         _list.DrawItem += DrawRow;
-        _list.MouseMove += (_, e) => SetHoverRow(_list.IndexFromPoint(e.Location));
-        _list.MouseLeave += (_, _) => SetHoverRow(-1);
+        _list.MouseMove += (_, e) =>
+        {
+            int row = _list.IndexFromPoint(e.Location);
+            SetHoverRow(row);
+            _dica.Atualizar(_list, row >= 0 && row < _entries.Count ? _entries[row].Key : null, e.Location);
+        };
+        _list.MouseLeave += (_, _) => { SetHoverRow(-1); _dica.Esconder(_list); };
         _list.MouseClick += (_, e) => TogglePin(_list.IndexFromPoint(e.Location));
         _clock.Tick += (_, _) => { DropStaleHover(); InvalidateAnimatedRows(); };
         Controls.Add(_list);
@@ -59,6 +68,10 @@ public sealed class RosterPopup : Form
     {
         if (_entries.SequenceEqual(entries)) return;
         _entries = entries;
+        _dica.Esquecer();
+        // a insígnia (mais alta que uma linha de texto) pede linha mais alta, e o espaço dela é o mesmo em todas as linhas para a arte cair numa coluna só
+        _slot = entries.Select(x => x.Visual).FirstOrDefault(NomeDePessoa.TemInsignia) is { } comInsignia ? NomeDePessoa.LarguraDoSlot(_list, comInsignia, segueEscala: false) : 0; // linha e texto só seguem o DPI (LogicalToDeviceUnits): a insígnia também
+        _list.ItemHeight = Math.Max(LogicalToDeviceUnits(RowAt96), _slot > 0 ? _slot + LogicalToDeviceUnits(4) : 0);
         int top = _list.TopIndex;
         _list.BeginUpdate();
         _list.Items.Clear();
@@ -100,13 +113,13 @@ public sealed class RosterPopup : Form
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (!Visible) { _hoverRow = -1; _pinned = null; }
+        if (!Visible) { _hoverRow = -1; _pinned = null; _dica.Esconder(_list); }
         _clock.Enabled = Visible;
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _clock.Dispose();
+        if (disposing) { _clock.Dispose(); _dica.Dispose(); }
         base.Dispose(disposing);
     }
 
@@ -151,8 +164,12 @@ public sealed class RosterPopup : Form
     {
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding;
         int liveWidth = LogicalToDeviceUnits(52);
-        var text = new Rectangle(dotRect.Right + LogicalToDeviceUnits(8), e.Bounds.Y, e.Bounds.Right - dotRect.Right - LogicalToDeviceUnits(8) - liveWidth, e.Bounds.Height);
-        TextRenderer.DrawText(e.Graphics, entry.Nick + (entry.IsMe ? " (você)" : ""), e.Font, text, Theme.Text, flags);
+        // a insígnia fecha a linha (spec 042): o espaço dela fica na ponta direita e o nome e o "LIVE" terminam antes dele
+        int reserva = _slot > 0 ? _slot + LogicalToDeviceUnits(NomeDePessoa.FolgaDp) : 0;
+        if (_slot > 0)
+            _dica.Registrar(entry.Key, NomeDePessoa.DrawInsignia(e.Graphics, new Rectangle(e.Bounds.Right - LogicalToDeviceUnits(4) - _slot, e.Bounds.Y, _slot, e.Bounds.Height), entry.Visual, false, _list, segueEscala: false), entry.Visual);
+        var text = new Rectangle(dotRect.Right + LogicalToDeviceUnits(8), e.Bounds.Y, e.Bounds.Right - dotRect.Right - LogicalToDeviceUnits(8) - liveWidth - reserva, e.Bounds.Height);
+        NomeDePessoa.Draw(e.Graphics, text, entry.Nick + (entry.IsMe ? " (você)" : ""), entry.Visual, e.Font ?? _list.Font, offline: false, corPadrao: Theme.Text, flags: flags, fundo: Theme.SurfaceRaised);
         if (!entry.Live) return;
         TextRenderer.DrawText(e.Graphics, "LIVE", e.Font, new Rectangle(text.Right, e.Bounds.Y, liveWidth, e.Bounds.Height), Theme.Error, flags);
     }

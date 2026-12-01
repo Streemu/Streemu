@@ -3,8 +3,8 @@ using Streemu.Ui.Avatars;
 
 namespace Streemu.Ui;
 
-/// <summary>Uma pessoa na faixa de participantes do player.</summary>
-public sealed record RosterEntry(string Nick, bool Live, bool IsMe, AvatarImage? Avatar = null, string Id = "")
+/// <summary>Uma pessoa na faixa de participantes do player. <paramref name="Visual"/>: insígnia e cor do nome (spec 042); a faixa de círculos não escreve nomes, quem o usa é a lista do "+N".</summary>
+public sealed record RosterEntry(string Nick, bool Live, bool IsMe, AvatarImage? Avatar = null, string Id = "", VisualPublico? Visual = null)
 {
     /// <summary>Quem a linha é: o id da conta (o nome só aparece na tela e pode repetir). Sem id (dados de teste), o nome.</summary>
     public string Key => Id.Length > 0 ? Id : Nick;
@@ -25,5 +25,5 @@ public sealed record RosterEntry(string Nick, bool Live, bool IsMe, AvatarImage?
                                                                       Func<string, AvatarImage?> avatarOf, Func<Member, string>? nomeNaTela = null) =>
         room == null ? Array.Empty<RosterEntry>()
                      : Ordered(room.Members.Where(m => m.Id == streamerId || m.Id == room.MyId || watcherIds.Contains(m.Id))
-                                           .Select(m => new RosterEntry(nomeNaTela?.Invoke(m) ?? m.Nick, m.Id == streamerId, m.Id == room.MyId, avatarOf(m.Id), m.Id)));
+                                           .Select(m => new RosterEntry(nomeNaTela?.Invoke(m) ?? m.Nick, m.Id == streamerId, m.Id == room.MyId, avatarOf(m.Id), m.Id, m.Visual)));
 }

@@ -77,7 +77,7 @@ public partial class MainForm
         var pedidos = PedidosArquivo.OrderBy(p => p.Criado).ToList();
         if (_arquivosTela is { } tela) // os cards do Início e a barra valem mesmo antes de a tela existir
         {
-            tela.MostrarAmigos((_room?.Friends ?? []).OrderBy(f => NomeNaTela(f)).Select(f => new AmigoParaArquivo(f.Id, NomeNaTela(f), TextoDoPedido.Cor(f.Id))).ToList());
+            tela.MostrarAmigos((_room?.Friends ?? []).OrderBy(f => NomeNaTela(f)).Select(f => new AmigoParaArquivo(f.Id, NomeNaTela(f), TextoDoPedido.Cor(f.Id), f.Visual)).ToList());
             tela.MostrarAndamento(pedidos.Select(p => new PedidoNaTela(p.Pedido, TextoDoPedido.Linha(p, agora))).ToList());
             tela.MostrarPasta(HistoricoArquivos.PastaRecebidos);
             AtualizarHistoricoNaTela(tela, agora);

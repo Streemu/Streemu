@@ -2,12 +2,14 @@ using Streemu.Util;
 
 namespace Streemu.Ui.Multistream;
 
-/// <summary>Um cartão de quem está ao vivo: quem transmite, o jogo, a miniatura (nula até chegar) e se já está em tela.</summary>
-public sealed record LiveCard(string FriendId, string Nick, string Game, string Quality, Bitmap? Thumbnail, bool Watching, Streemu.Ui.Avatars.AvatarImage? Avatar = null)
+/// <summary>Um cartão de quem está ao vivo: quem transmite, o jogo, a miniatura (nula até chegar) e se já está em tela. <paramref name="Visual"/>: só a cor do nome vale aqui (o cartão não leva insígnia, spec 042, 6).</summary>
+public sealed record LiveCard(string FriendId, string Nick, string Game, string Quality, Bitmap? Thumbnail, bool Watching, Streemu.Ui.Avatars.AvatarImage? Avatar = null,
+    Streemu.Net.VisualPublico? Visual = null)
 {
     /// <summary>Igual para a tela não redesenhar à toa: a miniatura conta pela referência (cada uma nova é um objeto novo).</summary>
     public bool SameAs(LiveCard other) => FriendId == other.FriendId && Nick == other.Nick && Game == other.Game && Quality == other.Quality
-                                           && ReferenceEquals(Thumbnail, other.Thumbnail) && Watching == other.Watching && ReferenceEquals(Avatar, other.Avatar);
+                                           && ReferenceEquals(Thumbnail, other.Thumbnail) && Watching == other.Watching && ReferenceEquals(Avatar, other.Avatar)
+                                           && Equals(Visual, other.Visual);
 }
 
 /// <summary>
@@ -159,7 +161,9 @@ public sealed class LiveCardsView : Control
         int textX = r.X + inner + avatarSize + inner, textWidth = Math.Max(1, (Stacked ? r.Right : button.X) - inner - textX), lineHeight = Dp(20);
         int top = thumb.Bottom + (band - 2 * lineHeight) / 2;
         var color = card.Watching ? Theme.TextMuted : Theme.Text;
-        TextRenderer.DrawText(g, card.Nick, _fonts.Bold, new Rectangle(textX, top, textWidth, lineHeight), color, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+        // só a cor do nome do vis, sem insígnia (decisão de 2026-11-30): o cartão já tem avatar, jogo e botão. Quem já está em tela fica apagado, como o resto do cartão
+        NomeDePessoa.Draw(g, new Rectangle(textX, top, textWidth, lineHeight), card.Nick, card.Visual, _fonts.Bold, offline: card.Watching, corPadrao: color,
+            flags: TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter, fundo: Theme.SurfaceRaised);
         string line2 = card.Watching ? "Assistindo" : card.Game;
         TextRenderer.DrawText(g, line2, Font, new Rectangle(textX, top + lineHeight, textWidth, lineHeight), Theme.TextMuted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
     }

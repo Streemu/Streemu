@@ -58,6 +58,10 @@ public sealed class AppState
     public int LiveBadgeSize { get; set; } = 1;
     public int LiveBadgeOpacity { get; set; } = 75;
     public bool LiveBadgeBlink { get; set; }
+    /// <summary>Spec 040: fotos de quem assiste no selo. Escondidas pelo usuário (padrão: aparecem), modo (0 sempre, 1 só quando alguém entra ou sai) e ancorar perto do centro em monitor largo.</summary>
+    public bool LiveBadgeViewersHidden { get; set; }
+    public int LiveBadgeViewersMode { get; set; }
+    public bool LiveBadgeCenterOnWide { get; set; }
     public bool OpenMyLiveOnStart { get; set; }
     /// <summary>Ajustes > Aparência: não mandar aos espectadores o som de "alguém entrou/saiu" (spec 014). Falso = ligado, que é o padrão.</summary>
     public bool SomNaLiveDesligado { get; set; }

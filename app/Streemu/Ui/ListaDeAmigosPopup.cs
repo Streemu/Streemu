@@ -17,6 +17,7 @@ public sealed class ListaDeAmigosPopup : Form
     const int AnimacaoMs = 150, QuadroMs = 15;
 
     readonly Font _fonte = UiTypography.Create(UiTypography.Body), _fonteNegrito = UiTypography.Create(UiTypography.Body, FontStyle.Bold);
+    readonly Insignias.DicaDeInsignia _dica = new();
     readonly System.Windows.Forms.Timer _animacao = new() { Interval = QuadroMs };
     readonly Stopwatch _relogio = new();
     IReadOnlyList<AmigoParaArquivo> _amigos = [];
@@ -50,6 +51,7 @@ public sealed class ListaDeAmigosPopup : Form
     public void Mostrar(Form dono, Rectangle seletorNaTela, IReadOnlyList<AmigoParaArquivo> amigos, string? escolhido)
     {
         _amigos = amigos; _escolhido = escolhido; _rolagem = 0;
+        _dica.Esquecer();
         _destaque = amigos.ToList().FindIndex(a => a.Id == escolhido);
         var tamanho = new Size(Math.Max(seletorNaTela.Width, Dim(LarguraMinAt96)), Dim(PadAt96) * 2 + Dim(ItemAt96) * Math.Min(amigos.Count, MaxItens));
         var tela = Screen.FromRectangle(seletorNaTela).WorkingArea;
@@ -84,6 +86,7 @@ public sealed class ListaDeAmigosPopup : Form
     {
         if (!Visible) return;
         _animacao.Stop();
+        _dica.Esconder(this);
         _fechouEm = Environment.TickCount64;
         Hide();
     }
@@ -111,11 +114,20 @@ public sealed class ListaDeAmigosPopup : Form
         base.OnMouseMove(e);
         int indice = IndiceEm(e.Location);
         Cursor = indice >= 0 ? Cursors.Hand : Cursors.Default;
+        _dica.Atualizar(this, indice >= 0 ? _amigos[indice].Id : null, e.Location);
         if (indice != _destaque) { _destaque = indice; Invalidate(); }
     }
 
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_destaque != -1) { _destaque = -1; Invalidate(); } }
-    protected override void OnMouseClick(MouseEventArgs e) { base.OnMouseClick(e); Escolher(IndiceEm(e.Location)); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _dica.Esconder(this); if (_destaque != -1) { _destaque = -1; Invalidate(); } }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        int indice = IndiceEm(e.Location);
+        // clique na insígnia (spec 042, 8.1) abre o cartão em vez de escolher o amigo. O cartão é filho da janela principal, não do popup: o popup se esconde ao perder o foco
+        // (o cartão ganha o foco) e uma janela filha some junto com o dono. O popup fecha como num clique fora, sem escolher ninguém.
+        if (e.Button == MouseButtons.Left && indice >= 0 && _dica.TentarAbrirCartao(this, _amigos[indice].Id, e.Location, (Control?)Owner ?? this)) { Fechar(); return; }
+        Escolher(indice);
+    }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -177,14 +189,24 @@ public sealed class ListaDeAmigosPopup : Form
         using (var cor = new SolidBrush(Theme.AvatarPalette[Math.Abs(amigo.Cor) % Theme.AvatarPalette.Length])) g.FillEllipse(cor, avatar);
         TextRenderer.DrawText(g, RosterStrip.Initial(amigo.Apelido), _fonteNegrito, avatar, Theme.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         int marca = escolhido ? Dim(18) : 0, textoX = avatar.Right + folga;
-        var texto = new Rectangle(textoX, area.Y, Math.Max(1, area.Right - textoX - folga - (marca > 0 ? marca + folga : 0)), area.Height);
-        TextRenderer.DrawText(g, amigo.Apelido, escolhido ? _fonteNegrito : _fonte, texto, Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        int fimDoTexto = area.Right - folga - (marca > 0 ? marca + folga : 0);
+        // a insígnia fecha a linha (spec 042): o espaço dela vem antes da marca de escolhido e não anda de uma linha para outra (a marca só existe na escolhida)
+        int slotLargura = NomeDePessoa.LarguraDoSlot(this, amigo.Visual, segueEscala: false); // a linha e a fonte desta tela só seguem o DPI (Dim), então a insígnia também
+        if (slotLargura > 0)
+        {
+            var slot = new Rectangle(area.Right - folga - Dim(18) - folga - slotLargura, area.Y, slotLargura, area.Height);
+            _dica.Registrar(amigo.Id, NomeDePessoa.DrawInsignia(g, slot, amigo.Visual, false, this, segueEscala: false), amigo.Visual);
+            fimDoTexto = Math.Min(fimDoTexto, slot.Left - Dim(NomeDePessoa.FolgaDp));
+        }
+        var texto = new Rectangle(textoX, area.Y, Math.Max(1, fimDoTexto - textoX), area.Height);
+        NomeDePessoa.Draw(g, texto, amigo.Apelido, amigo.Visual, escolhido ? _fonteNegrito : _fonte, offline: false, corPadrao: Theme.Text,
+            flags: TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         if (escolhido) UiIcons.Draw(g, UiIcon.Check, new Rectangle(area.Right - folga - marca, area.Y + (area.Height - marca) / 2, marca, marca), Theme.Accent);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _animacao.Dispose(); _fonte.Dispose(); _fonteNegrito.Dispose(); Region?.Dispose(); }
+        if (disposing) { _animacao.Dispose(); _dica.Dispose(); _fonte.Dispose(); _fonteNegrito.Dispose(); Region?.Dispose(); }
         base.Dispose(disposing);
     }
 }

@@ -4,7 +4,24 @@ using Streemu.Util;
 namespace Streemu.Ui;
 
 /// <summary>Uma linha da lista de grupos. <see cref="Papel"/> nulo = ainda não carregou os detalhes ("dono" ou "membro").</summary>
-public sealed record GrupoLinha(string Id, string Nome, string? Papel, IReadOnlyList<MembroInfo>? Membros);
+public sealed record GrupoLinha(string Id, string Nome, string? Papel, IReadOnlyList<MembroInfo>? Membros)
+{
+    /// <summary>
+    /// Os membros com a insígnia e a cor que a SALA difunde agora (spec 042): o <c>vis</c> do servidor de grupos (<c>GET /grupos/&lt;id&gt;</c>) é guardado por até 1 min, o da sala chega na hora.
+    /// <paramref name="daSala"/> diz (conhece, visual) por id da conta; quem a sala não conhece (nem online nem ausente) fica com o visual do servidor.
+    /// </summary>
+    public GrupoLinha ComVisualDaSala(Func<string, (bool Conhece, VisualPublico? Visual)> daSala)
+    {
+        if (Membros == null) return this;
+        var novos = Membros.Select(m => daSala(m.Id) is { Conhece: true } s && !Equals(s.Visual, m.Visual) ? m with { Visual = s.Visual } : m).ToList();
+        return novos.SequenceEqual(Membros) ? this : this with { Membros = novos };
+    }
+
+    /// <summary>Mesmas linhas, com os mesmos membros e visuais? Barato (poucos grupos e membros): decide se vale refazer os cartões.</summary>
+    public static bool Iguais(IReadOnlyList<GrupoLinha> a, IReadOnlyList<GrupoLinha> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Id == p.Second.Id && p.First.Nome == p.Second.Nome && p.First.Papel == p.Second.Papel
+            && (p.First.Membros == null ? p.Second.Membros == null : p.Second.Membros != null && p.First.Membros.SequenceEqual(p.Second.Membros)));
+}
 
 /// <summary>
 /// Conteúdo da tela "Grupos" da barra lateral (plano 019, etapa 8; ela era uma categoria das Configurações): os grupos da pessoa (um cartão por grupo, com
@@ -60,9 +77,18 @@ public sealed class GruposView : Panel
 
     public void LimparCampos() { _nomeNovo.Clear(); _codigo.Clear(); }
 
+    IReadOnlyList<GrupoLinha> _mostradas = Array.Empty<GrupoLinha>();
+
+    /// <summary>Como <see cref="Mostrar"/>, mas não toca nos cartões se nada do que eles mostram mudou (a sala muda toda hora; só uma insígnia ou cor nova de um membro justifica refazer).</summary>
+    public void MostrarSeMudou(IReadOnlyList<GrupoLinha> grupos)
+    {
+        if (!GrupoLinha.Iguais(_mostradas, grupos)) Mostrar(grupos);
+    }
+
     /// <summary>Refaz a lista. Quem chama já ordena (a ordem de entrada).</summary>
     public void Mostrar(IReadOnlyList<GrupoLinha> grupos)
     {
+        _mostradas = grupos;
         SuspendLayout();
         foreach (var c in _cartoes) { Controls.Remove(c); c.Dispose(); }
         _cartoes.Clear();
@@ -109,11 +135,11 @@ public sealed class GruposView : Panel
             segundo = Botao("Sair", () => PedirSair?.Invoke(g.Id));
             segundo.Tag = "sair";
         }
-        var pessoas = new List<(Label, Button)>();
+        var pessoas = new List<(NomeDeMembro, Button)>();
         if (g.Papel == "dono" && g.Membros != null)
             foreach (var m in g.Membros.Where(m => m.Papel != "dono"))
             {
-                var rotulo = new Label { Text = m.Apelido.Length > 0 ? m.Apelido : "(sem apelido)", AutoSize = false, AutoEllipsis = true };
+                var rotulo = new NomeDeMembro(m.Apelido.Length > 0 ? m.Apelido : "(sem apelido)", m.Visual); // nome com a cor e a insígnia do vis (spec 042)
                 pessoas.Add((rotulo, Botao("Remover", () => PedirRemover?.Invoke(g.Id, m.Id, m.Apelido))));
             }
         var cartao = new CartaoDeAjuste();

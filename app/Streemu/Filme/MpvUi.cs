@@ -91,18 +91,30 @@ public static class MpvUi
         {
             ["pos"] = double.IsFinite(e.Pos) ? Math.Round(e.Pos, 3) : 0, ["dur"] = e.Dur is double d && double.IsFinite(d) && d > 0 ? Math.Round(d, 3) : null,
             ["tocando"] = e.Tocando, ["pode"] = e.Pode, ["titulo"] = e.Titulo, ["linha"] = e.Linha, ["estado"] = e.Estado, ["estadoTom"] = e.EstadoTom,
-            ["cheia"] = e.Cheia, ["pessoas"] = new JsonArray(e.Pessoas.Select(p => (JsonNode?)PessoaJson(p)).ToArray()), ["tema"] = Tema(),
+            ["cheia"] = e.Cheia, ["pessoas"] = new JsonArray(e.Pessoas.Select(p => (JsonNode?)PessoaJson(p, p.Id.Length > 0 ? VisualDe?.Invoke(p.Id) : null)).ToArray()), ["tema"] = Tema(),
         };
         if (extra != null) foreach (var kv in extra) o[kv.Key] = kv.Value?.DeepClone();
         _ = mpv.Cmd("script-message", "streemu-estado", o.ToJsonString());
     }
 
+    /// <summary>
+    /// Quem dá o visual público (spec 042) de uma pessoa pelo id da conta; a janela principal liga isto à sala. Fica aqui, e não no <see cref="Pessoa"/>, porque a lista
+    /// nasce em três lugares do modo filme que não conhecem a sala. Nulo (ou id desconhecido) = nome na cor do tema, como sempre foi.
+    /// </summary>
+    public static Func<string, Net.VisualPublico?>? VisualDe { get; set; }
+
     // a inicial e a cor de cada pessoa são as dos avatares do app (RosterStrip), para a mesma pessoa ter a mesma cara em todo lugar
-    static JsonObject PessoaJson(Pessoa p) => new()
+    // "cn" (cor do nome, só a cor: o script não desenha insígnia) vai no mesmo formato BGR de "c", na variante do tema, porque o painel "Na sessão" segue o tema
+    public static JsonObject PessoaJson(Pessoa p, Net.VisualPublico? visual = null)
     {
-        ["n"] = p.Nome, ["i"] = Ui.RosterStrip.Initial(p.Nome), ["c"] = Bgr(Ui.RosterStrip.ColorOf(p.Nome)),
-        ["p"] = p.Papel, ["e"] = p.Estado, ["t"] = p.Tom, ["junto"] = p.Junto,
-    };
+        var o = new JsonObject
+        {
+            ["n"] = p.Nome, ["i"] = Ui.RosterStrip.Initial(p.Nome), ["c"] = Bgr(Ui.RosterStrip.ColorOf(p.Nome)),
+            ["p"] = p.Papel, ["e"] = p.Estado, ["t"] = p.Tom, ["junto"] = p.Junto,
+        };
+        if (Ui.Insignias.CatalogoDeInsignias.CorDoNome(visual?.Cor) is { } cor) o["cn"] = Bgr(cor);
+        return o;
+    }
 
     static JsonObject Tema() => new()
     {

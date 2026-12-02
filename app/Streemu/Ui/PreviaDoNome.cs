@@ -47,7 +47,10 @@ public sealed class PreviaDoNome : Control
         Invalidate();
     }
 
-    protected override Size DefaultSize => new(UiScale.Dp(this, LarguraAt96), UiScale.Dp(this, 32));
+    // O construtor de Control lê DefaultSize antes dos campos desta classe serem atribuídos. UiScale.Dp(this, ...) acha o monitor por Screen.FromControl, que num controle sem pai
+    // cria o handle na hora: o OnHandleCreated rodava ainda sem o _visual e dava NullReferenceException em AlturaDaLinha ("ERRO (UI)" no log ao abrir o app). Por isso aqui só o
+    // tamanho a 96 dpi, sem tocar no handle; o construtor e o OnHandleCreated aplicam a escala de verdade.
+    protected override Size DefaultSize => new(LarguraAt96, 32);
 
     protected override void OnHandleCreated(EventArgs e)
     {

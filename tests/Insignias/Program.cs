@@ -168,6 +168,26 @@ Caso("previa-do-nome-so-aparece-com-nome-e-visual", () =>
     Exige(!PreviaDoNome.DeveAparecer("Bia", new VisualPublico("coisa-nova", "verde-neon", null, null)), "insígnia e cor que o app não conhece não mostram nada");
     Exige(!PreviaDoNome.DeveAparecer("", mumu) && !PreviaDoNome.DeveAparecer("   ", mumu) && !PreviaDoNome.DeveAparecer(null, mumu), "sem nome digitado a prévia some");
 });
+Caso("previa-do-nome-nasce-sem-erro-de-handle", () =>
+{
+    // O construtor de Control lê DefaultSize antes dos campos da prévia; se isso criar o handle, o OnHandleCreated roda sem o _visual e o WinForms entrega o
+    // NullReferenceException a Application.ThreadException (no app, "ERRO (UI)" no log ao abrir). Sem janela: o handle de um controle sem pai não mostra nada.
+    var erros = new List<Exception>();
+    ThreadExceptionEventHandler anota = (_, e) => erros.Add(e.Exception);
+    Application.ThreadException += anota;
+    try
+    {
+        int chamadas = 0;
+        using var previa = new PreviaDoNome(() => "Bia", () => { chamadas++; return mumu; });
+        _ = previa.Handle; // garante o handle mesmo que o construtor não o tenha pedido
+        Exige(erros.Count == 0, $"criar a prévia não deveria lançar, mas lançou: {string.Join(" | ", erros.Select(e => e.GetType().Name + ": " + e.Message))}");
+        Exige(previa.Visible, "com nome e insígnia a prévia deveria aparecer");
+        int esperado = Math.Max(NomeDePessoa.LarguraDoSlot(previa, mumu, segueEscala: false), 1) + 2;
+        Exige(previa.Height > esperado, $"a altura {previa.Height} deveria acomodar a insígnia ({esperado} + margens)");
+        Exige(chamadas > 0, "a prévia deveria ter lido o visual");
+    }
+    finally { Application.ThreadException -= anota; }
+});
 Caso("arte-na-mesma-coluna-em-qualquer-moldura", () =>
 {
     using var bmp = new Bitmap(200, 80);

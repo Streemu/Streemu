@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "642ead625f2a1226906333a5127ebd71b1298def",
-    "notas":  "- Adiciona a vitrine de teste do aviso de qualidade (STREEMU_TEST_AVISO_QUALIDADE)\n- Ignora o ++SUPPRESSED do SRT na conta de descartes\n- Mostra a pilula de qualidade no canto do video de cada live\n- Adiciona as regras do aviso de qualidade da live (quem assiste)",
+    "privado":  "a959b1f4310ad402d4c34e90476d037b39c604ae",
+    "notas":  "- Corrige a primeira letra cortada no nome e na raridade da carta\n- Corrige o erro da prévia do nome ao abrir o app\n- Corrige o id da página da insígnia interativa, que o renomeio deixou com acento\n- Escreve a raridade única com acento no manifesto e faz o motor aceitá-la (spec 042/043)\n- Tira do código a lista, o nome, a frase e a raridade das insígnias e passa a perguntá-los à fonte (spec 043, passo 3)\n- Tinge o relevo de estrelas da Mumu com o dourado do moletom (spec 042, seção 14.2)\n- Adiciona o relevo de estrelas sobre a Mumu da carta única (spec 042, seção 14)\n- Adiciona o foil de estrelas da carta única (spec 042, seção 14)\n- Tira do comentario da carta a palavra que o checar-nome barra\n- Corrige o corte da carta interativa: janela maior que a carta, com folga para o tilt e a Mumu\n- Corrige os achados da revisão da carta interativa (spec 042, seção 14)\n- Adiciona a carta interativa da insígnia e a Mumu brilhante (spec 042, seção 14)\n- Tira nomes de pessoas do código para o espelho público\n- Atualiza a insígnia e a cor dos membros na tela Grupos assim que a sala as difunde\n- Relê o menu \"Insígnia e cor\" quando a sala muda a insígnia ou a cor da própria conta",
     "obrigatoria":  false
 }

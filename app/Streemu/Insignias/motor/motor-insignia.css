@@ -24,6 +24,8 @@
 /* a camada solta pode passar do topo e dos lados, mas não da base: o corpo cortado na cintura acaba rente ao pé da insígnia */
 .mc-acima-moldura{clip-path:inset(-40% -40% 0 -40% round 0 0 calc(var(--u)*5.3) calc(var(--u)*5.3))}
 .mc-frente>.mc-conteudo>:not(.mc-acima-moldura){border-radius:calc(var(--u)*5.3);overflow:hidden}
+/* o texto (nome e raridade) não corta: a Baloo 800 passa um pouco da caixa à esquerda e o overflow:hidden acima comia a primeira letra ("M" de Mumu, "C" de COMUM) */
+.mc-frente>.mc-conteudo>.mc-texto{overflow:visible;border-radius:0}
 .mc-frente{background:linear-gradient(160deg,color-mix(in srgb,var(--cor) 55%,#1a1428),#120d1f)}
 .mc-conteudo{position:absolute;inset:0}
 

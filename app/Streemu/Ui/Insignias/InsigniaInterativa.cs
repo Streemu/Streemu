@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Streemu.Util;
@@ -23,6 +24,55 @@ internal sealed class InsigniaInterativa : IDisposable
 
     static bool? _runtimeDisponivel;
 
+    // ---- medição da abertura (só em Debug ou teste: STREEMU_TEST_INSIGNIA_MEDIR=<arquivo.json>): marcas de tempo desde o clique, tempo de quadro e tarefas longas da página.
+    static long _cliqueEm;
+    static string? ArquivoDeMedida => Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_MEDIR") is { Length: > 0 } a ? a : null;
+    readonly Dictionary<string, double> _marcas = new();
+    System.Windows.Forms.Timer? _pulsoDaTela;
+    long _ultimoPulso;
+    double _piorPausaDaTela;
+
+    /// <summary>O instante do clique que abriu o cartão (para as marcas da medição).</summary>
+    public static void MarcarClique() => _cliqueEm = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    void Marcar(string nome)
+    {
+        if (ArquivoDeMedida == null || _marcas.ContainsKey(nome)) return;
+        _marcas[nome] = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(_cliqueEm).TotalMilliseconds, 1);
+    }
+
+    /// <summary>Com a medição ligada, um relógio de 10 ms na thread da tela anota a maior pausa entre dois toques: a thread da tela travada durante a abertura aparece aqui.</summary>
+    void IniciarPulsoDaTela()
+    {
+        if (ArquivoDeMedida == null) return;
+        _ultimoPulso = System.Diagnostics.Stopwatch.GetTimestamp();
+        _pulsoDaTela = new System.Windows.Forms.Timer { Interval = 10 };
+        _pulsoDaTela.Tick += (_, _) =>
+        {
+            long agora = System.Diagnostics.Stopwatch.GetTimestamp();
+            _piorPausaDaTela = Math.Max(_piorPausaDaTela, System.Diagnostics.Stopwatch.GetElapsedTime(_ultimoPulso, agora).TotalMilliseconds);
+            _ultimoPulso = agora;
+        };
+        _pulsoDaTela.Start();
+    }
+
+    void GravarMedida(JsonElement pagina)
+    {
+        if (ArquivoDeMedida is not { } arquivo) return;
+        try
+        {
+            _pulsoDaTela?.Stop();
+            var o = new JsonObject
+            {
+                ["app_ms_desde_o_clique"] = JsonSerializer.SerializeToNode(_marcas),
+                ["pior_pausa_da_thread_da_tela_ms"] = Math.Round(_piorPausaDaTela, 1),
+                ["pagina"] = JsonNode.Parse(pagina.GetRawText()),
+            };
+            File.WriteAllText(arquivo, o.ToJsonString(new JsonSerializerOptions { WriteIndented = true }), new System.Text.UTF8Encoding(false));
+        }
+        catch (Exception e) { Log.Info($"Insígnia: a medição não foi gravada ({e.GetType().Name})."); }
+    }
+
     readonly Control _pai;
     readonly TaskCompletionSource _iniciada = new(TaskCreationOptions.RunContinuationsAsynchronously);
     WebView2? _web;
@@ -30,7 +80,7 @@ internal sealed class InsigniaInterativa : IDisposable
     string? _pastaTemporaria;
     CatalogoDeInsignias.DadosDaInsignia? _dados;
     Color _fundo;
-    bool _leve, _descartada, _falhou;
+    bool _leve, _descartada, _falhou, _paginaEntregue;
 
     /// <summary>A pessoa pediu para fechar (X ou Esc da página). Chega na thread da tela.</summary>
     public event Action? PedeFechar;
@@ -60,6 +110,7 @@ internal sealed class InsigniaInterativa : IDisposable
     static string PastaDeDados(out string? temporaria)
     {
         temporaria = null;
+        if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_PERFIL") is { Length: > 0 } fixa) return fixa; // medição: o mesmo perfil entre as rodadas (perfil já usado, como no app instalado)
         if (Environment.GetEnvironmentVariable("STREEMU_NOSTATE") == "1") return temporaria = Path.Combine(Path.GetTempPath(), $"streemu-webview2-{Environment.ProcessId}");
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") is { Length: > 0 } teste) return Path.Combine(teste, "webview2");
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "webview2");
@@ -72,21 +123,39 @@ internal sealed class InsigniaInterativa : IDisposable
         try
         {
             if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "falha") throw new InvalidOperationException("falha de teste"); // o caminho de volta com a janela já aberta
+            Marcar("inicio");
+            IniciarPulsoDaTela();
             var pasta = PastaDeDados(out _pastaTemporaria);
             _ambiente = await CoreWebView2Environment.CreateAsync(null, pasta, new CoreWebView2EnvironmentOptions { Language = "pt-BR" });
             if (_descartada) return;
+            Marcar("ambiente_criado");
             _web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = fundo, AccessibleName = CatalogoDeInsignias.Nome(dados.Id), TabStop = true };
             _pai.Controls.Add(_web);
             await _web.EnsureCoreWebView2Async(_ambiente);
             if (_descartada) return;
+            Marcar("webview_pronta");
             Configurar(_web.CoreWebView2);
-            _web.CoreWebView2.Navigate($"{Origem}/motor/pagina.html");
+            Marcar("navegar");
+            _web.CoreWebView2.NavigateToString(PaginaComEndereco());
             if (await Task.WhenAny(_iniciada.Task, Task.Delay(TempoParaIniciar)) != _iniciada.Task && !_descartada) Falhar("a página da insígnia não respondeu a tempo");
         }
         catch (Exception e)
         {
             if (!_descartada) Falhar($"{e.GetType().Name}: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// A página (<c>motor/pagina.html</c>) com os endereços relativos trocados pelo endereço de mentira. Ela é entregue por <c>NavigateToString</c> e não por <c>Navigate</c> em
+    /// <c>https://insignia.streemu.invalid/...</c>: medido em 2026-12-02, navegar para esse endereço a partir do <c>about:blank</c> inicial leva a WebView2 a abrir um processo de renderização novo
+    /// e a página só começava a carregar uns 2 s depois do clique (a resposta da página saía em 13 ms; o primeiro pedido do CSS, 2 s depois). Com <c>NavigateToString</c> ela reaproveita o
+    /// processo que já está de pé e começa em ~0,25 s. As camadas continuam saindo do endereço de mentira (<see cref="AoPedirRecurso"/>), por isso a política de conteúdo passa a citá-lo.
+    /// </summary>
+    internal static string PaginaComEndereco()
+    {
+        var html = System.Text.Encoding.UTF8.GetString(InsigniasEmbutidas.LerRecurso("motor/pagina.html") ?? throw new InvalidOperationException("motor/pagina.html não está no exe"));
+        html = Regex.Replace(html, @"(<(?:link|script)\b[^>]*?\b(?:href|src)="")([a-z0-9._-]+"")", $"$1{Origem}/motor/$2");
+        return html.Replace("'self'", Origem);
     }
 
     void Configurar(CoreWebView2 web)
@@ -109,11 +178,16 @@ internal sealed class InsigniaInterativa : IDisposable
 
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         web.WebResourceRequested += AoPedirRecurso;
-        web.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith(Origem + "/", StringComparison.Ordinal)) e.Cancel = true; };
+        web.NavigationStarting += (_, e) =>
+        {
+            // só a página que o app entrega (NavigateToString: "data:text/html") e, dentro dela, o endereço de mentira; qualquer outra navegação é cancelada
+            bool daInsignia = e.Uri.StartsWith(Origem + "/", StringComparison.Ordinal) || (!_paginaEntregue && e.Uri.StartsWith("data:text/html", StringComparison.Ordinal));
+            if (!daInsignia) e.Cancel = true; else _paginaEntregue = true;
+        };
         web.NewWindowRequested += (_, e) => e.Handled = true;
         web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         web.DownloadStarting += (_, e) => e.Cancel = true;
-        web.NavigationCompleted += (_, e) => { if (!e.IsSuccess) Falhar($"a navegação falhou ({e.WebErrorStatus})"); };
+        web.NavigationCompleted += (_, e) => { Marcar("navegacao_completa"); if (!e.IsSuccess) Falhar($"a navegação falhou ({e.WebErrorStatus})"); };
         web.ProcessFailed += (_, e) => Falhar($"o processo do navegador caiu ({e.ProcessFailedKind})");
         web.WebMessageReceived += AoReceberMensagem;
     }
@@ -122,6 +196,7 @@ internal sealed class InsigniaInterativa : IDisposable
     void AoPedirRecurso(object? remetente, CoreWebView2WebResourceRequestedEventArgs e)
     {
         if (_ambiente == null) return;
+        if (ArquivoDeMedida != null) Marcar("pedido " + e.Request.Uri.Split('/').Last());
         byte[]? bytes = null;
         string caminho = "";
         if (e.Request.Uri.StartsWith(Origem + "/", StringComparison.Ordinal) && e.Request.Method == "GET" && Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri))
@@ -131,12 +206,12 @@ internal sealed class InsigniaInterativa : IDisposable
         }
         e.Response = bytes == null
             ? _ambiente.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store")
-            : _ambiente.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", $"Content-Type: {InsigniasEmbutidas.TipoDe(caminho)}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            : _ambiente.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", $"Content-Type: {InsigniasEmbutidas.TipoDe(caminho)}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
     }
 
     void AoReceberMensagem(object? remetente, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (!e.Source.StartsWith(Origem + "/", StringComparison.Ordinal)) return;
+        if (e.Source != "about:blank" && !e.Source.StartsWith(Origem + "/", StringComparison.Ordinal)) return; // a página entregue por NavigateToString se apresenta como about:blank
         try
         {
             using var documento = JsonDocument.Parse(e.WebMessageAsJson);
@@ -144,11 +219,13 @@ internal sealed class InsigniaInterativa : IDisposable
             switch (tipo)
             {
                 case "iniciada":
+                    Marcar("pagina_iniciada");
                     EnviarInsignia();
                     _iniciada.TrySetResult();
                     _web?.Focus(); // a janela acabou de abrir: o teclado (Esc) já vale na insígnia
                     break;
-                case "aberta": Aberta?.Invoke(); break;
+                case "aberta": Marcar("aberta"); Aberta?.Invoke(); break;
+                case "medida": if (documento.RootElement.TryGetProperty("medida", out var medida)) GravarMedida(medida); break;
                 case "fechar": PedeFechar?.Invoke(); break;
                 case "erro":
                     string texto = documento.RootElement.TryGetProperty("texto", out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "";
@@ -166,10 +243,11 @@ internal sealed class InsigniaInterativa : IDisposable
         {
             ["tipo"] = "insignia",
             ["manifest"] = JsonNode.Parse(_dados.ManifestoJson),
-            ["base"] = $"/{_dados.Id}/", // a página mora em /motor/: as camadas são pedidas a partir da raiz
+            ["base"] = $"{Origem}/{_dados.Id}/",
             ["leve"] = _leve,
             ["fundo"] = $"#{_fundo.R:x2}{_fundo.G:x2}{_fundo.B:x2}",
         };
+        if (ArquivoDeMedida != null) mensagem["medir"] = true;
         _web.CoreWebView2.PostWebMessageAsJson(mensagem.ToJsonString());
     }
 
@@ -215,6 +293,7 @@ internal sealed class InsigniaInterativa : IDisposable
     {
         if (_descartada) return;
         _descartada = true;
+        _pulsoDaTela?.Dispose(); _pulsoDaTela = null;
         var web = _web;
         _web = null;
         if (web != null)

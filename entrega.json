@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "70a248102ede7499522ddd517af232134bcd11b8",
-    "notas":  "- Troca o recorte pequeno da Mumu convencida pelo da arte nova\n- Torna a Mumu convencida rara, com a carta em camadas",
+    "privado":  "d199a1a16620df39ea11c33eb71f9d65339ac954",
+    "notas":  "- Corrige a carta da insígnia travando na abertura",
     "obrigatoria":  false
 }

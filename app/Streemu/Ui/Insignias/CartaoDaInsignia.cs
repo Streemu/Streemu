@@ -79,6 +79,7 @@ public sealed class CartaoDaInsignia : Form
     public static void Mostrar(Control dono, Rectangle ancoraNaTela, string? insigniaId, VisualPublico? vis = null)
     {
         if (!CatalogoDeInsignias.Conhece(insigniaId) || dono.IsDisposed) return;
+        InsigniaInterativa.MarcarClique();
         var (quando, idFechado, mouse) = _fechouPorFora;
         _fechouPorFora = default;
         if (Environment.TickCount64 - quando < CliqueQueFechouMs && idFechado == insigniaId && ancoraNaTela.Contains(mouse)) return;

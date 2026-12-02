@@ -18,6 +18,8 @@
     unica:     { nome: "Única",     pips: "♛",   cor: "#ff7ad9" },
   };
   const CORES_ABERTURA = ["#ff7ad9", "#ffd36e", "#7dffd6", "#8fd3ff", "#b79cff", "#ffffff"];
+  // Aquecimento antes da abertura (ver aquecer): quadros seguidos "rápidos" (em ms) que mostram que a GPU assentou, o mínimo de espera e o teto
+  const AQUECER_RAPIDO_MS = 28, AQUECER_QUADROS = 6, AQUECER_MIN_MS = 120, AQUECER_MAX_MS = 2500;
   const NS_PADRAO = { janela: [0.05, 0.035, 0.9, 0.645], tamanho: [1000, 1400] };
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -331,7 +333,7 @@
         if (eu !== S.tokenBuild || S.destruido) return;
         S.conteudo.remove();
       }
-      S.conteudo = novo.conteudo; S.itens = novo.itens; S.refs = novo.refs;
+      S.conteudo = novo.conteudo; S.itens = novo.itens; S.refs = novo.refs; S.imgs = novo.imgs;
       frente.append(novo.conteudo);
       dinamico();
     }
@@ -508,8 +510,30 @@
       aro.style.backgroundPosition = pos(rosto[0], imgW).toFixed(1) + "% " + pos(rosto[1], imgH).toFixed(1) + "%";
     }
 
+    /* O primeiro desenho da insígnia (todas as camadas, foil, relevo, sombras e misturas) é o que travava a abertura: a GPU compila os sombreadores e sobe as texturas nesse quadro,
+       de 0,2 a 1 s numa WebView2 recém-aberta, e o quadro caía no meio da animação (medido em 2026-12-02: 700 a 800 ms no quadro em que a frente aparece). Aqui a insígnia é desenhada
+       uma vez, de frente e quase transparente (2 %), antes de a abertura começar: a pessoa ainda vê só o fundo, e quando a animação roda tudo já está pronto.
+       Espera as imagens decodificarem e a GPU assentar (quadros seguidos rápidos). Com o cache de sombreadores quente isso leva ~0,15 s. */
+    async function aquecer(vivo) {
+      const t0 = performance.now();
+      insignia.style.opacity = "0.02";
+      await Promise.race([Promise.all((S.imgs || []).map((i) => i.decode().catch(() => {}))), esperar(AQUECER_MAX_MS)]);
+      let rapidos = 0, ult = 0;
+      await Promise.race([esperar(AQUECER_MAX_MS), new Promise((fim) => {
+        const laco = (t) => {
+          if (!vivo()) return fim();
+          if (ult) rapidos = t - ult < AQUECER_RAPIDO_MS ? rapidos + 1 : 0;
+          ult = t;
+          if (rapidos >= AQUECER_QUADROS && performance.now() - t0 >= AQUECER_MIN_MS) fim(); else requestAnimationFrame(laco);
+        };
+        requestAnimationFrame(laco);
+      })]);
+      if (o.marca) o.marca("aquecido");
+    }
+
     async function abrir() {
       if (S.destruido || !S.m) return;
+      const fase = o.marca || (() => {});
       const token = ++S.tokenAbr, vivo = () => token === S.tokenAbr && !S.destruido;
       const nivel = nivelDe(S.m);
       const base = (S.m.cor || (INFO[S.m.raridade] || INFO.comum).cor);
@@ -529,24 +553,27 @@
         await anim(insignia, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "scale(1)" }], { duration: 380 });
         limpar(); return;
       }
+      await aquecer(vivo);
+      if (!vivo()) return;
       criarFx(); S.fx.cor = base; S.fx.raios = 0; S.fx.parts = [];
       acordar();
       const flash = criar("div", "mc-flash", document.body); extras.push(flash);
       insignia.style.opacity = "0";
 
       if (nivel >= 4) { // única: aro pulsa, raios, selo, chuva, insígnia gira
+        fase("unica:aro");
         const aro = criar("div", "mc-aro", cena); extras.push(aro); aroImagem(aro); aro.style.opacity = "0";
         const selo = criar("div", "mc-selo", cena); extras.push(selo); selo.textContent = "ÚNICA";
         await anim(aro, [{ opacity: 0, transform: "scale(.2) rotate(-90deg)" }, { opacity: 1, transform: "scale(.6) rotate(0)" }], { duration: 600 });
-        for (let i = 0; i < 3 && vivo(); i++) { explosao(26, 5 + i * 2, CORES_ABERTURA); await anim(aro, [{ transform: "scale(.6)" }, { transform: "scale(.78)" }, { transform: "scale(.6)" }], { duration: 380 }); }
+        for (let i = 0; i < 3 && vivo(); i++) { fase("unica:pulso" + i); explosao(26, 5 + i * 2, CORES_ABERTURA); await anim(aro, [{ transform: "scale(.6)" }, { transform: "scale(.78)" }, { transform: "scale(.6)" }], { duration: 380 }); }
         if (vivo()) {
-          S.fx.raios = 1;
+          fase("unica:selo"); S.fx.raios = 1;
           await anim(selo, [{ opacity: 0, transform: "scale(3)" }, { opacity: 1, transform: "scale(1)" }], { duration: 450, easing: "cubic-bezier(.3,1.6,.5,1)" });
           await esperar(500);
           anim(selo, [{ opacity: 1 }, { opacity: 0, transform: "scale(.8)" }], { duration: 300 });
         }
         if (vivo()) {
-          anim(flash, [{ opacity: 0.9 }, { opacity: 0 }], { duration: 700 });
+          fase("unica:giro"); anim(flash, [{ opacity: 0.9 }, { opacity: 0 }], { duration: 700 });
           explosao(140, 14, CORES_ABERTURA); chuva(90, CORES_ABERTURA); aro.remove();
           insignia.style.opacity = "1";
           await anim(insignia, [{ transform: "rotateY(-540deg) scale(.3)" }, { transform: "rotateY(0) scale(1)" }], { duration: 1300 });
@@ -577,7 +604,7 @@
           if (nivel === 1) explosao(24, 5, [base, "#fff"]);
         }
       }
-      limpar();
+      fase("limpar"); limpar();
     }
 
     function destruir() {
@@ -593,7 +620,7 @@
     manifest = normalizar(manifest);
     S.m = manifest; S.sig = assinatura(manifest, S.leve);
     const inicial = construir(manifest);
-    S.conteudo = inicial.conteudo; S.itens = inicial.itens; S.refs = inicial.refs;
+    S.conteudo = inicial.conteudo; S.itens = inicial.itens; S.refs = inicial.refs; S.imgs = inicial.imgs;
     frente.append(inicial.conteudo);
     dinamico();
     atualizarPausa();

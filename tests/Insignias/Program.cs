@@ -317,6 +317,17 @@ Caso("insignia-manifesto-e-camadas-embutidas", () =>
     Exige(CatalogoDeInsignias.ArquivoDaArteInteira("mumu-convencida") == "mumu-convencida-2.png", "a arte nova da Mumu convencida é arquivo novo no site");
     Exige(CatalogoDeInsignias.Insignia(null) == null && CatalogoDeInsignias.Insignia("coisa-nova") == null, "sem insígnia, nulo");
 });
+Caso("insignia-pagina-entregue-com-endereco-completo", () =>
+{
+    // a página sai por NavigateToString (sem endereço próprio): cada link e script relativo vira o endereço de mentira, e a política de conteúdo cita o mesmo endereço no lugar de 'self'
+    var html = InsigniaInterativa.PaginaComEndereco();
+    const string origem = "https://insignia.streemu.invalid";
+    foreach (var arquivo in new[] { "motor-insignia.css", "pagina.css", "motor-insignia.js", "pagina.js" })
+        Exige(html.Contains($"=\"{origem}/motor/{arquivo}\""), $"{arquivo} deveria sair com o endereço completo");
+    Exige(!html.Contains("'self'"), "a política de conteúdo não pode mais citar 'self' (a página não tem origem própria)");
+    Exige(html.Contains($"script-src {origem};") && html.Contains($"img-src {origem} data:"), "a política de conteúdo deveria liberar só o endereço de mentira");
+    Exige(html.Contains("connect-src 'none'") && html.Contains("default-src 'none'"), "a política de conteúdo continua sem rede");
+});
 Caso("insignia-recurso-recusa-caminho-ruim", () =>
 {
     foreach (var ruim in new[] { "", "../x", "mumu-shiny/../motor/pagina.js", "/motor/pagina.js", "C:/x", "Motor/pagina.js", "motor//pagina.js", "motor\\pagina.js", "motor/nao-existe.js", new string('a', 200) })

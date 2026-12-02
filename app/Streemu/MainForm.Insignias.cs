@@ -10,8 +10,16 @@ namespace Streemu;
 /// Insígnia no fim da linha da pessoa (spec 042): o visual da própria pessoa para o cabeçalho da barra e a vitrine de teste
 /// (<c>STREEMU_TEST_VIEW=insignias</c>, ver <c>scripts/vitrine-insignias.ps1</c>), que preenche a barra à mão com amigos de mentira para ver cada moldura e o corte do nome.
 /// </summary>
-public sealed partial class MainForm
+public sealed partial class MainForm : IModoLeveDaInsignia
 {
+    /// <summary>
+    /// A insígnia interativa fica em modo leve (sem foil, efeitos animados nem partículas; spec 042, seção Insígnias) enquanto o app tem algo mais importante a fazer:
+    /// minha live no ar, assistindo a live de um amigo (ou ao Cinema) ou um jogo em tela cheia exclusiva (<c>QUNS_RUNNING_D3D_FULL_SCREEN</c>). O <c>QUNS_BUSY</c> (2) fica de fora de propósito:
+    /// ele também pega vídeo em tela cheia e apresentação, que não são jogo.
+    /// </summary>
+    bool IModoLeveDaInsignia.ModoLeveDaInsignia =>
+        MinhaLiveNoAr || AssistindoLiveDeAmigo || NoCinema || JogoEmTelaCheiaExclusiva();
+
     /// <summary>A vitrine está ativa: o refresco normal da sala (<see cref="RefreshSide"/>) não pode sobrescrever os dados de mentira.</summary>
     bool _vitrineInsignias;
     VisualPublico? _visualDaVitrine;
@@ -74,6 +82,24 @@ public sealed partial class MainForm
             case "popup": await VitrinePopupAsync(); break;
             case "faixa": await VitrineFaixaAsync(); break;
             case "perfil": VitrinePerfil(); break;
+            case "insignia": await VitrineInsigniaAsync(); break;
+        }
+    }
+
+    /// <summary>
+    /// A insígnia interativa da Mumu brilhante (spec 042, seção Insígnias): abre o cartão ancorado na insígnia do cabeçalho da barra. Com STREEMU_TEST_FOTO, o cartão fica fora da tela e
+    /// STREEMU_TEST_INSIGNIA_FOTO=&lt;a.png&gt; fotografa a insígnia (STREEMU_TEST_INSIGNIA_INCLINAR=1 inclina e fotografa de novo); STREEMU_TEST_SEM_WEBVIEW2=1 mostra o cartão simples.
+    /// </summary>
+    async Task VitrineInsigniaAsync()
+    {
+        await Task.Delay(300);
+        var area = new Rectangle(Dp(16), Dp(16), Dp(28), Dp(28));
+        CartaoDaInsignia.Mostrar(this, RectangleToScreen(area), CatalogoDeInsignias.MumuBrilhante, new VisualPublico(CatalogoDeInsignias.MumuBrilhante, "lilas", null, null));
+        // o cartão simples (em GDI) a janela principal consegue fotografar: <foto>-insignia.png; a insígnia interativa, só pelo STREEMU_TEST_INSIGNIA_FOTO
+        if (FotoExtra("insignia") is { } foto)
+        {
+            await Task.Delay(2500);
+            if (CartaoDaInsignia.Aberto is { } cartao) Fotografar(cartao, foto);
         }
     }
 

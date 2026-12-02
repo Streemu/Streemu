@@ -63,6 +63,21 @@
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
     <PackageReference Include="System.Management" Version="10.0.0" />
+    <!-- a insígnia interativa (spec 042, seção Insígnias) roda numa WebView2; sem o runtime no PC, o cartão volta ao desenho em GDI -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3856.49" />
+  </ItemGroup>
+
+  <!-- o pacote da WebView2 também referencia a versão WPF dela (Microsoft.Web.WebView2.Wpf.dll), que o app não usa: ela só gerava o aviso MSB3277 (WindowsBase) e engordava o exe -->
+  <Target Name="StreemuSemWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- insígnias interativas (spec 042, seção Insígnias): o motor (HTML/JS/CSS) e as camadas de cada insígnia vão DENTRO do exe, porque o pacote de atualização é só o exe.
+       O app as serve à WebView2 da memória (Ui/Insignias/InsigniaInterativa.cs); nada é extraído em disco. Nome do recurso: Streemu.Insignia.<pasta>\<arquivo> -->
+  <ItemGroup>
+    <EmbeddedResource Include="Insignias\**\*" LogicalName="Streemu.Insignia.%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- sons de quem transmite (live abriu/fechou, alguém entrou/saiu): embutidos para a atualização automática levar junto -->

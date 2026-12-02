@@ -265,6 +265,57 @@ Caso("nome-da-insignia", () =>
     Exige(CatalogoDeInsignias.Nome("mumu-convencida") == "Mumu convencida", $"nome inesperado: {CatalogoDeInsignias.Nome("mumu-convencida")}");
     Exige(CatalogoDeInsignias.Nome("coisa-nova") == "" && CatalogoDeInsignias.Nome(null) == "", "id desconhecido ou nulo deveria dar nome vazio");
 });
+Caso("mumu-brilhante-no-catalogo", () =>
+{
+    Exige(CatalogoDeInsignias.Conhece("mumu-shiny") && CatalogoDeInsignias.Nome("mumu-shiny") == "Mumu brilhante", "a Mumu brilhante deveria estar no catálogo");
+    Exige(CatalogoDeInsignias.Frase("mumu-shiny") == "Rara até entre as estrelas.", $"frase inesperada: {CatalogoDeInsignias.Frase("mumu-shiny")}");
+    Exige(CatalogoDeInsignias.Raridade("mumu-shiny") == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "a Mumu brilhante é de raridade única");
+    Exige(CatalogoDeInsignias.Raridade("mumu-convencida") == null && CatalogoDeInsignias.Raridade("coisa-nova") == null && CatalogoDeInsignias.Raridade(null) == null, "sem insígnia, sem raridade");
+    Exige(CatalogoDeInsignias.ArquivoDaArteInteira("mumu-shiny") == null, "a insígnia da Mumu brilhante não vem do site");
+    var visual = new VisualPublico("mumu-shiny", null, null, null);
+    foreach (int lado in new[] { 16, 28, 56 }) Exige(CatalogoDeInsignias.Imagem(visual, lado) != null, $"o rosto de {lado} px deveria existir");
+    using var gdi = UiBrand.LoadArt(CatalogoDeInsignias.ArteInteiraEmbutida("mumu-shiny")!);
+    Exige(gdi.Width > 0 && gdi.Width == gdi.Height, "o cartão simples usa a arte quadrada embutida");
+});
+Caso("insignia-lista-nome-frase-e-raridade-vem-da-fonte", () =>
+{
+    var original = FonteDeInsignias.Atual;
+    try
+    {
+        FonteDeInsignias.Atual = new FonteFalsa();
+        Exige(CatalogoDeInsignias.Conhece("coisa-nova") && !CatalogoDeInsignias.Conhece("mumu-shiny") && !CatalogoDeInsignias.Conhece("mumu-convencida"), "só vale o que a fonte lista");
+        Exige(CatalogoDeInsignias.Nome("coisa-nova") == "Coisa nova" && CatalogoDeInsignias.Frase("coisa-nova") == "Frase da coisa nova.", "nome e frase vêm da fonte");
+        Exige(CatalogoDeInsignias.Nome("mumu-shiny") == "" && CatalogoDeInsignias.Raridade("mumu-shiny") == null, "o que a fonte não lista não tem nome nem raridade");
+        Exige(CatalogoDeInsignias.Raridade("coisa-nova") == CatalogoDeInsignias.RaridadeDaInsignia.Rara, "a raridade vem da fonte");
+        Exige(CatalogoDeInsignias.Raridade("so-cartao") == null && CatalogoDeInsignias.Insignia("so-cartao") == null, "raridade nula = sem insígnia grande");
+        var dados = CatalogoDeInsignias.Insignia("coisa-nova") ?? throw new Exception("a insígnia da fonte deveria abrir");
+        Exige(dados.Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Rara && dados.ManifestoJson == "{\"id\":\"coisa-nova\"}", "raridade e manifesto da fonte");
+        Exige(CatalogoDeInsignias.InsigniasConhecidas.SequenceEqual(new[] { "so-cartao", "coisa-nova" }), "a lista segue a ordem da fonte");
+    }
+    finally { FonteDeInsignias.Atual = original; }
+    Exige(CatalogoDeInsignias.Conhece("mumu-shiny") && CatalogoDeInsignias.Raridade("mumu-shiny") == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "a fonte embutida volta como reserva");
+});
+Caso("insignia-manifesto-e-camadas-embutidas", () =>
+{
+    var insignia = CatalogoDeInsignias.Insignia("mumu-shiny") ?? throw new Exception("a insígnia da Mumu brilhante deveria abrir");
+    Exige(insignia.Id == "mumu-shiny" && insignia.Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "id e raridade da insígnia");
+    var m = JsonNode.Parse(insignia.ManifestoJson)!.AsObject();
+    Exige(m["id"]?.GetValue<string>() == "mumu-shiny" && m["raridade"]?.GetValue<string>() == "única", "o manifesto diz a mesma raridade do catálogo (com acento)");
+    var arquivos = m["camadas"]!.AsArray().Select(c => c!["arquivo"]!.GetValue<string>()).Append(m["insignia"]!.GetValue<string>()).Append(m["mascaras"]!["foil"]!.GetValue<string>());
+    foreach (var arquivo in arquivos) Exige(InsigniasEmbutidas.LerRecurso($"mumu-shiny/{arquivo}") is { Length: > 0 }, $"a camada {arquivo} deveria estar dentro do exe");
+    // a única tem foil próprio por textura (spec 042, 14.2): a imagem que o manifesto cita também vai dentro do exe
+    Exige(m["foil"]?["tipo"]?.GetValue<string>() == "textura", "a Mumu brilhante tem foil de textura");
+    var texturaDoFoil = m["foil"]!["arquivo"]!.GetValue<string>();
+    Exige(InsigniasEmbutidas.LerRecurso($"mumu-shiny/{texturaDoFoil}") is { Length: > 0 }, $"a textura do foil {texturaDoFoil} deveria estar dentro do exe");
+    foreach (var arquivo in new[] { "pagina.html", "pagina.js", "pagina.css", "motor-insignia.js", "motor-insignia.css" }) Exige(InsigniasEmbutidas.LerRecurso($"motor/{arquivo}") is { Length: > 0 }, $"motor/{arquivo} deveria estar dentro do exe");
+    Exige(CatalogoDeInsignias.Insignia("mumu-convencida") == null && CatalogoDeInsignias.Insignia(null) == null && CatalogoDeInsignias.Insignia("coisa-nova") == null, "sem insígnia, nulo");
+});
+Caso("insignia-recurso-recusa-caminho-ruim", () =>
+{
+    foreach (var ruim in new[] { "", "../x", "mumu-shiny/../motor/pagina.js", "/motor/pagina.js", "C:/x", "Motor/pagina.js", "motor//pagina.js", "motor\\pagina.js", "motor/nao-existe.js", new string('a', 200) })
+        Exige(InsigniasEmbutidas.LerRecurso(ruim) == null, $"o caminho \"{ruim}\" deveria ser recusado");
+    Exige(InsigniasEmbutidas.TipoDe("a/b.webp") == "image/webp" && InsigniasEmbutidas.TipoDe("a.js").StartsWith("text/javascript") && InsigniasEmbutidas.TipoDe("a.xyz") == "application/octet-stream", "tipos de conteúdo");
+});
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();
@@ -1074,3 +1125,14 @@ sealed class FluxoSemTamanho(byte[] dados) : Stream
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
+/// <summary>Uma fonte falsa de insígnias para provar que o catálogo só pergunta à fonte.</summary>
+sealed class FonteFalsa : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+    [
+        new("so-cartao", "Só cartão", "Frase do só cartão.", null),
+        new("coisa-nova", "Coisa nova", "Frase da coisa nova.", CatalogoDeInsignias.RaridadeDaInsignia.Rara),
+    ];
+    public string? Manifesto(string id) => id == "coisa-nova" ? "{\"id\":\"coisa-nova\"}" : null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}

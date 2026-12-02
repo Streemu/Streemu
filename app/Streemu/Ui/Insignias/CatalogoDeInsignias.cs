@@ -12,24 +12,61 @@ namespace Streemu.Ui.Insignias;
 public static class CatalogoDeInsignias
 {
     public const string MumuConvencida = "mumu-convencida";
-    static readonly string[] Ids = [MumuConvencida];
+    /// <summary>A "Mumu brilhante", a primeira insígnia de raridade única (spec 042, seção Insígnias). O id é o mesmo da pasta da insígnia (<c>Insignias/mumu-shiny/</c>).</summary>
+    public const string MumuBrilhante = "mumu-shiny";
 
-    public static bool Conhece(string? id) => id != null && Array.IndexOf(Ids, id) >= 0;
+    /// <summary>A insígnia na fonte de agora (<see cref="FonteDeInsignias.Atual"/>), ou nulo se o id é nulo ou desconhecido (insígnia nova de uma versão futura).</summary>
+    static InsigniaDoCatalogo? Achar(string? id)
+    {
+        if (id == null) return null;
+        foreach (var i in FonteDeInsignias.Atual.Catalogo()) if (i.Id == id) return i;
+        return null;
+    }
 
-    /// <summary>Todas as insígnias que este app desenha, na ordem do menu do Perfil.</summary>
-    public static IReadOnlyList<string> InsigniasConhecidas => Ids;
+    public static bool Conhece(string? id) => Achar(id) != null;
+
+    /// <summary>Todas as insígnias que a fonte tem, na ordem do menu do Perfil.</summary>
+    public static IReadOnlyList<string> InsigniasConhecidas => [.. FonteDeInsignias.Atual.Catalogo().Select(i => i.Id)];
 
     /// <summary>O nome para a dica (tooltip), ou vazio se a insígnia não é conhecida.</summary>
-    public static string Nome(string? id) => id == MumuConvencida ? UiBrand.NomeDaInsigniaMumuConvencida : "";
+    public static string Nome(string? id) => Achar(id)?.Nome ?? "";
 
     /// <summary>A frase do cartão (spec 042, 8.1), ou vazio se a insígnia não é conhecida.</summary>
-    public static string Frase(string? id) => id == MumuConvencida ? UiBrand.FraseDaInsigniaMumuConvencida : "";
+    public static string Frase(string? id) => Achar(id)?.Frase ?? "";
 
     /// <summary>
-    /// O arquivo da arte inteira no site (spec 042, 8.1), ou null se a insígnia não é conhecida. Tem versão no nome: arte nova = arquivo novo
+    /// O arquivo da arte inteira no site (spec 042, 8.1), ou null se a insígnia não é conhecida ou não tem arte no site. Tem versão no nome: arte nova = arquivo novo
     /// (<c>-2</c>), nunca a troca do antigo, porque o site entrega com cache de um ano. O servidor nunca manda endereço; só este catálogo decide.
+    /// A Mumu brilhante não tem: a insígnia dela vai dentro do app (<see cref="Insignia"/>), e o site ainda não serve as camadas.
     /// </summary>
     public static string? ArquivoDaArteInteira(string? id) => id == MumuConvencida ? "mumu-convencida-1.png" : null;
+
+    // ------------------------------------------------------------------ insígnias (spec 042, seção Insígnias)
+
+    /// <summary>
+    /// A raridade da insígnia, de cima para baixo no que a insígnia ganha (cada uma inclui as anteriores): comum = inclinação; incomum = borda brilhante; rara = cenário em camadas;
+    /// ultrarara = Mumu holográfica saindo da moldura; única = animação exagerada na abertura e efeitos contínuos.
+    /// </summary>
+    public enum RaridadeDaInsignia { Comum, Incomum, Rara, Ultrarara, Unica }
+
+    /// <summary>A insígnia interativa de uma insígnia: a raridade e o manifesto (o JSON que o motor lê, <c>Insignias/&lt;id&gt;/manifest.json</c>).</summary>
+    public sealed record DadosDaInsignia(string Id, RaridadeDaInsignia Raridade, string ManifestoJson);
+
+    /// <summary>A raridade da insígnia (da fonte), ou nulo se ela não tem insígnia interativa (a Mumu convencida usa só o cartão em GDI, com a arte do site) ou o id é desconhecido.</summary>
+    public static RaridadeDaInsignia? Raridade(string? id) => Achar(id)?.Raridade;
+
+    /// <summary>A insígnia interativa, ou nulo se ela não tem (ou se o manifesto da fonte não abre).</summary>
+    public static DadosDaInsignia? Insignia(string? id)
+    {
+        if (id == null || Raridade(id) is not { } raridade) return null;
+        return FonteDeInsignias.Atual.Manifesto(id) is { } json ? new DadosDaInsignia(id, raridade, json) : null;
+    }
+
+    /// <summary>
+    /// A arte inteira que vai dentro do exe (<c>Arte/&lt;nome&gt;.png</c>), para o cartão em GDI quando a insígnia interativa não abre (sem o runtime da WebView2); nulo se a insígnia
+    /// não tem. É um recorte quadrado da arte da insígnia (a arte da Mumu convencida, ao contrário, vem do site, <see cref="ArquivoDaArteInteira"/>).
+    /// </summary>
+    public static string? ArteInteiraEmbutida(string? id) => id == MumuBrilhante ? "insignia-mumu-shiny-gdi.png" : null;
 
     // ------------------------------------------------------------------ cores do nome
 

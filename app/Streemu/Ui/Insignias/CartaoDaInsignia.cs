@@ -1,16 +1,28 @@
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using Streemu.Net;
 using Streemu.Util;
 
 namespace Streemu.Ui.Insignias;
 
 /// <summary>
+/// Quem sabe se o app está ocupado com algo que não deve ser atrapalhado (a janela principal): o cartão da insígnia pergunta ao abrir e a cada segundo para ligar o modo leve da insígnia.
+/// </summary>
+public interface IModoLeveDaInsignia
+{
+    /// <summary>Minha live no ar, assistindo a live de alguém (ou ao Cinema) ou um jogo em tela cheia.</summary>
+    bool ModoLeveDaInsignia { get; }
+}
+
+/// <summary>
 /// O cartão que abre ao clicar numa insígnia (spec 042, 8.1): a arte inteira (320 dp), o nome da insígnia e a frase. Abre com o recorte redondo do rosto, que o app
 /// já tem, sobre um brilho na cor do nome da pessoa; quando a arte inteira chega do site, o círculo "abre" até o quadrado de cantos arredondados. O recorte foi tirado
 /// da própria arte, então o rosto fica no mesmo lugar e a troca parece a arte se revelando. Se a arte não vem, fica o recorte e uma linha calma, sem janela de erro.
 /// Janela sem borda como os popups do app (<see cref="ListaDeAmigosPopup"/>); fecha com Esc, com o X ou com um clique fora. Um cartão por vez: abrir outro fecha o anterior.
+/// Insígnia com insígnia interativa (<see cref="CatalogoDeInsignias.Insignia"/>, spec 042, seção Insígnias): a janela é a mesma, mas o miolo é uma WebView2 com a insígnia inclinável em camadas
+/// (<see cref="InsigniaInterativa"/>), criada ao abrir e descartada ao fechar. Sem o runtime da WebView2, ou se ela falhar, o cartão volta a ser este desenho em GDI.
 /// Uso: <c>CartaoDaInsignia.Mostrar(this, RectangleToScreen(areaDaInsignia), vis.Insignia, vis);</c>
 /// </summary>
 public sealed class CartaoDaInsignia : Form
@@ -22,11 +34,19 @@ public sealed class CartaoDaInsignia : Form
     const int RecorteDp = 144;
 
     const int AberturaMs = 160, RevelarMs = 380, VoltaDoCarregandoMs = 1100, EsperaDoCarregandoMs = 200, QuadroMs = 15, CliqueQueFechouMs = 2000;
+    /// <summary>Largura da insígnia interativa (a mesma da arte do cartão simples); a altura segue a proporção 1000x1400 da insígnia. Com o modo leve conferido a cada segundo.</summary>
+    const int InsigniaDp = ArteDp, LeveMs = 1000;
+    /// <summary>Folga em volta da insígnia interativa. Inclinada ao máximo (40 graus, perspectiva 1100 px) a borda que se aproxima cresce uns 10 % e a Mumu sai da moldura (escala 1,08, camada solta para cima): sem esta folga a WebView2 cortava a moldura, o brilho e a Mumu.
+    /// Mantenha igual ao cálculo em Insignias/motor/pagina.css (a insígnia ocupa 320 de 432 dp de largura e 448 de 560 dp de altura).</summary>
+    const int FolgaDaInsigniaDp = 56;
+    const double ProporcaoDaInsignia = 1.4;
 
     // Transparências (0 a 255) sobre as cores do tema; não são cores novas. O claro pede menos brilho: o lilás do claro é escuro e pesaria no fundo claro.
     const int Transparente = 0, AlfaBrilhoEscuro = 120, AlfaBrilhoClaro = 70, AlfaHaloEscuro = 16, AlfaHaloClaro = 10, AlfaAnel = 150, AlfaFundoDoBotao = 215;
 
     static CartaoDaInsignia? _aberto;
+    /// <summary>O cartão aberto agora (nulo se não há); a vitrine de teste o fotografa.</summary>
+    internal static CartaoDaInsignia? Aberto => _aberto is { IsDisposed: false } a ? a : null;
     // O clique na própria insígnia com o cartão aberto: a desativação fecha o cartão no "mouse down", e o clique (no "mouse up") o reabriria; vira só "fechar".
     // Guarda onde estava o mouse ao fechar: só conta se o mouse down foi em cima da mesma insígnia (um clique lento, segurando o botão, também só fecha).
     static (long Quando, string? Id, Point Mouse) _fechouPorFora;
@@ -42,6 +62,10 @@ public sealed class CartaoDaInsignia : Form
     readonly Stopwatch _desdeQueChegou = new();
     readonly BotaoFechar _fechar;
     readonly ToolTip _dica = new();
+    readonly System.Windows.Forms.Timer _leveTick = new() { Interval = LeveMs };
+    readonly CatalogoDeInsignias.DadosDaInsignia? _dadosDaInsignia;
+    InsigniaInterativa? _insignia;
+    bool _modoInsignia, _leveAplicado;
     Font? _fonteNome, _fonteFrase, _fonteFalha;
     Bitmap? _arte; // já no tamanho da área da arte, em pixels reais
     bool _carregando = true, _falhou, _fechando;
@@ -81,14 +105,32 @@ public sealed class CartaoDaInsignia : Form
         _fechar = new BotaoFechar { AccessibleName = UiBrand.FecharCartaoDaInsignia };
         _fechar.Click += (_, _) => Close();
         _dica.SetToolTip(_fechar, UiBrand.FecharCartaoDaInsignia);
-        Controls.Add(_fechar);
+        _dadosDaInsignia = CatalogoDeInsignias.Insignia(id);
+        _modoInsignia = _dadosDaInsignia != null && InsigniaInterativa.Disponivel();
+        if (!_modoInsignia) Controls.Add(_fechar); // na insígnia interativa o X é da própria página (a WebView2 cobre a janela: nenhum controle do WinForms aparece por cima dela)
         _quadro.Tick += (_, _) => Quadro();
+        _leveTick.Tick += (_, _) => AtualizarModoLeve();
         Deactivate += (_, _) =>
         {
-            if (_fechando) return;
+            if (_fechando || FocoNoProprioCartao()) return;
             _fechouPorFora = (Environment.TickCount64, _id, Cursor.Position);
-            BeginInvoke(new Action(() => { if (!IsDisposed) Close(); })); // fechar dentro do próprio Deactivate deixa a troca de janela ativa pela metade
+            BeginInvoke(new Action(() => { if (!IsDisposed && !_fechando && !FocoNoProprioCartao()) Close(); })); // fechar dentro do próprio Deactivate deixa a troca de janela ativa pela metade
         };
+    }
+
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    const uint GaRoot = 2;
+
+    /// <summary>
+    /// Com a insígnia interativa, clicar ou arrastar na WebView2 pode passar o foco para a janela do navegador, que é filha do cartão: o Windows avisa o Deactivate, mas quem está na frente
+    /// ainda é o próprio cartão (a raiz da janela ativa é ele). Só clique realmente fora fecha.
+    /// </summary>
+    bool FocoNoProprioCartao()
+    {
+        if (!IsHandleCreated) return false;
+        var frente = Native.GetForegroundWindow();
+        if (frente != IntPtr.Zero && (frente == Handle || GetAncestor(frente, GaRoot) == Handle)) return true;
+        return _modoInsignia && ContainsFocus;
     }
 
     protected override CreateParams CreateParams
@@ -121,20 +163,102 @@ public sealed class CartaoDaInsignia : Form
         }
         x = Math.Clamp(x, tela.Left, Math.Max(tela.Left, tela.Right - tamanho.Width));
         _topoFinal = Math.Clamp(y, tela.Top, Math.Max(tela.Top, tela.Bottom - tamanho.Height));
-        Bounds = new Rectangle(x, _topoFinal + Dp(SubidaDp), tamanho.Width, tamanho.Height); // antes de criar a janela, para ela nascer no DPI do monitor certo
+        // foto de teste (STREEMU_TEST_FOTO): a janela principal está fora da tela e o cartão também, para o teste não aparecer na tela de quem usa o PC
+        if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_FOTO") is { Length: > 0 }) x = -5000 + Dp(16);
+        // a insígnia interativa (WebView2) abre já opaca e parada: janela em camadas (Opacity) com navegador dentro pode piscar ou ficar preta
+        Bounds = new Rectangle(x, _topoFinal + (_modoInsignia ? 0 : Dp(SubidaDp)), tamanho.Width, tamanho.Height); // antes de criar a janela, para ela nascer no DPI do monitor certo
         Arredondar();
-        Opacity = 0;
-        _desdeQueAbriu.Start();
+        if (!_modoInsignia) { Opacity = 0; _desdeQueAbriu.Start(); }
         if (dono != null) Show(dono); else Show();
         Activate();
+        if (_modoInsignia) { IniciarInsignia(); return; }
         _quadro.Start();
         _ = CarregarAsync();
+    }
+
+    /// <summary>Sobe a WebView2 com a insígnia. A janela já está na tela, no mesmo fundo da página: a insígnia aparece quando o navegador termina de abrir.</summary>
+    void IniciarInsignia()
+    {
+        var insignia = _insignia = new InsigniaInterativa(this);
+        insignia.PedeFechar += () => { if (!IsDisposed && !_fechando) Close(); };
+        insignia.Falhou += _ => { if (!IsDisposed && !_fechando && ReferenceEquals(_insignia, insignia)) VoltarAoCartaoSimples(); };
+        insignia.Aberta += () => _ = FotografarParaTesteAsync(insignia);
+        _leveAplicado = ModoLeveAgora();
+        _leveTick.Start();
+        _ = insignia.IniciarAsync(_dadosDaInsignia!, Theme.SurfaceRaised, _leveAplicado);
+    }
+
+    /// <summary>A WebView2 não abriu (ou caiu): descarta o navegador e faz o cartão simples, em GDI, com a arte embutida da insígnia.</summary>
+    void VoltarAoCartaoSimples()
+    {
+        _modoInsignia = false;
+        _leveTick.Stop();
+        _insignia?.Dispose();
+        _insignia = null;
+        Controls.Add(_fechar);
+        var tamanho = Medir();
+        var tela = Screen.FromControl(this).WorkingArea;
+        _topoFinal = Math.Clamp(Top, tela.Top, Math.Max(tela.Top, tela.Bottom - tamanho.Height));
+        Opacity = 0; // o mesmo começo da abertura normal (transparente e um pouco abaixo), para a troca para o cartão simples não dar tranco
+        Bounds = new Rectangle(Left, _topoFinal + Dp(SubidaDp), tamanho.Width, tamanho.Height);
+        Arredondar();
+        _desdeQueAbriu.Restart();
+        _quadro.Start();
+        Invalidate(true);
+        _ = CarregarAsync();
+    }
+
+    /// <summary>Live no ar, assistindo ou jogo em tela cheia (<see cref="IModoLeveDaInsignia"/>): a insígnia fica sem foil, efeitos animados e partículas, para não pesar no que importa.</summary>
+    static bool ModoLeveAgora()
+    {
+        foreach (Form janela in Application.OpenForms)
+            if (janela is IModoLeveDaInsignia provedor) return provedor.ModoLeveDaInsignia;
+        return false;
+    }
+
+    /// <summary>A cada segundo: o modo leve mudou com a insígnia aberta (a live começou, o jogo abriu)? Só então manda para a página. Aproveita para acompanhar uma troca de tema.</summary>
+    void AtualizarModoLeve()
+    {
+        _insignia?.DefinirFundo(Theme.SurfaceRaised); // no-op se a cor é a mesma; troca de tema com a insígnia aberta
+        bool leve = ModoLeveAgora();
+        if (leve == _leveAplicado) return;
+        _leveAplicado = leve;
+        _insignia?.DefinirLeve(leve);
+    }
+
+    /// <summary>
+    /// Teste (só em Debug ou teste automático): com STREEMU_TEST_INSIGNIA_FOTO=&lt;a.png&gt; fotografa a insígnia (o conteúdo da WebView2) depois de aberta; com STREEMU_TEST_INSIGNIA_INCLINAR=1
+    /// inclina a insígnia com o mouse de mentira e fotografa de novo em &lt;a&gt;-inclinada.png; com STREEMU_TEST_INSIGNIA_FECHAR=1 fecha o cartão no fim.
+    /// </summary>
+    async Task FotografarParaTesteAsync(InsigniaInterativa insignia)
+    {
+        if (!Binarios.SubstituicaoLiberada || Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_FOTO") is not { Length: > 0 } arquivo) return;
+        try
+        {
+            await Task.Delay(900);
+            await insignia.FotografarAsync(arquivo);
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_INCLINAR") == "1")
+            {
+                await insignia.ExecutarAsync("(()=>{const c=document.querySelector('.mc-cena');const b=c.getBoundingClientRect();c.dispatchEvent(new PointerEvent('pointermove',{clientX:b.left+b.width*0.85,clientY:b.top+b.height*0.2,bubbles:true}));return 'ok'})()");
+                await Task.Delay(900);
+                await insignia.FotografarAsync(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(arquivo))!, Path.GetFileNameWithoutExtension(arquivo) + "-inclinada.png"));
+            }
+        }
+        catch (Exception e) { Log.Info($"Insígnia: foto de teste falhou ({e.GetType().Name})."); }
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_FECHAR") == "1" && !IsDisposed) Close();
     }
 
     /// <summary>Calcula as áreas (em pixels reais) e devolve o tamanho do cartão. A linha de falha só ocupa espaço depois que a arte falhou.</summary>
     Size Medir()
     {
         int margem = Dp(MargemDp), arte = Dp(ArteDp), largura = margem * 2 + arte;
+        if (_modoInsignia) // a insígnia (WebView2) ocupa a janela inteira, com a margem em volta; o nome e a frase são da própria insígnia
+        {
+            int alturaDaInsignia = (int)Math.Round(Dp(InsigniaDp) * ProporcaoDaInsignia);
+            int folgaInsignia = Dp(FolgaDaInsigniaDp);
+            _areaDaArte = new Rectangle(folgaInsignia, folgaInsignia, arte, alturaDaInsignia);
+            return new Size(arte + folgaInsignia * 2, alturaDaInsignia + folgaInsignia * 2);
+        }
         _areaDaArte = new Rectangle(margem, margem, arte, arte);
         var (cx, cy) = CentroDoRosto(_id);
         int recorte = Dp(RecorteDp);
@@ -163,7 +287,12 @@ public sealed class CartaoDaInsignia : Form
     /// Onde fica o centro do recorte do rosto dentro da arte inteira (fração do lado), para o círculo nascer em cima do rosto. Medido no PNG da Mumu convencida
     /// em 2026-12-01, casando o recorte de 128 px com a arte reduzida. Insígnia nova sem medida: o centro.
     /// </summary>
-    static (double X, double Y) CentroDoRosto(string id) => id == CatalogoDeInsignias.MumuConvencida ? (0.512, 0.512) : (0.5, 0.5);
+    static (double X, double Y) CentroDoRosto(string id) => id switch
+    {
+        CatalogoDeInsignias.MumuConvencida => (0.512, 0.512),
+        CatalogoDeInsignias.MumuBrilhante => (0.5, 0.52), // o recorte quadrado embutido (Arte/insignia-mumu-shiny-gdi.png) tem o rosto um pouco abaixo do meio
+        _ => (0.5, 0.5),
+    };
 
     void Arredondar()
     {
@@ -208,6 +337,8 @@ public sealed class CartaoDaInsignia : Form
 
     Task<Bitmap?> ObterArte(CancellationToken ct)
     {
+        // arte que vai dentro do exe (a Mumu brilhante, que não tem arte no site): é o cartão simples da insígnia que não abriu
+        if (CatalogoDeInsignias.ArteInteiraEmbutida(_id) is { } embutida) return Task.Run(() => (Bitmap?)UiBrand.LoadArt(embutida), ct);
 #if DEBUG
         // vitrine do cartão (docs/VARIAVEIS-DE-TESTE.md): um PNG local no lugar do site, ou "falha"; só existe no Debug, o Release sempre pede ao ArteInteira
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_ARTE_INTEIRA") is { Length: > 0 } teste)
@@ -267,8 +398,11 @@ public sealed class CartaoDaInsignia : Form
     {
         _fechando = true;
         _quadro.Stop();
+        _leveTick.Stop();
         _cancelar.Cancel();
         base.OnFormClosing(e);
+        _insignia?.Dispose(); // o navegador morre junto com o cartão: nada fica em segundo plano
+        _insignia = null;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -288,12 +422,18 @@ public sealed class CartaoDaInsignia : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(Theme.SurfaceRaised);
+        if (_modoInsignia) { DesenharContorno(g); return; } // a WebView2 cobre o resto
         if (_revelado < 1) DesenharMedalha(g, 1 - _revelado);
         if (_arte != null && _revelado > 0) DesenharArte(g, _revelado);
         TextRenderer.DrawText(g, CatalogoDeInsignias.Nome(_id), _fonteNome, _areaDoNome, Theme.Text,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         TextRenderer.DrawText(g, CatalogoDeInsignias.Frase(_id), _fonteFrase, _areaDaFrase, Theme.TextMuted, FlagsDoTexto);
         if (_falhou) TextRenderer.DrawText(g, UiBrand.ArteDaInsigniaFalhou, _fonteFalha, _areaDaFalha, Theme.TextMuted, FlagsDoTexto);
+        DesenharContorno(g);
+    }
+
+    void DesenharContorno(Graphics g)
+    {
         using var contorno = Theme.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), Dp(RaioDp));
         using var caneta = new Pen(Theme.Border, Math.Max(1, Dp(1)));
         g.DrawPath(caneta, contorno);
@@ -362,7 +502,8 @@ public sealed class CartaoDaInsignia : Form
     {
         if (disposing)
         {
-            _quadro.Dispose(); _dica.Dispose(); _cancelar.Dispose();
+            _insignia?.Dispose(); _insignia = null;
+            _quadro.Dispose(); _leveTick.Dispose(); _dica.Dispose(); _cancelar.Dispose();
             _fonteNome?.Dispose(); _fonteFrase?.Dispose(); _fonteFalha?.Dispose();
             _arte?.Dispose(); _arte = null;
             Region?.Dispose();

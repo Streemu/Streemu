@@ -1,0 +1,12 @@
+/* Página da insígnia interativa dentro da janela do cartão (WebView2). A cor de fundo vem do app (a mesma do cartão em GDI) pela variável --fundo. */
+:root{--fundo:#1e1830;color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--fundo);color:#efe9fb;
+  font:14px/1.4 "Nunito","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+/* a janela (432x560 dp) é maior que a insígnia (320x448 dp, proporção 1000x1400): a folga de 56 dp em volta deixa a insígnia inclinada ao máximo, a moldura, o brilho e a
+   Mumu que sai da moldura aparecerem sem corte. Mude junto com FolgaDaInsigniaDp em CartaoDaInsignia.cs. */
+#palco{position:absolute;inset:0;display:grid;place-items:center;box-sizing:border-box}
+#insignia{width:min(74.07vw,calc(80vh * 1000 / 1400))}
+#fechar{position:absolute;top:8px;right:8px;width:28px;height:28px;padding:0;border:0;border-radius:50%;
+  display:grid;place-items:center;cursor:pointer;color:#efe9fb;background:rgba(30,24,48,.82);z-index:2147483000}
+#fechar:hover{background:rgba(70,55,110,.92)}
+#fechar:focus-visible{outline:2px solid #b79cff;outline-offset:2px}

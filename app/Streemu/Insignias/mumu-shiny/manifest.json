@@ -1,0 +1,115 @@
+{
+  "id": "mumu-shiny",
+  "nome": "Mumu brilhante",
+  "frase": "Rara até entre as estrelas.",
+  "raridade": "única",
+  "cor": "#7dffd6",
+  "tamanho": [
+    1000,
+    1400
+  ],
+  "janela": [
+    0.035,
+    0.085,
+    0.93,
+    0.89
+  ],
+  "camadas": [
+    {
+      "nome": "fundo",
+      "arquivo": "fundo.webp",
+      "profundidade": -0.9
+    },
+    {
+      "nome": "mumu",
+      "arquivo": "mumu.webp",
+      "profundidade": 0.35,
+      "sombra": true,
+      "holo": 0.3,
+      "acimaDaMoldura": true,
+      "escala": 1.08
+    }
+  ],
+  "efeitos": [
+    {
+      "tipo": "cintilar",
+      "acima": "fundo",
+      "profundidade": -0.5,
+      "qtd": 14,
+      "cor": "#ffd36e",
+      "area": [
+        0,
+        0,
+        1,
+        0.7
+      ]
+    },
+    {
+      "tipo": "bokeh",
+      "acima": "fundo",
+      "profundidade": -0.8,
+      "qtd": 10,
+      "cor": "#7dffd6",
+      "area": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    {
+      "tipo": "raios",
+      "acima": "fundo",
+      "profundidade": -0.7,
+      "qtd": 12,
+      "cor": "#ffffff",
+      "area": [
+        0.1,
+        0.1,
+        0.8,
+        0.7
+      ]
+    },
+    {
+      "tipo": "particulas",
+      "acima": "fundo",
+      "profundidade": 0.7,
+      "qtd": 10,
+      "cor": "#fff3b0",
+      "area": [
+        0,
+        0.5,
+        1,
+        0.5
+      ]
+    }
+  ],
+  "insignia": "insignia-128.png",
+  "rosto": [
+    0.5,
+    0.42
+  ],
+  "mascaras": {
+    "foil": "foil.webp"
+  },
+  "foil": {
+    "tipo": "textura",
+    "arquivo": "foil-estrelas.webp"
+  },
+  "relevo": {
+    "arquivo": "relevo-estrelas.webp",
+    "camada": "mumu",
+    "intensidade": 0.8,
+    "cor": "#e4b764",
+    "tile": 0.5,
+    "rosto": [
+      0.5,
+      0.5,
+      0.3,
+      0.19,
+      0.12
+    ]
+  },
+  "layout": "arte-inteira",
+  "parallax": 44
+}

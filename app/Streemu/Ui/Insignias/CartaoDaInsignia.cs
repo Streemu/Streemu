@@ -284,12 +284,12 @@ public sealed class CartaoDaInsignia : Form
     static int Altura(string texto, Font fonte, int largura) => TextRenderer.MeasureText(texto, fonte, new Size(largura, int.MaxValue), FlagsDoTexto).Height;
 
     /// <summary>
-    /// Onde fica o centro do recorte do rosto dentro da arte inteira (fração do lado), para o círculo nascer em cima do rosto. Medido no PNG da Mumu convencida
-    /// em 2026-12-01, casando o recorte de 128 px com a arte reduzida. Insígnia nova sem medida: o centro.
+    /// Onde fica o centro do recorte do rosto dentro da arte inteira (fração do lado), para o círculo nascer em cima do rosto. Medido nos PNG das insígnias
+    /// (2026-12-01 e 2026-12-02), casando o recorte de 128 px com a arte reduzida. Insígnia nova sem medida: o centro.
     /// </summary>
     static (double X, double Y) CentroDoRosto(string id) => id switch
     {
-        CatalogoDeInsignias.MumuConvencida => (0.512, 0.512),
+        CatalogoDeInsignias.MumuConvencida => (0.5, 0.5), // mumu-convencida-2.png: recorte quadrado com o rosto no centro
         CatalogoDeInsignias.MumuBrilhante => (0.5, 0.52), // o recorte quadrado embutido (Arte/insignia-mumu-shiny-gdi.png) tem o rosto um pouco abaixo do meio
         _ => (0.5, 0.5),
     };

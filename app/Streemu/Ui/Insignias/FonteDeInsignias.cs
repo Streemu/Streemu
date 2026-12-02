@@ -39,7 +39,7 @@ internal sealed class FonteEmbutidaDeInsignias : IFonteDeInsignias
 {
     static readonly InsigniaDoCatalogo[] Lista =
     [
-        new(CatalogoDeInsignias.MumuConvencida, UiBrand.NomeDaInsigniaMumuConvencida, UiBrand.FraseDaInsigniaMumuConvencida, null),
+        new(CatalogoDeInsignias.MumuConvencida, UiBrand.NomeDaInsigniaMumuConvencida, UiBrand.FraseDaInsigniaMumuConvencida, CatalogoDeInsignias.RaridadeDaInsignia.Rara),
         new(CatalogoDeInsignias.MumuBrilhante, UiBrand.NomeDaInsigniaMumuBrilhante, UiBrand.FraseDaInsigniaMumuBrilhante, CatalogoDeInsignias.RaridadeDaInsignia.Unica),
     ];
 

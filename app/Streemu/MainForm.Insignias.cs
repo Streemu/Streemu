@@ -87,14 +87,16 @@ public sealed partial class MainForm : IModoLeveDaInsignia
     }
 
     /// <summary>
-    /// A insígnia interativa da Mumu brilhante (spec 042, seção Insígnias): abre o cartão ancorado na insígnia do cabeçalho da barra. Com STREEMU_TEST_FOTO, o cartão fica fora da tela e
+    /// A insígnia interativa (spec 042, seção Insígnias), a de STREEMU_TEST_INSIGNIA quando ela tem carta (senão a Mumu brilhante): abre o cartão ancorado na insígnia do cabeçalho da barra. Com STREEMU_TEST_FOTO, o cartão fica fora da tela e
     /// STREEMU_TEST_INSIGNIA_FOTO=&lt;a.png&gt; fotografa a insígnia (STREEMU_TEST_INSIGNIA_INCLINAR=1 inclina e fotografa de novo); STREEMU_TEST_SEM_WEBVIEW2=1 mostra o cartão simples.
     /// </summary>
     async Task VitrineInsigniaAsync()
     {
         await Task.Delay(300);
         var area = new Rectangle(Dp(16), Dp(16), Dp(28), Dp(28));
-        CartaoDaInsignia.Mostrar(this, RectangleToScreen(area), CatalogoDeInsignias.MumuBrilhante, new VisualPublico(CatalogoDeInsignias.MumuBrilhante, "lilas", null, null));
+        // a insígnia de STREEMU_TEST_INSIGNIA, se ela tem carta; senão, a Mumu brilhante
+        string id = CatalogoDeInsignias.Raridade(_visualDaVitrine?.Insignia) != null ? _visualDaVitrine!.Insignia! : CatalogoDeInsignias.MumuBrilhante;
+        CartaoDaInsignia.Mostrar(this, RectangleToScreen(area), id, new VisualPublico(id, "lilas", null, null));
         // o cartão simples (em GDI) a janela principal consegue fotografar: <foto>-insignia.png; a insígnia interativa, só pelo STREEMU_TEST_INSIGNIA_FOTO
         if (FotoExtra("insignia") is { } foto)
         {

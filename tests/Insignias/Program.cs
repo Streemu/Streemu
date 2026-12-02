@@ -270,7 +270,8 @@ Caso("mumu-brilhante-no-catalogo", () =>
     Exige(CatalogoDeInsignias.Conhece("mumu-shiny") && CatalogoDeInsignias.Nome("mumu-shiny") == "Mumu brilhante", "a Mumu brilhante deveria estar no catálogo");
     Exige(CatalogoDeInsignias.Frase("mumu-shiny") == "Rara até entre as estrelas.", $"frase inesperada: {CatalogoDeInsignias.Frase("mumu-shiny")}");
     Exige(CatalogoDeInsignias.Raridade("mumu-shiny") == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "a Mumu brilhante é de raridade única");
-    Exige(CatalogoDeInsignias.Raridade("mumu-convencida") == null && CatalogoDeInsignias.Raridade("coisa-nova") == null && CatalogoDeInsignias.Raridade(null) == null, "sem insígnia, sem raridade");
+    Exige(CatalogoDeInsignias.Raridade("mumu-convencida") == CatalogoDeInsignias.RaridadeDaInsignia.Rara, "a Mumu convencida é rara desde 2026-12-02");
+    Exige(CatalogoDeInsignias.Raridade("coisa-nova") == null && CatalogoDeInsignias.Raridade(null) == null, "sem insígnia, sem raridade");
     Exige(CatalogoDeInsignias.ArquivoDaArteInteira("mumu-shiny") == null, "a insígnia da Mumu brilhante não vem do site");
     var visual = new VisualPublico("mumu-shiny", null, null, null);
     foreach (int lado in new[] { 16, 28, 56 }) Exige(CatalogoDeInsignias.Imagem(visual, lado) != null, $"o rosto de {lado} px deveria existir");
@@ -308,7 +309,13 @@ Caso("insignia-manifesto-e-camadas-embutidas", () =>
     var texturaDoFoil = m["foil"]!["arquivo"]!.GetValue<string>();
     Exige(InsigniasEmbutidas.LerRecurso($"mumu-shiny/{texturaDoFoil}") is { Length: > 0 }, $"a textura do foil {texturaDoFoil} deveria estar dentro do exe");
     foreach (var arquivo in new[] { "pagina.html", "pagina.js", "pagina.css", "motor-insignia.js", "motor-insignia.css" }) Exige(InsigniasEmbutidas.LerRecurso($"motor/{arquivo}") is { Length: > 0 }, $"motor/{arquivo} deveria estar dentro do exe");
-    Exige(CatalogoDeInsignias.Insignia("mumu-convencida") == null && CatalogoDeInsignias.Insignia(null) == null && CatalogoDeInsignias.Insignia("coisa-nova") == null, "sem insígnia, nulo");
+    var conv = CatalogoDeInsignias.Insignia("mumu-convencida") ?? throw new Exception("a carta da Mumu convencida deveria abrir");
+    var mc = JsonNode.Parse(conv.ManifestoJson)!.AsObject();
+    Exige(conv.Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Rara && mc["id"]?.GetValue<string>() == "mumu-convencida" && mc["raridade"]?.GetValue<string>() == "rara", "a Mumu convencida: carta rara, manifesto igual ao catálogo");
+    foreach (var arquivo in mc["camadas"]!.AsArray().Select(c => c!["arquivo"]!.GetValue<string>()).Append(mc["insignia"]!.GetValue<string>()))
+        Exige(InsigniasEmbutidas.LerRecurso($"mumu-convencida/{arquivo}") is { Length: > 0 }, $"a camada {arquivo} da Mumu convencida deveria estar dentro do exe");
+    Exige(CatalogoDeInsignias.ArquivoDaArteInteira("mumu-convencida") == "mumu-convencida-2.png", "a arte nova da Mumu convencida é arquivo novo no site");
+    Exige(CatalogoDeInsignias.Insignia(null) == null && CatalogoDeInsignias.Insignia("coisa-nova") == null, "sem insígnia, nulo");
 });
 Caso("insignia-recurso-recusa-caminho-ruim", () =>
 {
@@ -732,7 +739,7 @@ Caso("estado-local-nao-vira-insignia", () =>
 
 // ---------------------------------------------------------------- arte inteira (spec 042, 8.1; plano T13): download, cache e recusas, com uma rede de mentira
 
-const string Arquivo = "mumu-convencida-1.png";
+const string Arquivo = "mumu-convencida-2.png";
 string Pedido = ArteInteira.EnderecoBase + Arquivo;
 
 byte[] PngValido(int lado = 64)
@@ -802,7 +809,7 @@ Caso("arte-id-fora-do-catalogo-nao-faz-pedido", () =>
     var rede = new RedeFalsa((_, _) => Ok(PngValido()));
     ComRede(rede, pasta =>
     {
-        foreach (var id in new string?[] { null, "", "coisa-nova", "../x", "https://exemplo.com/a.png", "MUMU-CONVENCIDA", "mumu-convencida-1.png" })
+        foreach (var id in new string?[] { null, "", "coisa-nova", "../x", "https://exemplo.com/a.png", "MUMU-CONVENCIDA", "mumu-convencida-2.png" })
             Exige(Obter(id) == null, $"id '{id}' deveria devolver nulo");
         Exige(rede.Pedidos.Count == 0, $"id fora do catálogo nunca faz pedido (fez {rede.Pedidos.Count})");
         Exige(NoCache(pasta).Length == 0, "id fora do catálogo não pode criar nada no cache");
@@ -891,13 +898,13 @@ Caso("arte-versao-nova-apaga-a-antiga", () =>
     ComRede(rede, pasta =>
     {
         Directory.CreateDirectory(pasta);
-        File.WriteAllBytes(Path.Combine(pasta, "mumu-convencida-0.png"), PngValido(16));
+        File.WriteAllBytes(Path.Combine(pasta, "mumu-convencida-1.png"), PngValido(16));
         File.WriteAllBytes(Path.Combine(pasta, "mumu-convencida-7.png"), PngValido(16));
         File.WriteAllBytes(Path.Combine(pasta, "mumu-convencida-extra.png"), PngValido(16)); // não é versão numerada: fica
         File.WriteAllBytes(Path.Combine(pasta, "outra-insignia-0.png"), PngValido(16)); // de outra insígnia: fica
         using var arte = Obter();
         var restam = NoCache(pasta).OrderBy(x => x).ToArray();
-        Exige(restam.SequenceEqual(["mumu-convencida-1.png", "mumu-convencida-extra.png", "outra-insignia-0.png"]), $"só as versões numeradas antigas somem; restaram: {string.Join(", ", restam)}");
+        Exige(restam.SequenceEqual([Arquivo, "mumu-convencida-extra.png", "outra-insignia-0.png"]), $"só as versões numeradas antigas somem; restaram: {string.Join(", ", restam)}");
     });
 });
 Caso("arte-pedidos-ao-mesmo-tempo-baixam-uma-vez-so", () =>

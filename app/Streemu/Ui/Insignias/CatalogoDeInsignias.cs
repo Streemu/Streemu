@@ -37,9 +37,10 @@ public static class CatalogoDeInsignias
     /// <summary>
     /// O arquivo da arte inteira no site (spec 042, 8.1), ou null se a insígnia não é conhecida ou não tem arte no site. Tem versão no nome: arte nova = arquivo novo
     /// (<c>-2</c>), nunca a troca do antigo, porque o site entrega com cache de um ano. O servidor nunca manda endereço; só este catálogo decide.
-    /// A Mumu brilhante não tem: a insígnia dela vai dentro do app (<see cref="Insignia"/>), e o site ainda não serve as camadas.
+    /// A Mumu brilhante não tem: a insígnia dela vai dentro do app (<see cref="Insignia"/>), e o site ainda não serve as camadas. A Mumu convencida virou rara em 2026-12-02:
+    /// a carta em camadas vai dentro do app, e o <c>-2</c> é um recorte quadrado da arte nova (3:4) em volta do rosto, para o cartão em GDI quando a carta não abre.
     /// </summary>
-    public static string? ArquivoDaArteInteira(string? id) => id == MumuConvencida ? "mumu-convencida-1.png" : null;
+    public static string? ArquivoDaArteInteira(string? id) => id == MumuConvencida ? "mumu-convencida-2.png" : null;
 
     // ------------------------------------------------------------------ insígnias (spec 042, seção Insígnias)
 
@@ -52,7 +53,7 @@ public static class CatalogoDeInsignias
     /// <summary>A insígnia interativa de uma insígnia: a raridade e o manifesto (o JSON que o motor lê, <c>Insignias/&lt;id&gt;/manifest.json</c>).</summary>
     public sealed record DadosDaInsignia(string Id, RaridadeDaInsignia Raridade, string ManifestoJson);
 
-    /// <summary>A raridade da insígnia (da fonte), ou nulo se ela não tem insígnia interativa (a Mumu convencida usa só o cartão em GDI, com a arte do site) ou o id é desconhecido.</summary>
+    /// <summary>A raridade da insígnia (da fonte), ou nulo se ela não tem insígnia interativa (só o cartão em GDI) ou o id é desconhecido.</summary>
     public static RaridadeDaInsignia? Raridade(string? id) => Achar(id)?.Raridade;
 
     /// <summary>A insígnia interativa, ou nulo se ela não tem (ou se o manifesto da fonte não abre).</summary>

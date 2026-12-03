@@ -154,7 +154,9 @@ public sealed partial class MainForm
         if (r.Ok && r.Itens != null)
         {
             _visualLeitura = LeituraDoVisual.Ok;
-            var lido = new EstadoDoVisual(r.Itens, r.Insignia, r.Cor, r.Esconder);
+            _insignias07Lido = true;
+            Insignias07.DefinirDoServidor(r.Insignias07); // cada leitura do cartão renova a chave por conta (a do início da sessão está em LerInsignias07Async)
+            var lido = new EstadoDoVisual(r.Itens, r.Insignia, r.Cor, r.Esconder, r.Insignias07);
             _visualConfirmado = lido;
             if (_visualEnviando && _visualMostrado is { } pedido) _visualMostrado = pedido with { Itens = lido.Itens }; // há clique por salvar: a escolha dele vale; só a lista de itens se renova
             else _visualMostrado = lido;
@@ -174,6 +176,47 @@ public sealed partial class MainForm
             FalhaDoVisual.Sessao => NotaSessaoExpirada,
             _ => "O servidor não respondeu como esperado. Não deu para carregar; o app tenta de novo sozinho.",
         });
+    }
+
+    // ------------------------------------------------------------------ a chave por conta das insígnias da 0.7.0 (Ui/Insignias/Insignias07.cs)
+
+    string? _insignias07Conta;
+    bool _insignias07Lido, _insignias07Lendo;
+
+    /// <summary>Saiu da conta ou entrou em outra: a chave volta a desligada até a leitura da conta nova. Barato; roda a cada mudança da conta e do estado do servidor.</summary>
+    void ConferirInsignias07()
+    {
+        string? id = _conta is { TemConta: true } conta ? conta.ContaId : null;
+        if (id == _insignias07Conta) return;
+        _insignias07Conta = id;
+        _insignias07Lido = false;
+        Insignias07.Zerar();
+    }
+
+    /// <summary>
+    /// Lê a chave logo depois de a sessão estar boa, sem esperar o Perfil abrir (as telas novas dependem dela desde o início). Uma vez por conta e por sessão; se a leitura falha
+    /// (sem rede, servidor sem a rota), não faz barulho: a chave segue desligada e o próximo estado da sessão, ou a leitura do cartão do Perfil, tenta de novo.
+    /// </summary>
+    async Task LerInsignias07Async()
+    {
+        ConferirInsignias07();
+        var conta = _conta;
+        if (conta is not { TemConta: true } || _insignias07Lido || _insignias07Lendo) return;
+        var daConta = _insignias07Conta;
+        _insignias07Lendo = true;
+        try
+        {
+            var r = await conta.ObterVisualAsync();
+            if (IsDisposed || daConta != _insignias07Conta) return; // saiu da conta (ou trocou) durante a leitura
+            if (r.Ok && r.Itens != null)
+            {
+                _insignias07Lido = true;
+                Insignias07.DefinirDoServidor(r.Insignias07);
+                Log.Info("Insígnias 0.7: " + (Insignias07.Ligado ? "ligadas" : "desligadas") + " para esta conta.");
+            }
+            else Log.Info($"Insígnias 0.7: não deu para ler a chave da conta ({r.Falha}); fica desligada por enquanto.");
+        }
+        finally { _insignias07Lendo = false; }
     }
 
     // ------------------------------------------------------------------ escolher e salvar

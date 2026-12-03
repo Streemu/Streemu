@@ -39,13 +39,16 @@ public enum FalhaDoVisual
     Outra,
 }
 
-/// <summary>O que a conta tem e o que ela escolheu mostrar (<c>GET /conta/insignia</c>). <see cref="Esconder"/> guarda a insígnia mas não a mostra.</summary>
-public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insignia, string? Cor, bool Esconder);
+/// <summary>
+/// O que a conta tem e o que ela escolheu mostrar (<c>GET /conta/insignia</c>). <see cref="Esconder"/> guarda a insígnia mas não a mostra.
+/// <see cref="Insignias07"/>: o servidor liberou as insígnias da 0.7.0 para esta conta (campo <c>insignias07</c>; ausente = falso).
+/// </summary>
+public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insignia, string? Cor, bool Esconder, bool Insignias07 = false);
 
 /// <summary>
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
 /// </summary>
-public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false)
+public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -363,7 +366,7 @@ public sealed partial class Conta : IDisposable
         {
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
-            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder);
+            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -375,6 +378,9 @@ public sealed partial class Conta : IDisposable
         if (r.Status == HttpStatusCode.NotFound) return new(FalhaDoVisual.SemRota, "O servidor ainda não tem esta escolha. Tente de novo mais tarde.");
         return new(FalhaDoVisual.Outra, "O servidor não aceitou a escolha. Tente de novo em instantes.");
     }
+
+    /// <summary>Campo booleano do JSON: só <c>true</c> vale; ausente, nulo, falso ou de outro tipo é falso (servidor antigo ou torto nunca liga nada).</summary>
+    internal static bool BoolDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     /// <summary>Texto de um campo do JSON, ou nulo se não é texto ou está vazio (servidor novo ou antigo nunca derruba a leitura).</summary>
     static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

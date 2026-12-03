@@ -84,7 +84,7 @@ public sealed partial class MainForm
         if (Automated && !TestConta) return;
         if (TestConta) CarregarContaDeTeste();
         _conta = new Conta(serverUrl, _state, SalvarConta);
-        _conta.Changed += () => Ui(() => { AtualizarContaUi(); AplicarNomeDaConta(); }); // MainForm.Nome.cs: o nome é da conta
+        _conta.Changed += () => Ui(() => { ConferirInsignias07(); AtualizarContaUi(); AplicarNomeDaConta(); }); // MainForm.Nome.cs: o nome é da conta
         _conta.ApelidoAtual = () => _apelidoAntigo ?? ""; // só vai ao servidor enquanto a conta não tem nome (migração)
         _conta.IdsDoAparelho = IdsConta.Atuais; // spec 029, 8.2: pc e hw no login e no renovar, com ou sem diagnóstico; o hw chega quando o WMI acabar
         if (!Automated) IdsConta.IniciarHardware(); // em teste automático não há WMI (a telemetria também não sobe)
@@ -158,6 +158,7 @@ public sealed partial class MainForm
         var conta = _conta;
         if (conta == null) return;
         _contaServidor = EstadoServidor.Obrigatoria; // não há outro modo (spec 022)
+        ConferirInsignias07(); // MainForm.Visual.cs: saiu da conta ou entrou em outra? Desliga a chave das insígnias da 0.7.0
         if (est == EstadoServidor.Indisponivel)
         {
             // sem rede, servidor fora ou 503: nunca vira um modo sem conta. Avisa o motivo provável e pergunta de novo em instantes.
@@ -184,7 +185,7 @@ public sealed partial class MainForm
         {
             var s = await conta.GarantirAsync();
             if (IsDisposed) return;
-            if (s == EstadoSessao.Ok) { MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
+            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
             if (s == EstadoSessao.SemRede) { AtualizarContaUi(); _contaRetry.Stop(); _contaRetry.Start(); return; } // mantém o que está e pergunta de novo em instantes
             aviso ??= _contaExcluindo ? "Sua conta foi excluída." : Conta.FraseSessaoEncerrada; // Encerrada: a conta local já foi apagada
         }

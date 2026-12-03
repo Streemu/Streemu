@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 // Testes do cliente de conta (spec 019, etapa 5): Streemu.Net.Conta contra um servidor FALSO dentro do HttpClient. Sem rede, sem janela, sem
@@ -731,6 +732,57 @@ Caso("visual-sem-conta-nao-chama-o-servidor", async () =>
     var (c, _, f) = Novo();
     var r = await c.ObterVisualAsync();
     Exige(r.Falha == FalhaDoVisual.Sessao && f.Pedidos.Count == 0, "sem conta: sessão, sem pedido");
+});
+
+Caso("visual-insignias07-campo-presente-ausente-ou-falso", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    JsonObject Resposta(JsonNode? chave, bool incluir)
+    {
+        var o = new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("lilas"), ["insignia"] = null, ["cor"] = null, ["esconder"] = false };
+        if (incluir) o["insignias07"] = chave;
+        return o;
+    }
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(true), true));
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.Insignias07, "insignias07: true liga");
+    f.Rota = (m, p, b) => (200, Resposta(null, false));
+    r = await c.ObterVisualAsync();
+    Exige(r.Ok && !r.Insignias07, "campo ausente (servidor antigo ou conta fora da lista): desligado");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(false), true));
+    Exige(!(await c.ObterVisualAsync()).Insignias07, "false: desligado");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create("true"), true));
+    Exige(!(await c.ObterVisualAsync()).Insignias07, "texto no lugar do booleano não liga");
+    f.Rota = (m, p, b) => (200, Resposta(null, true));
+    Exige(!(await c.ObterVisualAsync()).Insignias07, "nulo: desligado");
+    f.Rota = (m, p, b) => (404, new JsonObject());
+    Exige(!(await c.ObterVisualAsync()).Insignias07, "erro: desligado");
+    var estado = new EstadoDoVisual(["lilas"], null, null, false);
+    Exige(!estado.Insignias07 && (estado with { Insignias07 = true }).Insignias07, "EstadoDoVisual leva o campo, falso por padrão");
+});
+
+Caso("insignias07-ponto-unico-liga-desliga-e-avisa-so-quando-muda", async () =>
+{
+    await Task.Yield();
+    int avisos = 0;
+    void Ouvir() => avisos++;
+    Insignias07.Mudou += Ouvir;
+    try
+    {
+        Insignias07.Zerar();
+        avisos = 0;
+        bool forcado = Insignias07.Ligado; // STREEMU_TEST_INSIGNIAS07=1 no ambiente liga sem o servidor: então o resto do caso não se aplica
+        if (forcado) return;
+        Insignias07.DefinirDoServidor(true);
+        Exige(Insignias07.Ligado && avisos == 1, "o servidor liberou: liga e avisa uma vez");
+        Insignias07.DefinirDoServidor(true);
+        Exige(Insignias07.Ligado && avisos == 1, "mesmo valor de novo não avisa");
+        Insignias07.Zerar();
+        Exige(!Insignias07.Ligado && avisos == 2, "trocou de conta ou saiu: desliga e avisa");
+        Insignias07.Zerar();
+        Exige(avisos == 2, "zerar de novo não avisa");
+    }
+    finally { Insignias07.Zerar(); Insignias07.Mudou -= Ouvir; }
 });
 
 // ---------------------------------------------------------------- ids do aparelho (spec 029, seção 8.2)

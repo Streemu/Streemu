@@ -65,6 +65,9 @@ public sealed class AppState
     public bool OpenMyLiveOnStart { get; set; }
     /// <summary>Ajustes > Aparência: não mandar aos espectadores o som de "alguém entrou/saiu" (spec 014). Falso = ligado, que é o padrão.</summary>
     public bool SomNaLiveDesligado { get; set; }
+    /// <summary>Ajustes > Aparência > Animações leves (spec 042, 14): a revelação de insígnia nova vira na hora, sem antecipação, efeitos nem som ambiente (só o som da revelação), e a insígnia interativa fica em modo leve.
+    /// Falso = a animação completa toca sempre, até na live e com jogo em tela cheia (padrão).</summary>
+    public bool AnimacoesLeves { get; set; }
     /// <summary>Ajustes > Aparência > Avançados: não avisar por cima do jogo que a live está abaixo de 60 FPS; o card na janela do Streemu continua. Falso = aviso ligado (padrão).</summary>
     public bool OfertaFpsSobreOJogoDesligada { get; set; }
     /// <summary>Usa o avatar do Discord (quando não há imagem escolhida no PC). Ligado por padrão (spec 005).</summary>
@@ -122,6 +125,8 @@ public sealed class AppState
     public bool TelemetriaAvisoVisto { get; set; }
     /// <summary>Qual versão do aviso de diagnóstico a pessoa já leu (<see cref="Telemetria.TextoDiagnostico.VersaoDoAviso"/>): o aviso volta uma vez quando o texto muda de um jeito que importa.</summary>
     public int TelemetriaAvisoVersao { get; set; }
+    /// <summary>Já viu o aviso único de que o app conta o tempo de uso da conta (spec 018, D39; spec 042, 7.7; <see cref="Telemetria.TextoDiagnostico.FaixaDoUso"/>). Mostrado uma vez, vale nos três estados do diagnóstico.</summary>
+    public bool UsoAvisoVisto { get; set; }
     /// <summary>"Só enviar a série da live quando eu marcar" (spec 018, D37): a resposta da pergunta única depois do primeiro Apagar. Só o disparo da marcação sobe a série (<see cref="Telemetria.GravadorLocal"/>). Nunca desliga o diagnóstico.</summary>
     public bool TelemetriaSoQuandoMarcar { get; set; }
     /// <summary>A pergunta de depois do primeiro Apagar já foi feita (uma vez só, seja qual for a resposta).</summary>

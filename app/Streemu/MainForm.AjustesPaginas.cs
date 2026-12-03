@@ -21,6 +21,7 @@ public sealed partial class MainForm
                 B.Nota("Mostra avisos discretos que explicam um botão na primeira vez. Cada um some sozinho depois que você usa o botão.")),
             B.Cartao([B.Legenda("Sinal de ao vivo"), .. sinal]),
             B.Cartao([B.Legenda("Minha live"), .. live]),
+            CartaoDeAnimacoes(), // MainForm.Revelacao.cs: só aparece com a chave por conta (Insignias07)
             Disclosure("Avançados", avancados));
     }
 

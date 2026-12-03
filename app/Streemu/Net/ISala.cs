@@ -27,6 +27,8 @@ public interface ISala : IDisposable
     void DeclararPrivada(string? id) { }
     /// <summary>O convidado abriu o player da privada da conta <paramref name="alvo"/>: conta ao servidor, que só aceita com convite entregue. Não faz nada na sala antiga.</summary>
     void EnviarAssistindoPrivada(string alvo, string id) { }
+    /// <summary>Manda ao servidor o pulso de uso da conta (<see cref="PulsoDeUso"/>, spec 042, 7.7). Sem fila: sala desconectada não manda e não guarda. Não faz nada na sala antiga.</summary>
+    Task EnviarUso(JsonObject pulso) => Task.CompletedTask;
     bool IsPresent(string id);
     Member? Find(string id);
     Member? FindByStream(string streamId);

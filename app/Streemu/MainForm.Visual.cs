@@ -47,6 +47,7 @@ public sealed partial class MainForm
         menu.EscolheuInsignia += id => EscolherNoMenu(e => EscolhaDeVisual.ComInsignia(e, id));
         menu.EscolheuCor += id => EscolherNoMenu(e => EscolhaDeVisual.ComCor(e, id));
         menu.MudouDeTamanho += () => _settingsPage?.RelayoutPage();
+        menu.AbriuNovas += AbrirRevelacao; // MainForm.Revelacao.cs
         return menu;
     }
 
@@ -85,6 +86,7 @@ public sealed partial class MainForm
         }
         else { _visualEscolhidoAtivo = false; _visualEscolhido = null; _visualEscolhidoAte = null; }
         _previaDoNome?.Atualizar();
+        AtualizarFichario(); // MainForm.Fichario.cs: a insígnia "Em uso" do fichário acompanha a escolha
         if (_vitrineInsignias) _side.SetProfile(string.IsNullOrWhiteSpace(_nick.Text) ? Nick : _nick.Text, null, VisualProprio()); // o RefreshSide não roda na vitrine
         else RefreshSide();
     }
@@ -106,7 +108,8 @@ public sealed partial class MainForm
         var desde = DateTime.UtcNow - _visualUltimaLeitura;
         // com o Perfil aberto, relê de tempos em tempos: um item concedido ou retirado pela moderação depois da primeira leitura aparece (ou some) sem reiniciar o app
         if (_visualLeitura == LeituraDoVisual.Nunca
-            || perfilAberto && !_visualEnviando && (_visualLeitura == LeituraDoVisual.Falhou && desde > TentarDeNovo || _visualLeitura == LeituraDoVisual.Ok && desde > Reler))
+            || perfilAberto && !_visualEnviando && (_visualLeitura == LeituraDoVisual.Falhou && desde > TentarDeNovo || _visualLeitura == LeituraDoVisual.Ok && desde > Reler)
+            || Insignias07.Ligado && _visualLeitura == LeituraDoVisual.Ok && !_visualEnviando && desde > ReleituraDasCartas) // com o Perfil fechado, uma releitura lenta: insígnia nova concedida com o app aberto vira pontinho
             _ = CarregarVisualAsync();
     }
 
@@ -137,6 +140,7 @@ public sealed partial class MainForm
         bool tinhaEscolha = _visualEscolhidoAtivo;
         _visualEscolhidoAtivo = false; _visualEscolhido = null; _visualEscolhidoAte = null;
         _menuVisual?.Esconder();
+        AplicarNovas(null); // MainForm.Revelacao.cs: nada da conta anterior fica avisando
         if (tinhaEscolha) _previaDoNome?.Atualizar();
     }
 
@@ -156,10 +160,12 @@ public sealed partial class MainForm
             _visualLeitura = LeituraDoVisual.Ok;
             _insignias07Lido = true;
             Insignias07.DefinirDoServidor(r.Insignias07); // cada leitura do cartão renova a chave por conta (a do início da sessão está em LerInsignias07Async)
+            Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("leitura do Perfil"); // o Perfil acabou de ler a conta: se o baixador ficou sem a posse (login depois da abertura), recomeça agora
             var lido = new EstadoDoVisual(r.Itens, r.Insignia, r.Cor, r.Esconder, r.Insignias07);
             _visualConfirmado = lido;
             if (_visualEnviando && _visualMostrado is { } pedido) _visualMostrado = pedido with { Itens = lido.Itens }; // há clique por salvar: a escolha dele vale; só a lista de itens se renova
             else _visualMostrado = lido;
+            AplicarNovas(r.Novas); // MainForm.Revelacao.cs: o pontinho e a linha "N insígnias novas"; antes do Mostrar, para a fileira já nascer sem as insígnias novas (spec 042, 15.1)
             _menuVisual.Mostrar(_visualMostrado);
             return;
         }
@@ -309,13 +315,13 @@ public sealed partial class MainForm
     /// A vitrine do Perfil enche o cartão com dados de mentira (todos os itens, a insígnia e uma cor marcadas) e não fala com o servidor. STREEMU_TEST_VISUAL=vazio (conta sem itens),
     /// erro-rede (cartão cheio com o aviso de falha ao salvar) ou sem-rota (servidor sem a rota) mostra os outros estados.
     /// </summary>
-    void PrepararVitrineDoMenuDeVisual()
+    void PrepararVitrineDoMenuDeVisual(bool semInsigniaEmUso = false)
     {
         if (_menuVisual == null) return;
         _visualDaConta = "vitrine"; // o RefreshSide não roda na vitrine, mas se rodasse não deveria zerar o que está aqui
         _visualLeitura = LeituraDoVisual.Ok;
         var modo = Environment.GetEnvironmentVariable("STREEMU_TEST_VISUAL")?.ToLowerInvariant();
-        var cheio = new EstadoDoVisual([.. CatalogoDeInsignias.InsigniasConhecidas, .. CatalogoDeInsignias.CoresConhecidas], CatalogoDeInsignias.MumuConvencida, CatalogoDeInsignias.RosaDegrade, false);
+        var cheio = new EstadoDoVisual([.. CatalogoDeInsignias.InsigniasConhecidas, .. CatalogoDeInsignias.CoresConhecidas], semInsigniaEmUso ? null : CatalogoDeInsignias.MumuConvencida, CatalogoDeInsignias.RosaDegrade, false); // a vitrine das novas não usa nenhuma: a em uso nunca some do menu, e o que se quer ver é a fileira sem as novas
         var estado = modo == "vazio" ? new EstadoDoVisual([], null, null, false) : cheio;
         _visualConfirmado = _visualMostrado = estado;
         if (modo == "sem-rota") { _menuVisual.SemRota(); return; }

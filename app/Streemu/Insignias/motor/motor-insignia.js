@@ -1,6 +1,6 @@
 /* Motor de insígnia multicamada da Mumu (Streemu).
    Sem dependências, sem rede. Uso:
-     const insignia = MotorInsignia.montar(elemento, manifest, baseUrl, {leve:false});
+     const insignia = MotorInsignia.montar(elemento, manifest, baseUrl, {leve:false, animarSempre:false});
      await insignia.abrir();          // toca a abertura da raridade
      insignia.definir(outroManifest); // atualiza ao vivo, sem refazer a abertura
      insignia.destruir();
@@ -21,6 +21,24 @@
   // Aquecimento antes da abertura (ver aquecer): quadros seguidos "rápidos" (em ms) que mostram que a GPU assentou, o mínimo de espera e o teto
   const AQUECER_RAPIDO_MS = 28, AQUECER_QUADROS = 6, AQUECER_MIN_MS = 120, AQUECER_MAX_MS = 2500;
   const NS_PADRAO = { janela: [0.05, 0.035, 0.9, 0.645], tamanho: [1000, 1400] };
+  /* Durações (ms) das aberturas. A abertura (abrir) e o momentoDaFrente leem esta mesma tabela: quem sincroniza algo com o instante em que a frente da insígnia
+     aparece (a música da revelação de insígnia nova) não tem número solto, e mudar a abertura muda o momento junto. */
+  const ABERTURA = {
+    circulo: { aro: 300, rostoApos: 60, abre: 520, saiAro: 420, entrada: 380 }, // comum e incomum; rostoApos = o rosto já aparece 60 ms depois de o círculo começar a abrir
+    rara: { entra: 400, giro: 700 },
+    ultrarara: { entra: 450, treme: 700, giro: 900 },
+    unica: { aro: 600, pulso: 380, pulsos: 3, selo: 450, pausa: 500, giro: 1300 },
+  };
+  /* Quanto tempo, em segundos, depois do início de abrir() a frente da insígnia aparece: o aro abre no rosto (comum, incomum), a insígnia chega ao meio do giro (rara, ultrarara)
+     ou o flash estoura com a insignia surgindo girando (única). */
+  function momentoDaFrente(raridade) {
+    const a = ABERTURA, n = Math.max(0, NIVEIS.indexOf(raridade));
+    const ms = n >= 4 ? a.unica.aro + a.unica.pulsos * a.unica.pulso + a.unica.selo + a.unica.pausa
+      : n === 3 ? a.ultrarara.entra + a.ultrarara.treme + a.ultrarara.giro / 2
+      : n === 2 ? a.rara.entra + a.rara.giro / 2
+      : a.circulo.aro + a.circulo.rostoApos;
+    return ms / 1000;
+  }
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -77,11 +95,11 @@
   }
 
   function montar(host, manifest, baseUrl, opcoes) {
-    const o = Object.assign({ leve: false, k: K_PADRAO, resolver: null }, opcoes || {});
+    const o = Object.assign({ leve: false, k: K_PADRAO, resolver: null, animarSempre: false }, opcoes || {});
     const S = {
       host, m: null, base: baseUrl || "", resolver: o.resolver, leve: !!o.leve, k: o.k,
       rx: 0, ry: 0, vx: 0, vy: 0, alvoX: 0, alvoY: 0, arr: false, lx: 0, ly: 0, hover: false,
-      raf: 0, pausado: false, visivel: true, destruido: false, abrindo: false, tokenAbr: 0, tokenBuild: 0,
+      animarSempre: !!o.animarSempre, raf: 0, pausado: false, visivel: true, destruido: false, abrindo: false, tokenAbr: 0, tokenBuild: 0,
       itens: [], sig: "", w: 300, h: 420, fx: null, ult: { px: 9, py: 9 },
       conteudo: null, refs: {}, extras: [],
     };
@@ -113,7 +131,7 @@
       const planos = { j: planoJ, a: moldura };
       const porNome = {}; // nome -> {el, plano}
       // com animação reduzida (ou modo leve) o foil de textura e o relevo ficam parados: sem profundidade e sem a luz que cintila
-      const quieto = leve || !!(global.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const quieto = leve || (!S.animarSempre && !!(global.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)); // a revelação (animarSempre) anima sempre (14.4)
       const rel = relevoDe(m.relevo);
 
       for (const c of m.camadas || []) {
@@ -285,6 +303,7 @@
       cena.style.setProperty("--jx", jan[0]); cena.style.setProperty("--jy", jan[1]);
       cena.style.setProperty("--jw", jan[2]); cena.style.setProperty("--jh", jan[3]);
       cena.classList.toggle("mc-leve", S.leve);
+      cena.classList.toggle("mc-anima-sempre", S.animarSempre);
       if (m.parallax != null && !S.kManual) S.k = +m.parallax;
       // arte inteira: a janela ocupa a insígnia e o texto vira uma faixa no rodapé, por cima da arte (insígnias de personagem grande)
       cena.classList.toggle("mc-arte-inteira", m.layout === "arte-inteira");
@@ -531,13 +550,16 @@
       if (o.marca) o.marca("aquecido");
     }
 
-    async function abrir() {
+    /* semAquecer: quem chama já pintou a insígnia antes (a revelação a pré-monta escondida atrás do verso) e sincroniza a música com momentoDaFrente, que conta
+       do início de abrir(): o aquecimento empurraria a frente para depois da música. */
+    async function abrir(opcoes) {
       if (S.destruido || !S.m) return;
       const fase = o.marca || (() => {});
       const token = ++S.tokenAbr, vivo = () => token === S.tokenAbr && !S.destruido;
       const nivel = nivelDe(S.m);
       const base = (S.m.cor || (INFO[S.m.raridade] || INFO.comum).cor);
-      const reduz = global.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // animarSempre: a revelação de uma insígnia nova só começa com o clique da pessoa e toca mesmo com as animações do Windows desligadas (spec 042, 14.4)
+      const reduz = !S.animarSempre && global.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
       S.abrindo = true; S.arr = false; S.hover = false;
       S.rx = S.ry = S.vx = S.vy = S.alvoX = S.alvoY = 0; aplicar();
       const extras = [];
@@ -550,56 +572,59 @@
       if (reduz) { limpar(); return; }
       if (S.leve) { // modo leve: só uma entrada suave, sem canvas nem flash
         insignia.style.opacity = "0";
-        await anim(insignia, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "scale(1)" }], { duration: 380 });
+        await anim(insignia, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "scale(1)" }], { duration: ABERTURA.circulo.entrada });
         limpar(); return;
       }
-      await aquecer(vivo);
-      if (!vivo()) return;
+      if (!(opcoes && opcoes.semAquecer)) {
+        await aquecer(vivo);
+        if (!vivo()) return;
+      }
       criarFx(); S.fx.cor = base; S.fx.raios = 0; S.fx.parts = [];
       acordar();
       const flash = criar("div", "mc-flash", document.body); extras.push(flash);
       insignia.style.opacity = "0";
 
+      const ab = ABERTURA;
       if (nivel >= 4) { // única: aro pulsa, raios, selo, chuva, insígnia gira
         fase("unica:aro");
         const aro = criar("div", "mc-aro", cena); extras.push(aro); aroImagem(aro); aro.style.opacity = "0";
         const selo = criar("div", "mc-selo", cena); extras.push(selo); selo.textContent = "ÚNICA";
-        await anim(aro, [{ opacity: 0, transform: "scale(.2) rotate(-90deg)" }, { opacity: 1, transform: "scale(.6) rotate(0)" }], { duration: 600 });
-        for (let i = 0; i < 3 && vivo(); i++) { fase("unica:pulso" + i); explosao(26, 5 + i * 2, CORES_ABERTURA); await anim(aro, [{ transform: "scale(.6)" }, { transform: "scale(.78)" }, { transform: "scale(.6)" }], { duration: 380 }); }
+        await anim(aro, [{ opacity: 0, transform: "scale(.2) rotate(-90deg)" }, { opacity: 1, transform: "scale(.6) rotate(0)" }], { duration: ab.unica.aro });
+        for (let i = 0; i < ab.unica.pulsos && vivo(); i++) { fase("unica:pulso" + i); explosao(26, 5 + i * 2, CORES_ABERTURA); await anim(aro, [{ transform: "scale(.6)" }, { transform: "scale(.78)" }, { transform: "scale(.6)" }], { duration: ab.unica.pulso }); }
         if (vivo()) {
           fase("unica:selo"); S.fx.raios = 1;
-          await anim(selo, [{ opacity: 0, transform: "scale(3)" }, { opacity: 1, transform: "scale(1)" }], { duration: 450, easing: "cubic-bezier(.3,1.6,.5,1)" });
-          await esperar(500);
+          await anim(selo, [{ opacity: 0, transform: "scale(3)" }, { opacity: 1, transform: "scale(1)" }], { duration: ab.unica.selo, easing: "cubic-bezier(.3,1.6,.5,1)" });
+          await esperar(ab.unica.pausa);
           anim(selo, [{ opacity: 1 }, { opacity: 0, transform: "scale(.8)" }], { duration: 300 });
         }
         if (vivo()) {
           fase("unica:giro"); anim(flash, [{ opacity: 0.9 }, { opacity: 0 }], { duration: 700 });
           explosao(140, 14, CORES_ABERTURA); chuva(90, CORES_ABERTURA); aro.remove();
           insignia.style.opacity = "1";
-          await anim(insignia, [{ transform: "rotateY(-540deg) scale(.3)" }, { transform: "rotateY(0) scale(1)" }], { duration: 1300 });
+          await anim(insignia, [{ transform: "rotateY(-540deg) scale(.3)" }, { transform: "rotateY(0) scale(1)" }], { duration: ab.unica.giro });
           if (S.fx) setTimeout(() => { if (S.fx) S.fx.raios = 0; }, 900);
         }
       } else if (nivel === 3) { // ultrarara: costas, treme, flash, vira
         insignia.style.opacity = "1";
-        await anim(insignia, [{ transform: "rotateY(180deg) scale(.6)", opacity: 0 }, { transform: "rotateY(180deg) scale(1)", opacity: 1 }], { duration: 450 });
-        if (vivo()) { S.fx.raios = 0.5; await anim(insignia, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ transform: "rotateY(180deg) translateX(" + (i % 2 ? 6 : -6) + "px) rotateZ(" + (i % 2 ? 2 : -2) + "deg)" })), { duration: 700, easing: "linear" }); }
+        await anim(insignia, [{ transform: "rotateY(180deg) scale(.6)", opacity: 0 }, { transform: "rotateY(180deg) scale(1)", opacity: 1 }], { duration: ab.ultrarara.entra });
+        if (vivo()) { S.fx.raios = 0.5; await anim(insignia, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ transform: "rotateY(180deg) translateX(" + (i % 2 ? 6 : -6) + "px) rotateZ(" + (i % 2 ? 2 : -2) + "deg)" })), { duration: ab.ultrarara.treme, easing: "linear" }); }
         if (vivo()) {
           anim(flash, [{ opacity: 0.85 }, { opacity: 0 }], { duration: 500 }); explosao(90, 11, [base, "#fff", "#ffd36e"]);
-          await anim(insignia, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg) scale(1.08)" }, { transform: "rotateY(0deg) scale(1)" }], { duration: 900 });
+          await anim(insignia, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg) scale(1.08)" }, { transform: "rotateY(0deg) scale(1)" }], { duration: ab.ultrarara.giro });
           if (S.fx) S.fx.raios = 0;
         }
       } else if (nivel === 2) { // rara: costas, brilho, vira com explosão
         insignia.style.opacity = "1";
-        await anim(insignia, [{ transform: "rotateY(180deg) translateY(40px)", opacity: 0 }, { transform: "rotateY(180deg)", opacity: 1 }], { duration: 400 });
-        if (vivo()) { explosao(50, 8, [base, "#fff"]); await anim(insignia, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }], { duration: 700 }); }
+        await anim(insignia, [{ transform: "rotateY(180deg) translateY(40px)", opacity: 0 }, { transform: "rotateY(180deg)", opacity: 1 }], { duration: ab.rara.entra });
+        if (vivo()) { explosao(50, 8, [base, "#fff"]); await anim(insignia, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }], { duration: ab.rara.giro }); }
       } else { // comum e incomum: o círculo do rosto abre até a insígnia
         const aro = criar("div", "mc-aro", cena); extras.push(aro); aroImagem(aro);
-        await anim(aro, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1)" }], { duration: 300 });
+        await anim(aro, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "scale(1)" }], { duration: ab.circulo.aro });
         if (vivo()) {
           insignia.style.opacity = "1";
           await Promise.all([
-            anim(aro, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.6)" }], { duration: 420 }),
-            anim(insignia, [{ clipPath: "circle(23% at 50% 33%)" }, { clipPath: "circle(80% at 50% 50%)" }], { duration: 520 }),
+            anim(aro, [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(1.6)" }], { duration: ab.circulo.saiAro }),
+            anim(insignia, [{ clipPath: "circle(23% at 50% 33%)" }, { clipPath: "circle(80% at 50% 50%)" }], { duration: ab.circulo.abre }),
           ]);
           if (nivel === 1) explosao(24, 5, [base, "#fff"]);
         }
@@ -634,5 +659,5 @@
     };
   }
 
-  global.MotorInsignia = { montar, K_PADRAO, NIVEIS, INFO };
+  global.MotorInsignia = { montar, momentoDaFrente, chaveDaRaridade, K_PADRAO, NIVEIS, INFO };
 })(window);

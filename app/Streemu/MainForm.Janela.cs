@@ -69,6 +69,7 @@ public sealed partial class MainForm : IStageHost
         AdicionarApoiar(); // tela Apoiar (MainForm.Apoiar.cs)
         IniciarDicasDeUso(); // MainForm.DicasDeUso.cs
         AdicionarMumu(); // aba da Mumu (MainForm.Mumu.cs)
+        AdicionarFichario(); // fichário de insígnias, desligado sem a chave de teste (MainForm.Fichario.cs)
         _hoverTimer.Tick += (_, _) => TickFlyout();
         _hoverTimer.Start();
         LocationChanged += (_, _) => _playerStage?.Relayout(); // os vídeos acompanham a janela
@@ -88,6 +89,7 @@ public sealed partial class MainForm : IStageHost
         if (testView == "transmitir") Shown += (_, _) => BeginInvoke(() => OpenGoLive(changing: false));
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_FOTO") is { Length: > 0 } fotoArquivo) Shown += (_, _) => BeginInvoke(async () => await TesteFotoDaJanelaAsync(fotoArquivo)); // MainForm.BarraTeste.cs
         if (testView == "insignias") Shown += (_, _) => BeginInvoke(async () => await VitrineDeInsigniasAsync()); // MainForm.Insignias.cs
+        if (Environment.GetEnvironmentVariable("STREEMU_REVELACAO_DEMO") is "1" or "leve") Shown += (_, _) => BeginInvoke(DemoDaRevelacao); // MainForm.Revelacao.cs: a revelação com insígnias falsas, sem conta nem servidor
         if (testView == "encerrar") Shown += (_, _) => BeginInvoke(async () => await TesteEncerrarBarraAsync()); // MainForm.BarraTeste.cs
     }
 
@@ -244,7 +246,7 @@ public sealed partial class MainForm : IStageHost
         _preparationView = false;
         _stageView = stage;
         _settingsView = false;
-        _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _apoiarView = false;
+        _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _apoiarView = _ficharioView = false;
         ApplyView();
     }
 
@@ -254,7 +256,7 @@ public sealed partial class MainForm : IStageHost
         if (_preparationBusy) return;
         _preparationView = false;
         _settingsView = true;
-        _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _apoiarView = false;
+        _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _apoiarView = _ficharioView = false;
         _stageView = false; // os vídeos estacionam fora da tela e continuam tocando
         ApplyView();
     }
@@ -276,9 +278,9 @@ public sealed partial class MainForm : IStageHost
             _settingsRailActive = false;
             _side.SnapCollapsed(_lastStreamCount > 0 || _wasNarrow || _sideBeforeSettings);
         }
-        if (_filmeView) _gruposView = _novidadesView = _mumuView = _apoiarView = false; // o Cinema (MainForm.Filme.cs) não zera estas vistas: as telas de Grupos, Novidades, Mumu e Apoiar não podem sobrar por baixo dele
+        if (_filmeView) _gruposView = _novidadesView = _mumuView = _apoiarView = _ficharioView = false; // o Cinema (MainForm.Filme.cs) não zera estas vistas: as telas de Grupos, Novidades, Mumu, Insígnias e Apoiar não podem sobrar por baixo dele
         SincronizarNovidades(); // MainForm.Novidades.cs: saiu da tela Novidades = o que ela mostrou vira visto
-        _homeHost.Visible = !_stageView && !_settingsView && !_filmeView && !_preparationView && !_arquivosView && !_gruposView && !_novidadesView && !_mumuView && !_apoiarView;
+        _homeHost.Visible = !_stageView && !_settingsView && !_filmeView && !_preparationView && !_arquivosView && !_gruposView && !_novidadesView && !_mumuView && !_apoiarView && !_ficharioView;
         _preparationHost.Visible = _preparationView;
         _filmeHost.Visible = _filmeView && !_stageView && !_settingsView; // o filme continua tocando escondido
         // a preparação da live passa por cima e, ao voltar, a tela de arquivos reaparece (o _arquivosView não muda enquanto isso)
@@ -287,6 +289,8 @@ public sealed partial class MainForm : IStageHost
         _novidadesHost.Visible = _novidadesView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         _mumuHost.Visible = _mumuView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         _apoiarHost.Visible = _apoiarView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
+        _ficharioHost.Visible = _ficharioView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
+        SincronizarFichario(); // MainForm.Fichario.cs: a página só existe com o fichário à vista
         _settingsHost.Visible = _settingsView;
         _stageCanvas.Visible = _stageView;
         PlacePreparation();
@@ -308,7 +312,7 @@ public sealed partial class MainForm : IStageHost
         friends.AddRange(AusentesParaBarra()); // por último, em ordem alfabética (MainForm.Apelidos.cs); a sala antiga não tem ausentes
         GuardarNomesReais();
         var view = _preparationView ? SideView.Transmit : _settingsView ? SideView.Settings : _stageView ? SideView.Stage : _filmeView ? SideView.Filme
-            : _arquivosView ? SideView.Arquivos : _gruposView ? SideView.Grupos : _novidadesView ? SideView.Novidades : _mumuView ? SideView.Mumu : _apoiarView ? SideView.Apoiar : SideView.Home;
+            : _arquivosView ? SideView.Arquivos : _gruposView ? SideView.Grupos : _novidadesView ? SideView.Novidades : _mumuView ? SideView.Mumu : _ficharioView ? SideView.Insignias : _apoiarView ? SideView.Apoiar : SideView.Home;
         var self = SelfForSide();
         _side.SetProfile(Nick, MyAvatarImage(), VisualProprio());
         _previaDoNome?.Atualizar();
@@ -501,6 +505,9 @@ public sealed partial class MainForm : IStageHost
         panel.MumuVisivel = _side.MumuVisivel;
         panel.MumuNovo = _side.MumuNovo;
         panel.MumuClicked += MostrarMumu; // MainForm.Mumu.cs
+        panel.InsigniasVisivel = _side.InsigniasVisivel;
+        panel.InsigniasNovas = _side.InsigniasNovas;
+        panel.InsigniasClicked += MostrarFichario; // MainForm.Fichario.cs
         panel.ApoiarClicked += MostrarApoiar; // MainForm.Apoiar.cs
         panel.StageClicked += () => { HideFlyout(); ShowView(stage: true); };
         panel.SettingsClicked += () => { HideFlyout(); ShowSettings(); };

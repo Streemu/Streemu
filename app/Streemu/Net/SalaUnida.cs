@@ -247,6 +247,16 @@ public sealed class SalaUnida : ISala
         foreach (var e in Copia()) e.Sala.SetLive(live);
     }
 
+    /// <summary>
+    /// O uso é da CONTA, não do grupo: a `Contas` junta os minutos de todas as salas num conjunto (o mesmo minuto por duas salas é um bit só), então uma sala conectada basta
+    /// e mandar por todas só gastaria requisições. Sem nenhuma conectada o pulso se perde, como manda a spec.
+    /// </summary>
+    public Task EnviarUso(JsonObject pulso)
+    {
+        var sala = Copia().FirstOrDefault(e => e.Sala.Connected);
+        return sala != null ? sala.Sala.EnviarUso(pulso) : Task.CompletedTask;
+    }
+
     public Task SendTo(string id, JsonObject msg)
     {
         var por = Copia().FirstOrDefault(e => e.Sala.Connected && e.Sala.IsPresent(id));

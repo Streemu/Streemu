@@ -18,7 +18,10 @@ public sealed partial class MainForm : IModoLeveDaInsignia
     /// ele também pega vídeo em tela cheia e apresentação, que não são jogo.
     /// </summary>
     bool IModoLeveDaInsignia.ModoLeveDaInsignia =>
-        MinhaLiveNoAr || AssistindoLiveDeAmigo || NoCinema || JogoEmTelaCheiaExclusiva();
+        RevelacaoDeInsignias.Leve(MinhaLiveNoAr || AssistindoLiveDeAmigo || NoCinema || JogoEmTelaCheiaExclusiva(), Insignias07.Ligado && _state.AnimacoesLeves); // a opção "Animações leves" (Ajustes > Aparência) só vale para quem a chave por conta liberou
+
+    /// <summary>O ambiente da carta única segue os sons de aviso (<see cref="TocarSom"/>): calado no teste automático e com as notificações silenciadas.</summary>
+    bool IModoLeveDaInsignia.SomDaInsignia => Insignias07.Ligado && !Automated && !ModoSilencio.Ativo; // o ambiente da carta única é da 0.7.0: só com a chave por conta
 
     /// <summary>A vitrine está ativa: o refresco normal da sala (<see cref="RefreshSide"/>) não pode sobrescrever os dados de mentira.</summary>
     bool _vitrineInsignias;
@@ -82,7 +85,10 @@ public sealed partial class MainForm : IModoLeveDaInsignia
             case "popup": await VitrinePopupAsync(); break;
             case "faixa": await VitrineFaixaAsync(); break;
             case "perfil": VitrinePerfil(); break;
+            case "novas": VitrineNovas(); break; // MainForm.Revelacao.cs
             case "insignia": await VitrineInsigniaAsync(); break;
+            case "fichario": VitrineDoFichario(comNovas: false); break; // MainForm.Fichario.cs (precisa de STREEMU_TEST_FICHARIO=1)
+            case "fichario-novas" or "fichario-revelar": VitrineDoFichario(comNovas: true); break; // "-revelar" também clica na nova: STREEMU_TEST_FICHARIO_VIRAR=1 (o script liga)
         }
     }
 
@@ -93,9 +99,29 @@ public sealed partial class MainForm : IModoLeveDaInsignia
     async Task VitrineInsigniaAsync()
     {
         await Task.Delay(300);
+        await Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.EsperarPacoteAsync(CatalogoDeInsignias.MumuBrilhante, TimeSpan.FromSeconds(10)); // vitrine com -Pacotes: abre já servida pelo pacote de teste; sem a chave, não espera
         var area = new Rectangle(Dp(16), Dp(16), Dp(28), Dp(28));
         // a insígnia de STREEMU_TEST_INSIGNIA, se ela tem carta; senão, a Mumu brilhante
         string id = CatalogoDeInsignias.Raridade(_visualDaVitrine?.Insignia) != null ? _visualDaVitrine!.Insignia! : CatalogoDeInsignias.MumuBrilhante;
+        // STREEMU_TEST_INSIGNIA_REPETIR=N abre e fecha o cartão N vezes (a cada ~6 s) e grava as linhas "Insígnia:" do log em STREEMU_TEST_INSIGNIA_TEMPOS=<a.txt> (o arquivo do log é cifrado):
+        // mede quanto a insígnia demora a aparecer na primeira vez e nas seguintes, no mesmo processo
+        if (int.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_REPETIR"), out int vezes) && vezes > 1)
+        {
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_TEMPOS") is { Length: > 0 } tempos)
+                Log.Line += linha => { if (linha.Contains("Insignia:")) try { File.AppendAllText(tempos, linha + Environment.NewLine); } catch (IOException) { } };
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_AQUECER") == "1") // o mouse sobre a insígnia, 4 s antes do primeiro clique
+            {
+                CartaoDaInsignia.Aquecer(id);
+                await Task.Delay(4000);
+            }
+            for (int i = 1; i < vezes; i++)
+            {
+                CartaoDaInsignia.Mostrar(this, RectangleToScreen(area), id, new VisualPublico(id, "lilas", null, null));
+                await Task.Delay(6000);
+                CartaoDaInsignia.Aberto?.Close();
+                await Task.Delay(1000);
+            }
+        }
         CartaoDaInsignia.Mostrar(this, RectangleToScreen(area), id, new VisualPublico(id, "lilas", null, null));
         // o cartão simples (em GDI) a janela principal consegue fotografar: <foto>-insignia.png; a insígnia interativa, só pelo STREEMU_TEST_INSIGNIA_FOTO
         if (FotoExtra("insignia") is { } foto)
@@ -157,7 +183,7 @@ public sealed partial class MainForm : IModoLeveDaInsignia
         lista.Mostrar([new GrupoLinha("vitrine-g", "Grupo de teste", "dono", membros)]);
         _gruposHost.BackColor = Theme.Surface;
         _gruposHost.Controls.Add(new GruposTela(lista));
-        _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _novidadesView = _mumuView = _apoiarView = false;
+        _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _novidadesView = _mumuView = _apoiarView = _ficharioView = false;
         _gruposView = true;
         ApplyView();
     }

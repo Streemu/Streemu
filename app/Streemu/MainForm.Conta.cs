@@ -72,11 +72,13 @@ public sealed partial class MainForm
     bool ContaBloqueia()
     {
         if (!EntradaObrigatoria) return false;
-        _stageView = _settingsView = _filmeView = _gruposView = _novidadesView = _mumuView = _apoiarView = _preparationView = false;
+        _stageView = _settingsView = _filmeView = _gruposView = _novidadesView = _mumuView = _apoiarView = _ficharioView = _preparationView = false;
         ApplyView();
         Notify("Entre na sua conta para usar.");
         return true;
     }
+
+    Action? _aoMudarInsignias07; // a assinatura única de Insignias07.Mudou (IniciarConta)
 
     /// <summary>Fim do StartRoom: pergunta ao servidor sobre contas. Sem conta guardada a tela de entrada já aparece (travada, sem sala) enquanto a resposta não vem.</summary>
     void IniciarConta(string serverUrl)
@@ -84,6 +86,9 @@ public sealed partial class MainForm
         if (Automated && !TestConta) return;
         if (TestConta) CarregarContaDeTeste();
         _conta = new Conta(serverUrl, _state, SalvarConta);
+        _aoMudarInsignias07 ??= () => Ui(AoMudarInsignias07); // MainForm.Revelacao.cs: a chave por conta liga ou desliga o que é novo da 0.7.0
+        Streemu.Ui.Insignias.Insignias07.Mudou -= _aoMudarInsignias07; // uma assinatura só, mesmo se a conta for iniciada de novo
+        Streemu.Ui.Insignias.Insignias07.Mudou += _aoMudarInsignias07;
         _conta.Changed += () => Ui(() => { ConferirInsignias07(); AtualizarContaUi(); AplicarNomeDaConta(); }); // MainForm.Nome.cs: o nome é da conta
         _conta.ApelidoAtual = () => _apelidoAntigo ?? ""; // só vai ao servidor enquanto a conta não tem nome (migração)
         _conta.IdsDoAparelho = IdsConta.Atuais; // spec 029, 8.2: pc e hw no login e no renovar, com ou sem diagnóstico; o hw chega quando o WMI acabar
@@ -185,7 +190,7 @@ public sealed partial class MainForm
         {
             var s = await conta.GarantirAsync();
             if (IsDisposed) return;
-            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
+            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("sessão da conta ok"); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
             if (s == EstadoSessao.SemRede) { AtualizarContaUi(); _contaRetry.Stop(); _contaRetry.Start(); return; } // mantém o que está e pergunta de novo em instantes
             aviso ??= _contaExcluindo ? "Sua conta foi excluída." : Conta.FraseSessaoEncerrada; // Encerrada: a conta local já foi apagada
         }

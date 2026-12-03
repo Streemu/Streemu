@@ -16,6 +16,7 @@ public sealed partial class MainForm
     readonly FlowLayoutPanel _faixaDiagnostico = new() { Dock = DockStyle.Top, AutoSize = true, Visible = false, WrapContents = true, Padding = new Padding(12, 6, 12, 6) };
     readonly Label _faixaDiagnosticoTexto = new() { AutoSize = true, Padding = new Padding(0, 7, 10, 0) };
     readonly Button _faixaDiagnosticoDesligar = new() { Text = "Desligar", AutoSize = true };
+    readonly Button _faixaDiagnosticoSaibaMais = new() { Text = "Saiba mais", AutoSize = true };
     readonly ToolTip _faixaDiagnosticoDica = new() { AutoPopDelay = 30000 };
     readonly LinkLabel _faixaDiagnosticoPolitica = new() { Text = TextoDiagnostico.TextoDoLink, AutoSize = true, Padding = new Padding(4, 7, 0, 0), Margin = Padding.Empty };
 
@@ -26,7 +27,7 @@ public sealed partial class MainForm
     void CriarFaixaDiagnostico()
     {
         var entendi = new Button { Text = "Tudo certo", AutoSize = true };
-        var saibaMais = new Button { Text = "Saiba mais", AutoSize = true };
+        var saibaMais = _faixaDiagnosticoSaibaMais; // campo: a faixa do uso (MainForm.Uso.cs) o esconde
         // Tudo certo e Desligar saem do mesmo tamanho (D13): a largura mínima é igual e maior que o texto de qualquer um dos dois
         entendi.MinimumSize = _faixaDiagnosticoDesligar.MinimumSize = new Size(UiScale.Dp(this, 110), 0);
         Theme.StyleButton(entendi, true); Theme.StyleButton(_faixaDiagnosticoDesligar, false); Theme.StyleButton(saibaMais, false);
@@ -49,6 +50,7 @@ public sealed partial class MainForm
     void MostrarFaixaDiagnostico()
     {
         var modo = Envio.ModoDosAjustes(_state);
+        _faixaEhDoUso = false; _faixaDiagnosticoSaibaMais.Visible = true; // a mesma faixa serve ao aviso do uso (MainForm.Uso.cs)
         _faixaDiagnosticoTexto.Text = TextoDiagnostico.Faixa(modo);
         _faixaDiagnosticoDica.SetToolTip(_faixaDiagnosticoTexto, TextoDiagnostico.Aviso(modo));
         _faixaDiagnosticoDesligar.Visible = modo == ModoEnvio.Completo; // quem já escolheu desligar ou anônimo muda isso em Ajustes
@@ -60,7 +62,8 @@ public sealed partial class MainForm
     void FecharFaixaDiagnostico()
     {
         _faixaDiagnostico.Visible = false;
-        MarcarAvisoDiagnosticoVisto();
+        if (_faixaEhDoUso) { _faixaEhDoUso = false; MarcarAvisoDoUsoVisto(); } // o aviso do uso não mexe no do diagnóstico (nem libera o envio dele)
+        else MarcarAvisoDiagnosticoVisto();
         AjustarAlturaMinima();
     }
 }

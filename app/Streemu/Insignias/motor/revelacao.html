@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- a página só enxerga o que o app serve da memória (Ui/Insignias/InsigniaInterativa.cs); sem rede, sem script de fora, sem estilo embutido, sem arquivo de som (o som é sintetizado aqui mesmo) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Insígnias novas</title>
+<link rel="stylesheet" href="motor-insignia.css">
+<link rel="stylesheet" href="revelacao-insignia.css">
+<link rel="stylesheet" href="revelacao.css">
+</head>
+<body>
+<main id="palco">
+  <div class="palco">
+    <div class="dica" id="dica" role="status" aria-live="polite"></div>
+    <div class="area rc" id="area">
+      <div class="monte" id="monte"></div>
+      <div class="verso" id="verso" tabindex="0" role="button" aria-label="Insígnia nova, de costas. Clique para virar"><div class="ceu"></div><div class="halo"></div><div class="face"></div><div class="luz"></div></div>
+      <div class="frente" id="frente"></div>
+    </div>
+    <div class="grade" id="grade"></div>
+    <div class="rotulo" id="rotulo" role="status" aria-live="polite"></div>
+    <div class="acoes" id="acoes">
+      <button id="proxima" type="button" hidden>Próxima</button>
+      <button id="todas" type="button" hidden>Virar todas</button>
+      <button id="fechar" type="button">Fechar</button>
+    </div>
+  </div>
+</main>
+<script src="motor-insignia.js"></script>
+<script src="revelacao-som.js"></script>
+<script src="revelacao-insignia.js"></script>
+<script src="revelacao.js"></script>
+</body>
+</html>

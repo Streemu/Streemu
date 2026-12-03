@@ -89,7 +89,7 @@ public sealed class UiFonts : IDisposable
     public void Dispose() { _owner.FontChanged -= Changed; Release(); }
 }
 
-public enum UiIcon { Home, Cinema, Settings, Broadcast, Stage, Back, Cat, Window, Monitor, ChevronDown, ChevronRight, ChevronLeft, Problem, Update, Bell, MutedBell, Check, Failure, Pending, Lock, Gamepad, SpeakerOff, Eye, Speaker, Warning, Shield, Plus, Clock, Upload, Activity, Folder, People, Sparkle, Heart, ExternalLink }
+public enum UiIcon { Home, Cinema, Settings, Broadcast, Stage, Back, Cat, Window, Monitor, ChevronDown, ChevronRight, ChevronLeft, Problem, Update, Bell, MutedBell, Check, Failure, Pending, Lock, Gamepad, SpeakerOff, Eye, Speaker, Warning, Shield, Plus, Clock, Upload, Activity, Folder, People, Sparkle, Heart, ExternalLink, Insignias }
 
 /// <summary>Ícones vetoriais substituíveis por função, sem emojis ou dependência de uma fonte de símbolos.</summary>
 public static class UiIcons
@@ -190,6 +190,10 @@ public static class UiIcons
             case UiIcon.ChevronDown: g.DrawLines(pen, [new(5, 9), new(12, 16), new(19, 9)]); break;
             case UiIcon.ChevronRight: g.DrawLines(pen, [new(9, 5), new(16, 12), new(9, 19)]); break;
             case UiIcon.ChevronLeft: g.DrawLines(pen, [new(15, 5), new(8, 12), new(15, 19)]); break;
+            case UiIcon.Insignias: // Insígnias (o fichário): uma insígnia levemente inclinada
+                g.TranslateTransform(12, 12); g.RotateTransform(-8); g.TranslateTransform(-12, -12);
+                using (var moldura = Theme.RoundedPath(new Rectangle(6, 3, 12, 18), 3)) g.DrawPath(pen, moldura);
+                g.DrawEllipse(pen, 9.5f, 8f, 5f, 5f); break;
             case UiIcon.Cat: // a marca é arte, não segue a cor do item
                 g.Restore(saved);
                 UiBrand.DrawMark(g, bounds);

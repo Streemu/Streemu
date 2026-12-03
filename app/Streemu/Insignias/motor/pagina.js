@@ -1,5 +1,6 @@
 /* Página host da insígnia (spec 042, seção Insígnias). O app manda os dados com PostWebMessageAsJson depois do "iniciada":
-     { tipo: "insignia", manifest: {...}, base: "https://insignia.streemu.invalid/mumu-shiny/", leve: bool, fundo: "#rrggbb" }   monta a insignia e toca a abertura
+     { tipo: "insignia", manifest: {...}, base: "https://insignia.streemu.invalid/mumu-shiny/", leve: bool, fundo: "#rrggbb", som: bool }   monta a insignia e toca a abertura
+       som = a opção de sons do app deixa tocar; só a única usa: o ambiente "nuvens passando" da revelação (revelacao-som.js), sem a música, e mudo no modo leve (spec 042, 14.4)
      { tipo: "leve", leve: bool }                                                            liga/desliga o modo leve com a insignia aberta
      { tipo: "fundo", fundo: "#rrggbb" }                                                     o tema do app mudou com a insignia aberta
    A página responde ao app com { tipo: "iniciada" | "aberta" | "fechar" | "erro", texto? } (e { tipo: "medida" } só na medição de Debug, ver abaixo).
@@ -10,7 +11,7 @@
   const ponte = window.chrome && window.chrome.webview;
   const enviar = (msg) => { try { if (ponte) ponte.postMessage(msg); } catch (_) { /* o app já fechou a janela */ } };
   const reduz = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let insignia = null, leveDoApp = false;
+  let insignia = null, leveDoApp = false, somDoApp = false, unica = false, aberta = false;
 
   // Medição (só quando o app pede, em Debug ou teste: STREEMU_TEST_INSIGNIA_MEDIR): tempos da abertura, tempo de cada quadro e tarefas longas. Vai ao app em { tipo: "medida" }.
   let medida = null;
@@ -62,7 +63,21 @@
 
   // Modo leve = o app pediu (live no ar, assistindo, jogo em tela cheia) OU a pessoa desligou as animações do Windows: sem foil, sem efeitos animados, abertura simples.
   const leve = () => leveDoApp || reduz.matches;
-  const aplicarLeve = () => { if (insignia) insignia.definirLeve(leve()); };
+  const aplicarLeve = () => { if (insignia) insignia.definirLeve(leve()); ambiente(); };
+
+  /* Ambiente da carta única: entra assim que a frente aparece para a pessoa (a fase "unica:giro" da abertura, o flash com a insígnia surgindo; o ambiente sobe devagar, em 4 s) e só sai com a janela, ou com o modo
+     leve (a live começou, o jogo abriu); voltando do leve, entra de novo. O AudioContext nasce sem gesto dentro da página: o app abre a WebView2 com a autoplay liberada
+     (InsigniaInterativa). Falha de áudio nunca quebra a carta (o SomRevelacao engole os erros). */
+  const ATRASO_AMBIENTE = 0.8; // conta do selo "ÚNICA": selo (450 ms) + pausa (500 ms) até o flash; 0,8 s entra ~150 ms antes da frente, pedido em 2026-12-02 para casar com o flash
+  function ambiente() {
+    const som = window.SomRevelacao;
+    if (!som) return;
+    try {
+      if (somDoApp && unica && aberta && !leve()) som.ambiente(ATRASO_AMBIENTE);
+      else som.pararAmbiente();
+    } catch (_) { /* sem som, a carta segue */ }
+  }
+  function calar() { try { if (window.SomRevelacao) window.SomRevelacao.parar(); } catch (_) { /* nada a parar */ } }
   if (reduz.addEventListener) reduz.addEventListener("change", aplicarLeve);
 
   const definirFundo = (cor) => { if (cor && /^#[0-9a-f]{6}$/i.test(cor)) document.documentElement.style.setProperty("--fundo", cor); };
@@ -73,11 +88,21 @@
     if (insignia) { insignia.destruir(); insignia = null; }
     definirFundo(d.fundo);
     leveDoApp = !!d.leve;
+    const raridade = d.manifest && typeof d.manifest.raridade === "string" ? d.manifest.raridade.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() : ""; // o manifesto diz "única"
+    somDoApp = d.som === true; unica = raridade === "unica"; aberta = false;
+    calar();
     try {
-      insignia = window.MotorInsignia.montar(document.getElementById("insignia"), d.manifest, d.base, { leve: leve(), marca: medida ? (n) => { medida.fases.push([n, agora()]); } : null });
+      const t0 = performance.now(), marcas = { tipo: "marcas" };
+      insignia = window.MotorInsignia.montar(document.getElementById("insignia"), d.manifest, d.base, { leve: leve(), marca: (n) => { if (medida) medida.fases.push([n, agora()]); if (n === "unica:selo") { aberta = true; ambiente(); } } });
+      marcas.montou = performance.now() - t0;
       if (medida) { medida.t.montado = agora(); medirImagens(); }
-      insignia.abrir().then(() => {
+      const imgs = Array.from(document.querySelectorAll("#insignia img"));
+      const pronta = Promise.all(imgs.map((i) => i.decode().catch(() => {}))).then(() => { marcas.decodificou = performance.now() - t0; });
+      const abertura = insignia.abrir();
+      requestAnimationFrame(() => requestAnimationFrame(() => { marcas.quadro = performance.now() - t0; pronta.then(() => enviar(marcas)); }));
+      abertura.then(() => {
         enviar({ tipo: "aberta" });
+        aberta = true; ambiente();
         if (medida) { medida.t.aberta = agora(); setTimeout(terminarMedida, 700); }
       });
     } catch (e) {
@@ -90,13 +115,16 @@
       const d = e.data;
       if (!d || typeof d !== "object") return;
       if (d.tipo === "insignia") montar(d);
+      else if (d.tipo === "limpar") { calar(); aberta = false; if (insignia) { insignia.destruir(); insignia = null; } } // o cartão fechou: a página espera, vazia, o próximo
       else if (d.tipo === "leve") { leveDoApp = !!d.leve; aplicarLeve(); }
       else if (d.tipo === "fundo") definirFundo(d.fundo);
     });
   }
 
-  document.getElementById("fechar").addEventListener("click", () => enviar({ tipo: "fechar" }));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); enviar({ tipo: "fechar" }); } });
+  const fechar = () => { calar(); enviar({ tipo: "fechar" }); };
+  document.getElementById("fechar").addEventListener("click", fechar);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
+  window.addEventListener("pagehide", calar);
   for (const nome of ["contextmenu", "dragstart", "selectstart"]) document.addEventListener(nome, (e) => e.preventDefault());
 
   window.addEventListener("error", (e) => enviar({ tipo: "erro", texto: String(e.message || "erro") }));

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<!-- a página só enxerga o que o app serve da memória (Ui/Insignias/InsigniaInterativa.cs); sem rede, sem script de fora, sem estilo embutido -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suas insígnias</title>
+<link rel="stylesheet" href="motor-insignia.css">
+<link rel="stylesheet" href="revelacao-insignia.css">
+<link rel="stylesheet" href="fichario.css">
+</head>
+<body>
+<main id="app">
+  <header class="topo">
+    <h1>Suas insígnias</h1>
+    <div class="contador" role="status" aria-live="polite"><span id="cont"></span><div class="barra" aria-hidden="true"><b id="barra"></b></div></div>
+    <div class="aviso" id="aviso" role="status" aria-live="polite" hidden><span id="avisoTxt"></span><button class="btn peq" id="virarTodas" type="button" hidden>Virar todas</button></div>
+  </header>
+  <section class="palco">
+    <button class="seta" id="ant" type="button" aria-label="Página anterior">&#8249;</button>
+    <div class="paginas" id="pags"></div>
+    <button class="seta" id="prox" type="button" aria-label="Próxima página">&#8250;</button>
+  </section>
+  <nav class="bolinhas" id="bol" aria-label="Páginas do fichário"></nav>
+</main>
+<div class="veu" id="veu" hidden></div>
+<div class="grande" id="grande" role="dialog" aria-modal="true" aria-labelledby="gNome" hidden>
+  <div class="insigniaCaixa"><div id="insignia"></div></div>
+  <div class="info">
+    <div class="rar" id="gRar"></div>
+    <h2 id="gNome"></h2>
+    <p id="gFrase"></p>
+    <div class="acoes"><button class="btn" id="gUsar" type="button"></button><button class="btn sec" id="gRever" type="button">Rever a abertura</button><button class="btn sec" id="gVoltar" type="button">Voltar ao fichário</button></div>
+  </div>
+</div>
+<!-- a revelação de uma insígnia nova (e o "Rever a abertura"): a insígnia de costas no centro, a antecipação, a virada e o nome, por cima do fichário; o mesmo núcleo da janela de revelação (revelacao-insignia.js) -->
+<div class="rev" id="rev" role="dialog" aria-modal="true" aria-labelledby="rNome" hidden>
+  <div class="revDica" id="revDica" role="status" aria-live="polite"></div>
+  <div class="insigniaCaixa" id="revCaixa">
+    <div class="revArea rc" id="revArea">
+      <div class="verso" id="revVerso" aria-hidden="true"><div class="ceu"></div><div class="halo"></div><div class="face"></div><div class="luz"></div></div>
+      <div class="frente" id="revFrente"></div>
+    </div>
+  </div>
+  <div class="info" id="revInfo" inert>
+    <div class="rar" id="rRar"></div>
+    <h2 id="rNome"></h2>
+    <p id="rFrase"></p>
+    <div class="acoes"><button class="btn" id="rUsar" type="button"></button><button class="btn sec" id="rGuardar" type="button"></button><button class="btn sec" id="rRever" type="button" hidden>Rever a abertura</button></div>
+  </div>
+</div>
+<script src="motor-insignia.js"></script>
+<script src="revelacao-som.js"></script>
+<script src="revelacao-insignia.js"></script>
+<script src="fichario.js"></script>
+</body>
+</html>

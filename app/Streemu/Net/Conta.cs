@@ -47,8 +47,9 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 
 /// <summary>
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
+/// <see cref="Novas"/> são as insígnias que a conta recebeu e a pessoa ainda não viu virar (spec 042, 14); nulo = a resposta não trouxe o campo (servidor antigo, ou nenhuma nova).
 /// </summary>
-public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false)
+public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -348,8 +349,15 @@ public sealed partial class Conta : IDisposable
     /// </summary>
     public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo) => ChamarVisualAsync(HttpMethod.Post, corpo);
 
+    /// <summary>
+    /// Avisa o servidor de que a pessoa viu virar essas insígnias (<c>POST /conta/insignia/vista</c>, corpo <c>{itens:[...]}</c>); a resposta traz o que ainda é novo (<see cref="ResultadoVisual.Novas"/>).
+    /// Falha (rede, servidor sem a rota) devolve o resultado com o motivo: quem chama só registra no log e a insígnia continua nova até o próximo aviso que der certo.
+    /// </summary>
+    public Task<ResultadoVisual> MarcarInsigniasVistasAsync(IEnumerable<string> ids) =>
+        ChamarVisualAsync(HttpMethod.Post, new JsonObject { ["itens"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, "/conta/insignia/vista");
+
     /// <summary>No molde do <see cref="MudarNomeAsync"/>: renova o token e tenta de novo uma vez no 401; falha de rede já vem como resultado do <see cref="ChamarAsync"/>.</summary>
-    async Task<ResultadoVisual> ChamarVisualAsync(HttpMethod metodo, JsonObject? corpo)
+    async Task<ResultadoVisual> ChamarVisualAsync(HttpMethod metodo, JsonObject? corpo, string caminho = "/conta/insignia")
     {
         ChamadaResultado? r = null;
         bool tinhaConta = TemConta;
@@ -358,7 +366,7 @@ public sealed partial class Conta : IDisposable
             var token = await AcessoAsync(forcar: tentativa == 1);
             if (token == null)
                 return TemConta ? new(FalhaDoVisual.SemRede, TextoSemRede) : new(FalhaDoVisual.Sessao, tinhaConta ? FraseSessaoEncerrada : "Entre na sua conta primeiro.");
-            r = await ChamarAsync(metodo, "/conta/insignia", corpo, token);
+            r = await ChamarAsync(metodo, caminho, corpo, token);
             if (r.SemRede) return new(FalhaDoVisual.SemRede, TextoSemRede);
             if (r.Status != HttpStatusCode.Unauthorized) break;
         }
@@ -366,7 +374,7 @@ public sealed partial class Conta : IDisposable
         {
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
-            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]));
+            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -381,6 +389,13 @@ public sealed partial class Conta : IDisposable
 
     /// <summary>Campo booleano do JSON: só <c>true</c> vale; ausente, nulo, falso ou de outro tipo é falso (servidor antigo ou torto nunca liga nada).</summary>
     internal static bool BoolDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+    /// <summary>
+    /// A lista <c>novas</c> da resposta (spec 042, 14): só os textos, sem repetir, no máximo 64. Campo ausente ou que não é lista = nulo (servidor antigo: nada novo). Id que este app
+    /// não conhece é filtrado por quem usa (<c>RevelacaoDeInsignias</c>), não aqui: o servidor pode ter insígnia de uma versão futura.
+    /// </summary>
+    public static IReadOnlyList<string>? NovasDoJson(JsonNode? no) =>
+        no is JsonArray lista ? lista.Select(TextoDoJson).OfType<string>().Distinct().Take(64).ToList() : null;
 
     /// <summary>Texto de um campo do JSON, ou nulo se não é texto ou está vazio (servidor novo ou antigo nunca derruba a leitura).</summary>
     static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

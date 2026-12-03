@@ -29,6 +29,15 @@ public static class TextoDiagnostico
 
     public static string TituloDoAviso => "Sobre o diagnóstico do Streemu";
 
+    /// <summary>
+    /// A faixa única do tempo de uso por conta (spec 018, D39, N28; spec 042, 7.7), mostrada uma vez a todos, nos três estados do diagnóstico, na primeira abertura da versão
+    /// que manda o pulso. Sem botão de desligar: o uso por conta não se desliga (a saída é excluir a conta). A política (link da faixa) é a fonte do texto completo.
+    /// </summary>
+    public const string FaixaDoUso = "Para o nível da sua conta subir, o Streemu conta o tempo em que você transmite, assiste, usa o filme ou troca arquivo. Entram só os minutos e o tipo de uso, nunca o que aparece na tela, o áudio ou o nome de um arquivo, e vale mesmo com o diagnóstico desligado.";
+
+    /// <summary>A dica da faixa do uso (o mesmo aviso, com o porquê e o que a pessoa pode fazer).</summary>
+    public const string AvisoDoUso = "A equipe do Streemu guarda, por conta, quantos minutos você usou cada recurso por dia (transmitir, assistir, filme e arquivo). Isso serve para os níveis e para a equipe cuidar do espaço do grupo. Não entra imagem, áudio, nome de jogo nem nome de arquivo. Esse tempo não tem interruptor: para parar de contar, a saída é excluir a conta. O que ficar guardado apaga junto com a conta.";
+
     /// <summary>A linha de Ajustes > Diagnóstico sobre o uso de IA (spec 018, D31); o "Saiba mais" abre a política.</summary>
     public const string LinhaDaIa = "A equipe usa ferramentas de IA para ler o diagnóstico, sem o seu nome.";
 

@@ -25,18 +25,33 @@ internal interface IFonteDeInsignias
     byte[]? Arquivo(string id, string nome);
 }
 
-/// <summary>A fonte de agora das insígnias; o passo 2 da spec 043 põe a dos pacotes aqui. O setter é interno para os testes trocarem por uma fonte falsa.</summary>
+/// <summary>A fonte de agora das insígnias: a embutida, ou a dos pacotes baixados com a chave por conta da 0.7.0 (ou <c>STREEMU_TEST_FICHARIO=1</c>) (spec 043, passo 2; <see cref="Pacotes.PacotesDeInsignias"/>). O setter é interno para os testes trocarem por uma fonte falsa.</summary>
 internal static class FonteDeInsignias
 {
-    public static IFonteDeInsignias Atual { get; internal set; } = new FonteEmbutidaDeInsignias();
+    static IFonteDeInsignias? _forcada;
+    static readonly IFonteDeInsignias Embutida = new FonteEmbutidaDeInsignias();
+
+    /// <summary>
+    /// Perguntada a cada uso, não guardada: a chave por conta (<see cref="Insignias07"/>) só chega depois do login. Sem ela (e sem a variável de teste), é a embutida de sempre; com ela, a dos pacotes
+    /// baixados, que cai na embutida por insígnia. Os testes fixam uma fonte falsa pelo setter.
+    /// </summary>
+    public static IFonteDeInsignias Atual
+    {
+        get => _forcada ?? (Pacotes.PacotesDeInsignias.Ligado ? Pacotes.PacotesDeInsignias.CriarFonteInicial() : Embutida);
+        internal set => _forcada = value;
+    }
 }
 
 /// <summary>
 /// A RESERVA da spec 043: até os pacotes baixados do passo 2, a lista, a raridade e a arte embutidas no exe (<c>app/Streemu/Insignias/&lt;id&gt;/</c>) servem de fonte. Os textos
-/// de nome e frase vêm do <see cref="UiBrand"/>.
+/// de nome e frase vêm do <see cref="UiBrand"/>. A miniatura de uma insígnia sem insígnia interativa (a Mumu convencida) é a arte pequena do rosto que o app já tem em <c>Arte/</c>;
+/// a das que têm insígnia o fichário monta com as próprias camadas (não há arquivo de miniatura).
 /// </summary>
 internal sealed class FonteEmbutidaDeInsignias : IFonteDeInsignias
 {
+    public const string NomeDaMiniatura = "miniatura.png";
+    const string PrefixoDaArte = "Streemu.Arte.";
+
     static readonly InsigniaDoCatalogo[] Lista =
     [
         new(CatalogoDeInsignias.MumuConvencida, UiBrand.NomeDaInsigniaMumuConvencida, UiBrand.FraseDaInsigniaMumuConvencida, CatalogoDeInsignias.RaridadeDaInsignia.Rara),
@@ -58,5 +73,14 @@ internal sealed class FonteEmbutidaDeInsignias : IFonteDeInsignias
         }
     }
 
-    public byte[]? Arquivo(string id, string nome) => InsigniasEmbutidas.LerRecurso($"{id}/{nome}");
+    public byte[]? Arquivo(string id, string nome)
+    {
+        if (InsigniasEmbutidas.LerRecurso($"{id}/{nome}") is { } bytes) return bytes;
+        if (nome != NomeDaMiniatura || !Lista.Any(i => i.Id == id)) return null;
+        using var fluxo = typeof(FonteEmbutidaDeInsignias).Assembly.GetManifestResourceStream($"{PrefixoDaArte}insignia-{id}-128.png");
+        if (fluxo == null) return null;
+        using var memoria = new MemoryStream();
+        fluxo.CopyTo(memoria);
+        return memoria.ToArray();
+    }
 }

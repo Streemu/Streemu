@@ -1,0 +1,25 @@
+/* Revelação de insígnia nova (spec 042, seção 14): a insígnia de costas, a antecipação, a virada e o montinho de várias. A cor de fundo é a da janela (--fundo). */
+:root{--fundo:#120d1f;color-scheme:dark}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--fundo);color:#e9e4f5;
+  font:14px/1.4 "Nunito","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+#palco{position:absolute;inset:0;display:flex;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;padding:24px 16px}
+.palco{margin:auto;display:flex;flex-direction:column;align-items:center;gap:14px}
+.dica{min-height:22px;font-size:15px;opacity:.85;text-align:center}
+/* a insígnia cabe em janela baixa: a altura que sobra depois da dica, do rótulo e dos botões decide a largura */
+.area{width:min(320px,76vw,calc((100vh - 230px) * 1000 / 1400));aspect-ratio:1000/1400;position:relative;perspective:1200px}
+.monte{position:absolute;inset:0}
+.monte .sombra{position:absolute;inset:0;border-radius:16px;background:#2a2140;border:1px solid #3b3060}
+.rotulo{text-align:center;min-height:44px}
+.rotulo b{display:block;font-size:18px}
+.rotulo small{opacity:.6}
+.acoes{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.acoes button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid #4a3f6e;background:#2b2442;color:inherit;cursor:pointer}
+.acoes button:hover{border-color:#8a6bff}
+.acoes button:focus-visible{outline:2px solid #b79cff;outline-offset:2px}
+.acoes button[hidden]{display:none}
+/* "Virar todas": uma grade de insígnias já viradas, sem efeitos */
+.grade{display:none;grid-template-columns:repeat(auto-fill,150px);gap:40px 14px;width:min(820px,calc(100vw - 32px));justify-content:center}
+.grade.on{display:grid}
+.grade .m{width:150px}
+.grade .m > div{aspect-ratio:1000/1400} /* a insígnia não tem altura própria: sem isto o nome por baixo subia para cima dela */
+.grade .m small{display:block;text-align:center;margin-top:4px;opacity:.6}

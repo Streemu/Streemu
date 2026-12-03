@@ -14,6 +14,8 @@ public interface IModoLeveDaInsignia
 {
     /// <summary>Minha live no ar, assistindo a live de alguém (ou ao Cinema) ou um jogo em tela cheia.</summary>
     bool ModoLeveDaInsignia { get; }
+    /// <summary>A opção de sons do app deixa a insígnia tocar som: fora do teste automático e das notificações silenciadas (os mesmos sons de aviso).</summary>
+    bool SomDaInsignia { get; }
 }
 
 /// <summary>
@@ -22,7 +24,7 @@ public interface IModoLeveDaInsignia
 /// da própria arte, então o rosto fica no mesmo lugar e a troca parece a arte se revelando. Se a arte não vem, fica o recorte e uma linha calma, sem janela de erro.
 /// Janela sem borda como os popups do app (<see cref="ListaDeAmigosPopup"/>); fecha com Esc, com o X ou com um clique fora. Um cartão por vez: abrir outro fecha o anterior.
 /// Insígnia com insígnia interativa (<see cref="CatalogoDeInsignias.Insignia"/>, spec 042, seção Insígnias): a janela é a mesma, mas o miolo é uma WebView2 com a insígnia inclinável em camadas
-/// (<see cref="InsigniaInterativa"/>), criada ao abrir e descartada ao fechar. Sem o runtime da WebView2, ou se ela falhar, o cartão volta a ser este desenho em GDI.
+/// (<see cref="InsigniaInterativa"/>); o navegador é aquecido com o mouse em cima da insígnia e, ao fechar, fica escondido por 45 s para o próximo cartão abrir na hora. Sem o runtime da WebView2, ou se ela falhar, o cartão volta a ser este desenho em GDI.
 /// Uso: <c>CartaoDaInsignia.Mostrar(this, RectangleToScreen(areaDaInsignia), vis.Insignia, vis);</c>
 /// </summary>
 public sealed class CartaoDaInsignia : Form
@@ -180,13 +182,23 @@ public sealed class CartaoDaInsignia : Form
     /// <summary>Sobe a WebView2 com a insígnia. A janela já está na tela, no mesmo fundo da página: a insígnia aparece quando o navegador termina de abrir.</summary>
     void IniciarInsignia()
     {
-        var insignia = _insignia = new InsigniaInterativa(this);
+        var insignia = _insignia = InsigniaInterativa.TomarAquecida() ?? new InsigniaInterativa(this); // a página que o mouse sobre a insígnia já deixou pronta (InsigniaInterativa.Aquecer), ou uma do zero
         insignia.PedeFechar += () => { if (!IsDisposed && !_fechando) Close(); };
         insignia.Falhou += _ => { if (!IsDisposed && !_fechando && ReferenceEquals(_insignia, insignia)) VoltarAoCartaoSimples(); };
         insignia.Aberta += () => _ = FotografarParaTesteAsync(insignia);
         _leveAplicado = ModoLeveAgora();
         _leveTick.Start();
-        _ = insignia.IniciarAsync(_dadosDaInsignia!, Theme.SurfaceRaised, _leveAplicado);
+        if (insignia.EstaAquecida) insignia.Adotar(this, _dadosDaInsignia!, Theme.SurfaceRaised, _leveAplicado, SomAgora());
+        else _ = insignia.IniciarAsync(_dadosDaInsignia!, Theme.SurfaceRaised, _leveAplicado, SomAgora());
+    }
+
+    /// <summary>
+    /// O mouse está em cima de uma insígnia que tem insígnia interativa: deixa a página da insígnia carregada em segundo plano, para o clique abrir na hora (a WebView2 do zero leva uns 2 s).
+    /// Descartada sozinha se ninguém abrir o cartão; nada acontece com a live no ar, assistindo ou com jogo em tela cheia.
+    /// </summary>
+    public static void Aquecer(string? insigniaId)
+    {
+        if (Insignias07.Ligado && CatalogoDeInsignias.Insignia(insigniaId) != null && InsigniaInterativa.Disponivel()) InsigniaInterativa.Aquecer(); // a espera da WebView2 em segundo plano é da 0.7.0: sem a chave, o cartão abre como sempre
     }
 
     /// <summary>A WebView2 não abriu (ou caiu): descarta o navegador e faz o cartão simples, em GDI, com a arte embutida da insígnia.</summary>
@@ -214,6 +226,13 @@ public sealed class CartaoDaInsignia : Form
     {
         foreach (Form janela in Application.OpenForms)
             if (janela is IModoLeveDaInsignia provedor) return provedor.ModoLeveDaInsignia;
+        return false;
+    }
+
+    static bool SomAgora()
+    {
+        foreach (Form janela in Application.OpenForms)
+            if (janela is IModoLeveDaInsignia provedor) return provedor.SomDaInsignia;
         return false;
     }
 
@@ -288,7 +307,7 @@ public sealed class CartaoDaInsignia : Form
     /// Onde fica o centro do recorte do rosto dentro da arte inteira (fração do lado), para o círculo nascer em cima do rosto. Medido nos PNG das insígnias
     /// (2026-12-01 e 2026-12-02), casando o recorte de 128 px com a arte reduzida. Insígnia nova sem medida: o centro.
     /// </summary>
-    static (double X, double Y) CentroDoRosto(string id) => id switch
+    internal static (double X, double Y) CentroDoRosto(string id) => id switch
     {
         CatalogoDeInsignias.MumuConvencida => (0.5, 0.5), // mumu-convencida-2.png: recorte quadrado com o rosto no centro
         CatalogoDeInsignias.MumuBrilhante => (0.5, 0.52), // o recorte quadrado embutido (Arte/insignia-mumu-shiny-gdi.png) tem o rosto um pouco abaixo do meio
@@ -402,8 +421,9 @@ public sealed class CartaoDaInsignia : Form
         _leveTick.Stop();
         _cancelar.Cancel();
         base.OnFormClosing(e);
-        _insignia?.Dispose(); // o navegador morre junto com o cartão: nada fica em segundo plano
+        var insignia = _insignia;
         _insignia = null;
+        if (Insignias07.Ligado) insignia?.Devolver(); else insignia?.Dispose(); // o navegador esvaziado espera (escondido, por pouco tempo) o próximo cartão; sem condições para isso, morre junto com o cartão
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)

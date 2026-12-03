@@ -161,6 +161,9 @@ public sealed class GroupRoom : ISala
         _ = SendAsync(SalaPrivada.MensagemAssistindo(alvo, streamId));
     }
 
+    /// <summary>Pulso de uso da conta (spec 042, 7.7; montado por <see cref="PulsoDeUso"/>): só vai com a sala conectada e nunca é guardado para depois (perdeu a conexão, perdeu o bloco).</summary>
+    public Task EnviarUso(JsonObject pulso) => Connected ? SendAsync(pulso) : Task.CompletedTask;
+
     public Task SendTo(string id, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["msg"] = msg });
 
     // o id vem do token que o servidor conferiu: o `ola` não leva id

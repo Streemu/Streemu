@@ -1,0 +1,103 @@
+/* Fichário de insígnias (spec 042, seção 15.3). As cores do app vêm na mensagem do app (tema) e entram nas variáveis abaixo; os valores aqui são só o padrão escuro.
+   Animações só com transform e opacity (nada de filter, mask nem blend mudando de valor). */
+:root{--fundo:#1e1b2e;--painel:#262238;--borda:#3a3452;--texto:#ece8f7;--mudo:#a59fbf;--destaque:#7b5cd6;--sobre:#ffffff;
+  --comum:#d8dde6;--incomum:#7fe39a;--rara:#6fb6ff;--ultrarara:#d58bff;--unica:#7dffd6;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--fundo);color:var(--texto);
+  font:14px/1.4 "Nunito","Segoe UI",system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit}
+#app{position:absolute;inset:0;display:flex;flex-direction:column;padding:clamp(10px,2vh,22px) clamp(14px,3vw,34px) clamp(8px,1.4vh,14px)}
+/* o cabeçalho fica centrado logo acima do fichário: título, depois o contador com a barra e, quando há, o aviso de insígnias novas */
+.topo{display:flex;flex-direction:column;align-items:center;gap:clamp(3px,.8vh,7px);margin-bottom:clamp(6px,1.4vh,14px);text-align:center;flex-shrink:0}
+h1{margin:0;font-size:clamp(18px,3.2vh,24px);font-weight:600;line-height:1.15}
+.contador{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--mudo);font-size:13px}
+.barra{width:clamp(90px,16vw,180px);height:6px;border-radius:3px;background:var(--borda);overflow:hidden}
+.barra b{display:block;width:100%;height:100%;background:var(--destaque);border-radius:3px;transform-origin:0 50%;transform:scaleX(0);transition:transform .4s}
+.aviso{color:var(--mudo);font-size:13px}
+.aviso[hidden]{display:none}
+.btn.peq{padding:3px 10px;font-size:12px;margin-left:10px}
+/* o palco é o espaço que sobra; o fichário ocupa o que couber dele (cqw e cqh são a largura e a altura do palco), sempre inteiro e na proporção 560 x 640, e tudo dentro escala com ele */
+.palco{flex:1;display:flex;align-items:center;justify-content:center;gap:clamp(8px,1.6vw,16px);min-height:0;min-width:0;perspective:1400px;container-type:size}
+.seta{width:clamp(32px,5vh,40px);height:clamp(32px,5vh,40px);border-radius:50%;border:1px solid var(--borda);background:var(--painel);font-size:20px;line-height:1;cursor:pointer;flex-shrink:0;padding:0}
+.seta:hover:not(:disabled){border-color:var(--destaque)}
+.seta:disabled{opacity:.3;cursor:default}
+button:focus-visible{outline:2px solid var(--destaque);outline-offset:2px}
+.paginas{position:relative;width:min(1100px,calc(100cqw - clamp(32px,5vh,40px) * 2 - clamp(8px,1.6vw,16px) * 2),calc(100cqh * 560 / 640));aspect-ratio:560/640;container-type:inline-size}
+.folha{position:absolute;inset:0;border-radius:14px;padding:4cqw 4cqw 4cqw 6cqw;
+  background:color-mix(in srgb,var(--painel) 88%,var(--fundo));border:1px solid var(--borda);box-shadow:0 14px 34px rgba(0,0,0,.28);
+  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2.5cqw;
+  transition:transform .45s cubic-bezier(.3,.7,.2,1),opacity .45s;transform-origin:50% 120%;will-change:transform,opacity}
+/* as argolas do fichário na margem esquerda */
+.folha::before{content:"";position:absolute;left:2.1cqw;top:0;bottom:0;width:10px;
+  background:radial-gradient(circle,color-mix(in srgb,var(--fundo) 70%,#000) 3px,transparent 4px) 0 16.6%/10px 33.3% repeat-y}
+.folha.fora-esq{transform:translateX(-60px) rotate(-4deg);opacity:0;pointer-events:none}
+.folha.fora-dir{transform:translateX(60px) rotate(4deg);opacity:0;pointer-events:none}
+.bolso{position:relative;min-width:0;min-height:0;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9cqw;padding:1.4cqw;margin:0;
+  background:color-mix(in srgb,var(--texto) 5%,transparent);border:1px solid color-mix(in srgb,var(--texto) 11%,transparent);cursor:default;text-align:center}
+.vazio{visibility:hidden}
+.mini{width:62%;max-height:70%;aspect-ratio:5/7;border-radius:8px;position:relative;overflow:hidden;border:2px solid var(--r,#555);background:#120d1f;transition:transform .2s}
+.mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-user-drag:none}
+.mini.solo{background:radial-gradient(circle at 50% 42%,#3d3658,#24203a)}
+.mini.solo img{inset:auto;left:14%;top:50%;width:72%;height:auto;aspect-ratio:1;transform:translateY(-50%)}
+.rotulo{font-size:clamp(9px,2cqw,15px);color:var(--mudo);line-height:1.25;max-width:100%;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+button.bolso{cursor:pointer;font:inherit}
+.col:hover .mini,.col:focus-visible .mini{transform:translateY(-3px)}
+.selo{position:absolute;top:.9cqw;right:.9cqw;background:var(--destaque);color:var(--sobre);font-size:clamp(8px,1.7cqw,12px);padding:2px 6px;border-radius:10px;z-index:2}
+/* o verso é o mesmo da revelação do app: a Mumu só como marca d'água cinza, nunca colorida (não entrega a insígnia) */
+.mini.verso{background:radial-gradient(circle at 50% 42%,#3a2f63,#211b36 70%);border-color:#ffffff40}
+.mini.verso::after{content:"";position:absolute;inset:0;background:url(verso-mumu.png) center 42%/58% no-repeat;opacity:.13;filter:grayscale(1);pointer-events:none}
+.nova .halo{position:absolute;inset:-6px;border-radius:12px;box-shadow:0 0 18px 4px var(--destaque);opacity:.25;pointer-events:none;animation:pulsa 2.2s ease-in-out infinite;will-change:opacity}
+@keyframes pulsa{50%{opacity:.75}}
+.etq{background:var(--destaque);color:var(--sobre);font-weight:700;font-size:clamp(8px,1.7cqw,12px);padding:2px 8px;border-radius:10px}
+.falta .mini{border:1.5px dashed color-mix(in srgb,var(--texto) 25%,transparent);opacity:.6}
+.falta .mini.verso{background:radial-gradient(circle at 50% 42%,#2a2640,#1a1728 70%)}
+.falta .q{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(16px,4.6cqw,30px);color:#ffffff90;font-weight:700;z-index:1}
+.esp .mini{border-color:#e7c56a66}
+.esp .q{color:#e7c56acc;font-size:clamp(14px,3.6cqw,24px)}
+.bolinhas{display:flex;justify-content:center;gap:8px;padding-top:clamp(6px,1.2vh,12px);min-height:clamp(16px,2.6vh,22px);flex-shrink:0}
+.bolinhas button{width:8px;height:8px;border-radius:50%;border:0;background:var(--borda);padding:0;cursor:pointer;transition:transform .2s,opacity .2s}
+.bolinhas button.on{background:var(--destaque);transform:scale(1.3)}
+/* insígnia grande por cima do fichário */
+.veu{position:fixed;inset:0;background:rgba(10,8,18,.78);opacity:0;transition:opacity .25s;z-index:10}
+.veu.on{opacity:1}
+.grande{position:fixed;inset:0;z-index:11;display:flex;gap:34px;align-items:center;justify-content:center;padding:24px;opacity:0;transform:scale(.94);transition:transform .25s,opacity .25s}
+.grande.on{opacity:1;transform:none}
+.veu[hidden],.grande[hidden]{display:none}
+.insigniaCaixa{width:min(300px,34vw,calc((100vh - 80px) * 1000 / 1400));flex-shrink:0}
+#insignia{width:100%}
+.info{width:min(280px,36vw);color:#efe9fb}
+.info .rar{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--r,#d8dde6);font-weight:700}
+.info h2{margin:4px 0 8px;font-size:24px;line-height:1.15}
+.info p{color:#cfc8e6;margin:0 0 20px}
+.acoes{display:flex;gap:10px;flex-wrap:wrap}
+.acoes [hidden]{display:none}
+.btn{background:var(--destaque);color:var(--sobre);border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+.btn:hover:not(:disabled){filter:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--destaque) 40%,transparent)}
+.btn.sec{background:rgba(255,255,255,.12);color:#efe9fb}
+.btn:disabled{opacity:.7;cursor:default}
+@media (max-width:760px){.grande{flex-direction:column;gap:14px}.insigniaCaixa{width:min(220px,50vw,calc((100vh - 220px) * 1000 / 1400))}.info{width:min(320px,90vw);text-align:center}.acoes{justify-content:center}}
+/* revelação de uma insígnia nova (e "Rever a abertura") por cima do fichário: o verso, a antecipação e a virada são do núcleo revelacao-insignia.js (classe rc, revelacao-insignia.css).
+   Tudo aqui anima só transform e opacity. */
+.rev{position:fixed;inset:0;z-index:11;display:flex;gap:34px;align-items:center;justify-content:center;padding:24px}
+.rev[hidden]{display:none}
+.rev .revArea{width:100%}
+/* o verso do centro espera o que sobe do bolso chegar: só a face some (o "céu" e a frente pré-montada seguem pintados com opacidade mínima, para o navegador subir as texturas com a insígnia parada) */
+.rev.voando .rc .verso .face{opacity:0}
+.rev .insigniaCaixa{will-change:transform}
+.rev .rc .verso{pointer-events:none;cursor:default}
+.rev .info{opacity:0;transform:translateX(14px);transition:opacity .4s .1s,transform .4s .1s;pointer-events:none}
+.rev .info.on{opacity:1;transform:none;pointer-events:auto}
+.revDica{position:absolute;left:0;right:0;bottom:7vh;text-align:center;color:#cfc8e6;opacity:0;transition:opacity .25s;pointer-events:none}
+.revDica.on{opacity:.9}
+/* o verso que sobe do bolso até o centro: do tamanho do alvo, movido só por transform */
+.voo{position:fixed;z-index:12;pointer-events:none;will-change:transform;transition:transform .55s cubic-bezier(.3,.7,.2,1)}
+.voo .verso{pointer-events:none}
+.revSai{will-change:transform,opacity;transition:transform .55s cubic-bezier(.3,.7,.2,1),opacity .55s}
+/* bolso cuja insígnia está no ar: some até ela pousar */
+.bolso.voando{visibility:hidden}
+@media (max-width:760px){.rev{flex-direction:column;gap:14px}}
+/* sem movimento: animações do Windows desligadas ou "Animações leves" do app (classe .leve no html). A revelação fica de fora: ela só encurta com a opção "Animações leves"
+   (.leve-r no .rev, classe posta pela página) e toca mesmo com o Windows pedindo menos movimento ou com live no ar (spec 042, 14.4 e 14.7) */
+@media (prefers-reduced-motion:reduce){#app *,#app *::before,#app *::after,.grande,.grande *,.veu{animation:none!important;transition-duration:.01ms!important}}
+.leve #app *,.leve #app *::before,.leve #app *::after,.leve .grande,.leve .grande *,.leve .veu{animation:none!important;transition-duration:.01ms!important}
+.rev.leve-r,.rev.leve-r *,.rev.leve-r .voo{animation:none!important;transition-duration:.01ms!important}

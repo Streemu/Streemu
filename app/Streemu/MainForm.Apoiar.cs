@@ -32,7 +32,7 @@ public sealed partial class MainForm
     {
         HideFlyout();
         if (_preparationBusy) return; // Apoiar não pede conta: o apoio é anônimo, como o do site (plano 035, D1)
-        _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = false;
+        _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _ficharioView = false;
         _apoiarView = true;
         ApplyView();
     }

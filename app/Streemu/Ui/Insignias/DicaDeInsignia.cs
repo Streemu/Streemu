@@ -42,7 +42,11 @@ public sealed class DicaDeInsignia : IDisposable
         if (nome == _mostrando) return nome != null;
         _mostrando = nome;
         if (nome == null) _dica.Hide(dono);
-        else _dica.Show(nome, dono, mouse.X + UiScale.Dp(dono, 12), mouse.Y + UiScale.Dp(dono, 22)); // sem prazo: com prazo ela sumia e não voltava com o mouse parado na mesma insígnia; quem esconde é sair dela
+        else
+        {
+            _dica.Show(nome, dono, mouse.X + UiScale.Dp(dono, 12), mouse.Y + UiScale.Dp(dono, 22)); // sem prazo: com prazo ela sumia e não voltava com o mouse parado na mesma insígnia; quem esconde é sair dela
+            if (chave != null && _areas.TryGetValue(chave, out var a)) CartaoDaInsignia.Aquecer(a.Vis?.Insignia); // quem passa o mouse costuma clicar: a insígnia já espera carregada
+        }
         return nome != null;
     }
 

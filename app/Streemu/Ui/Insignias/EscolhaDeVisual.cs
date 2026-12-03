@@ -16,19 +16,23 @@ public static class EscolhaDeVisual
     public const string TextoNenhuma = "Nenhuma", TextoSemCor = "Sem cor";
     public const string NotaSemNada = "Você ainda não tem insígnia nem cor. Quando uma for liberada na sua conta, ela aparece aqui.";
 
-    /// <summary>As insígnias da conta que este app desenha, na ordem do catálogo (a ordem do servidor não manda: o menu é igual para todos).</summary>
-    public static IReadOnlyList<string> InsigniasDaConta(EstadoDoVisual e) => CatalogoDeInsignias.InsigniasConhecidas.Where(id => e.Itens.Contains(id)).ToList();
+    /// <summary>
+    /// As insígnias da conta que este app desenha, na ordem do catálogo (a ordem do servidor não manda: o menu é igual para todos). Com <paramref name="novas"/> (as ainda não viradas), tira
+    /// essas da lista: insígnia nova não é oferecida antes da revelação (spec 042, 15.1; o filtro é o <see cref="RevelacaoDeInsignias.Escolhiveis"/>). A que já está em uso fica.
+    /// </summary>
+    public static IReadOnlyList<string> InsigniasDaConta(EstadoDoVisual e, IEnumerable<string>? novas = null) =>
+        RevelacaoDeInsignias.Escolhiveis(CatalogoDeInsignias.InsigniasConhecidas.Where(id => e.Itens.Contains(id)), novas, e.Esconder ? null : e.Insignia);
 
     /// <summary>As cores da conta que este app desenha, na ordem do catálogo.</summary>
     public static IReadOnlyList<string> CoresDaConta(EstadoDoVisual e) => CatalogoDeInsignias.CoresConhecidas.Where(id => e.Itens.Contains(id)).ToList();
 
     /// <summary>A conta não tem nenhuma insígnia nem cor que o app conheça: o cartão mostra só a nota (<see cref="NotaSemNada"/>).</summary>
-    public static bool SemNada(EstadoDoVisual e) => InsigniasDaConta(e).Count == 0 && CoresDaConta(e).Count == 0;
+    public static bool SemNada(EstadoDoVisual e, IEnumerable<string>? novas = null) => InsigniasDaConta(e, novas).Count == 0 && CoresDaConta(e).Count == 0;
 
-    /// <summary>"Nenhuma" e depois as insígnias da conta; vazio se a conta não tem nenhuma (a fileira inteira some).</summary>
-    public static IReadOnlyList<OpcaoDeVisual> OpcoesDeInsignia(EstadoDoVisual e)
+    /// <summary>"Nenhuma" e depois as insígnias da conta (sem as <paramref name="novas"/>); vazio se não sobra nenhuma (a fileira inteira some).</summary>
+    public static IReadOnlyList<OpcaoDeVisual> OpcoesDeInsignia(EstadoDoVisual e, IEnumerable<string>? novas = null)
     {
-        var ids = InsigniasDaConta(e);
+        var ids = InsigniasDaConta(e, novas);
         return ids.Count == 0 ? [] : [new(null, TextoNenhuma), .. ids.Select(id => new OpcaoDeVisual(id, CatalogoDeInsignias.Nome(id)))];
     }
 
@@ -39,7 +43,10 @@ public static class EscolhaDeVisual
         return ids.Count == 0 ? [] : [new(null, TextoSemCor), .. ids.Select(id => new OpcaoDeVisual(id, CatalogoDeInsignias.NomeDaCor(id)))];
     }
 
-    /// <summary>A insígnia marcada, ou nulo ("Nenhuma"): escondida, nunca escolhida, ou que a conta não tem mais.</summary>
+    /// <summary>
+    /// A insígnia marcada, ou nulo ("Nenhuma"): escondida, nunca escolhida, ou que a conta não tem mais. Não precisa das novas: a marcada é a em uso, e a em uso nunca é filtrada
+    /// (<see cref="RevelacaoDeInsignias.Escolhiveis"/>). Por isso a prévia "Como seus amigos veem" e a barra lateral, que só desenham a marcada, nunca mostram uma insígnia nova que a pessoa não escolheu.
+    /// </summary>
     public static string? InsigniaMarcada(EstadoDoVisual e) => !e.Esconder && e.Insignia is { } id && InsigniasDaConta(e).Contains(id) ? id : null;
 
     /// <summary>A cor marcada, ou nulo ("Sem cor"): nunca escolhida ou que a conta não tem mais.</summary>

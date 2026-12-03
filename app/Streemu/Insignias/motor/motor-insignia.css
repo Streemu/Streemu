@@ -136,12 +136,13 @@
 .mc-pausado *,.mc-pausado{animation-play-state:paused!important}
 .mc-leve .mc-borda{animation:none}
 .mc-leve .mc-foil,.mc-leve .mc-fxbox{display:none}
+/* .mc-anima-sempre (opção animarSempre do motor): a revelação de insígnia nova ignora o "reduzir movimento" do Windows, porque só começa com o clique da pessoa (spec 042, 14.4) */
 @media (prefers-reduced-motion:reduce){
-  .mc-cena *{animation:none!important}
-  .mc-particulas{display:none}
-  .mc-estrela{opacity:.8}
-  .mc-ftex-c{will-change:auto}
-  .mc-ftex-c::after{display:none}
-  .mc-relevo{--px:0;--py:0;--d:0;opacity:calc(var(--ri,.6)*.5)}
-  .mc-rel-r{display:none}
+  .mc-cena:not(.mc-anima-sempre) *{animation:none!important}
+  .mc-cena:not(.mc-anima-sempre) .mc-particulas{display:none}
+  .mc-cena:not(.mc-anima-sempre) .mc-estrela{opacity:.8}
+  .mc-cena:not(.mc-anima-sempre) .mc-ftex-c{will-change:auto}
+  .mc-cena:not(.mc-anima-sempre) .mc-ftex-c::after{display:none}
+  .mc-cena:not(.mc-anima-sempre) .mc-relevo{--px:0;--py:0;--d:0;opacity:calc(var(--ri,.6)*.5)}
+  .mc-cena:not(.mc-anima-sempre) .mc-rel-r{display:none}
 }

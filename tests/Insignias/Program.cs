@@ -1,12 +1,18 @@
+using System.Buffers.Binary;
 using System.Net;
+using System.Text;
 using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Ui;
 using Streemu.Ui.Insignias;
+using Streemu.Ui.Insignias.Pacotes;
 using Streemu.Util;
 
 // Testes da insígnia (spec 042, T7): leitura tolerante do vis, faixa da moldura, cor do nome por tema, bitmaps embutidos e o desenho da insígnia no fim da linha.
 // Sem janela (o Control dono nunca é mostrado), rede nem estado salvo. Cada caso imprime "OK    insignias-nome" ou "FALHA insignias-nome : motivo".
+
+// dotnet run --project tests/Insignias -- --gerar-pacote-teste <pasta>: monta o pacote de teste da Mumu brilhante (ver tests/Insignias/PacotesDeTeste.cs), não roda os casos.
+if (args.Length > 0 && args[0] == "--gerar-pacote-teste") return PacotesDeTeste.Gerar(args);
 
 int falhas = 0;
 void Caso(string nome, Action f)
@@ -283,7 +289,7 @@ Caso("insignia-lista-nome-frase-e-raridade-vem-da-fonte", () =>
     var original = FonteDeInsignias.Atual;
     try
     {
-        FonteDeInsignias.Atual = new FonteFalsa();
+        FonteDeInsignias.Atual = new FonteFalsaDoCatalogo();
         Exige(CatalogoDeInsignias.Conhece("coisa-nova") && !CatalogoDeInsignias.Conhece("mumu-shiny") && !CatalogoDeInsignias.Conhece("mumu-convencida"), "só vale o que a fonte lista");
         Exige(CatalogoDeInsignias.Nome("coisa-nova") == "Coisa nova" && CatalogoDeInsignias.Frase("coisa-nova") == "Frase da coisa nova.", "nome e frase vêm da fonte");
         Exige(CatalogoDeInsignias.Nome("mumu-shiny") == "" && CatalogoDeInsignias.Raridade("mumu-shiny") == null, "o que a fonte não lista não tem nome nem raridade");
@@ -1112,6 +1118,741 @@ Caso("menu-seletor-monta-e-escolhe-sem-janela", () =>
     Exige(avisos.SequenceEqual(["roxo-degrade"]) && sel.Marcada == "roxo-degrade", $"a ação padrão escolhe e avisa, veio {string.Join(",", avisos)}");
 });
 
+// ---- revelação de insígnia nova (spec 042, seção 14): ordem, lista "novas" do servidor, modo leve, texto do indicador e o que a página recebe
+
+Caso("revelacao-ordem-da-mais-comum-a-melhor", () =>
+{
+    // sem raridade definida (qualquer id sem insígnia) vale comum; a única vem por último; entre iguais fica a ordem de chegada. A Mumu convencida é rara desde 2026-12-02
+    var ordem = RevelacaoDeInsignias.Ordenar(["mumu-shiny", "id-sem-insignia", "mumu-convencida"]);
+    Exige(ordem.SequenceEqual(["id-sem-insignia", "mumu-convencida", "mumu-shiny"]), $"ordem errada: {string.Join(",", ordem)}");
+    Exige(RevelacaoDeInsignias.Posicao("mumu-shiny") == 4 && RevelacaoDeInsignias.Posicao("mumu-convencida") == 2 && RevelacaoDeInsignias.Posicao("id-sem-insignia") == 0, "única é a última posição; rara no meio; sem insígnia, a primeira");
+    Exige(RevelacaoDeInsignias.Raridades.SequenceEqual(["comum", "incomum", "rara", "ultrarara", "unica"]), "o vocabulário é o do motor de insígnias");
+    Exige(RevelacaoDeInsignias.Ordenar([]).Count == 0, "lista vazia continua vazia");
+});
+
+Caso("revelacao-novas-ausente-vazia-e-id-desconhecido", () =>
+{
+    Exige(Conta.NovasDoJson(null) == null, "campo ausente: nulo (nada novo)");
+    Exige(Conta.NovasDoJson(JsonNode.Parse("\"texto\"")) == null && Conta.NovasDoJson(JsonNode.Parse("{}")) == null, "o que não é lista: nulo");
+    Exige(Conta.NovasDoJson(JsonNode.Parse("[]"))!.Count == 0, "lista vazia: vazia");
+    var lidas = Conta.NovasDoJson(JsonNode.Parse("[\"mumu-shiny\",\"id-do-futuro\",\"mumu-shiny\",5,\"\",null]"));
+    Exige(lidas != null && lidas.SequenceEqual(["mumu-shiny", "id-do-futuro"]), $"só textos, sem repetir: {string.Join(",", lidas ?? [])}");
+    Exige(RevelacaoDeInsignias.NovasConhecidas(lidas).SequenceEqual(["mumu-shiny"]), "o id que o app não conhece é ignorado");
+    Exige(RevelacaoDeInsignias.NovasConhecidas(null).Count == 0, "sem lista: nenhuma nova");
+    var muitas = Conta.NovasDoJson(new JsonArray(Enumerable.Range(0, 200).Select(i => (JsonNode?)JsonValue.Create("id-" + i)).ToArray()));
+    Exige(muitas!.Count == 64, "teto de 64 ids");
+});
+
+Caso("revelacao-modo-leve-respeita-a-opcao", () =>
+{
+    Exige(!new AppState().AnimacoesLeves, "a opção nasce desligada");
+    Exige(!RevelacaoDeInsignias.Leve(false, false) && RevelacaoDeInsignias.Leve(true, false) && RevelacaoDeInsignias.Leve(false, true) && RevelacaoDeInsignias.Leve(true, true), "insígnia interativa: automático OU opção");
+    // a revelação NÃO usa o automático (live, assistindo, jogo em tela cheia): a animação toca sempre; só a opção a encurta
+    Exige(!RevelacaoDeInsignias.LeveNaRevelacao(false) && RevelacaoDeInsignias.LeveNaRevelacao(true), "revelação: só a opção");
+});
+
+Caso("revelacao-texto-do-indicador", () =>
+{
+    Exige(RevelacaoDeInsignias.TextoDasNovas(0) == "" && RevelacaoDeInsignias.TextoDasNovas(-1) == "", "nenhuma: sem texto");
+    Exige(RevelacaoDeInsignias.TextoDasNovas(1) == "1 insígnia nova" && RevelacaoDeInsignias.TextoDasNovas(3) == "3 insígnias novas", "singular e plural");
+    Exige(!RevelacaoDeInsignias.TextoDasNovas(2).Contains("insignia", StringComparison.OrdinalIgnoreCase), "a interface nunca diz 'insígnia nova' (spec 042, 15.2)");
+    Exige(RevelacaoDeInsignias.TituloDaRevelacao(1) == "Insígnia nova" && RevelacaoDeInsignias.TituloDaRevelacao(2) == "Insígnias novas", "título da janela: singular e plural");
+});
+
+Caso("revelacao-insignia-nova-nao-e-oferecida-ate-virar", () =>
+{
+    // o filtro único (spec 042, 15.1): possuídas menos novas, mantendo a ordem; a em uso fica
+    Exige(RevelacaoDeInsignias.Escolhiveis(["a", "b", "c"], ["b"]).SequenceEqual(["a", "c"]), "tira só as novas e mantém a ordem");
+    Exige(RevelacaoDeInsignias.Escolhiveis(["a", "b"], null).SequenceEqual(["a", "b"]) && RevelacaoDeInsignias.Escolhiveis(["a", "b"], []).Count == 2, "sem novas: tudo");
+    Exige(RevelacaoDeInsignias.Escolhiveis(["a", "b"], ["b"], emUso: "b").SequenceEqual(["a", "b"]), "a em uso continua, mesmo nova");
+    Exige(RevelacaoDeInsignias.Escolhiveis(["a"], ["x"]).SequenceEqual(["a"]), "nova que a conta não tem não tira nada");
+
+    var e = Estado(["mumu-convencida", "mumu-shiny", "rosa-degrade"]);
+    string[] novas = ["mumu-shiny"];
+    Exige(Ids(EscolhaDeVisual.OpcoesDeInsignia(e)).SequenceEqual(["(nenhuma)", "mumu-convencida", "mumu-shiny"]), "sem a lista de novas o menu é o de sempre");
+    Exige(Ids(EscolhaDeVisual.OpcoesDeInsignia(e, novas)).SequenceEqual(["(nenhuma)", "mumu-convencida"]), $"a nova sai da lista do Perfil: {string.Join(",", Ids(EscolhaDeVisual.OpcoesDeInsignia(e, novas)))}");
+    Exige(Ids(EscolhaDeVisual.OpcoesDeInsignia(e, [])).Contains("mumu-shiny"), "ao virar (some de novas) ela entra na lista");
+    // só insígnias novas e nenhuma cor: o menu ainda não tem o que oferecer
+    var soNovas = Estado(["mumu-convencida", "mumu-shiny"]);
+    Exige(EscolhaDeVisual.SemNada(soNovas, ["mumu-convencida", "mumu-shiny"]) && EscolhaDeVisual.OpcoesDeInsignia(soNovas, ["mumu-convencida", "mumu-shiny"]).Count == 0, "só novas: a fileira some");
+    Exige(!EscolhaDeVisual.SemNada(soNovas), "revelada, a conta tem o que mostrar");
+    // a em uso, mesmo nova, não some da fileira nem da marcação (o caso estranho)
+    var emUso = Estado(["mumu-convencida", "mumu-shiny"], "mumu-shiny");
+    Exige(Ids(EscolhaDeVisual.OpcoesDeInsignia(emUso, novas)).SequenceEqual(["(nenhuma)", "mumu-convencida", "mumu-shiny"]) && EscolhaDeVisual.InsigniaMarcada(emUso) == "mumu-shiny", "em uso, continua visível e marcada");
+    // escondida ("Nenhuma"): a guardada não está em uso, então sai se for nova
+    Exige(Ids(EscolhaDeVisual.OpcoesDeInsignia(emUso with { Esconder = true }, novas)).SequenceEqual(["(nenhuma)", "mumu-convencida"]), "escondida e nova: fora da lista");
+    // a prévia e a barra desenham a marcada: uma nova que ninguém escolheu não chega a elas
+    Exige(EscolhaDeVisual.Rascunho(Estado(["mumu-shiny", "rosa-degrade"], null, "rosa-degrade"), 3, 1) is { Insignia: null, Cor: "rosa-degrade" }, "sem escolha, a prévia não mostra insígnia");
+});
+
+Caso("revelacao-ids-da-vista-vindos-da-pagina", () =>
+{
+    IReadOnlyList<string> Ids(string json) { using var d = System.Text.Json.JsonDocument.Parse(json); return RevelacaoDeInsignias.IdsDaVista(d.RootElement); }
+    Exige(Ids("{\"tipo\":\"vista\",\"ids\":[\"mumu-shiny\",\"coisa\",3,\"mumu-shiny\"]}").SequenceEqual(["mumu-shiny"]), "só id conhecido, sem repetir");
+    Exige(Ids("{\"tipo\":\"vista\"}").Count == 0 && Ids("{\"ids\":\"mumu-shiny\"}").Count == 0, "sem lista: nada");
+});
+
+Caso("revelacao-monta-as-insignias-e-a-mensagem-da-pagina", () =>
+{
+    var pasta = Path.Combine(Path.GetTempPath(), "streemu-teste-revelacao-" + Environment.ProcessId);
+    ArteInteira.PastaDoCacheDeTeste = pasta;
+    ArteInteira.HandlerDeTeste = new RedeFalsa((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+    try
+    {
+        var itens = Task.Run(() => RevelacaoDeInsignias.MontarAsync(["mumu-convencida", "mumu-shiny", "id-do-futuro"])).GetAwaiter().GetResult(); // em outra thread: ver o comentário de Obter()
+        Exige(itens.Count == 2, $"id desconhecido some: {itens.Count} itens");
+        var rara = itens[0];
+        Exige(rara.Id == "mumu-convencida" && rara.Raridade == "rara" && rara.Base == "/mumu-convencida/" && rara.Manifesto is JsonObject, "a Mumu convencida (rara desde 2026-12-02): o manifesto embutido e a raridade dela");
+        var insignia = itens[1];
+        Exige(insignia.Id == "mumu-shiny" && insignia.Raridade == "unica" && insignia.Base == "/mumu-shiny/" && insignia.Manifesto is JsonObject, "com insígnia: o manifesto embutido e a raridade dela");
+        var msg = JsonNode.Parse(RevelacaoDeInsignias.Mensagem(itens, leve: true, Color.FromArgb(0x1e, 0x1b, 0x2e)))!;
+        Exige(msg["tipo"]!.GetValue<string>() == "revelacao" && msg["leve"]!.GetValue<bool>() && msg["fundo"]!.GetValue<string>() == "#1e1b2e" && msg["itens"]!.AsArray().Count == 2, $"mensagem: {msg.ToJsonString()[..Math.Min(120, msg.ToJsonString().Length)]}");
+        Exige(msg["itens"]![1]!["raridade"]!.GetValue<string>() == "unica", "a ordem que o app deu é a que a página recebe");
+    }
+    finally { ArteInteira.HandlerDeTeste = null; ArteInteira.PastaDoCacheDeTeste = null; try { if (Directory.Exists(pasta)) Directory.Delete(pasta, true); } catch (IOException) { } }
+});
+
+// ---------------------------------------------------------------- o fichário (spec 042, 15.3; spec 043, passo 3)
+
+Caso("fichario-catalogo-ordem-e-ids", () =>
+{
+    var e = CatalogoDoFichario.Entradas;
+    Exige(e.Select(x => x.Id).Distinct().Count() == e.Count, "id repetido no catálogo do fichário");
+    Exige(e.Select(x => x.Id).All(id => !string.IsNullOrWhiteSpace(id)), "id vazio");
+    var insignias = e.Where(x => x.Tipo == TipoDeEntrada.Insignia).Select(x => x.Id).ToList();
+    Exige(insignias.All(CatalogoDeInsignias.Conhece), "toda entrada de insígnia é uma insígnia que o app conhece");
+    Exige(CatalogoDeInsignias.InsigniasConhecidas.All(insignias.Contains), "toda insígnia conhecida tem o seu lugar no fichário");
+    Exige(insignias.Select(RevelacaoDeInsignias.Posicao).SequenceEqual(insignias.Select(RevelacaoDeInsignias.Posicao).OrderBy(x => x)), "as insígnias vão da mais comum para a mais rara");
+    Exige(insignias.IndexOf(CatalogoDeInsignias.MumuConvencida) < insignias.IndexOf(CatalogoDeInsignias.MumuBrilhante), "a convencida (comum) vem antes da brilhante (única)");
+    Exige(e.Where(x => x.Tipo != TipoDeEntrada.Insignia).All(x => !CatalogoDeInsignias.Conhece(x.Id)), "vaga de conquista ou especial nunca usa id de insígnia");
+    Exige(e.Count > CatalogoDoFichario.BolsosPorPagina, "o catálogo enche mais de uma página (a paginação se vê)");
+    Exige(CatalogoDoFichario.BolsosPorPagina == 9, "3 x 3 bolsos por página");
+});
+
+Caso("fichario-lugares-nome-e-raridade-vem-da-fonte", () =>
+{
+    var antiga = FonteDeInsignias.Atual;
+    try
+    {
+        FonteDeInsignias.Atual = new FonteFalsaDoCatalogo();
+        var insignias = CatalogoDoFichario.Entradas.Where(x => x.Tipo == TipoDeEntrada.Insignia).Select(x => x.Id).ToList();
+        Exige(insignias.SequenceEqual(new[] { "so-cartao", "coisa-nova" }), $"os lugares de insígnia são os da fonte, do mais comum ao mais raro: {string.Join(",", insignias)}");
+        var bolsos = FicharioDeInsignias.Bolsos(["coisa-nova"], null, null);
+        Exige(bolsos[0].Estado == EstadoDoBolso.Especial && bolsos[1] is { Estado: EstadoDoBolso.Coletada, Nome: "Coisa nova", Raridade: "rara" }, "nome e raridade do bolso vêm da fonte");
+    }
+    finally { FonteDeInsignias.Atual = antiga; }
+});
+
+Caso("fichario-conquista-tem-dica", () =>
+{
+    foreach (var x in CatalogoDoFichario.Entradas)
+    {
+        if (x.Tipo == TipoDeEntrada.Conquista) Exige(!string.IsNullOrWhiteSpace(x.Dica) && x.Dica!.Length <= 80, $"a conquista {x.Id} precisa de uma dica curta");
+        else Exige(x.Dica == null, $"só a conquista tem dica ({x.Id})");
+    }
+    Exige(CatalogoDoFichario.Entradas.Any(x => x.Tipo == TipoDeEntrada.Conquista) && CatalogoDoFichario.Entradas.Any(x => x.Tipo == TipoDeEntrada.Especial), "o catálogo tem vagas de conquista e especiais");
+    Exige(FicharioDeInsignias.Bolsos([], null, null).Where(b => b.Estado == EstadoDoBolso.Faltando).All(b => !string.IsNullOrWhiteSpace(b.Dica)), "todo bolso que falta leva a dica");
+});
+
+Caso("fichario-estados-dos-bolsos", () =>
+{
+    string conv = CatalogoDeInsignias.MumuConvencida, shiny = CatalogoDeInsignias.MumuBrilhante;
+    var vazio = FicharioDeInsignias.Bolsos([], null, null);
+    Exige(vazio.Count == CatalogoDoFichario.Entradas.Count && vazio.All(b => b.Estado != EstadoDoBolso.Coletada && b.Estado != EstadoDoBolso.Nova), "sem nada: nenhum bolso guardado nem novo");
+    Exige(vazio[0].Estado == EstadoDoBolso.Especial && vazio[0].Id == null && vazio[0].Nome == null, "insígnia que a conta não tem aparece como especial, sem nome");
+    var tudo = FicharioDeInsignias.Bolsos([conv, shiny], null, conv);
+    Exige(tudo[0] is { Estado: EstadoDoBolso.Coletada, Id: "mumu-convencida", EmUso: true } && tudo[1] is { Estado: EstadoDoBolso.Coletada, Id: "mumu-shiny", EmUso: false }, "as duas guardadas, a convencida em uso");
+    Exige(tudo[1].Raridade == "unica" && tudo[0].Raridade == "rara", "a raridade vem do catálogo (a Mumu convencida é rara desde a spec 042)");
+    var comNova = FicharioDeInsignias.Bolsos([conv, shiny], [shiny], conv);
+    Exige(comNova[1].Estado == EstadoDoBolso.Nova, "a insígnia nova ainda não virada fica de costas");
+    var coletadas = comNova.Where(b => b.Estado == EstadoDoBolso.Coletada).Select(b => b.Id).ToList();
+    Exige(coletadas.SequenceEqual(RevelacaoDeInsignias.Escolhiveis([conv, shiny], [shiny]).Where(CatalogoDeInsignias.Conhece)), "coletada = o mesmo filtro único do app (possuída menos nova)");
+    Exige(FicharioDeInsignias.Bolsos([conv, shiny], [shiny], shiny)[1] is { Estado: EstadoDoBolso.Coletada, EmUso: true }, "a que está em uso nunca some, mesmo se o servidor ainda a chama de nova (mesma regra do Perfil)");
+    Exige(FicharioDeInsignias.Bolsos(["id-que-o-app-nao-conhece"], null, null).All(b => b.Estado != EstadoDoBolso.Coletada), "id desconhecido não vira bolso");
+    Exige(FicharioDeInsignias.Contador(comNova) == "1 de 11" && FicharioDeInsignias.Contador(tudo) == "2 de 11", "contador: guardadas de total, sem contar a nova");
+});
+
+Caso("fichario-sem-spoiler-da-insignia-nova", () =>
+{
+    string conv = CatalogoDeInsignias.MumuConvencida, shiny = CatalogoDeInsignias.MumuBrilhante;
+    var bolsos = FicharioDeInsignias.Bolsos([conv, shiny], [shiny], conv);
+    var tema = FicharioDeInsignias.Tema(Color.Black, Color.Black, Color.Black, Color.White, Color.Gray, Color.Purple, Color.White);
+    // o JSON escapa acento (ú): lê de volta com texto puro, senão "Única" passaria batido na busca
+    static string Legivel(string j) => JsonNode.Parse(j)!.ToJsonString(new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+    var json = Legivel(FicharioDeInsignias.Mensagem(bolsos, leve: false, tema));
+    foreach (var proibido in new[] { "mumu-shiny", "shiny", "brilhante", "Brilhante", "unica", "Única", "manifest" })
+        Exige(!json.Contains(proibido), $"a mensagem do fichário não pode conter \"{proibido}\" enquanto a insígnia nova não virou");
+    Exige(json.Contains("manhã"), "a busca vê o texto com acento (o JSON escapa)");
+    var msg = JsonNode.Parse(json)!;
+    var nova = msg["bolsos"]![1]!.AsObject();
+    Exige(nova.Count == 1 && nova["estado"]!.GetValue<string>() == "nova", $"o bolso novo leva só o estado, veio {nova.ToJsonString()}");
+    Exige(msg["novas"]!.GetValue<int>() == 1 && msg["coletadas"]!.GetValue<int>() == 1 && msg["contador"]!.GetValue<string>() == "1 de 11" && msg["total"]!.GetValue<int>() == 11, "contagens da mensagem");
+    Exige(msg["bolsos"]![0]!["id"]!.GetValue<string>() == conv && msg["bolsos"]![0]!["emUso"]!.GetValue<bool>(), "a coletada leva id e se está em uso");
+    Exige(msg["tipo"]!.GetValue<string>() == "fichario" && msg["porPagina"]!.GetValue<int>() == 9 && !msg["leve"]!.GetValue<bool>(), "cabeçalho da mensagem");
+    // depois de virar, o mesmo bolso passa a entregar a insígnia
+    var virada = Legivel(FicharioDeInsignias.Mensagem(FicharioDeInsignias.Bolsos([conv, shiny], [], conv), false, tema));
+    Exige(virada.Contains("mumu-shiny") && virada.Contains("Mumu brilhante"), "virada a insígnia, o bolso mostra id e nome");
+    // as vagas que faltam e as especiais também não entregam nenhuma insígnia
+    var vazio = Legivel(FicharioDeInsignias.Mensagem(FicharioDeInsignias.Bolsos([], null, null), false, tema));
+    Exige(!vazio.Contains("mumu-"), "sem nenhuma insígnia a mensagem não cita nenhum id de insígnia");
+    Exige(vazio.Contains(CatalogoDoFichario.TextoEspecial) && vazio.Contains("Transmita por 3 horas seguidas"), "especial e dica de conquista aparecem");
+});
+
+Caso("fichario-texto-da-barra-e-miniaturas", () =>
+{
+    Exige(FicharioDeInsignias.TextoDoItem(0) == "Insígnias" && FicharioDeInsignias.TextoDoItem(1) == "Insígnias · 1 nova" && FicharioDeInsignias.TextoDoItem(3) == "Insígnias · 3 novas", "texto do item da barra: insígnia(s) nova(s), nunca insígnia");
+    var shiny = FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuBrilhante)!;
+    Exige(!shiny["solo"]!.GetValue<bool>() && shiny["urls"]!.AsArray().Count > 0 && shiny["urls"]!.AsArray().All(u => u!.GetValue<string>().StartsWith("/mumu-shiny/")), "a miniatura com insígnia empilha as camadas dela");
+    var conv = FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuConvencida)!;
+    Exige(!conv["solo"]!.GetValue<bool>() && conv["urls"]!.AsArray().Count > 0 && conv["urls"]!.AsArray().All(u => u!.GetValue<string>().StartsWith("/mumu-convencida/")), "a convencida, rara com camadas desde a spec 042, também empilha as dela; o rosto pequeno só serve a quem não tem camadas (teste da fonte falsa abaixo)");
+    Exige(FicharioDeInsignias.Miniatura("nao-existe") == null, "id desconhecido: sem miniatura");
+});
+
+Caso("fichario-fonte-de-insignias", () =>
+{
+    var fonte = FonteDeInsignias.Atual;
+    Exige(fonte is FonteEmbutidaDeInsignias, "a fonte de hoje é a embutida (o passo 2 da spec 043 troca)");
+    Exige(fonte.Manifesto(CatalogoDeInsignias.MumuBrilhante) is { Length: > 0 } json && JsonNode.Parse(json)?["camadas"] is JsonArray, "manifesto embutido da Mumu brilhante");
+    Exige(fonte.Manifesto("nao-existe") == null, "id desconhecido: sem manifesto");
+    Exige(fonte.Arquivo(CatalogoDeInsignias.MumuConvencida, FonteEmbutidaDeInsignias.NomeDaMiniatura) is { Length: > 0 }, "miniatura da convencida");
+    Exige(fonte.Arquivo("nao-existe", "arquivo.png") == null && fonte.Arquivo(CatalogoDeInsignias.MumuBrilhante, "../x.png") == null, "o que não existe, ou tenta sair da pasta, vem nulo");
+    var antiga = FonteDeInsignias.Atual;
+    try
+    {
+        FonteDeInsignias.Atual = new FonteFalsa();
+        Exige(FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuConvencida)!["urls"]![0]!.GetValue<string>() == "/mumu-convencida/miniatura.png", "o fichário pede os bytes pela interface, não pelo recurso");
+    }
+    finally { FonteDeInsignias.Atual = antiga; }
+});
+
+Caso("fichario-revelacao-so-entrega-o-que-e-novo", () =>
+{
+    string conv = CatalogoDeInsignias.MumuConvencida, shiny = CatalogoDeInsignias.MumuBrilhante;
+    var uma = FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], conv, 1);
+    Exige(uma.Count == 1 && uma[0] == (1, shiny), "o bolso novo pedido devolve a insígnia dele");
+    Exige(FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], conv, 0).Count == 0, "bolso de uma guardada: nada sai (clique forjado)");
+    Exige(FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], conv, 2).Count == 0, "bolso que falta: nada sai");
+    Exige(FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], conv, 99).Count == 0 && FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], conv, -5).Count == 1, "fora do catálogo: nada; negativo é \"todas\" e só traz as novas");
+    Exige(FicharioDeInsignias.NovasParaVirar([conv, shiny], [], conv, 1).Count == 0 && FicharioDeInsignias.NovasParaVirar([conv, shiny], null, conv, -1).Count == 0, "já vista (ou sem novas): nada sai");
+    Exige(FicharioDeInsignias.NovasParaVirar([conv, shiny], [shiny], shiny, 1).Count == 0, "a que está em uso nunca é nova (mesma regra dos bolsos)");
+    Exige(FicharioDeInsignias.NovasParaVirar([], [shiny], null, 1).Count == 0, "nova que a conta nem possui não sai");
+    Exige(FicharioDeInsignias.NovasParaVirar(["id-que-o-app-nao-conhece"], ["id-que-o-app-nao-conhece"], null, -1).Count == 0, "id desconhecido não sai");
+    var todas = FicharioDeInsignias.NovasParaVirar([shiny, conv], [shiny, conv], null, -1);
+    Exige(todas.Select(t => t.Id).SequenceEqual([conv, shiny]) && todas.Select(t => t.Posicao).SequenceEqual([0, 1]), "várias novas: uma de cada vez, da mais comum para a melhor, com o bolso de cada uma");
+    Exige(todas.Select(t => RevelacaoDeInsignias.Posicao(t.Id)).SequenceEqual(todas.Select(t => RevelacaoDeInsignias.Posicao(t.Id)).Order()), "a ordem segue a raridade da janela de revelação");
+});
+
+Caso("fichario-revelacao-mensagem-e-vista", () =>
+{
+    string conv = CatalogoDeInsignias.MumuConvencida, shiny = CatalogoDeInsignias.MumuBrilhante;
+    var item = new ItemDaRevelacao(shiny, "Mumu brilhante", "Rara até entre as estrelas.", "unica", "/mumu-shiny/", null);
+    var msg = JsonNode.Parse(FicharioDeInsignias.MensagemDaRevelacao([(1, item)], leve: true))!;
+    Exige(msg["tipo"]!.GetValue<string>() == "revelar" && msg["leve"]!.GetValue<bool>(), "tipo e leve da resposta");
+    Exige(msg["itens"]!.AsArray().Count == 1 && msg["itens"]![0]!["posicao"]!.GetValue<int>() == 1 && msg["itens"]![0]!["item"]!["id"]!.GetValue<string>() == shiny, "a resposta traz o lugar e a insígnia (primeira vez que a página fica sabendo)");
+    Exige(JsonNode.Parse(FicharioDeInsignias.MensagemDaRevelacao([], false))!["itens"]!.AsArray().Count == 0, "pedido recusado: lista vazia");
+    var tema = FicharioDeInsignias.Tema(Color.Black, Color.Black, Color.Black, Color.White, Color.Gray, Color.Purple, Color.White);
+    var bolsos = FicharioDeInsignias.Bolsos([conv, shiny], [shiny], conv);
+    Exige(JsonNode.Parse(FicharioDeInsignias.Mensagem(bolsos, false, tema, leveRevelacao: true))!["leveRevelacao"]!.GetValue<bool>() && !JsonNode.Parse(FicharioDeInsignias.Mensagem(bolsos, false, tema))!["leveRevelacao"]!.GetValue<bool>(), "a mensagem do fichário diz se a revelação é leve");
+
+    var entregues = new HashSet<string> { shiny };
+    Exige(FicharioDeInsignias.VistasConfirmadas([shiny], entregues, [shiny]).SequenceEqual([shiny]), "entregue e ainda nova: vira vista");
+    Exige(FicharioDeInsignias.VistasConfirmadas([shiny, shiny], entregues, [shiny]).Count == 1, "sem repetir");
+    Exige(FicharioDeInsignias.VistasConfirmadas([shiny], new HashSet<string>(), [shiny]).Count == 0, "o que o app não entregou, a página não marca como visto");
+    Exige(FicharioDeInsignias.VistasConfirmadas([shiny], entregues, []).Count == 0, "o que já não é novo não é marcado de novo");
+    Exige(FicharioDeInsignias.VistasConfirmadas([conv, "x"], entregues, [conv, "x"]).Count == 0, "id inventado ou de outra insígnia não passa");
+
+    Exige(FicharioDeInsignias.PodeUsar(conv, bolsos, new HashSet<string>()), "guardada: pode usar");
+    Exige(!FicharioDeInsignias.PodeUsar(shiny, bolsos, new HashSet<string>()), "nova que ainda não virou: não pode usar");
+    Exige(FicharioDeInsignias.PodeUsar(shiny, bolsos, entregues), "nova que a página acabou de virar: pode usar");
+    Exige(!FicharioDeInsignias.PodeUsar("x", bolsos, entregues), "id inventado: não");
+});
+
+Caso("fichario-revelacao-motor-embutido", () =>
+{
+    var fonte = typeof(InsigniaInterativa).Assembly;
+    var nomes = fonte.GetManifestResourceNames();
+    foreach (var arq in new[] { "revelacao-insignia.js", "revelacao-insignia.css" })
+        Exige(nomes.Any(n => n.EndsWith(arq, StringComparison.OrdinalIgnoreCase)), $"{arq} vai embutido no app (as duas páginas usam o mesmo núcleo)");
+});
+
+Caso("fichario-ligado-so-com-a-chave", () =>
+{
+    var antes = Environment.GetEnvironmentVariable(FicharioDeInsignias.VariavelDeTeste);
+    try
+    {
+        Environment.SetEnvironmentVariable(FicharioDeInsignias.VariavelDeTeste, null);
+        Exige(!FicharioDeInsignias.Ligado, "sem a variável o fichário fica desligado");
+        Environment.SetEnvironmentVariable(FicharioDeInsignias.VariavelDeTeste, "0");
+        Exige(!FicharioDeInsignias.Ligado, "só o valor 1 liga");
+    }
+    finally { Environment.SetEnvironmentVariable(FicharioDeInsignias.VariavelDeTeste, antes); }
+});
+// ---- pacotes de insígnias baixados (spec 043, passo 2): catálogo assinado, formato do .pack, cache, fonte e baixador. Sem rede de verdade, sem janela e com pasta temporária.
+
+string PastaTemporaria() { var p = Path.Combine(Path.GetTempPath(), "streemu-pacotes-teste-" + Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(p); return p; }
+void ComPasta(Action<string> f) { var p = PastaTemporaria(); try { f(p); } finally { try { Directory.Delete(p, true); } catch { /* o Windows às vezes demora a soltar */ } } }
+byte[] Marcado(int n, byte b) { var x = new byte[n]; Array.Fill(x, b); return x; }
+byte[] PacoteMumu(byte marca) => PacotesDeTeste.MontarPacote(("manifest.json", Encoding.UTF8.GetBytes("{\"id\":\"mumu-shiny\",\"marca\":" + marca + "}")), ("fundo.webp", Marcado(50, marca)), ("mumu.webp", Marcado(30, marca)));
+// em outra thread, pelo mesmo motivo do Obter(): um Control criado nos casos de cima instala o contexto do WinForms na thread principal e o await que volta para ela travaria
+T EsperaNoPool<T>(Func<Task<T>> f) => Espera(Task.Run(f));
+T Espera<T>(Task<T> t) { if (!t.Wait(TimeSpan.FromSeconds(20))) throw new Exception("tempo esgotado"); return t.Result; }
+EntradaDoCatalogo Entr(string id, byte[] pacote) => new(id, CatalogoDeInsignias.RaridadeDaInsignia.Rara, "Nome " + id, "Frase " + id, false, false, null, PacoteDeInsignia.Sha256(pacote), pacote.Length, null);
+
+Caso("pacotes-catalogo-assinado-valido", () =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    using var chave = CatalogoAssinado.ChaveDe(publica) ?? throw new Exception("a chave pública de teste deveria abrir");
+    var pacote = PacoteMumu(1);
+    var entradas = new[]
+    {
+        PacotesDeTeste.Entrada("mumu-shiny", "única", pacote, acesso: "bilhete"),
+        PacotesDeTeste.Entrada("coisa-livre", "rara", null),
+        PacotesDeTeste.Entrada("coisa-nova", "mitica", null), // raridade que este app não conhece
+    };
+    var cat = CatalogoAssinado.Ler(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(42, entradas), privada), chave, out var motivo) ?? throw new Exception("catálogo válido recusado: " + motivo);
+    Exige(cat.Versao == 42 && cat.Insignias.Count == 3, $"versão e quantidade: {cat.Versao}/{cat.Insignias.Count}");
+    var m = cat.Insignias[0];
+    Exige(m.Id == "mumu-shiny" && m.Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Unica && m.ExigeBilhete && m.PacoteSha == PacoteDeInsignia.Sha256(pacote) && m.PacoteTamanho == pacote.Length, "campos da primeira entrada");
+    Exige(!cat.Insignias[1].ExigeBilhete && cat.Insignias[1].Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Rara, "livre e rara");
+    Exige(cat.Insignias[2].Raridade == null, "raridade desconhecida vira nula, sem derrubar o catálogo");
+});
+Caso("pacotes-catalogo-carga-adulterada", () =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    using var chave = CatalogoAssinado.ChaveDe(publica)!;
+    var envelope = PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("a-b", "comum", null, nome: "Nome original")), privada);
+    var adulterado = envelope.Replace("Nome original", "Nome trocado!");
+    Exige(adulterado != envelope, "o teste deveria ter mexido na carga");
+    Exige(CatalogoAssinado.Ler(adulterado, chave, out var motivo) == null && motivo!.Contains("assinatura"), $"carga adulterada deveria ser recusada pela assinatura, veio: {motivo}");
+});
+Caso("pacotes-catalogo-assinatura-adulterada-ou-chave-errada", () =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    using var chave = CatalogoAssinado.ChaveDe(publica)!;
+    var envelope = PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("a-b", "comum", null)), privada);
+    var no = JsonNode.Parse(envelope)!.AsObject();
+    var assinatura = no["assinatura"]!.GetValue<string>();
+    no["assinatura"] = (assinatura[0] == 'A' ? 'B' : 'A') + assinatura[1..];
+    Exige(CatalogoAssinado.Ler(no.ToJsonString(), chave, out _) == null, "assinatura adulterada deveria ser recusada");
+    no["assinatura"] = "curta";
+    Exige(CatalogoAssinado.Ler(no.ToJsonString(), chave, out _) == null, "assinatura de tamanho errado deveria ser recusada");
+    var (_, outraPublica) = PacotesDeTeste.NovoPar();
+    using var outra = CatalogoAssinado.ChaveDe(outraPublica)!;
+    Exige(CatalogoAssinado.Ler(envelope, outra, out _) == null, "chave de outro par deveria recusar");
+    Exige(CatalogoAssinado.ChaveDe("") == null && CatalogoAssinado.ChaveDe("isto não é base64") == null && CatalogoAssinado.ChaveDe(null) == null, "chave vazia ou torta = sem catálogo");
+    foreach (var torto in new[] { "", "{", "[]", "{\"formato\":1}", "{\"formato\":1,\"assinatura\":5,\"carga\":{}}" })
+        Exige(CatalogoAssinado.Ler(torto, chave, out _) == null, $"envelope torto \"{torto}\" deveria dar nulo sem lançar");
+});
+Caso("pacotes-catalogo-formato-futuro-e-ignorado", () =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    using var chave = CatalogoAssinado.ChaveDe(publica)!;
+    var envelope = JsonNode.Parse(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("a-b", "comum", null)), privada))!.AsObject();
+    envelope["formato"] = 2;
+    Exige(CatalogoAssinado.Ler(envelope.ToJsonString(), chave, out _) == null, "formato de envelope desconhecido: ignorado");
+    var cargaFutura = new JsonObject { ["formato"] = 2, ["versao"] = 9, ["insignias"] = new JsonArray() }.ToJsonString();
+    Exige(CatalogoAssinado.Ler(PacotesDeTeste.Assinar(cargaFutura, privada), chave, out _) == null, "formato de carga desconhecido: ignorado");
+});
+Caso("pacotes-raridade-unica-com-e-sem-acento", () =>
+{
+    Exige(CatalogoAssinado.ParaRaridade("única") == CatalogoDeInsignias.RaridadeDaInsignia.Unica && CatalogoAssinado.ParaRaridade("unica") == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "única e unica");
+    Exige(CatalogoAssinado.ParaRaridade("ultrarara") == CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara && CatalogoAssinado.ParaRaridade("comum") == CatalogoDeInsignias.RaridadeDaInsignia.Comum && CatalogoAssinado.ParaRaridade("incomum") == CatalogoDeInsignias.RaridadeDaInsignia.Incomum, "as outras");
+    Exige(CatalogoAssinado.ParaRaridade("lendaria") == null && CatalogoAssinado.ParaRaridade("") == null && CatalogoAssinado.ParaRaridade(null) == null, "desconhecida = nula");
+});
+Caso("pacotes-catalogo-pacote-grande-demais-e-pulado", () =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    using var chave = CatalogoAssinado.ChaveDe(publica)!;
+    var grande = PacotesDeTeste.Entrada("grande", "rara", null);
+    grande["pacote"]!["tamanho"] = PacoteDeInsignia.Limite + 1;
+    var cat = CatalogoAssinado.Ler(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, grande, PacotesDeTeste.Entrada("ok-ok", "rara", null)), privada), chave, out _)!;
+    Exige(cat.Insignias.Select(i => i.Id).SequenceEqual(["ok-ok"]), "a entrada com pacote acima de 4 MB não entra");
+});
+Caso("pacotes-pacote-leitura-de-arquivo", () =>
+{
+    var bytes = PacoteMumu(7);
+    var pacote = PacoteDeInsignia.Ler(bytes, out var motivo) ?? throw new Exception("pacote bom recusado: " + motivo);
+    Exige(pacote.Nomes.OrderBy(n => n).SequenceEqual(["fundo.webp", "manifest.json", "mumu.webp"]), "nomes do índice");
+    Exige(pacote.Arquivo("fundo.webp")!.SequenceEqual(Marcado(50, 7)) && pacote.Arquivo("mumu.webp")!.SequenceEqual(Marcado(30, 7)), "bytes de cada arquivo");
+    Exige(Encoding.UTF8.GetString(pacote.Arquivo("manifest.json")!).Contains("mumu-shiny"), "manifesto");
+    var copia = pacote.Arquivo("fundo.webp")!; copia[0] = 99;
+    Exige(pacote.Arquivo("fundo.webp")![0] == 7, "quem lê recebe uma cópia: o pacote em memória não muda");
+    Exige(pacote.Arquivo("nao-existe.webp") == null && pacote.Arquivo("../fundo.webp") == null, "arquivo ausente ou nome torto = nulo");
+});
+Caso("pacotes-pacote-torto-nunca-abre", () =>
+{
+    var bom = PacoteMumu(1);
+    Exige(PacoteDeInsignia.Ler(null, out _) == null && PacoteDeInsignia.Ler([], out _) == null && PacoteDeInsignia.Ler(Marcado(20, 0), out _) == null, "vazio e torto");
+    var marca = (byte[])bom.Clone(); marca[0] = (byte)'X';
+    Exige(PacoteDeInsignia.Ler(marca, out _) == null, "marca errada");
+    var indice = (byte[])bom.Clone(); BinaryPrimitives.WriteUInt32LittleEndian(indice.AsSpan(4), uint.MaxValue);
+    Exige(PacoteDeInsignia.Ler(indice, out _) == null, "índice fora dos limites");
+    var fora = PacotesDeTeste.MontarPacote(("a.webp", Marcado(10, 1)));
+    var texto = Encoding.UTF8.GetString(fora, 8, (int)BinaryPrimitives.ReadUInt32LittleEndian(fora.AsSpan(4)));
+    var torto = Encoding.UTF8.GetBytes(texto.Replace("\"tam\":10", "\"tam\":99")); // mesmo tamanho de texto: o índice continua do tamanho declarado
+    var bytesTortos = fora.ToArray(); torto.CopyTo(bytesTortos, 8);
+    Exige(PacoteDeInsignia.Ler(bytesTortos, out _) == null, "arquivo que sai da área de dados");
+    var nomeRuim = PacotesDeTeste.MontarPacote(("aaaaaa", Marcado(5, 1)));
+    var textoRuim = Encoding.UTF8.GetString(nomeRuim, 8, (int)BinaryPrimitives.ReadUInt32LittleEndian(nomeRuim.AsSpan(4))).Replace("aaaaaa", "../x.w");
+    var bytesRuins = nomeRuim.ToArray(); Encoding.UTF8.GetBytes(textoRuim).CopyTo(bytesRuins, 8);
+    Exige(PacoteDeInsignia.Ler(bytesRuins, out _) == null, "nome com .. no índice");
+});
+Caso("pacotes-pacote-maior-que-4mb-recusado", () =>
+{
+    var grande = new byte[PacoteDeInsignia.Limite + 1];
+    Encoding.ASCII.GetBytes("SMP1").CopyTo(grande, 0);
+    Exige(PacoteDeInsignia.Ler(grande, out var motivo) == null && motivo!.Contains("4 MB"), $"pacote maior que 4 MB: {motivo}");
+    ComPasta(pasta =>
+    {
+        var cache = new CacheDePacotes(pasta);
+        Exige(!cache.Gravar(PacoteDeInsignia.Sha256(grande), grande), "o cache recusa gravar maior que 4 MB, mesmo com o hash certo");
+        Exige(cache.Hashes().Count == 0, "nada ficou no disco");
+    });
+});
+Caso("pacotes-nome-de-arquivo-so-minusculas-numeros-ponto-hifen-sublinhado", () =>
+{
+    foreach (var bom in new[] { "fundo.webp", "foil-estrelas.webp", "a_b.png", "manifest.json", "0.png" }) Exige(PacoteDeInsignia.NomeValido(bom), $"\"{bom}\" deveria valer");
+    foreach (var ruim in new[] { "", "..", "a..b", "../a", "a/b", "a\\b", "A.webp", "fundo webp", ".oculto", "-x", "a:b", "é.png", new string('a', 65) }) Exige(!PacoteDeInsignia.NomeValido(ruim), $"\"{ruim}\" deveria ser recusado");
+});
+Caso("pacotes-cache-grava-le-e-confere-o-hash-de-novo", () => ComPasta(pasta =>
+{
+    var cache = new CacheDePacotes(pasta);
+    var bytes = PacoteMumu(3); var sha = PacoteDeInsignia.Sha256(bytes);
+    Exige(!cache.Gravar(new string('0', 64), bytes), "hash que não é o dos bytes: recusado");
+    Exige(!cache.Gravar("../fora", bytes), "nome de hash torto: recusado");
+    Exige(cache.Gravar(sha, bytes) && cache.Tem(sha) && cache.Ler(sha)!.SequenceEqual(bytes), "grava e lê");
+    var caminho = Path.Combine(pasta, sha + ".pack");
+    var estragado = (byte[])bytes.Clone(); estragado[^1] ^= 1; // um byte trocado
+    File.WriteAllBytes(caminho, estragado);
+    Exige(cache.Ler(sha) == null, "arquivo com um byte trocado não passa na releitura do hash");
+    Exige(!File.Exists(caminho) && !cache.Tem(sha), "o arquivo estragado é apagado (o baixador busca de novo)");
+}));
+Caso("pacotes-cache-cheio-despeja-o-menos-usado", () => ComPasta(pasta =>
+{
+    var cache = new CacheDePacotes(pasta, limiteTotal: 250);
+    var a = Marcado(100, 1); var b = Marcado(100, 2); var c = Marcado(100, 3); var d = Marcado(100, 4);
+    string sa = PacoteDeInsignia.Sha256(a), sb = PacoteDeInsignia.Sha256(b), sc = PacoteDeInsignia.Sha256(c), sd = PacoteDeInsignia.Sha256(d);
+    Exige(cache.Gravar(sa, a) && cache.Gravar(sb, b), "dois cabem");
+    File.SetLastWriteTimeUtc(Path.Combine(pasta, sa + ".pack"), DateTime.UtcNow.AddHours(-3));
+    File.SetLastWriteTimeUtc(Path.Combine(pasta, sb + ".pack"), DateTime.UtcNow.AddHours(-2));
+    Exige(cache.Gravar(sc, c), "o terceiro entra");
+    Exige(!cache.Tem(sa) && cache.Tem(sb) && cache.Tem(sc), "saiu o mais antigo (a), ficaram b e c");
+    File.SetLastWriteTimeUtc(Path.Combine(pasta, sb + ".pack"), DateTime.UtcNow.AddHours(-2));
+    File.SetLastWriteTimeUtc(Path.Combine(pasta, sc + ".pack"), DateTime.UtcNow.AddHours(-4)); // c é o mais antigo, mas está em uso
+    Exige(cache.Gravar(sd, d, protegidos: [sc]) && cache.Tem(sc) && !cache.Tem(sb) && cache.Tem(sd), "o protegido (em uso) fica, mesmo o mais antigo; saiu b");
+}));
+Caso("pacotes-catalogo-versao-menor-recusada-igual-e-maior-aceitas", () => ComPasta(pasta =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    string Env(long v) => PacotesDeTeste.Assinar(PacotesDeTeste.Carga(v, PacotesDeTeste.Entrada("a-b", "comum", null, nome: "Versão " + v)), privada);
+    var cache = new CacheDePacotes(pasta);
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), cache, CatalogoAssinado.ChaveDe(publica));
+    Exige(fonte.AplicarCatalogo(Env(10)) && fonte.CatalogoAtual!.Versao == 10, "a primeira vale");
+    Exige(!fonte.AplicarCatalogo(Env(9)) && fonte.CatalogoAtual!.Versao == 10, "versão menor (replay de catálogo antigo) é recusada e o último aceito segue");
+    Exige(fonte.AplicarCatalogo(Env(10)), "versão igual é o mesmo catálogo: aceita");
+    Exige(fonte.AplicarCatalogo(Env(11)) && fonte.CatalogoAtual!.Versao == 11, "versão maior vale");
+    // a maior versão fica em disco à parte: apagar a cópia do catálogo e reabrir o app não deixa o replay passar
+    File.Delete(Path.Combine(pasta, "catalogo.json"));
+    var depois = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), new CacheDePacotes(pasta), CatalogoAssinado.ChaveDe(publica));
+    Exige(!depois.AplicarCatalogo(Env(10)) && depois.CatalogoAtual == null, "depois de reabrir, a 10 continua recusada");
+    Exige(depois.AplicarCatalogo(Env(11)), "e a 11 volta a valer");
+}));
+Caso("pacotes-fonte-sem-chave-ou-sem-catalogo-e-tudo-embutido", () => ComPasta(pasta =>
+{
+    var embutida = new FonteEmbutidaDeInsignias();
+    var semChave = new FonteDePacotesDeInsignias(embutida, new CacheDePacotes(pasta), null);
+    Exige(!semChave.AplicarCatalogo("{}") && semChave.CatalogoAtual == null && !semChave.TemChave, "sem chave nada vale");
+    Exige(semChave.Catalogo().Select(i => i.Id).SequenceEqual(embutida.Catalogo().Select(i => i.Id)), "a lista é a embutida");
+    Exige(semChave.Arquivo("mumu-shiny", "fundo.webp") is { Length: > 0 } && semChave.Manifesto("mumu-shiny") == embutida.Manifesto("mumu-shiny"), "arte e manifesto embutidos");
+    var (_, publica) = PacotesDeTeste.NovoPar();
+    var semCatalogo = new FonteDePacotesDeInsignias(embutida, new CacheDePacotes(pasta), CatalogoAssinado.ChaveDe(publica));
+    semCatalogo.CarregarDoCache();
+    Exige(semCatalogo.CatalogoAtual == null && semCatalogo.Arquivo("mumu-shiny", "fundo.webp") is { Length: > 0 }, "chave mas sem catálogo no cache: tudo embutido");
+}));
+Caso("pacotes-fonte-usa-o-pacote-e-cai-na-embutida-sem-ele", () => ComPasta(pasta =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    var embutida = new FonteEmbutidaDeInsignias();
+    var cache = new CacheDePacotes(pasta);
+    var pacote = PacoteMumu(9);
+    var carga = PacotesDeTeste.Carga(5,
+        PacotesDeTeste.Entrada("mumu-shiny", "única", pacote),
+        PacotesDeTeste.Entrada("mumu-convencida", "comum", null), // no catálogo, mas sem pacote no cache
+        PacotesDeTeste.Entrada("so-no-catalogo", "rara", null));
+    var fonte = new FonteDePacotesDeInsignias(embutida, cache, CatalogoAssinado.ChaveDe(publica));
+    Exige(fonte.AplicarCatalogo(PacotesDeTeste.Assinar(carga, privada)), "catálogo aplicado");
+    var embutidoFundo = embutida.Arquivo("mumu-shiny", "fundo.webp")!;
+    Exige(fonte.Arquivo("mumu-shiny", "fundo.webp")!.SequenceEqual(embutidoFundo), "sem o pacote no cache, a arte é a embutida");
+    Exige(!fonte.CarregarPacote(PacoteDeInsignia.Sha256(pacote)), "pacote que não está no cache: falso");
+    cache.Gravar(PacoteDeInsignia.Sha256(pacote), pacote);
+    Exige(fonte.CarregarPacote(PacoteDeInsignia.Sha256(pacote)) && fonte.TemNaMemoria(PacoteDeInsignia.Sha256(pacote)), "pacote do cache carrega");
+    Exige(fonte.Arquivo("mumu-shiny", "fundo.webp")!.SequenceEqual(Marcado(50, 9)), "agora a arte vem do pacote");
+    Exige(fonte.Manifesto("mumu-shiny")!.Contains("\"marca\":9"), "o manifesto também");
+    Exige(fonte.Arquivo("mumu-shiny", "nao-existe.webp") == null, "arquivo que o pacote não tem: nulo (não mistura com a arte velha)");
+    Exige(fonte.Arquivo("mumu-convencida", "arte.png") == null ? embutida.Arquivo("mumu-convencida", "arte.png") == null : fonte.Arquivo("mumu-convencida", "arte.png")!.SequenceEqual(embutida.Arquivo("mumu-convencida", "arte.png")!), "insígnia sem pacote válido continua na embutida");
+    var lista = fonte.Catalogo();
+    Exige(lista.First(i => i.Id == "mumu-shiny").Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "a raridade do catálogo vale para a que tem pacote");
+    Exige(lista.First(i => i.Id == "mumu-convencida").Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Rara, "sem pacote, vale a da reserva (rara, desde a carta em camadas)");
+    Exige(lista.Any(i => i.Id == "so-no-catalogo" && i.Raridade == null), "insígnia só do catálogo entra sem insígnia grande até o pacote chegar");
+}));
+Caso("pacotes-fonte-abre-do-cache-sem-rede-e-recusa-pacote-estragado", () => ComPasta(pasta =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    var cache = new CacheDePacotes(pasta);
+    var pacote = PacoteMumu(4); var sha = PacoteDeInsignia.Sha256(pacote);
+    cache.Gravar(sha, pacote);
+    cache.GravarCatalogo(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(5, PacotesDeTeste.Entrada("mumu-shiny", "única", pacote)), privada));
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), new CacheDePacotes(pasta), CatalogoAssinado.ChaveDe(publica));
+    fonte.CarregarDoCache();
+    Exige(fonte.Arquivo("mumu-shiny", "fundo.webp")!.SequenceEqual(Marcado(50, 4)), "reaberto sem rede, o app lê o catálogo e o pacote do cache");
+    // o disco estraga o pacote: a releitura do hash não passa, o pacote não entra na memória e a arte volta a ser a embutida
+    var bytes = File.ReadAllBytes(Path.Combine(pasta, sha + ".pack")); bytes[^1] ^= 1; File.WriteAllBytes(Path.Combine(pasta, sha + ".pack"), bytes);
+    var estragada = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), new CacheDePacotes(pasta), CatalogoAssinado.ChaveDe(publica));
+    estragada.CarregarDoCache();
+    Exige(estragada.CatalogoAtual != null && !estragada.TemNaMemoria(sha), "pacote com hash errado não entra na memória");
+    Exige(estragada.Arquivo("mumu-shiny", "fundo.webp") is { } f && !f.SequenceEqual(Marcado(50, 4)), "e a arte é a embutida");
+    Exige(!File.Exists(Path.Combine(pasta, sha + ".pack")), "o arquivo estragado foi apagado do cache");
+}));
+Caso("pacotes-fonte-recusa-nome-de-arquivo-invalido", () => ComPasta(pasta =>
+{
+    var (privada, publica) = PacotesDeTeste.NovoPar();
+    var cache = new CacheDePacotes(pasta);
+    var pacote = PacoteMumu(2); cache.Gravar(PacoteDeInsignia.Sha256(pacote), pacote);
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), cache, CatalogoAssinado.ChaveDe(publica));
+    fonte.AplicarCatalogo(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("mumu-shiny", "única", pacote)), privada));
+    fonte.CarregarPacote(PacoteDeInsignia.Sha256(pacote));
+    foreach (var ruim in new[] { "", "../manifest.json", "..", "a/../b", "FUNDO.WEBP", "fundo.webp ", "C:fundo.webp", "motor/pagina.js", new string('a', 80) })
+        Exige(fonte.Arquivo("mumu-shiny", ruim) == null && fonte.Arquivo("mumu-convencida", ruim) == null, $"o nome \"{ruim}\" deveria ser recusado");
+    Exige(fonte.Arquivo("mumu-shiny", "fundo.webp") != null, "o nome bom passa");
+}));
+
+// o baixador, com um transporte de mentira
+Caso("pacotes-baixador-baixa-confere-e-guarda", () => ComPasta(pasta =>
+{
+    var pacote = PacoteMumu(5);
+    var entrada = Entr("mumu-shiny", pacote);
+    var transporte = new TransporteFalso { Pacotes = { [entrada.PacoteSha] = pacote } };
+    var cache = new CacheDePacotes(pasta);
+    var baixados = new List<string>();
+    using var b = new BaixadorDePacotes(transporte, cache, () => false, e => baixados.Add(e.Id), espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10));
+    b.Pedir(entrada, "bilhete-x"); b.Pedir(entrada, "bilhete-x"); // o mesmo pacote duas vezes: um download só
+    Espera(b.Terminar().ContinueWith(_ => 0));
+    Exige(cache.Tem(entrada.PacoteSha) && baixados.SequenceEqual(["mumu-shiny"]), $"deveria estar no cache e avisar uma vez ({baixados.Count})");
+    Exige(transporte.Chamadas == 1 && transporte.UltimoBilhete == "bilhete-x", "uma chamada, com o bilhete");
+    b.Pedir(entrada, null); Espera(b.Terminar().ContinueWith(_ => 0));
+    Exige(transporte.Chamadas == 1, "pacote que já está no cache não baixa de novo");
+}));
+Caso("pacotes-baixador-hash-errado-e-tres-tentativas", () => ComPasta(pasta =>
+{
+    var bom = PacoteMumu(5); var entrada = Entr("mumu-shiny", bom);
+    var transporte = new TransporteFalso { Pacotes = { [entrada.PacoteSha] = PacoteMumu(6) } }; // o servidor manda outra coisa
+    var cache = new CacheDePacotes(pasta);
+    using var b = new BaixadorDePacotes(transporte, cache, () => false, _ => throw new Exception("não deveria avisar"), espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10));
+    b.Pedir(entrada, null); Espera(b.Terminar().ContinueWith(_ => 0));
+    Exige(!cache.Tem(entrada.PacoteSha) && transporte.Chamadas == BaixadorDePacotes.Tentativas, $"hash errado nunca entra no cache e tenta {BaixadorDePacotes.Tentativas} vezes (foram {transporte.Chamadas})");
+}));
+Caso("pacotes-baixador-espera-a-live-menos-a-insignia-nova", () => ComPasta(pasta =>
+{
+    var p1 = PacoteMumu(1); var p2 = PacoteMumu(2);
+    var e1 = Entr("antiga-a", p1); var e2 = Entr("nova-b", p2);
+    var transporte = new TransporteFalso { Pacotes = { [e1.PacoteSha] = p1, [e2.PacoteSha] = p2 } };
+    var cache = new CacheDePacotes(pasta);
+    bool ocupado = true;
+    using var b = new BaixadorDePacotes(transporte, cache, () => Volatile.Read(ref ocupado), _ => { }, espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10));
+    b.MarcarNova("nova-b");
+    b.Pedir(e1, null); b.Pedir(e2, null);
+    SpinWait.SpinUntil(() => cache.Tem(e2.PacoteSha), TimeSpan.FromSeconds(10));
+    Exige(cache.Tem(e2.PacoteSha) && transporte.UltimoDevagar, "a insígnia nova baixa durante a live, devagar");
+    Thread.Sleep(150);
+    Exige(!cache.Tem(e1.PacoteSha), "a outra espera a live acabar");
+    Volatile.Write(ref ocupado, false);
+    SpinWait.SpinUntil(() => cache.Tem(e1.PacoteSha), TimeSpan.FromSeconds(10));
+    Exige(cache.Tem(e1.PacoteSha), "acabou a live: baixa");
+}));
+Caso("pacotes-transporte-http-bilhete-e-teto-de-4mb", () =>
+{
+    string? auth = null;
+    var rede = new RedeFalsa((req, _) =>
+    {
+        auth = req.Headers.Authorization?.ToString();
+        var grande = req.RequestUri!.AbsolutePath.Contains(new string('9', 64)); // pacote "grande": 5 MB sem Content-Length
+        HttpContent corpo = grande ? new StreamContent(new FluxoSemTamanho(new byte[5 * 1024 * 1024])) : new ByteArrayContent(Marcado(100, 1));
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = corpo });
+    });
+    using var t = new TransporteHttp("https://exemplo.invalido", rede);
+    var ok = EsperaNoPool(() => t.PacoteAsync(new string('1', 64), "sb1.x.y.1.z", false, () => true, CancellationToken.None)).Bytes;
+    Exige(ok is { Length: 100 } && auth == "Bearer sb1.x.y.1.z", $"baixa e manda o bilhete ({auth})");
+    Exige(EsperaNoPool(() => t.PacoteAsync(new string('9', 64), null, false, () => true, CancellationToken.None)) is { Bytes: null, Repetir: false }, "corpo acima de 4 MB é cortado e recusado (sem repetir), mesmo sem Content-Length");
+    Exige(rede.Pedidos.All(p => p.RequestUri!.Host == "exemplo.invalido" && p.RequestUri.AbsolutePath.StartsWith("/pacotes/")), "o endereço é montado pelo app");
+    var parou = EsperaNoPool(() => t.PacoteAsync(new string('1', 64), null, false, () => false, CancellationToken.None));
+    Exige(parou.Bytes == null && parou.Repetir, "a live começou no meio: abortado");
+});
+Caso("pacotes-transporte-http-so-rede-e-5xx-repetem", () =>
+{
+    int status = 200;
+    var rede = new RedeFalsa((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status) { Content = new ByteArrayContent(Marcado(10, 1)) }));
+    using var t = new TransporteHttp("https://exemplo.invalido", rede);
+    foreach (var (codigo, repete) in new[] { (403, false), (404, false), (429, false), (500, true), (503, true) })
+    {
+        status = codigo;
+        var r = EsperaNoPool(() => t.PacoteAsync(new string('1', 64), null, false, () => true, CancellationToken.None));
+        Exige(r.Bytes == null && r.Repetir == repete, $"HTTP {codigo}: repetir deveria ser {repete}");
+    }
+});
+Caso("pacotes-baixador-403-nao-repete-e-5xx-repete", () => ComPasta(pasta =>
+{
+    var pacote = PacoteMumu(5); var entrada = Entr("mumu-shiny", pacote);
+    foreach (var (resp, esperadas) in new[] { (RespostaDoPacote.Desistir, 1), (RespostaDoPacote.Tentar, BaixadorDePacotes.Tentativas) })
+    {
+        var transporte = new TransporteFalso { Responde = _ => resp };
+        using var b = new BaixadorDePacotes(transporte, new CacheDePacotes(pasta), () => false, _ => { }, espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10));
+        b.Pedir(entrada, "bilhete"); Espera(b.Terminar().ContinueWith(_ => 0));
+        Exige(transporte.Chamadas == esperadas, $"{(resp.Repetir ? "falha de rede/5xx" : "403/404/429")}: {esperadas} chamada(s), foram {transporte.Chamadas}");
+    }
+}));
+Caso("pacotes-baixador-bilhete-novo-troca-o-da-fila", () => ComPasta(pasta =>
+{
+    var pacote = PacoteMumu(5); var entrada = Entr("mumu-shiny", pacote);
+    var transporte = new TransporteFalso { Pacotes = { [entrada.PacoteSha] = pacote } };
+    bool ocupado = true;
+    using var b = new BaixadorDePacotes(transporte, new CacheDePacotes(pasta), () => Volatile.Read(ref ocupado), _ => { }, espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10));
+    b.Pedir(entrada, "velho"); b.Pedir(entrada, "fresco"); // o pedido já está na fila (a live segura): o bilhete novo toma o lugar do velho
+    Volatile.Write(ref ocupado, false);
+    SpinWait.SpinUntil(() => transporte.Chamadas > 0, TimeSpan.FromSeconds(10));
+    Exige(transporte.UltimoBilhete == "fresco", $"baixou com o bilhete {transporte.UltimoBilhete}");
+}));
+Caso("pacotes-baixador-descarta-bilhete-vencido-na-fila", () => ComPasta(pasta =>
+{
+    var pacote = PacoteMumu(5); var entrada = Entr("mumu-shiny", pacote) with { ExigeBilhete = true }; // só pacote de bilhete leva bilhete que vence
+    var transporte = new TransporteFalso { Pacotes = { [entrada.PacoteSha] = pacote } };
+    bool ocupado = true; var relogio = DateTime.UtcNow;
+    using var b = new BaixadorDePacotes(transporte, new CacheDePacotes(pasta), () => Volatile.Read(ref ocupado), _ => { }, espera: _ => TimeSpan.Zero, pausa: TimeSpan.FromMilliseconds(10), agora: () => relogio);
+    b.Pedir(entrada, "velho");
+    relogio += BaixadorDePacotes.ValidadeDoBilhete + TimeSpan.FromMinutes(1); // a live durou mais que o bilhete
+    Thread.Sleep(200); // a fila é conferida a cada pausa, ainda durante a live: o pedido vencido sai antes de a live acabar
+    Volatile.Write(ref ocupado, false);
+    Thread.Sleep(300);
+    Exige(transporte.Chamadas == 0, "bilhete vencido não vai ao servidor (ia tomar 403)");
+    b.Pedir(entrada, "fresco");
+    SpinWait.SpinUntil(() => transporte.Chamadas > 0, TimeSpan.FromSeconds(10));
+    Exige(transporte.UltimoBilhete == "fresco", "o pedido com bilhete fresco entra de novo");
+}));
+Caso("pacotes-fonte-nao-recarrega-a-cada-arquivo-pedido", () => ComPasta(pasta =>
+{
+    var pacote = PacoteMumu(5); var (privada, publica) = PacotesDeTeste.NovoPar();
+    var recargas = 0;
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), new CacheDePacotes(pasta), CatalogoAssinado.ChaveDe(publica), _ => Interlocked.Increment(ref recargas));
+    fonte.AplicarCatalogo(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("mumu-shiny", "única", pacote)), privada));
+    for (int i = 0; i < 20; i++) fonte.Arquivo("mumu-shiny", "fundo.webp"); // a página pede vários arquivos de um pacote que ainda não está no cache
+    Exige(recargas == 1, $"uma recarga só dentro do intervalo, foram {recargas}");
+}));
+
+// ---- o catálogo REAL publicado em 2026-12-02 (versão 1796243594), gravado como veio do Worker: público, não é segredo. Pega o que o teste com chave própria não pega: a chave embutida,
+// o texto com acento e o caminho do download.
+byte[] CatalogoReal() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "catalogo-1796243594.json"));
+Caso("pacotes-catalogo-real-confere-com-a-chave-embutida", () =>
+{
+    using var chave = CatalogoAssinado.ChaveDe(PacotesDeInsignias.ChavePublica) ?? throw new Exception("a chave embutida deveria abrir");
+    var cat = CatalogoAssinado.Ler(Encoding.UTF8.GetString(CatalogoReal()), chave, out var motivo) ?? throw new Exception("catálogo real recusado: " + motivo);
+    Exige(cat.Versao == 1796243594 && cat.Insignias.Any(e => e.Id == "mumu-convencida"), $"versão e entradas: {cat.Versao}/{cat.Insignias.Count}");
+});
+Caso("pacotes-catalogo-real-pelo-download-http", () => ComPasta(pasta =>
+{
+    var corpo = CatalogoReal();
+    var rede = new RedeFalsa((_, _) =>
+    {
+        var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(corpo) };
+        resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+        resp.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue("\"9e4d3cd035f494f37f3d541bef08ef26\"");
+        return Task.FromResult(resp);
+    });
+    using var t = new TransporteHttp("https://exemplo.invalido", rede);
+    var r = EsperaNoPool(() => t.CatalogoAsync(null, CancellationToken.None));
+    Exige(r.Texto != null && r.Etag == "\"9e4d3cd035f494f37f3d541bef08ef26\"", $"o download devolveu texto e ETag ({r.Texto?.Length})");
+    Exige(r.Texto == Encoding.UTF8.GetString(corpo), "o texto baixado é idêntico ao do arquivo");
+    using var chave = CatalogoAssinado.ChaveDe(PacotesDeInsignias.ChavePublica);
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), new CacheDePacotes(pasta), chave);
+    Exige(fonte.AplicarCatalogo(r.Texto), "a fonte deveria aceitar o catálogo real baixado");
+    Exige(fonte.CatalogoAtual?.Versao == 1796243594, "versão em uso");
+}));
+
+Caso("pacotes-cache-de-outra-chave-e-descartado-e-a-rede-vale", () => ComPasta(pasta =>
+{
+    // o que aconteceu em campo: sobrou no cache um catálogo assinado por uma chave de TESTE (--gerar-pacote-teste); o app com a chave embutida o recusava a cada abertura ("assinatura não confere")
+    var (privadaDeTeste, _) = PacotesDeTeste.NovoPar();
+    var cache = new CacheDePacotes(pasta);
+    cache.GravarCatalogo(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1796000000, PacotesDeTeste.Entrada("mumu-shiny", "única", null)), privadaDeTeste));
+    using var chave = CatalogoAssinado.ChaveDe(PacotesDeInsignias.ChavePublica);
+    var fonte = new FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), cache, chave);
+    fonte.CarregarDoCache();
+    Exige(fonte.CatalogoAtual == null, "o catálogo de outra chave não vale");
+    Exige(cache.LerCatalogo() == null, "a cópia que a chave não confere sai do disco");
+    Exige(fonte.AplicarCatalogo(Encoding.UTF8.GetString(CatalogoReal())) && fonte.CatalogoAtual?.Versao == 1796243594, "o catálogo real da rede vale em seguida");
+    Exige(cache.LerCatalogo() != null, "e fica guardado para abrir sem rede");
+}));
+
+// ---- quando o app lê a posse da conta e o que ele pede (2026-12-02: a primeira leitura saiu antes do login e a seguinte só 15 min depois, sem nada baixado)
+var t0 = new DateTime(2026, 12, 2, 21, 0, 0, DateTimeKind.Utc);
+var oito = TimeSpan.FromSeconds(8); var quinze = TimeSpan.FromMinutes(15);
+Caso("pacotes-compasso-primeira-leitura-espera-a-abertura", () =>
+{
+    var c = new CompassoDeLeituras();
+    Exige(!c.Devida(t0, false, oito, quinze), "o primeiro tique só marca");
+    Exige(!c.Devida(t0 + TimeSpan.FromSeconds(7), false, oito, quinze), "antes dos 8 s não lê");
+    Exige(c.Devida(t0 + TimeSpan.FromSeconds(9), false, oito, quinze), "depois dos 8 s lê");
+    Exige(!c.Devida(t0 + TimeSpan.FromSeconds(10), false, oito, quinze), "e só uma vez");
+});
+Caso("pacotes-compasso-sem-conta-tenta-de-novo-em-30s-e-nao-em-15-min", () =>
+{
+    var c = new CompassoDeLeituras();
+    c.Devida(t0, false, oito, quinze);
+    var lida = t0 + TimeSpan.FromSeconds(9);
+    Exige(c.Devida(lida, false, oito, quinze), "primeira leitura");
+    c.Antecipar(lida + CompassoDeLeituras.SemConta); // a leitura voltou sem posse (ainda sem login)
+    Exige(!c.Devida(lida + TimeSpan.FromSeconds(29), false, oito, quinze), "antes dos 30 s não");
+    Exige(c.Devida(lida + TimeSpan.FromSeconds(31), false, oito, quinze), "aos 30 s lê de novo, sem esperar os 15 min");
+    c.Antecipar(lida + TimeSpan.FromMinutes(60));
+    Exige(!c.Devida(lida + TimeSpan.FromMinutes(5), false, oito, quinze), "Antecipar nunca adia");
+});
+Caso("pacotes-compasso-login-pede-releitura-sem-martelar-o-servidor", () =>
+{
+    var c = new CompassoDeLeituras();
+    c.Pedir(t0); // antes da primeira leitura: não faz nada, ela já vem
+    c.Devida(t0, false, oito, quinze);
+    Exige(!c.Devida(t0 + TimeSpan.FromSeconds(2), false, oito, quinze), "o pedido antes da primeira leitura não a antecipou");
+    var lida = t0 + TimeSpan.FromSeconds(9);
+    Exige(c.Devida(lida, false, oito, quinze), "primeira leitura");
+    c.Pedir(lida + TimeSpan.FromSeconds(5)); // o login chegou logo depois da leitura
+    Exige(!c.Devida(lida + TimeSpan.FromSeconds(10), false, oito, quinze), "dentro do mínimo entre leituras espera");
+    Exige(c.Devida(lida + CompassoDeLeituras.MinimoEntreLeituras + TimeSpan.FromSeconds(1), false, oito, quinze), "passado o mínimo, lê com a conta");
+    c.Pedir(lida + TimeSpan.FromMinutes(5)); // o Perfil leu muito depois: lê já no tique seguinte
+    Exige(c.Devida(lida + TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1), false, oito, quinze), "pedido depois do mínimo lê logo");
+});
+Caso("pacotes-compasso-nao-le-na-live-e-le-ao-acabar", () =>
+{
+    var c = new CompassoDeLeituras();
+    c.Devida(t0, false, oito, quinze);
+    Exige(!c.Devida(t0 + TimeSpan.FromMinutes(20), true, oito, quinze), "ocupado: nem o catálogo é lido");
+    c.Pedir(t0 + TimeSpan.FromMinutes(20));
+    Exige(!c.Devida(t0 + TimeSpan.FromMinutes(21), true, oito, quinze), "o pedido também espera a live");
+    Exige(c.Devida(t0 + TimeSpan.FromMinutes(22), false, oito, quinze), "a live acabou: lê na hora");
+    Exige(!c.Devida(t0 + TimeSpan.FromMinutes(22), false, oito, quinze, emCurso: true), "uma releitura em andamento não dispara outra");
+});
+Caso("pacotes-plano-so-o-que-a-conta-tem-e-com-bilhete", () =>
+{
+    var a = PacoteMumu(1); var b = PacoteMumu(2);
+    var shiny = Entr("mumu-shiny", a) with { ExigeBilhete = true }; var livre = Entr("mumu-convencida", b);
+    var cat = new CatalogoDePacotes(1, [livre, shiny]);
+    var semConta = PacotesDeInsignias.Planejar(cat, new PosseDePacotes([], null, new Dictionary<string, string>()), false);
+    Exige(semConta.Pedir.Count == 0 && semConta.SemBilhete.Count == 0, "conta sem itens não baixa nada");
+    var semBilhete = PacotesDeInsignias.Planejar(cat, new PosseDePacotes(["mumu-shiny"], "mumu-shiny", new Dictionary<string, string>()), false);
+    Exige(semBilhete.Pedir.Count == 0 && semBilhete.SemBilhete.SequenceEqual(["mumu-shiny"]), "tem o item e o servidor não mandou bilhete: avisa e não pede");
+    var completo = PacotesDeInsignias.Planejar(cat, new PosseDePacotes(["mumu-convencida", "mumu-shiny"], "mumu-shiny", new Dictionary<string, string> { ["mumu-shiny"] = "bil" }), false);
+    Exige(completo.Pedir.Select(p => (p.Entrada.Id, p.Bilhete)).SequenceEqual([("mumu-shiny", "bil"), ("mumu-convencida", (string?)null)]), "a em uso primeiro, e só a de bilhete leva bilhete");
+    var deTeste = PacotesDeInsignias.Planejar(cat, null, true);
+    Exige(deTeste.Pedir.Count == 2 && deTeste.SemBilhete.Count == 0, "a pasta de teste baixa tudo, sem conta nem bilhete");
+});
+
 return falhas == 0 ? 0 : 1;
 
 // Tipos do teste da arte inteira (top-level statements: os tipos vão no fim do arquivo).
@@ -1144,7 +1885,7 @@ sealed class FluxoSemTamanho(byte[] dados) : Stream
 }
 
 /// <summary>Uma fonte falsa de insígnias para provar que o catálogo só pergunta à fonte.</summary>
-sealed class FonteFalsa : IFonteDeInsignias
+sealed class FonteFalsaDoCatalogo : IFonteDeInsignias
 {
     public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
     [
@@ -1153,4 +1894,12 @@ sealed class FonteFalsa : IFonteDeInsignias
     ];
     public string? Manifesto(string id) => id == "coisa-nova" ? "{\"id\":\"coisa-nova\"}" : null;
     public byte[]? Arquivo(string id, string nome) => null;
+}
+
+// uma fonte de insígnias de mentira: a lista é a embutida, mas só tem a miniatura da convencida
+sealed class FonteFalsa : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => new FonteEmbutidaDeInsignias().Catalogo();
+    public string? Manifesto(string id) => null;
+    public byte[]? Arquivo(string id, string nome) => id == "mumu-convencida" && nome == "miniatura.png" ? [1, 2, 3] : null;
 }

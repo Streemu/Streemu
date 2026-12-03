@@ -7,7 +7,7 @@ using Streemu.Util;
 namespace Streemu.Ui;
 
 /// <summary>Qual vista da janela está aberta (a barra marca o item dela).</summary>
-public enum SideView { Home, Stage, Settings, Filme, Transmit, Arquivos, Grupos, Novidades, Mumu, Apoiar }
+public enum SideView { Home, Stage, Settings, Filme, Transmit, Arquivos, Grupos, Novidades, Mumu, Apoiar, Insignias }
 
 /// <summary>Estado do indicador do diagnóstico na barra lateral. Hidden = não desenha (antes de o app decidir).</summary>
 public enum DiagState { Hidden, Neutral, Ok, Fail }
@@ -31,7 +31,7 @@ public sealed class SidePanel : Control
 {
     public const int OpenAt96 = UiMetrics.SidebarWidth;
     const int RailAt96 = UiMetrics.RailWidth, AvatarAt96 = UiMetrics.Avatar;
-    enum Kind { Toggle, Home, Filme, Stage, Transmit, Profile, Self, StopLive, Settings, Friend, Section, Problem, Diag, Update, Bell, Arquivos, Grupos, Novidades, Mumu, Apoiar, Theme, GroupFilter, Atividade }
+    enum Kind { Toggle, Home, Filme, Stage, Transmit, Profile, Self, StopLive, Settings, Friend, Section, Problem, Diag, Update, Bell, Arquivos, Grupos, Novidades, Mumu, Insignias, Apoiar, Theme, GroupFilter, Atividade }
     readonly record struct NavigationItem(Kind Action, SideView View, string Caption, UiIcon Icon);
     static readonly NavigationItem[] Navigation =
     [
@@ -41,6 +41,7 @@ public sealed class SidePanel : Control
         new(Kind.Arquivos, SideView.Arquivos, "Enviar arquivo", UiIcon.Upload), // spec 020; só com ArquivosVisivel
         new(Kind.Grupos, SideView.Grupos, "Grupos", UiIcon.People), // só com GruposVisivel (servidor com contas)
         new(Kind.Mumu, SideView.Mumu, UiBrand.NomeDaAbaMumu, UiIcon.Cat), // spec 031, logo abaixo de Grupos (pedido de 2026-11-27); só com MumuVisivel
+        new(Kind.Insignias, SideView.Insignias, "Insígnias", UiIcon.Insignias), // fichário (spec 042, 15.3), logo abaixo de Mumu; só com InsigniasVisivel (STREEMU_TEST_FICHARIO=1 por enquanto)
         new(Kind.Diag, SideView.Settings, "Diagnóstico", UiIcon.Shield), // item de navegação no desenho; abre os Ajustes, onde está o detalhe
         new(Kind.Settings, SideView.Settings, "Configurações", UiIcon.Settings),
         new(Kind.Novidades, SideView.Novidades, "Novidades", UiIcon.Sparkle), // plano 027; só com NovidadesVisivel
@@ -74,6 +75,10 @@ public sealed class SidePanel : Control
     public string? GroupFilterText { get => _groupFilterText; set { if (_groupFilterText == value) return; _groupFilterText = value; _rows = BuildRows(); Invalidate(); } }
     string? _groupFilterText;
     public event Action<Rectangle>? GroupFilterClicked;
+    /// <summary>Há insígnia nova que a pessoa ainda não viu virar (spec 042, 14): um pontinho fixo no avatar do cabeçalho. Sem número, pulso nem som.</summary>
+    [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool InsigniaNova { get => _insigniaNova; set { if (_insigniaNova == value) return; _insigniaNova = value; Invalidate(); } }
+    bool _insigniaNova;
     public void SetProfile(string name, AvatarImage? image, VisualPublico? visual = null)
     {
         if (_profileName == name && ReferenceEquals(image, _profileImage) && Equals(_profileVisual, visual)) return;
@@ -118,6 +123,17 @@ public sealed class SidePanel : Control
     public bool MumuVisivel { get => _mumuVisivel; set { if (_mumuVisivel == value) return; _mumuVisivel = value; PerformLayout(); Invalidate(); } }
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool MumuNovo { get => _mumuNovo; set { if (_mumuNovo == value) return; _mumuNovo = value; Invalidate(); } }
+    /// <summary>
+    /// O fichário de insígnias (spec 042, 15.3): o item "Insígnias" logo abaixo de "Mumu" e o clique no avatar do rodapé abrem a mesma página. Desligado por padrão (MainForm.Fichario.cs só liga com a chave de teste).
+    /// Com insígnias novas o item vira "Insígnias · 1 nova" e ganha um pontinho; sem som nem pulso.
+    /// </summary>
+    public event Action? InsigniasClicked;
+    bool _insigniasVisivel;
+    int _insigniasNovas;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool InsigniasVisivel { get => _insigniasVisivel; set { if (_insigniasVisivel == value) return; _insigniasVisivel = value; PerformLayout(); Invalidate(); } }
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int InsigniasNovas { get => _insigniasNovas; set { if (_insigniasNovas == value) return; _insigniasNovas = value; PerformLayout(); Invalidate(); } }
     int _arquivosPendentes;
     /// <summary>Pedidos esperando uma resposta minha (aceitar, mandar de novo, cota do relay): aparece como "Enviar arquivo · N".</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
@@ -415,7 +431,7 @@ public sealed class SidePanel : Control
         y += V(BrandHeightNow + (low ? 4 : 12));
         foreach (var item in Navigation)
         {
-            if (item.Action == Kind.Filme && !FilmeVisivel || item.Action == Kind.Arquivos && !ArquivosVisivel || item.Action == Kind.Grupos && !GruposVisivel || item.Action == Kind.Novidades && !NovidadesVisivel || item.Action == Kind.Mumu && !MumuVisivel || item.Action == Kind.Stage && _streams == 0) continue;
+            if (item.Action == Kind.Filme && !FilmeVisivel || item.Action == Kind.Arquivos && !ArquivosVisivel || item.Action == Kind.Grupos && !GruposVisivel || item.Action == Kind.Novidades && !NovidadesVisivel || item.Action == Kind.Mumu && !MumuVisivel || item.Action == Kind.Insignias && !InsigniasVisivel || item.Action == Kind.Stage && _streams == 0) continue;
             // Transmitir é um grupo à parte (mockups 1–24): o espaço antes dele não depende de live, palco ou largura, então a linha não anda
             // o espaço que separa o grupo não encolhe abaixo de 10 dp (com o espaço da linha de cima), senão Transmitir parece colado no item de cima (Início, desde o #273)
             if (item.Action == Kind.Transmit) y += Math.Max(V(low ? TransmitGapLowAt96 : TransmitGapAt96), Dp(10) - V(4));
@@ -425,6 +441,7 @@ public sealed class SidePanel : Control
                 Kind.Transmit when _self != null => "Sua transmissão",
                 Kind.Stage => $"{item.Caption} · {_streams}",
                 Kind.Arquivos when _arquivosPendentes > 0 => $"{item.Caption} · {_arquivosPendentes}",
+                Kind.Insignias => FicharioDeInsignias.TextoDoItem(_insigniasNovas),
                 _ => item.Caption,
             };
             int height = V(item.Action == Kind.Transmit ? 42 : 36);
@@ -527,6 +544,7 @@ public sealed class SidePanel : Control
         if (e.Button != MouseButtons.Left || i < 0) return;
         Focus(); _focusRow = i;
         if (_dicaInsignia.TentarAbrirCartao(this, ChaveDaInsignia(i), e.Location)) { Invalidate(); return; } // clique na insígnia abre o cartão (spec 042, 8.1); no resto da linha segue como antes
+        if (_rows[i].Kind == Kind.Profile && InsigniasVisivel && AvatarRect(_rows[i].Bounds).Contains(e.Location)) { InsigniasClicked?.Invoke(); return; } // o avatar do rodapé abre o fichário; o resto da linha, o Perfil
         if (_rows[i].Kind == Kind.Friend) ClickFriend(_rows[i], e.Location);
         else Activate(_rows[i]);
     }
@@ -542,6 +560,7 @@ public sealed class SidePanel : Control
             case Kind.Grupos: GruposClicked?.Invoke(); break;
             case Kind.Novidades: NovidadesClicked?.Invoke(); break;
             case Kind.Mumu: MumuClicked?.Invoke(); break;
+            case Kind.Insignias: InsigniasClicked?.Invoke(); break;
             case Kind.Apoiar: ApoiarClicked?.Invoke(); break;
             case Kind.Stage: StageClicked?.Invoke(); break;
             case Kind.Settings: SettingsClicked?.Invoke(); break;
@@ -578,10 +597,11 @@ public sealed class SidePanel : Control
     string LabelFor(Row row) => row.Kind switch
     {
         Kind.Mumu => _mumuNovo ? UiBrand.NomeDaAbaMumu + ": tem recado novo" : UiBrand.NomeDaAbaMumu,
+        Kind.Insignias => _insigniasNovas > 0 ? "Insígnias: " + (_insigniasNovas == 1 ? "1 insígnia nova" : _insigniasNovas + " insígnias novas") : "Insígnias",
         Kind.Novidades => _novidadesNovas ? "Novidades: tem coisa nova desde a última vez" : "Novidades",
         Kind.Apoiar => "Apoiar o Streemu",
         Kind.Transmit => _self == null ? "Transmitir" : "Sua transmissão · AO VIVO",
-        Kind.Profile => _profileName + " · Perfil", Kind.Friend => row.Friend!.Nick + (row.Friend.OnScreen ? " · Assistindo" : row.Friend.Live ? " · Ao vivo" : row.Friend.Offline ? " · Offline" : " · Online"),
+        Kind.Profile => _profileName + " · Perfil" + (_insigniaNova ? " · Insígnia nova" : ""), Kind.Friend => row.Friend!.Nick + (row.Friend.OnScreen ? " · Assistindo" : row.Friend.Live ? " · Ao vivo" : row.Friend.Offline ? " · Offline" : " · Online"),
         Kind.Diag => _diagTitle.Length > 0 ? _diagTitle : "Diagnóstico",
         Kind.Bell => _bellText, Kind.Atividade => "Atividade recente do grupo", Kind.Update => _update == UpdateState.Available ? "Atualizar agora" : "Procurar atualização", Kind.Problem => "Marcar problema",
         Kind.Toggle => _collapsed ? "Abrir a barra lateral" : "Recolher a barra lateral", Kind.Theme => ThemeLabel, _ => row.Text
@@ -640,12 +660,13 @@ public sealed class SidePanel : Control
         switch (row.Kind)
         {
             case Kind.Toggle: DrawToggle(g, row.Bounds, hover); break;
-            case Kind.Home or Kind.Filme or Kind.Stage or Kind.Settings or Kind.Arquivos or Kind.Grupos or Kind.Novidades or Kind.Mumu or Kind.Apoiar:
+            case Kind.Home or Kind.Filme or Kind.Stage or Kind.Settings or Kind.Arquivos or Kind.Grupos or Kind.Novidades or Kind.Mumu or Kind.Insignias or Kind.Apoiar:
                 var item = Navigation.First(n => n.Action == row.Kind);
                 // o coração é o único ícone colorido da barra: Accent sempre, e AccentSoft quando selecionado (em Accent sumiria dentro da pílula de seleção)
                 DrawNav(g, row.Bounds, item.Icon, row.Text, _view == item.View, hover, row.Kind == Kind.Apoiar ? (_view == item.View ? Theme.AccentSoft : Theme.Accent) : null);
                 if (row.Kind == Kind.Novidades && _novidadesNovas) DrawSelo(g, row.Bounds, "NOVO", Rail ? Theme.Accent : Theme.SuccessSurface); // no trilho vira o ponto de destaque, como o do sino
                 if (row.Kind == Kind.Mumu && _mumuNovo) DrawSelo(g, row.Bounds, "NOVO", Rail ? Theme.Accent : Theme.SuccessSurface);
+                if (row.Kind == Kind.Insignias && _insigniasNovas > 0) DrawPontoDeNovo(g, row.Bounds);
                 break;
             case Kind.Transmit:
                 if (_self == null) DrawNav(g, row.Bounds, UiIcon.Broadcast, row.Text, _view == SideView.Transmit, hover);
@@ -671,6 +692,14 @@ public sealed class SidePanel : Control
                 FillItem(g, row.Bounds, false, hover);
                 var avatar = AvatarRect(row.Bounds);
                 AvatarBadge.Draw(g, avatar, _profileImage, _profileName, 0);
+                if (_insigniaNova)
+                {
+                    int ponto = Dp(9), anel = Dp(2);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    var canto = new Rectangle(avatar.Right - ponto + Dp(2), avatar.Y - Dp(1), ponto, ponto);
+                    using (var fundo = new SolidBrush(Theme.SurfaceRaised)) g.FillEllipse(fundo, Rectangle.Inflate(canto, anel, anel));
+                    using (var ouro = new SolidBrush(Color.FromArgb(0xFF, 0xCF, 0x5A))) g.FillEllipse(ouro, canto);
+                }
                 if (!Rail)
                 {
                     int x = avatar.Right + Dp(10), width = Math.Max(0, row.Bounds.Right - x);
@@ -774,6 +803,16 @@ public sealed class SidePanel : Control
         string basico = _collapsed ? "Abrir a barra lateral" : "Recolher a barra lateral";
         if (!_dicaToggle) return basico;
         return basico + (_collapsed ? "\nA barra também abre ao passar o mouse nos ícones." : "\nFica só com os ícones. Passe o mouse neles para abrir de novo.");
+    }
+
+    /// <summary>O pontinho dourado das insígnias novas (o mesmo do avatar do rodapé): fixo, sem número, pulso nem som. No trilho fica no canto do ícone.</summary>
+    void DrawPontoDeNovo(Graphics g, Rectangle r)
+    {
+        int ponto = Dp(8);
+        var canto = Rail ? new Rectangle(r.Right - Dp(14), r.Y + Dp(4), ponto, ponto) : new Rectangle(r.Right - Dp(18), r.Y + (r.Height - ponto) / 2, ponto, ponto);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var ouro = new SolidBrush(Color.FromArgb(0xFF, 0xCF, 0x5A));
+        g.FillEllipse(ouro, canto);
     }
 
     /// <summary>Selo no fim da linha (NOVO da tela Novidades e da Mumu).</summary>

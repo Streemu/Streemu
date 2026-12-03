@@ -214,6 +214,7 @@ public sealed partial class MainForm
 
     void ShutdownGroup()
     {
+        EnviarUsoAoSair(); // MainForm.Uso.cs: antes de as ligações caírem, para o último bloco de uso ainda saber o que estava em uso
         foreach (var sid in _links.Keys.ToList()) EndLink(sid, tellPeer: true, why: null, wait: true);
         FecharTelemetria(); // MainForm.Telemetria.cs: depois das ligações (os relatórios delas entram no último envio)
         _discord?.Dispose();
@@ -986,6 +987,8 @@ public sealed partial class MainForm
         EnviarSonsPendentes(); // MainForm.SomNaLive.cs
         if (_pendingWatch != null) TryPendingWatch();
         UpdateLive();
+        TiqueDosPacotesDeInsignias(); // MainForm.PacotesDeInsignias.cs
+        TickUso(); // MainForm.Uso.cs: pulso de uso por conta (spec 042, 7.7)
         if (++_groupTick % 20 == 0) RefreshMembers();
     }
 

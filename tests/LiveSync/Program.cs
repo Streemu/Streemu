@@ -133,6 +133,8 @@ Check("player-parser-sem-audio-nan-cultura-e-sinais", () =>
     try
     {
         System.Globalization.CultureInfo.CurrentCulture = new("pt-BR");
+        // Aquece o regex (limite de 25 ms): a 1a chamada do processo paga o JIT e, em PC ocupado, estoura o limite.
+        for (int i = 0; i < 3 && !ViewerSync.TryStatus(Status(1, 0), out _, out _, out _, out _, out _); i++) { }
         Require(ViewerSync.TryStatus(Status(10, -1.02), out _, out int d, out _, out _, out _) && d == -1020, "Sinal/unidade/cultura incorretos.");
         Require(ViewerSync.TryStatus(Status(10, 1), out _, out d, out _, out _, out _) && d == 1000, "Ignorou áudio adiantado.");
         Require(!ViewerSync.TryStatus(Status(10, 0).Replace("0.000", "nan"), out _, out _, out _, out _, out _), "NaN virou zero.");

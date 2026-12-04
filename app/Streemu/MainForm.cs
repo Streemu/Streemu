@@ -155,11 +155,15 @@ public sealed partial class MainForm : Form
 
     void WireEvents()
     {
-        Log.Line += line => Ui(() =>
+        Log.Line += line =>
         {
-            if (_log.TextLength > 200_000) _log.Text = _log.Text[^100_000..];
-            _log.AppendText(line + Environment.NewLine);
-        });
+            // uma linha por BeginInvoke prendia a tela quando o log disparava (campo de 2026-12-04: ~1000 linhas/s): enfileira e descarrega em lote
+            _logFila.Enqueue(line);
+            while (_logFila.Count > 5000 && _logFila.TryDequeue(out _)) Interlocked.Increment(ref _logDescartadas);
+            if (Interlocked.Exchange(ref _logAgendado, 1) != 0) return;
+            if (IsDisposed || !IsHandleCreated) { Volatile.Write(ref _logAgendado, 0); return; }
+            try { BeginInvoke(DescarregarLog); } catch { Volatile.Write(ref _logAgendado, 0); }
+        };
         foreach (var l in Log.Tail(50)) _log.AppendText(l + Environment.NewLine);
 
         Load += async (_, _) =>
@@ -193,6 +197,34 @@ public sealed partial class MainForm : Form
         });
         _statsTimer.Tick += (_, _) => GroupTick();
         _statsTimer.Start();
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentQueue<string> _logFila = new();
+    int _logAgendado, _logDescartadas;
+
+    /// <summary>Esvazia a fila do log na caixa de uma vez: no máximo as últimas 2000 linhas, e a caixa nunca passa de 200 mil caracteres.</summary>
+    void DescarregarLog()
+    {
+        Volatile.Write(ref _logAgendado, 0); // antes de esvaziar: linha que chegar agora agenda outra descarga
+        if (IsDisposed) return;
+        var linhas = new List<string>();
+        while (_logFila.TryDequeue(out var l)) linhas.Add(l);
+        if (linhas.Count == 0) return;
+        int puladas = Math.Max(0, linhas.Count - 2000), descartadas = Interlocked.Exchange(ref _logDescartadas, 0);
+        var sb = new System.Text.StringBuilder();
+        if (puladas + descartadas > 0) sb.Append($"({puladas + descartadas} linhas puladas)").Append(Environment.NewLine);
+        for (int i = puladas; i < linhas.Count; i++) sb.Append(linhas[i]).Append(Environment.NewLine);
+        string novo = CaudaEmLinhas(sb.ToString(), 100_000);
+        if (_log.TextLength + novo.Length > 200_000) _log.Text = CaudaEmLinhas(_log.Text, 100_000);
+        _log.AppendText(novo);
+    }
+
+    /// <summary>Os últimos <paramref name="max"/> caracteres de <paramref name="texto"/>, começando numa linha inteira.</summary>
+    static string CaudaEmLinhas(string texto, int max)
+    {
+        if (texto.Length <= max) return texto;
+        int nl = texto.IndexOf('\n', texto.Length - max);
+        return nl < 0 ? "" : texto[(nl + 1)..];
     }
 
     void Ui(Action a)

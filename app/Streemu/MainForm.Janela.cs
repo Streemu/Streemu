@@ -74,7 +74,12 @@ public sealed partial class MainForm : IStageHost
         _hoverTimer.Start();
         LocationChanged += (_, _) => _playerStage?.Relayout(); // os vídeos acompanham a janela
         SizeChanged += (_, _) => { FitSidebarToWidth(); _playerStage?.Relayout(); };
-        VisibleChanged += (_, _) => _playerStage?.Relayout();
+        VisibleChanged += (_, _) =>
+        {
+            _playerStage?.Relayout();
+            // Visible dos filhos é false com a janela escondida (bandeja): um host que ganhou handle assim não contou na ordem e voltaria embaixo da barra
+            if (Visible && IsHandleCreated) BeginInvoke(CorrigirOrdemDoEncaixe);
+        };
         Shown += (_, _) => { CorrigirOrdemDoEncaixe(); AjustarAlturaMinima(); };
         VigiarOrdemDoEncaixe();
         DpiChanged += (_, _) => BeginInvoke(AjustarAlturaMinima); // outro monitor: a barra mede de novo no DPI dele
@@ -99,27 +104,62 @@ public sealed partial class MainForm : IStageHost
     /// O encaixe do WinForms vai do último filho para o primeiro, então a barra lateral precisa vir DEPOIS dos painéis que enchem o resto (Início,
     /// Configurações, Cinema, palco). Ao criar os handles quando a janela aparece, o próprio WinForms reordena os filhos (CreateControl →
     /// UpdateChildZOrder → SetWindowPos → UpdateChildControlIndex) e a barra ia para antes deles: o Cinema pegava a janela inteira e ficava embaixo da
-    /// barra (print de 2026-11-16). A ordem é refeita sempre que um layout acontece fora dela.
+    /// barra (print de 2026-11-16). A ordem é refeita sempre que um layout acontece fora dela. Só conta quem está VISÍVEL: o escondido não entra no
+    /// encaixe, e o WinForms (WmWindowPosChanged → UpdateChildControlIndex) põe a barra logo depois do último irmão com handle toda vez que ela muda de
+    /// tamanho, o que dava um vaivém falso na abertura (campo de 2026-12-04). Painel que aparece cria o handle e dispara um layout (e o ApplyView corrige
+    /// logo depois de mostrá-lo): aí ele já é visível e o SetChildIndex assenta de uma vez.
     /// </summary>
     bool OrdemDoEncaixeErrada()
     {
         if (_side.Parent != this) return false;
         int side = Controls.GetChildIndex(_side);
-        return Controls.Cast<Control>().Any(c => c.Dock == DockStyle.Fill && Controls.GetChildIndex(c) > side)
-            || FaixasDoTopo.Any(f => f.Parent == this && Controls.GetChildIndex(f) < side);
+        return Controls.Cast<Control>().Any(c => c.Dock == DockStyle.Fill && c.Visible && Controls.GetChildIndex(c) > side)
+            || FaixasDoTopo.Any(f => f.Parent == this && f.Visible && Controls.GetChildIndex(f) < side);
     }
 
     /// <summary>As faixas de largura toda no topo (atualização e diagnóstico): encaixam antes da barra lateral, em cima dela.</summary>
     Control[] FaixasDoTopo => [_updateBar, _faixaDiagnostico];
 
+    int _correcoesSeguidas;
+    long _ultimaCorrecao;
+    bool _ordemDesistiu;
+
+    /// <summary>
+    /// Campo de 2026-12-04 (0.6.0, ao trocar de conta): com uma faixa do topo visível e um painel Fill escondido e sem handle depois da barra, mover a
+    /// BARRA para o fim não assentava: o WinForms recalcula o índice pelo irmão nativo anterior (UpdateChildControlIndex), e controle sem handle não existe
+    /// na ordem nativa, então a barra voltava para antes do painel e o laço rodava ~1000 vezes por segundo, com a janela presa. Por isso movemos os PAINÉIS
+    /// para antes da barra (ela fica quieta), e uma trava desiste se a ordem não assentar em poucas tentativas seguidas.
+    /// </summary>
     void CorrigirOrdemDoEncaixe()
     {
         if (!OrdemDoEncaixeErrada()) return;
-        Log.Info("Ordem do encaixe trocada pelo WinForms: a barra lateral volta para depois dos painéis.");
-        Controls.SetChildIndex(_side, Controls.Count - 1);
-        foreach (var f in FaixasDoTopo) if (f.Parent == this) Controls.SetChildIndex(f, Controls.Count - 1);
+        if (IsHandleCreated) // sem handle não há ordem nativa nem laço: não conta (o construtor corrige várias vezes)
+        {
+            long agora = Environment.TickCount64;
+            _correcoesSeguidas = agora - _ultimaCorrecao < 1000 ? _correcoesSeguidas + 1 : 1;
+            if (_correcoesSeguidas <= 3) _ultimaCorrecao = agora; // desistir não renova o prazo: a janela sossega 1 s depois da última correção de verdade
+        }
+        else _correcoesSeguidas = 1;
+        if (_correcoesSeguidas > 3)
+        {
+            if (_ordemDesistiu) return;
+            _ordemDesistiu = true;
+            Log.Info($"Ordem do encaixe não assenta: paro de corrigir até a janela sossegar. Ordem: {DescreverEncaixe()}");
+            return;
+        }
+        if (_correcoesSeguidas == 1) Log.Info("Ordem do encaixe trocada pelo WinForms: os painéis voltam para antes da barra lateral.");
+        foreach (var c in Controls.Cast<Control>().Where(c => c.Dock == DockStyle.Fill && c.Visible && Controls.GetChildIndex(c) > Controls.GetChildIndex(_side)).ToArray())
+            Controls.SetChildIndex(c, Controls.GetChildIndex(_side));
+        int side = Controls.GetChildIndex(_side);
+        if (FaixasDoTopo.Any(f => f.Parent == this && f.Visible && Controls.GetChildIndex(f) < side))
+            foreach (var f in FaixasDoTopo) if (f.Parent == this && f.Visible) Controls.SetChildIndex(f, Controls.Count - 1);
         PerformLayout();
     }
+
+    /// <summary>Os filhos na ordem do encaixe, só com o tipo e as marcas (/F = Fill, /oculto, /semhandle): vai para o log quando a ordem não assenta.</summary>
+    string DescreverEncaixe() => string.Join(" ", Controls.Cast<Control>().Select(c =>
+        (c == _side ? "barra" : c == _updateBar ? "faixa-atualizacao" : c == _faixaDiagnostico ? "faixa-diagnostico" : c.GetType().Name)
+        + (c.Dock == DockStyle.Fill ? "/F" : "") + (c.Visible ? "" : "/oculto") + (c.IsHandleCreated ? "" : "/semhandle")));
 
     void VigiarOrdemDoEncaixe() => Layout += (_, _) =>
     {

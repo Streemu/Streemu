@@ -23,6 +23,7 @@ static class Program
         Application.EnableVisualStyles();
         if (args.FirstOrDefault() == "--sidebar-rows") { SidebarOverlapBehavior.RowsCheck(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--player-bar") { SidebarOverlapBehavior.PlayerBar(args.Skip(1).FirstOrDefault() ?? "."); return; }
+        if (args.FirstOrDefault() == "--encaixe-check") { EncaixeBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--sidebar-audit") { SidebarOverlapBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--palco-estresse-check") { PalcoEstresseBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--alt-tab-check") { AltTabBehavior.Run(args.Skip(1).FirstOrDefault()); return; }

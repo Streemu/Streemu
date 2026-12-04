@@ -22,7 +22,7 @@ public sealed partial class MainForm
         _apoiarHost.BackColor = Theme.Surface;
         _apoiarHost.Controls.Add(_apoiarTela);
         Controls.Add(_apoiarHost);
-        CorrigirOrdemDoEncaixe(); // o host entrou depois da barra lateral, e o encaixe do WinForms vai do último para o primeiro
+        CorrigirOrdemDoEncaixe(); // o host nasce escondido e isto não faz nada: a ordem só é arrumada no ApplyView, quando ele aparece (MainForm.Janela.cs)
         _side.ApoiarClicked += MostrarApoiar;
         AjustarAlturaMinima(); // um item a mais na navegação: a janela não pode ficar mais baixa que a barra
     }

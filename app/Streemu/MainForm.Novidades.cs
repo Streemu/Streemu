@@ -31,7 +31,7 @@ public sealed partial class MainForm
         _novidadesHost.BackColor = Theme.Surface;
         _novidadesHost.Controls.Add(tela);
         Controls.Add(_novidadesHost);
-        CorrigirOrdemDoEncaixe(); // o host entrou depois da barra lateral, e o encaixe do WinForms vai do último para o primeiro
+        CorrigirOrdemDoEncaixe(); // o host nasce escondido e isto não faz nada: a ordem só é arrumada no ApplyView, quando ele aparece (MainForm.Janela.cs)
         _verNovidades.Click += (_, _) => MostrarNovidades();
         // primeira vez com Novidades: tudo o que já existe conta como visto (sem selo). Teste automático não grava o estado (regra 3 do AGENTS.md)
         if (_state.NovidadesVistas == null)

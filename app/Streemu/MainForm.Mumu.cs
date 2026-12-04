@@ -32,7 +32,7 @@ public sealed partial class MainForm
         _mumuHost.BackColor = Theme.Surface;
         _mumuHost.Controls.Add(tela);
         Controls.Add(_mumuHost);
-        CorrigirOrdemDoEncaixe(); // o host entrou depois da barra lateral, e o encaixe do WinForms vai do último para o primeiro
+        CorrigirOrdemDoEncaixe(); // o host nasce escondido e isto não faz nada: a ordem só é arrumada no ApplyView, quando ele aparece (MainForm.Janela.cs)
         MostrarRecadosDaMumu(RecadosSalvos(), marcarVisto: false); // os últimos conhecidos, até o servidor responder
         _side.MumuClicked += MostrarMumu;
         _side.MumuVisivel = true;

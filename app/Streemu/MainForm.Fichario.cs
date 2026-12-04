@@ -42,7 +42,7 @@ public sealed partial class MainForm
                 _ficharioNoLugar = true;
                 _ficharioHost.BackColor = Theme.Surface;
                 Controls.Add(_ficharioHost);
-                CorrigirOrdemDoEncaixe(); // o host entrou depois da barra lateral, e o encaixe do WinForms vai do último para o primeiro
+                CorrigirOrdemDoEncaixe(); // o host nasce escondido e isto não faz nada: a ordem só é arrumada no ApplyView, quando ele aparece (MainForm.Janela.cs)
                 _side.InsigniasClicked += MostrarFichario;
             }
             _side.InsigniasVisivel = true;

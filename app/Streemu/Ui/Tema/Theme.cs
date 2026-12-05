@@ -2,7 +2,17 @@ using System.Drawing.Drawing2D;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
+// Os arquivos de Ui/Tema/ ficam em namespace Streemu.Util de proposito, ate um PR proprio trocar o namespace (~219 consumidores): nao crie tema novo em Util/ por causa do namespace.
 namespace Streemu.Util;
+
+/// <summary>Controle que repinta a si mesmo depois do <see cref="Theme.Paint"/> (o tema chama no pai, depois dos filhos).</summary>
+public interface IAparenciaDoTema
+{
+    void ApplyAppearance();
+}
+
+/// <summary>Marcador: o <see cref="Theme"/> não aplica o estilo padrão de botão (se for o próprio controle) nem de campo de texto (se for o pai); o controle se pinta sozinho.</summary>
+public interface ISemEstiloDoTema { }
 
 /// <summary>
 /// Paleta Streemu (spec 014) aplicada aos controles do WinForms. Fica fora do MainForm.cs de propósito:
@@ -126,8 +136,7 @@ public static class Theme
             PaintOne(c, primary);
             Paint(c, primary);
         }
-        if (parent is Ui.SettingsView settings) settings.ApplyAppearance();
-        if (parent is Ui.GoLiveView preparation) preparation.ApplyAppearance();
+        if (parent is IAparenciaDoTema comAparencia) comAparencia.ApplyAppearance();
     }
 
     /// <summary>
@@ -150,10 +159,10 @@ public static class Theme
             TextBox or ComboBox => SurfaceInput,
             _ => HasCardAncestor(c) ? SurfaceRaised : Surface,
         };
-        if (c is Button b && c is not Ui.CategoryPicker) StyleButton(b, primary.Contains(b));
+        if (c is Button b && c is not ISemEstiloDoTema) StyleButton(b, primary.Contains(b));
         if (c is ComboBox box) box.FlatStyle = FlatStyle.Flat; // sem recorte arredondado: cortava o texto e a seta do menu
         // dentro de um CampoArredondado quem pinta a borda é o campo: o recorte por região quebrava a borda nativa (2026-11-18)
-        if (c is TextBox { Multiline: false } tb && tb.Parent is not Ui.CampoArredondado) { tb.BorderStyle = BorderStyle.FixedSingle; RoundRegion(tb); }
+        if (c is TextBox { Multiline: false } tb && tb.Parent is not ISemEstiloDoTema) { tb.BorderStyle = BorderStyle.FixedSingle; RoundRegion(tb); }
     }
 
     /// <summary>Retângulo de cantos arredondados (raio em pixels reais), para os controles desenhados à mão.</summary>

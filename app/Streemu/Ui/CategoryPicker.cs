@@ -5,7 +5,7 @@ using Streemu.Util;
 namespace Streemu.Ui;
 
 /// <summary>Seletor fechado de categoria, com menu e teclado nativos, desenhado na paleta da interface.</summary>
-public sealed class CategoryPicker : Button
+public sealed class CategoryPicker : Button, ISemEstiloDoTema
 {
     readonly ContextMenuStrip _menu = new();
     int _selectedIndex = -1;

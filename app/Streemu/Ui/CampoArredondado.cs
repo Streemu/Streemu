@@ -9,7 +9,7 @@ namespace Streemu.Ui;
 /// nativa (topo e lado direito quebrados, visto em 2026-11-18). Os eventos e o texto continuam no TextBox que quem chama já tem.
 /// Uso: <c>var campo = new CampoArredondado(caixaDeTexto);</c> e coloque <c>campo</c> na tela no lugar da caixa.
 /// </summary>
-public sealed class CampoArredondado : Control
+public sealed class CampoArredondado : Control, ISemEstiloDoTema
 {
     const int PadHorizontalAt96 = 12, PadVerticalAt96 = 8, RaioAt96 = 10;
     readonly TextBox _caixa;

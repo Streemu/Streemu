@@ -3,7 +3,7 @@ using Streemu.Util;
 namespace Streemu.Ui;
 
 /// <summary>Uma categoria visível, navegação fixa e rolagem independente do conteúdo.</summary>
-public sealed class SettingsView : UserControl
+public sealed class SettingsView : UserControl, IAparenciaDoTema
 {
     readonly Panel _navigation = new() { AutoScroll = true };
     readonly Panel _header = new();
@@ -65,7 +65,7 @@ public sealed class SettingsView : UserControl
     public string SelectedCategory => _selected;
     public bool UsesCategorySelector => _category.Visible;
 
-    internal void ApplyAppearance()
+    public void ApplyAppearance()
     {
         _navigation.BackColor = Theme.SurfaceRaised;
         foreach (var page in _pages) StyleCategoryButton(page.Button, page.Name == _selected);

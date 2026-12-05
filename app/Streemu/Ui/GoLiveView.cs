@@ -11,7 +11,7 @@ namespace Streemu.Ui;
     /// Preparação compartilhada pela Home e pela página interna. Selecionar fonte nunca transmite;
     /// somente SubmitRequested entrega a intenção ao comando da sessão.
 /// </summary>
-public sealed class GoLiveView : UserControl
+public sealed class GoLiveView : UserControl, IAparenciaDoTema
 {
     [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
@@ -165,7 +165,7 @@ public sealed class GoLiveView : UserControl
         if (_watch.Enabled && !_loaded) WatchSources();
     }
     public void RefreshActivity() => UpdateActivity();
-    internal void ApplyAppearance() { Theme.StyleButton(_go, true); ShowBroadcastIcon(); }
+    public void ApplyAppearance() { Theme.StyleButton(_go, true); ShowBroadcastIcon(); }
 
     /// <summary>O botão grande do desenho leva o ícone de transmissão antes do texto; só em "Começar a transmitir" (trocar a fonte não é começar).</summary>
     bool _retry;

@@ -246,9 +246,9 @@ static class IdentityBehavior
         var app = Path.Combine(root.FullName, "app", "Streemu");
         var allowed = new Dictionary<string, string>
         {
-            ["Util/Theme.cs"] = "a paleta",
-            ["Util/ThemePalette.cs"] = "os valores das paletas escura e clara",
-            ["Util/UiResources.cs"] = "tipografia, glifos e marca",
+            ["Ui/Tema/Theme.cs"] = "a paleta",
+            ["Ui/Tema/ThemePalette.cs"] = "os valores das paletas escura e clara",
+            ["Ui/Tema/UiResources.cs"] = "tipografia e glifos",
             ["Media/StreamSender.cs"] = "texto desenhado dentro do vídeo enviado, não é interface",
             ["Ui/Avatars/AvatarDecoder.cs"] = "fundo em que GIFs com transparência são achatados no cache de avatares",
         };

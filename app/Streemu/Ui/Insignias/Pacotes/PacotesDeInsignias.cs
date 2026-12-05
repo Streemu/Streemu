@@ -1,10 +1,8 @@
 using System.Security.Cryptography;
+using Streemu.Net;
 using Streemu.Util;
 
 namespace Streemu.Ui.Insignias.Pacotes;
-
-/// <summary>O que a conta tem para o baixador (<c>GET /conta/insignia</c>): os ids de itens, a insígnia em uso e os bilhetes (um por insígnia que a conta pode baixar; spec 043, 7.2 e 13.4).</summary>
-internal sealed record PosseDePacotes(IReadOnlyCollection<string> Itens, string? EmUso, IReadOnlyDictionary<string, string> Bilhetes);
 
 /// <summary>
 /// A ligação dos pacotes com o app (spec 043, passo 2): cria a fonte, o cache e o baixador e dá o compasso das releituras. Tudo atrás da chave por conta da 0.7.0 (<see cref="Insignias07"/>; <c>STREEMU_TEST_FICHARIO=1</c> em teste) até o passo 6 ligar

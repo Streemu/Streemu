@@ -1,8 +1,13 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Streemu.Ui.Insignias.Pacotes;
 
 namespace Streemu.Net;
+
+/// <summary>
+/// O que a conta tem para o baixador (<c>GET /conta/insignia</c>): os ids de itens, a insígnia em uso e os bilhetes (um por insígnia que a conta pode baixar; spec 043, 7.2 e 13.4).
+/// Mora em <c>Net/</c> porque é o dado que a conta devolve: <c>Net/</c> não depende de <c>Ui/</c> (fase 4 do plano de módulos), e quem consome (o baixador em <c>Ui/Insignias/Pacotes</c>) é que importa este namespace.
+/// </summary>
+internal sealed record PosseDePacotes(IReadOnlyCollection<string> Itens, string? EmUso, IReadOnlyDictionary<string, string> Bilhetes);
 
 public sealed partial class Conta
 {

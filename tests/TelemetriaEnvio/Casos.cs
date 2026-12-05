@@ -35,6 +35,7 @@ static class Casos
         Caso("perda-local-vira-evento-perda_local-no-servidor", PerdaLocal);
         Caso("teto-3gb-e-descarte-concluidas-antes-das-pendentes", TetoDescarte);
         Caso("teto-nao-apaga-nada-quando-cabe", TetoNaoApagaQuandoCabe);
+        Caso("log-de-teste-fica-na-pasta-do-teste", LogDeTesteNaPastaDoTeste);
         Caso("teto-nunca-apaga-a-sessao-atual", TetoNuncaApagaAAtual);
         Caso("gravacao-nao-espera-o-disco-e-chega-inteira-e-em-ordem", GravacaoNaoEspera);
         Caso("gravacao-concorrente-guarda-a-ordem-de-cada-thread-e-nao-perde", GravacaoConcorrente);
@@ -1007,6 +1008,15 @@ static class Casos
         Exigir(linhas.Length == 1 && linhas[0].Contains(p1.Id) && linhas[0].Contains("teto_local"), "devia haver 1 evento sessao_descartada da " + p1.Id + ": " + string.Join(" | ", linhas));
         long semEnviar = JsonNode.Parse(linhas[0])!["bytes_sem_enviar"]!.GetValue<long>();
         Exigir(semEnviar >= 60_000, $"bytes_sem_enviar = {semEnviar} (esperava ao menos os 60000 do dados.csv)");
+    }
+
+    // o teste automático grava o log em claro (sem cifra): ele não pode ir para a pasta real de logs, que a limpeza e o envio olham (2026-12-04: 981 logs de teste lá)
+    static void LogDeTesteNaPastaDoTeste()
+    {
+        string teste = Path.Combine(Tmp, "pasta-de-teste");
+        Exigir(Streemu.Util.Log.PastaPadrao(teste) == Path.Combine(teste, "logs"), "com STREEMU_TEST_DIR o log vai para <pasta>\\logs");
+        string real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "logs");
+        Exigir(Streemu.Util.Log.PastaPadrao(null) == real && Streemu.Util.Log.PastaPadrao("") == real, "sem a variável (ou vazia) o log fica na pasta real");
     }
 
     static void TetoNaoApagaQuandoCabe()

@@ -1,6 +1,6 @@
 namespace Streemu.Util;
 
-/// <summary>Log simples em arquivo (%LOCALAPPDATA%\Streemu\logs, uma linha cifrada por linha de log: <see cref="Telemetria.CofreLocal"/>) e em memória para a tela e o relatório.</summary>
+/// <summary>Log simples em arquivo (%LOCALAPPDATA%\Streemu\logs, ou &lt;STREEMU_TEST_DIR&gt;\logs em teste: <see cref="PastaPadrao"/>; uma linha cifrada por linha de log: <see cref="Telemetria.CofreLocal"/>) e em memória para a tela e o relatório.</summary>
 public static class Log
 {
     static readonly object Gate = new();
@@ -18,9 +18,18 @@ public static class Log
     /// </summary>
     public static Func<string, string>? Filtro { get; set; }
 
+    /// <summary>
+    /// Pasta dos logs: <c>%LOCALAPPDATA%\Streemu\logs</c>; com <c>STREEMU_TEST_DIR</c>, <c>&lt;STREEMU_TEST_DIR&gt;\logs</c>. O teste automático grava o log em
+    /// texto (<see cref="Telemetria.CofreLocal.Ligado"/> desliga a cifra para os scripts lerem), e na pasta real ficavam centenas de logs em claro por rodada,
+    /// misturados aos de uso que a limpeza e o envio da telemetria olham (visto em 2026-12-04: 981 arquivos). Mesma regra da <see cref="Telemetria.Pasta"/>.
+    /// </summary>
+    public static string PastaPadrao(string? pastaDeTeste) => pastaDeTeste is { Length: > 0 } t
+        ? Path.Combine(t, "logs")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "logs");
+
     public static void Init()
     {
-        Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "logs");
+        Folder = PastaPadrao(Environment.GetEnvironmentVariable("STREEMU_TEST_DIR"));
         Directory.CreateDirectory(Folder);
         FilePath = Path.Combine(Folder, $"sessao-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.log");
         try { _writer = new StreamWriter(FilePath, append: true, System.Text.Encoding.UTF8) { AutoFlush = true }; }

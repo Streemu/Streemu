@@ -123,11 +123,11 @@ public sealed class AppState
     public string? TelemetriaIdAnonimo { get; set; }
     /// <summary>Já viu o aviso de que o app manda diagnóstico (mostrado uma vez, na primeira abertura com a telemetria).</summary>
     public bool TelemetriaAvisoVisto { get; set; }
-    /// <summary>Qual versão do aviso de diagnóstico a pessoa já leu (<see cref="Telemetria.TextoDiagnostico.VersaoDoAviso"/>): o aviso volta uma vez quando o texto muda de um jeito que importa.</summary>
+    /// <summary>Qual versão do aviso de diagnóstico a pessoa já leu (<c>TextoDiagnostico.VersaoDoAviso</c>): o aviso volta uma vez quando o texto muda de um jeito que importa.</summary>
     public int TelemetriaAvisoVersao { get; set; }
-    /// <summary>Já viu o aviso único de que o app conta o tempo de uso da conta (spec 018, D39; spec 042, 7.7; <see cref="Telemetria.TextoDiagnostico.FaixaDoUso"/>). Mostrado uma vez, vale nos três estados do diagnóstico.</summary>
+    /// <summary>Já viu o aviso único de que o app conta o tempo de uso da conta (spec 018, D39; spec 042, 7.7; <c>TextoDiagnostico.FaixaDoUso</c>). Mostrado uma vez, vale nos três estados do diagnóstico.</summary>
     public bool UsoAvisoVisto { get; set; }
-    /// <summary>"Só enviar a série da live quando eu marcar" (spec 018, D37): a resposta da pergunta única depois do primeiro Apagar. Só o disparo da marcação sobe a série (<see cref="Telemetria.GravadorLocal"/>). Nunca desliga o diagnóstico.</summary>
+    /// <summary>"Só enviar a série da live quando eu marcar" (spec 018, D37): a resposta da pergunta única depois do primeiro Apagar. Só o disparo da marcação sobe a série (<c>GravadorLocal</c>). Nunca desliga o diagnóstico.</summary>
     public bool TelemetriaSoQuandoMarcar { get; set; }
     /// <summary>A pergunta de depois do primeiro Apagar já foi feita (uma vez só, seja qual for a resposta).</summary>
     public bool TelemetriaPerguntouApagar { get; set; }
@@ -167,7 +167,7 @@ public sealed class AppState
     public DateTime TelemetriaPerfilEm { get; set; }
     public DateTime SavedAt { get; set; }
     /// <summary>
-    /// Os campos de identidade (<see cref="CamposDeIdentidade"/>) cifrados pelo <see cref="Telemetria.CofreLocal"/> (spec 018, D21). Só existe no arquivo: ao ler, o conteúdo volta
+    /// Os campos de identidade (<see cref="CamposDeIdentidade"/>) cifrados pelo <see cref="Cifrador"/> (o cofre local; spec 018, D21). Só existe no arquivo: ao ler, o conteúdo volta
     /// para os campos de sempre e este fica nulo; ao gravar, os campos saem do JSON em claro e vão para cá. Preferências e escolhas da interface seguem legíveis.
     /// </summary>
     public string? IdentidadeCifrada { get; set; }
@@ -234,17 +234,18 @@ public sealed class AppState
                 var s = JsonSerializer.Deserialize<AppState>(File.ReadAllText(FilePath));
                 if (s != null)
                 {
+                    var cifrador = Cifrador.Atual;
                     if (s.IdentidadeCifrada != null)
                     {
                         // gravado pela A8: a identidade volta para os campos de sempre. Se este usuário do Windows não abre (outro PC, outra conta), a pessoa entra como nova.
-                        var i = Telemetria.CofreLocal.Abrir(s.IdentidadeCifrada) is { } json ? JsonSerializer.Deserialize<CamposDeIdentidade>(json) : null;
+                        var i = cifrador.Abrir(s.IdentidadeCifrada) is { } json ? JsonSerializer.Deserialize<CamposDeIdentidade>(json) : null;
                         // não abriu: o campo fica como veio (o Save sem chave o mantém) e a próxima abertura com a chave devolve a conta
                         if (i != null) { s.AplicarIdentidade(i); s.IdentidadeCifrada = null; }
-                        // chave aberta e a identidade não abre com ela (arquivo de outro PC ou a chave foi recriada, CofreLocal): nunca vai abrir, a pessoa entra como nova
-                        else if (Telemetria.CofreLocal.ChaveAberta) { s.IdentidadeCifrada = null; Log.Info("A identidade guardada no estado não abre com a chave deste PC (outro PC ou chave recriada); entro como nova."); }
+                        // chave aberta e a identidade não abre com ela (arquivo de outro PC ou a chave foi recriada, no cofre local): nunca vai abrir, a pessoa entra como nova
+                        else if (cifrador.ChaveAberta) { s.IdentidadeCifrada = null; Log.Info("A identidade guardada no estado não abre com a chave deste PC (outro PC ou chave recriada); entro como nova."); }
                         else Log.Info("Não consegui abrir a identidade guardada no estado (outro usuário do Windows, perfil ainda carregando ou arquivo estragado).");
                     }
-                    else if (Telemetria.CofreLocal.Ligado && s.TemIdentidadeEmClaro()) s.Save(); // estado de antes da A8: lido em claro e regravado cifrado, sem perder nada
+                    else if (cifrador.Ligado && s.TemIdentidadeEmClaro()) s.Save(); // estado de antes da A8: lido em claro e regravado cifrado, sem perder nada
                     // migração única (issue #173): todo mundo cai em Original, inclusive quem já tinha 1080 salvo; depois disso a escolha da pessoa vale
                     if (!s.GoLiveOriginalPadrao) { s.GoLiveHeight = 0; s.GoLiveOriginalPadrao = true; }
                     return s;
@@ -275,13 +276,14 @@ public sealed class AppState
     /// <summary>A cópia que vai para o disco: com a identidade cifrada e fora dos campos em claro. Sem a chave local (ou com a cifra desligada) vai tudo como antes.</summary>
     AppState ParaOArquivo()
     {
-        if (!Telemetria.CofreLocal.Ligado) return this;
-        // a chave abriu depois do Load (CofreLocal tenta de novo em segundo plano): a conta guardada volta antes de a identidade atual, que é só a de uma pessoa nova, a sobrescrever
+        var cifrador = Cifrador.Atual;
+        if (!cifrador.Ligado) return this;
+        // a chave abriu depois do Load (o cofre local tenta de novo em segundo plano): a conta guardada volta antes de a identidade atual, que é só a de uma pessoa nova, a sobrescrever
         if (IdentidadeCifrada != null)
         {
             try
             {
-                if (Telemetria.CofreLocal.Abrir(IdentidadeCifrada) is { } json && JsonSerializer.Deserialize<CamposDeIdentidade>(json) is { } i)
+                if (cifrador.Abrir(IdentidadeCifrada) is { } json && JsonSerializer.Deserialize<CamposDeIdentidade>(json) is { } i)
                 {
                     AplicarIdentidade(i); IdentidadeCifrada = null;
                     Log.Info("A chave local abriu depois da abertura do app; a conta guardada voltou.");
@@ -289,8 +291,8 @@ public sealed class AppState
             }
             catch { }
         }
-        string cifrada = Telemetria.CofreLocal.Linha(JsonSerializer.Serialize(TirarIdentidade()));
-        if (!cifrada.StartsWith(Telemetria.CofreLocal.Prefixo, StringComparison.Ordinal)) return this; // sem chave: prefere guardar do jeito de antes a perder a conta
+        string cifrada = cifrador.Linha(JsonSerializer.Serialize(TirarIdentidade()));
+        if (!cifrada.StartsWith(cifrador.Prefixo, StringComparison.Ordinal)) return this; // sem chave: prefere guardar do jeito de antes a perder a conta
         var copia = JsonSerializer.Deserialize<AppState>(JsonSerializer.Serialize(this))!;
         copia.ZerarIdentidade();
         copia.IdentidadeCifrada = cifrada;

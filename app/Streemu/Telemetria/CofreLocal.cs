@@ -62,10 +62,13 @@ public static class CofreLocal
     /// <summary>Só os testes: liga (true), desliga (false) ou volta ao padrão (nulo) e esquece a chave em memória.</summary>
     public static void Forcar(bool? ligado) { lock (_g) { _forcado = ligado; _chave = null; _tentou = false; Falha = null; _geracao++; } }
 
-    /// <summary>Só os testes: pasta onde mora o <c>chave-local.dat</c> (padrão: <c>%LOCALAPPDATA%\Streemu</c>). Esquece a chave em memória.</summary>
+    /// <summary>Só os testes: pasta onde mora o <c>chave-local.dat</c> (padrão: <c>STREEMU_TEST_DIR</c>, se definida, senão <c>%LOCALAPPDATA%\Streemu</c>). Esquece a chave em memória.</summary>
     public static void UsarPasta(string? pasta) { lock (_g) { _pasta = pasta; _chave = null; _tentou = false; Falha = null; _geracao++; } }
 
-    static string ArquivoDaChave => Path.Combine(_pasta ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu"), "chave-local.dat");
+    /// <summary>Com <c>STREEMU_TEST_DIR</c> a chave mora na pasta do teste (nunca na chave real da pessoa: o teste que liga a cifra com <c>STREEMU_CIFRA_LOCAL=1</c> cria uma própria).</summary>
+    static string ArquivoDaChave => Path.Combine(_pasta
+        ?? (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") is { Length: > 0 } t ? t : null)
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu"), "chave-local.dat");
 
     /// <summary>Quantas aberturas seguidas com a chave existindo e sem abrir bastam para o app guardar a chave como <c>.antigo</c> e criar outra.</summary>
     const int AberturasAteRecriar = 3;
@@ -297,4 +300,17 @@ public static class CofreLocal
         string cabeca = t.TrimStart();
         return cabeca.StartsWith(Prefixo, StringComparison.Ordinal) ? Abrir(cabeca.Split('\n')[0].Trim()) ?? "" : t;
     }
+}
+
+/// <summary>
+/// O <see cref="CofreLocal"/> como <see cref="Util.ICifradorLocal"/>: é o que o <c>Program</c> instala em <see cref="Util.Cifrador.Atual"/> para o log e o estado
+/// cifrarem sem o <c>Util</c> conhecer a <c>Telemetria</c>. Só delega; o lock e a regra de "desligado devolve o texto" são do cofre.
+/// </summary>
+public sealed class CifradorDoCofre : Util.ICifradorLocal
+{
+    public bool Ligado => CofreLocal.Ligado;
+    public bool ChaveAberta => CofreLocal.ChaveAberta;
+    public string Prefixo => CofreLocal.Prefixo;
+    public string Linha(string texto) => CofreLocal.Linha(texto);
+    public string? Abrir(string linha) => CofreLocal.Abrir(linha);
 }

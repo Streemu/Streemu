@@ -9,6 +9,7 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        Cifrador.Atual = new Telemetria.CifradorDoCofre(); // antes de tudo: o log e o estado cifram pelo cofre local (o Util não conhece a Telemetria)
         Log.Init();
         // o argumento pode ser um link de convite (streemu://grupo/<código>), que é a chave do grupo: só a máscara vai para o log (spec 018, D25)
         Log.Info($"Streemu {Version} iniciando. Args: {Telemetria.Higiene.SemCaminhos(Telemetria.Higiene.SemConvite(string.Join(' ', args)))}");

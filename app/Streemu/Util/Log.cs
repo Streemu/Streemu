@@ -1,6 +1,40 @@
 namespace Streemu.Util;
 
-/// <summary>Log simples em arquivo (%LOCALAPPDATA%\Streemu\logs, ou &lt;STREEMU_TEST_DIR&gt;\logs em teste: <see cref="PastaPadrao"/>; uma linha cifrada por linha de log: <see cref="Telemetria.CofreLocal"/>) e em memória para a tela e o relatório.</summary>
+/// <summary>
+/// O que o <see cref="Log"/> e o <see cref="AppState"/> precisam da cifra local (spec 018, D21) sem conhecer o cofre: a <c>Telemetria</c> depende de <c>Util</c>, não o contrário.
+/// Quem implementa é o <c>CifradorDoCofre</c> (DPAPI + AES-GCM); o <c>Program</c> o instala em <see cref="Cifrador.Atual"/> antes de <see cref="Log.Init"/>.
+/// </summary>
+public interface ICifradorLocal
+{
+    /// <summary>A cifra vale agora (desligada em teste automático).</summary>
+    bool Ligado { get; }
+    /// <summary>A chave local está aberta agora.</summary>
+    bool ChaveAberta { get; }
+    /// <summary>Começo de toda linha cifrada.</summary>
+    string Prefixo { get; }
+    /// <summary>Cifra a linha; devolve o texto como veio se a cifra está desligada ou sem chave.</summary>
+    string Linha(string texto);
+    /// <summary>Abre uma linha cifrada; nulo se não abre, e também se a linha não tem o <see cref="Prefixo"/> (quem lê texto em claro trata esse caso antes).</summary>
+    string? Abrir(string linha);
+}
+
+/// <summary>O cifrador em uso. O padrão não cifra (o mesmo que o cofre desligado): quem quer cifrar instala o seu antes de gravar log ou estado.</summary>
+public static class Cifrador
+{
+    sealed class SemCifra : ICifradorLocal
+    {
+        public bool Ligado => false;
+        public bool ChaveAberta => false;
+        public string Prefixo => "";
+        public string Linha(string texto) => texto;
+        public string? Abrir(string linha) => null;
+    }
+
+    static volatile ICifradorLocal _atual = new SemCifra();
+    public static ICifradorLocal Atual { get => _atual; set => _atual = value ?? new SemCifra(); }
+}
+
+/// <summary>Log simples em arquivo (%LOCALAPPDATA%\Streemu\logs, ou &lt;STREEMU_TEST_DIR&gt;\logs em teste: <see cref="PastaPadrao"/>; uma linha cifrada por linha de log: <see cref="Cifrador"/>) e em memória para a tela e o relatório.</summary>
 public static class Log
 {
     static readonly object Gate = new();
@@ -20,8 +54,8 @@ public static class Log
 
     /// <summary>
     /// Pasta dos logs: <c>%LOCALAPPDATA%\Streemu\logs</c>; com <c>STREEMU_TEST_DIR</c>, <c>&lt;STREEMU_TEST_DIR&gt;\logs</c>. O teste automático grava o log em
-    /// texto (<see cref="Telemetria.CofreLocal.Ligado"/> desliga a cifra para os scripts lerem), e na pasta real ficavam centenas de logs em claro por rodada,
-    /// misturados aos de uso que a limpeza e o envio da telemetria olham (visto em 2026-12-04: 981 arquivos). Mesma regra da <see cref="Telemetria.Pasta"/>.
+    /// texto (<see cref="ICifradorLocal.Ligado"/> desliga a cifra para os scripts lerem), e na pasta real ficavam centenas de logs em claro por rodada,
+    /// misturados aos de uso que a limpeza e o envio da telemetria olham (visto em 2026-12-04: 981 arquivos). Mesma regra da pasta da telemetria.
     /// </summary>
     public static string PastaPadrao(string? pastaDeTeste) => pastaDeTeste is { Length: > 0 } t
         ? Path.Combine(t, "logs")
@@ -47,7 +81,7 @@ public static class Log
         {
             // disco cheio ou arquivo bloqueado não pode derrubar quem chamou o log (era exceção solta na thread que logava)
             // o arquivo guarda cada linha cifrada (spec 018, D21): o log tem nome de amigo, de jogo e de arquivo. A tela e o relatório usam a linha em memória.
-            try { _writer?.WriteLine(Telemetria.CofreLocal.Linha(line)); if (_writer != null) FalhaGravacao = null; }
+            try { _writer?.WriteLine(Cifrador.Atual.Linha(line)); if (_writer != null) FalhaGravacao = null; }
             catch (Exception e) { FalhaGravacao = e.Message; }
             Recent.AddLast(line);
             while (Recent.Count > 1500) Recent.RemoveFirst();

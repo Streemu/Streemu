@@ -20,6 +20,7 @@ Environment.SetEnvironmentVariable("STREEMU_TEST_DIR", tmp);
 Environment.SetEnvironmentVariable("STREEMU_TELEMETRIA_URL", null);
 Environment.SetEnvironmentVariable(Streemu.Telemetria.CifraEnvio.VarChaveTeste, ServidorFalso.Chave.Spki); // o app cifra para o servidor falso, que abre com o par de teste em memória
 Casos.Tmp = tmp;
+Streemu.Util.Cifrador.Atual = new Streemu.Telemetria.CifradorDoCofre(); // o que o Program do app faz: os casos do estado cifrado dependem disso
 
 string? Arg(string nome) { int i = Array.IndexOf(args, nome); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
 

@@ -517,6 +517,24 @@ public sealed class StreamSender : IDisposable
     /// <summary>Texto da tela de pausa (ex.: "Ana saiu do jogo por um instante").</summary>
     public string PauseCaption { get; set; } = "Volta já.";
     /// <summary>
+    /// Cores da tela de pausa, pedidas a cada pausa (na thread do Loop, no momento em que o PNG é gerado): quem troca o tema durante a live vê a
+    /// cor nova na próxima pausa. Quem cria o sender na janela liga isto ao tema; o envio não depende da interface.
+    /// Sem ninguém ligar (teste de captura, testes): <see cref="PauseColors.Padrao"/>.
+    /// </summary>
+    public Func<PauseColors>? PauseColorsSource { get; set; }
+    bool _pauseColorsFalhou;
+
+    /// <summary>Cores da pausa; se quem ligou o <see cref="PauseColorsSource"/> lançar, usa o padrão para a exceção não derrubar o Loop da live (registra uma vez).</summary>
+    PauseColors CurrentPauseColors()
+    {
+        try { return PauseColorsSource?.Invoke() ?? PauseColors.Padrao; }
+        catch (Exception e)
+        {
+            if (!_pauseColorsFalhou) { _pauseColorsFalhou = true; Log.Info("[pausa] não consegui ler as cores do tema, uso as cores padrão: " + e.Message); }
+            return PauseColors.Padrao;
+        }
+    }
+    /// <summary>
     /// A janela transmitida ficou minimizada por mais de <see cref="JanelaMinimizada.AvisoDepois"/>: o texto diz o que fazer (uma vez por sumiço).
     /// Chamado na thread do foco.
     /// </summary>
@@ -657,7 +675,7 @@ public sealed class StreamSender : IDisposable
     void StartPause()
     {
         var s = Current!;
-        string img = PauseImage(OutSize.W, OutSize.H, PauseCaption);
+        string img = PauseImage(OutSize.W, OutSize.H, PauseCaption, CurrentPauseColors());
         bool withAudio = _audio != null;
         var a = PauseArgs(s, Chosen!, img, withAudio);
         ContinueMediaClock(a);
@@ -690,24 +708,24 @@ public sealed class StreamSender : IDisposable
         return a;
     }
 
-    /// <summary>PNG da tela de pausa no tamanho da saída (tema escuro do app), guardado na pasta temporária.</summary>
-    static string PauseImage(int w, int h, string caption)
+    /// <summary>PNG da tela de pausa no tamanho da saída (cores do tema do app, ver <see cref="PauseColorsSource"/>), guardado na pasta temporária.</summary>
+    static string PauseImage(int w, int h, string caption, PauseColors colors)
     {
         string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"streemu-pausa-{Environment.ProcessId}-{w}x{h}.png");
         using var bmp = new Bitmap(w, h);
         using (var g = Graphics.FromImage(bmp))
         {
-            g.Clear(Theme.SurfaceInput);
+            g.Clear(colors.Fundo);
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             float k = h / 1080f;
             using var big = new Font("Segoe UI", 54 * k, FontStyle.Bold, GraphicsUnit.Pixel);
             using var small = new Font("Segoe UI", 30 * k, GraphicsUnit.Pixel);
-            using var accent = new SolidBrush(Theme.Accent);
+            using var accent = new SolidBrush(colors.Destaque);
             int bar = (int)(10 * k);
             g.FillRectangle(accent, w / 2 - 60 * k, h / 2 - 110 * k, 120 * k, bar);
             var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var text = new SolidBrush(Theme.Text);
-            using var muted = new SolidBrush(Theme.TextMuted);
+            using var text = new SolidBrush(colors.Titulo);
+            using var muted = new SolidBrush(colors.Legenda);
             g.DrawString("Transmissão pausada", big, text, new RectangleF(0, h / 2 - 70 * k, w, 90 * k), fmt);
             g.DrawString(caption, small, muted, new RectangleF(0, h / 2 + 25 * k, w, 60 * k), fmt);
         }
@@ -1851,4 +1869,16 @@ public sealed class StreamSender : IDisposable
     }
 
     public void Dispose() => Stop();
+}
+
+/// <summary>Cores da tela "Transmissão pausada": fundo, barrinha de destaque, título e legenda (ver <see cref="StreamSender.PauseColorsSource"/>).</summary>
+public sealed record PauseColors(Color Fundo, Color Destaque, Color Titulo, Color Legenda)
+{
+    /// <summary>
+    /// Quando ninguém liga as cores (teste de captura, testes sem janela): os valores do tema escuro (Util/ThemePalette.cs, Dark: SurfaceInput, Accent, Text,
+    /// TextMuted), que era o que esses caminhos pegavam quando o envio lia o tema direto (sem janela o tema nunca sai do escuro). Copiados aqui para o envio
+    /// não depender da interface; se a paleta escura mudar, atualize junto.
+    /// </summary>
+    public static readonly PauseColors Padrao = new(
+        Color.FromArgb(0x25, 0x21, 0x3A), Color.FromArgb(0x7C, 0x62, 0xDC), Color.FromArgb(0xF4, 0xF0, 0xFA), Color.FromArgb(0xC5, 0xBA, 0xDB));
 }

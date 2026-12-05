@@ -50,6 +50,9 @@ public sealed partial class MainForm : Form
         _state = localMode || TestDir != null ? new AppState() : AppState.Load();
         // cada amigo que clica em Assistir pela sala ganha a sua saída de envio (AddOutput, MainForm.Grupo.cs)
         _sender = new StreamSender(localMode || TestDir != null ? null : new PipelineMemory(_state));
+        // a tela de pausa usa as cores do tema de agora, lidas a cada pausa (trocar o tema durante a live vale na próxima pausa)
+        // uma leitura só da paleta: trocar o tema no meio não mistura cores dos dois temas na mesma imagem
+        _sender.PauseColorsSource = () => { var p = Theme.Current; return new PauseColors(p.SurfaceInput, p.Accent, p.Text, p.TextMuted); };
         // caminho de mídia de cada tentativa e falha (Telemetria/CaminhoMidia.cs): vai para a mesma sessão da telemetria, que só existe depois do Load; sem ela, nada é gravado
         Telemetria.ContextoMidia.Ligar((tipo, dados) => _teleSessao?.Evento(tipo, dados));
         Telemetria.CaminhoMidia.Lives = () => System.Text.Json.Nodes.JsonNode.Parse(_teleLives); // mesmo contexto de lives do Vigia

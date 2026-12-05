@@ -242,6 +242,7 @@ static class IdentityBehavior
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !Directory.Exists(Path.Combine(root.FullName, "app", "Streemu"))) root = root.Parent;
+        PausaPadraoIgualAoEscuro(); // não precisa do código-fonte: roda mesmo quando a busca abaixo é pulada
         if (root == null) { Console.WriteLine("Aviso: código-fonte não encontrado; guarda de literais pulada."); return; }
         var app = Path.Combine(root.FullName, "app", "Streemu");
         var allowed = new Dictionary<string, string>
@@ -249,7 +250,7 @@ static class IdentityBehavior
             ["Ui/Tema/Theme.cs"] = "a paleta",
             ["Ui/Tema/ThemePalette.cs"] = "os valores das paletas escura e clara",
             ["Ui/Tema/UiResources.cs"] = "tipografia e glifos",
-            ["Media/StreamSender.cs"] = "texto desenhado dentro do vídeo enviado, não é interface",
+            ["Media/StreamSender.cs"] = "texto desenhado dentro do vídeo enviado, não é interface; e as 4 cores literais de PauseColors.Padrao (cópia do tema escuro, conferida em PausaPadraoIgualAoEscuro)",
             ["Ui/Avatars/AvatarDecoder.cs"] = "fundo em que GIFs com transparência são achatados no cache de avatares",
         };
         // Ocorrencias que ja existiam quando o guarda entrou na bateria (2026-12-04): arquivo + LINHA INTEIRA (sem o recuo; nunca o numero, que muda). Qualquer valor
@@ -289,6 +290,45 @@ static class IdentityBehavior
                     && !(knownLines.TryGetValue(rel, out var known) && known.Any(k => lines[i].Trim() == k.Line.Trim()))) found.Add($"{rel}:{i + 1}");
         }
         Check(found.Count == 0, "Cor, fonte ou glifo fora do Theme/UiResources: " + string.Join(", ", found));
+        PausaSemTema(app);
+    }
+
+    /// <summary>
+    /// O envio (Media/, Net/) nao le a interface: as cores da tela de pausa chegam por StreamSender.PauseColorsSource, e PauseColors.Padrao e uma COPIA
+    /// do tema escuro para quando ninguem liga (teste de captura). Duas guardas: a copia continua igual a paleta e nenhum fonte do envio cita o tema.
+    /// </summary>
+    static void PausaPadraoIgualAoEscuro()
+    {
+        var dark = ThemePalette.Dark; var padrao = Streemu.Media.PauseColors.Padrao;
+        Check(padrao.Fundo.ToArgb() == dark.SurfaceInput.ToArgb() && padrao.Destaque.ToArgb() == dark.Accent.ToArgb()
+                && padrao.Titulo.ToArgb() == dark.Text.ToArgb() && padrao.Legenda.ToArgb() == dark.TextMuted.ToArgb(),
+            $"PauseColors.Padrao (Media/StreamSender.cs) ficou diferente de ThemePalette.Dark: {padrao}. Atualize os 4 valores de PauseColors.Padrao para "
+            + $"Dark.SurfaceInput {dark.SurfaceInput}, Dark.Accent {dark.Accent}, Dark.Text {dark.Text}, Dark.TextMuted {dark.TextMuted}.");
+    }
+
+    static void PausaSemTema(string app)
+    {
+        // "Theme" como palavra inteira pega tambem "using static Streemu.Util.Theme;" (depois disso "Accent" solto nao seria pego)
+        var tema = new System.Text.RegularExpressions.Regex("\\bTheme\\b|\\bTheme(Palette|Switch|Fade)\\b|\\bUi(Resources|Scale|Motion)\\b");
+        var found = new List<string>();
+        foreach (var pasta in new[] { "Media", "Net" })
+        {
+            var dir = Path.Combine(app, pasta);
+            Check(Directory.Exists(dir), $"pasta {pasta}/ sumiu de app/Streemu: atualize a guarda de fronteira do envio com o tema (PausaSemTema)");
+            if (!Directory.Exists(dir)) continue;
+            foreach (var file in Directory.EnumerateFiles(dir, "*.cs", SearchOption.AllDirectories))
+            {
+                var lines = File.ReadAllLines(file);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    var codigo = lines[i]; int comentario = codigo.IndexOf("//", StringComparison.Ordinal);
+                    if (comentario >= 0) codigo = codigo[..comentario]; // ignora "//" e "///" (uma URL entre aspas perderia o resto da linha: aceitavel aqui)
+                    if (tema.IsMatch(codigo)) found.Add($"{Path.GetRelativePath(app, file).Replace('\\', '/')}:{i + 1}");
+                }
+            }
+        }
+        Check(found.Count == 0, "Media/ e Net/ nao podem ler o tema da interface (Theme, ThemePalette, ThemeSwitch, ThemeFade, UiResources, UiScale, UiMotion); passe o valor por parametro "
+            + "como StreamSender.PauseColorsSource: " + string.Join(", ", found));
     }
 
     /// <summary>Prioridade do ícone por atividade: Cinema, depois transmitindo, depois assistindo, depois ocioso. As 8 combinações.</summary>

@@ -191,7 +191,7 @@ static class PalcoTemaBehavior
     {
         var header = UiProbe.Field<Form>(overlay, "_header"); // LiveHeaderOverlay é interna do app
         if (stage.HeaderOver(viewer) is not { } caption) { yield return "a live sozinha ficou sem cabeçalho por cima"; yield break; }
-        UiProbe.Call(header, "Place", caption with { Area = new Rectangle(-8000, 1200, caption.Area.Width, caption.Area.Height) }, false, overlay.Handle, IntPtr.Zero);
+        UiProbe.Call(header, "Place", caption with { Area = new Rectangle(-8000, 1200, caption.Area.Width, caption.Area.Height) }, false, overlay.Handle, new[] { IntPtr.Zero }); // Place tem "params IntPtr[] ours": por reflexao o array tem que ir explicito
         Application.DoEvents();
         using var image = UiProbe.Photo(header);
         var region = header.Region; // é da janela: não descartar aqui

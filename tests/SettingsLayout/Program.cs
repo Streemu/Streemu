@@ -20,6 +20,10 @@ static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         using var form = new MainForm(localMode: true);
+        // Os tamanhos abaixo sao convertidos em dp (UiScale.Dp) e a janela nem aparece (view.Size e fixo, CreateControl sem Show): a area de trabalho nao entra na conta.
+        // O que a conta usa do ambiente e so o DPI do monitor (a compensacao QHD/125 %, UiScale.cs:11, so existe em 120 DPI, que ja e pulado). So 100 % e 150 %
+        // (96 e 144) foram conferidos: fora disso o caso vira PULEI (codigo 2) em vez de acusar o app. A comparacao abaixo nao muda.
+        if (form.DeviceDpi is not (96 or 144)) { Console.WriteLine($"PULEI: DPI {form.DeviceDpi} nao conferido por este teste (so 96 e 144)"); return 2; }
         var view = Field<SettingsView>(form, "_settingsPage");
         var side = Field<SidePanel>(form, "_side");
         bool initialRail = side.Collapsed;

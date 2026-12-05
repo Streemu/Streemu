@@ -231,6 +231,13 @@ static class IdentityBehavior
     /// Guarda da manutenção (spec 014, 7.4): cor em hexadecimal, nome de fonte e glifo da fonte de símbolos só no Theme/UiResources. As exceções são
     /// listadas com o motivo; uma nova ocorrência fora delas falha o teste para alguém decidir se vira token.
     /// </summary>
+    // Color.FromArgb com o PRIMEIRO argumento literal (decimal ou 0x..) e cor escrita ali: um inteiro so ("FromArgb(4210752)", "FromArgb(0xRRGGBB)"), ou 3 ou mais argumentos
+    // ("FromArgb(r, g, b)", "FromArgb(a, r, g, b)", mesmo com variavel no meio) ou o segundo tambem literal. NAO pega o alfa aplicado a uma cor que ja e token ou variavel,
+    // "FromArgb(150, Theme.Accent)" / "FromArgb(0, cor)": dois argumentos, o segundo sem virgula nem parenteses (e so o overload (alfa, Color), que nao cria cor nova).
+    // LIMITES CONHECIDOS (a guarda le uma linha por vez): uma chamada quebrada em varias linhas ("FromArgb(" no fim da linha) e um segundo argumento com parenteses,
+    // como "FromArgb(10, (int)x, 3)" ou "FromArgb(10, Mix(a, b), 3)", NAO sao pegos.
+    const string FromArgbLiteral = "Color\\.FromArgb\\(\\s*(?:0x[0-9A-Fa-f]+|\\d+)\\s*(?:\\)|,\\s*(?:0x[0-9A-Fa-f]+|\\d+)\\b|,[^,()]*,)";
+
     static void Sources()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -245,7 +252,32 @@ static class IdentityBehavior
             ["Media/StreamSender.cs"] = "texto desenhado dentro do vídeo enviado, não é interface",
             ["Ui/Avatars/AvatarDecoder.cs"] = "fundo em que GIFs com transparência são achatados no cache de avatares",
         };
-        var pattern = new System.Text.RegularExpressions.Regex("ColorTranslator\\.FromHtml|\"Segoe UI|\"Consolas\"|\"Segoe MDL2|Color\\.FromArgb\\(\\s*\\d|[\\uE700-\\uF8FF]");
+        // Ocorrencias que ja existiam quando o guarda entrou na bateria (2026-12-04): arquivo + LINHA INTEIRA (sem o recuo; nunca o numero, que muda). Qualquer valor
+        // trocado na linha, ou uma cor nova em qualquer outro lugar, deixa de casar e falha: confirme que e cor do item e acrescente a linha nova aqui.
+        var knownLines = new Dictionary<string, (string Line, string Reason)[]>
+        {
+            ["Ui/SidePanel.cs"] =
+            [
+                ("using (var ouro = new SolidBrush(Color.FromArgb(0xFF, 0xCF, 0x5A))) g.FillEllipse(ouro, canto);", "ouro fixo do selo de apoio na barra lateral: identidade do item, igual nos dois temas"),
+                ("using var ouro = new SolidBrush(Color.FromArgb(0xFF, 0xCF, 0x5A));", "o mesmo ouro do selo de apoio"),
+            ],
+            ["Ui/QualityPillOverlay.cs"] = [("const string GlyphWifi = \"\", GlyphReconnect = \"\", GlyphOk = \"\";", "glifos da pilula de qualidade (Segoe MDL2: WiFi, Refresh, CheckMark), fora do UiResources por ora")],
+            ["Ui/Insignias/CatalogoDeInsignias.cs"] =
+            [
+                ("[RoxoDegrade] = new(Color.FromArgb(56, 60, 200), Color.FromArgb(150, 30, 160), Color.FromArgb(146, 168, 255), Color.FromArgb(240, 140, 255)),", "paradas do degrade roxo das insignias (spec 042): cor do item, nao do tema"),
+                ("[RosaDegrade] = new(Color.FromArgb(184, 12, 92), Color.FromArgb(178, 60, 20), Color.FromArgb(255, 120, 196), Color.FromArgb(255, 176, 136)),", "paradas do degrade rosa das insignias (spec 042)"),
+                ("[DouradoDegrade] = new(Color.FromArgb(164, 66, 0), Color.FromArgb(116, 96, 0), Color.FromArgb(255, 160, 60), Color.FromArgb(250, 230, 100)),", "paradas do degrade dourado das insignias (spec 042)"),
+                ("[PretoBranco] = new(Color.FromArgb(0, 0, 0), Color.FromArgb(255, 255, 255), Color.FromArgb(255, 255, 255), Color.FromArgb(0, 0, 0), Blackwork: true),", "paradas do blackwork das insignias (spec 042)"),
+                ("? (light ?? Theme.IsLight ? Color.FromArgb(118, 64, 214) : Color.FromArgb(184, 150, 255))", "cor do nome Lilas nas variantes clara e escura (spec 042): cor do item, nao do tema"),
+            ],
+            ["Ui/Insignias/JanelaDeRevelacao.cs"] =
+            [
+                ("using (var fundo = new System.Drawing.Drawing2D.PathGradientBrush(caminho) { CenterColor = Color.FromArgb(0x3B, 0x2A, 0x6B), SurroundColors = [Color.FromArgb(0x1A, 0x14, 0x30)] })", "fundo roxo fixo da janela de revelacao de insignia (spec 042, 14): a janela e igual nos dois temas"),
+                ("using (var borda = new Pen(Focused ? Color.FromArgb(0xB7, 0x9C, 0xFF) : Color.FromArgb(0x4A, 0x3C, 0x78), Focused ? 3 : 2)) g.DrawPath(borda, caminho);", "borda da janela de revelacao, mesmo fundo roxo fixo"),
+                ("TextRenderer.DrawText(g, UiBrand.Name, Font, new Rectangle(0, Height - UiScale.Dp(this, 52), Width, UiScale.Dp(this, 24)), Color.FromArgb(120, 233, 228, 245), TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);", "marca d'agua da janela de revelacao, mesmo fundo roxo fixo"),
+            ],
+        };
+        var pattern = new System.Text.RegularExpressions.Regex("ColorTranslator\\.FromHtml|\"Segoe UI|\"Consolas\"|\"Segoe MDL2|" + FromArgbLiteral + "|[\\uE700-\\uF8FF]");
         var found = new List<string>();
         foreach (var file in Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories))
         {
@@ -253,7 +285,8 @@ static class IdentityBehavior
             if (rel.StartsWith("bin/") || rel.StartsWith("obj/") || allowed.ContainsKey(rel)) continue;
             var lines = File.ReadAllLines(file);
             for (int i = 0; i < lines.Length; i++)
-                if (pattern.IsMatch(lines[i]) && !lines[i].TrimStart().StartsWith("//")) found.Add($"{rel}:{i + 1}");
+                if (pattern.IsMatch(lines[i]) && !lines[i].TrimStart().StartsWith("//")
+                    && !(knownLines.TryGetValue(rel, out var known) && known.Any(k => lines[i].Trim() == k.Line.Trim()))) found.Add($"{rel}:{i + 1}");
         }
         Check(found.Count == 0, "Cor, fonte ou glifo fora do Theme/UiResources: " + string.Join(", ", found));
     }

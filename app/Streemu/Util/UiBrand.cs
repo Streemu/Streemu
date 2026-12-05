@@ -2,12 +2,16 @@ using System.Drawing.Drawing2D;
 
 namespace Streemu.Util;
 
+// A classe é dividida em duas partes porque Util/ não usa o tema (modularização, refactor 1, PR #532): aqui ficam o nome, os textos,
+// os nomes das artes, a carga da arte embutida e os ícones; o que escolhe a arte pelo tema e desenha o gato e o logo está em
+// Ui/Tema/UiBrand.Arte.cs. Na fase 6 da modularização, com projetos separados, aquela parte vira uma classe própria.
+
 /// <summary>
 /// A marca do Streemu (spec 014: o gato é a marca para ícone, bandeja e atalhos) e a arte das telas, num lugar só. O gato e a Mumu são a arte
 /// recebida em 13/11/2026 (embutida em <c>Arte/</c>; o gato e o logo foram trocados em 19/11/2026); o ícone ocioso é o mesmo <c>streemu.ico</c> do exe e do instalador, e há mais três (assistindo, transmitindo, cinema) que a janela e a bandeja trocam conforme a atividade (<see cref="AtividadeIcone"/>). Trocar a arte é trocar esses
-/// arquivos: a lateral, a janela, a bandeja e o Início mudam juntos.
+/// arquivos: a lateral, a janela, a bandeja e o Início mudam juntos. O desenho conforme o tema (gato e logo) fica em <c>Ui/Tema/UiBrand.Arte.cs</c>.
 /// </summary>
-public static class UiBrand
+public static partial class UiBrand
 {
     public const string Name = "Streemu";
     /// <summary>O nome do item da barra lateral onde a Mumu fala com a pessoa (spec 031, D1): curto, para caber ao lado dos outros.</summary>
@@ -33,33 +37,8 @@ public static class UiBrand
     /// <summary>O logo inteiro (o gato dormindo com o "Streemu"), de 2026-11-19; <c>gato.png</c> é o mesmo gato recortado, para onde só cabe um quadrado.</summary>
     public const string Wordmark = "logo.png";
     const float WordmarkAspect = 800f / 161; // medida de Arte/logo.png
-    static readonly Dictionary<(Size Size, bool Light), Bitmap> WordmarkSizes = new();
     /// <summary>O gato dormindo na gaveta da área de soltar arquivos (a versão clara é <c>gato-arquivo-claro.png</c>).</summary>
     public const string FileCabinetCat = "gato-arquivo.png";
-    const string LightSuffix = "-claro";
-    static readonly Dictionary<bool, Bitmap> MarkSources = new();
-    // Cópias do gato já reduzidas, para a lateral não reamostrar 256 px a cada pintura; poucas medidas são usadas (aberta, trilho, DPI), com teto.
-    static readonly Dictionary<(int Size, bool Light), Bitmap> MarkSizes = new();
-    const int MaxMarkSizes = 8;
-
-    /// <summary>
-    /// A arte para o tema de agora: <c>mumu-pipoca.png</c> vira <c>mumu-pipoca-claro.png</c> no tema claro, se essa versão existir embutida
-    /// (a Mumu do controle não tem versão clara). Uso: <c>UiBrand.ThemedName("gato.png")</c>.
-    /// </summary>
-    public static string ThemedName(string name, bool? light = null)
-    {
-        if (!(light ?? Theme.IsLight)) return name;
-        string themed = Path.GetFileNameWithoutExtension(name) + LightSuffix + Path.GetExtension(name);
-        return typeof(UiBrand).Assembly.GetManifestResourceNames().Contains("Streemu.Arte." + themed) ? themed : name;
-    }
-
-    /// <summary>Esvazia as cópias do gato guardadas (o tema mudou e a arte é outra).</summary>
-    public static void ForgetMarks()
-    {
-        foreach (var scaled in MarkSizes.Values.Concat(WordmarkSizes.Values)) scaled.Dispose();
-        MarkSizes.Clear();
-        WordmarkSizes.Clear();
-    }
 
     static Stream Resource(string name) =>
         typeof(UiBrand).Assembly.GetManifestResourceStream("Streemu.Arte." + name) ?? throw new FileNotFoundException("arte embutida ausente", name);
@@ -72,72 +51,11 @@ public static class UiBrand
         return new Bitmap(image);
     }
 
-    /// <summary>O gato da marca dentro de <paramref name="bounds"/> (quadrado centrado), no tema de agora ou em <paramref name="light"/> (a tela de entrada é sempre escura). Só na thread da tela.</summary>
-    public static void DrawMark(Graphics g, Rectangle bounds, bool? light = null)
-    {
-        int size = Math.Min(bounds.Width, bounds.Height);
-        if (size <= 0) return;
-        bool useLight = light ?? Theme.IsLight;
-        if (!MarkSizes.TryGetValue((size, useLight), out var scaled))
-        {
-            if (!MarkSources.TryGetValue(useLight, out var source)) MarkSources[useLight] = source = LoadArt(ThemedName(Mark, useLight));
-            if (MarkSizes.Count >= MaxMarkSizes) ForgetMarks();
-            var outline = useLight ? ThemePalette.Light.MarkOutline : ThemePalette.Dark.MarkOutline;
-            scaled = WithOutline(Scale(source, size), outline, Math.Max(1, (int)Math.Round(size / 32f)));
-            MarkSizes[(size, useLight)] = scaled;
-        }
-        g.DrawImage(scaled, bounds.X + (bounds.Width - size) / 2, bounds.Y + (bounds.Height - size) / 2, size, size);
-    }
-
-    /// <summary>
-    /// O logo inteiro, o maior que cabe em <paramref name="bounds"/> sem distorcer, encostado à esquerda e centrado na altura; no tema de agora ou em
-    /// <paramref name="light"/>. Só na thread da tela. Ex.: <c>UiBrand.DrawWordmark(g, new Rectangle(14, 12, 180, 42), light: false)</c>.
-    /// </summary>
-    public static void DrawWordmark(Graphics g, Rectangle bounds, bool? light = null)
-    {
-        var size = WordmarkSize(bounds.Size);
-        if (size.Width <= 0 || size.Height <= 0) return;
-        bool useLight = light ?? Theme.IsLight;
-        if (!WordmarkSizes.TryGetValue((size, useLight), out var scaled))
-        {
-            if (WordmarkSizes.Count >= MaxMarkSizes) ForgetMarks();
-            using var source = LoadArt(ThemedName(Wordmark, useLight));
-            WordmarkSizes[(size, useLight)] = scaled = Scale(source, size);
-        }
-        g.DrawImage(scaled, bounds.X, bounds.Y + (bounds.Height - size.Height) / 2, size.Width, size.Height);
-    }
-
     /// <summary>O maior tamanho do logo dentro de <paramref name="room"/>, na proporção da arte. Ex.: <c>WordmarkSize(new(400, 40))</c> → 199 × 40.</summary>
     public static Size WordmarkSize(Size room)
     {
         int width = Math.Min(room.Width, (int)(room.Height * WordmarkAspect));
         return new Size(width, (int)(width / WordmarkAspect));
-    }
-
-    /// <summary>
-    /// Acrescenta um contorno de <paramref name="radius"/> px em volta da silhueta (a transparência da arte dilatada), por baixo da arte. Feito uma vez
-    /// por tamanho, no cache; descarta <paramref name="art"/> e devolve um bitmap novo.
-    /// </summary>
-    static Bitmap WithOutline(Bitmap art, Color outline, int radius)
-    {
-        int w = art.Width, h = art.Height;
-        var alpha = new byte[w * h];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) alpha[y * w + x] = art.GetPixel(x, y).A;
-        var result = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
-        {
-            int max = 0;
-            for (int dy = -radius; dy <= radius; dy++) for (int dx = -radius; dx <= radius; dx++)
-            {
-                int nx = x + dx, ny = y + dy;
-                if (dx * dx + dy * dy > radius * radius || nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-                max = Math.Max(max, alpha[ny * w + nx]);
-            }
-            if (max > 0) result.SetPixel(x, y, Color.FromArgb(max * outline.A / 255, outline.R, outline.G, outline.B));
-        }
-        using (var g = Graphics.FromImage(result)) g.DrawImage(art, 0, 0, w, h);
-        art.Dispose();
-        return result;
     }
 
     /// <summary>Reduz uma arte com boa qualidade uma vez (o desenho de cada pintura só copia).</summary>

@@ -98,6 +98,7 @@ static class VigiaCheck
         Check("PC com Parsec + RTX 5070: testa o AMF", StreamSender.HasAmdGpu(new[] { "Parsec Virtual Display Adapter (driver 0.45)", "NVIDIA GeForce RTX 5070 (driver 621.14)" }), false);
         Check("PC com RX 6750 XT: testa o AMF", StreamSender.HasAmdGpu(new[] { "AMD Radeon RX 6750 XT (driver 32.0)" }), true);
         Check("sem lista de placas: testa o AMF", StreamSender.HasAmdGpu(Array.Empty<string>()), true);
+        Check("WMI estourou o tempo (placa desconhecida, #536): testa o AMF", StreamSender.HasAmdGpu(new[] { "desconhecida: Tempo limite esgotado" }), true);
 
         // que captura abre (sem STREEMU_CAPTURE)
         Check("monitor escolhido na aba Telas abre pelo ddagrab", Capture.WantsDda(null, isWindow: false, fullScreenNow: false), true);

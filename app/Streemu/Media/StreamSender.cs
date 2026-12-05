@@ -1805,9 +1805,13 @@ public sealed class StreamSender : IDisposable
             + "[loc][hi]amix=inputs=2:normalize=0," + limiter;
     }
 
-    /// <summary>Alguma placa AMD no PC? (nome da placa como o Windows lista; sem lista, assume que sim para não esconder o AMF)</summary>
+    /// <summary>Alguma placa AMD no PC? (nome da placa como o Windows lista). "Não sei" conta como sim, para não esconder o AMF:
+    /// lista vazia ou só com "desconhecida: ..." (desde o #536 o SystemInfo.Gpus() devolve isso quando o WMI passa de 10 s ou falha,
+    /// e o erro fica no cache até reabrir o app; sem isso, um PC AMD com WMI lento perdia o AMF em todas as lives da sessão).
+    /// Errar para o sim custa só os ~2,4 s do teste do AMF num PC sem AMD; o AMF que não abre cai sozinho no teste.</summary>
     internal static bool HasAmdGpu(IReadOnlyCollection<string> gpus) =>
-        gpus.Count == 0 || gpus.Any(g => g.Contains("AMD", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon", StringComparison.OrdinalIgnoreCase));
+        gpus.All(g => g.StartsWith("desconhecida:", StringComparison.Ordinal))
+        || gpus.Any(g => g.Contains("AMD", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Testa encoders/caminhos em ordem e fica com o primeiro que codifica de verdade alguns quadros desta fonte.</summary>
     /// <param name="aoFalhar">Só observa (telemetria): o candidato que reprovou, a última linha do ffmpeg e se demorou demais; nulo no fim, quando nenhum passou.</param>

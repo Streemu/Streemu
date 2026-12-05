@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 namespace Streemu.Net;
@@ -16,6 +15,13 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
     static readonly string[] Faixas = ["cobre", "prata", "ouro", "ametista", "lendario"];
 
     /// <summary>
+    /// Quem sabe se um id de insígnia / de cor é conhecido: o catálogo da UI, ligado sozinho na carga do assembly (<c>Ui/Insignias/LigacaoComVisualPublico.cs</c>), para a rede não depender da UI.
+    /// Sem a ligação nada é conhecido (o <c>Parse</c> devolve nulo), nunca lança.
+    /// </summary>
+    internal static Func<string?, bool> ConheceInsignia { get; set; } = _ => false;
+    internal static Func<string?, bool> ConheceCor { get; set; } = _ => false;
+
+    /// <summary>
     /// Lê o <c>vis</c> de uma pessoa. Devolve nulo se o campo não existe, não é objeto ou não sobrou nada que o app conheça; nunca lança nem registra log
     /// (aceite 2 da spec: o servidor pode mandar coisa nova antes de o app saber).
     /// </summary>
@@ -23,9 +29,9 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
     {
         if (no is not JsonObject o) return null;
         string? ins = Texto(o["ins"]);
-        if (!CatalogoDeInsignias.Conhece(ins)) ins = null;
+        if (!ConheceInsignia(ins)) ins = null;
         string? cor = Texto(o["cor"]);
-        if (!CatalogoDeInsignias.ConheceCor(cor)) cor = null;
+        if (!ConheceCor(cor)) cor = null;
         int? nivel = Inteiro(o["nv"]) is { } n && n > 0 ? n : null;
         int? moldura = Inteiro(o["mol"]) is { } m && m >= 0 ? m : null; // 0 é "sem moldura" e vale
         if (ins == null && cor == null) return null; // nível e moldura sem insígnia não desenham nada

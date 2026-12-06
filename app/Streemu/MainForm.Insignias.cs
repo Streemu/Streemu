@@ -72,6 +72,7 @@ public sealed partial class MainForm : IModoLeveDaInsignia
             Amigo("Amigo 9", "online", Vis(18, CatalogoDeInsignias.RosaDegrade)),
             Amigo("NomeMuitoLongoDeTesteParaCortar", "online", Vis(7, CatalogoDeInsignias.DouradoDegrade)),
             Amigo("Amigo 10", "online · acompanhando a live do Amigo 3", Vis(14, CatalogoDeInsignias.PretoBranco)), // status mais largo que o nome: corta antes da insígnia
+            Amigo("Amigo 13", "online", Vis(9, CatalogoDeInsignias.CromoGelo)),
             Amigo("Amigo 11", "offline", Vis(5, CatalogoDeInsignias.RosaDegrade), offline: true),
             Amigo("Amigo 12", "offline", offline: true),
         };

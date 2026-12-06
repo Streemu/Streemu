@@ -54,13 +54,18 @@ public static class NomeDePessoa
         Color? corPadrao = null, TextFormatFlags flags = Padrao, Color? fundo = null, bool? temaClaro = null)
     {
         flags |= TextFormatFlags.NoPrefix; // apelido nunca é atalho: sem isto "Tom & Jerry" virava "Tom _Jerry" no sólido e "Tom & Jerry" no degradê
+        Color Apagar(Color c) => offline ? Misturar(c, fundo ?? Theme.Surface, OpacidadeOffline) : c;
+        // cromo (preto-branco e cromo-gelo): degradê vertical, esmaecido junto quando offline
+        if (CatalogoDeInsignias.ParadasDoCromo(vis?.Cor, temaClaro) is { } cromo)
+        {
+            var paradas = cromo.Select(p => p with { Cor = Apagar(p.Cor) }).ToArray();
+            Color solida = CatalogoDeInsignias.CorDoNome(vis?.Cor, temaClaro)!.Value;
+            DrawDegrade(g, area, nome, fonte, flags, Apagar(solida), Apagar(solida), paradas);
+            return;
+        }
         if (CatalogoDeInsignias.Degrade(vis?.Cor, temaClaro) is { } degrade)
         {
-            Color Apagar(Color c) => offline ? Misturar(c, fundo ?? Theme.Surface, OpacidadeOffline) : c;
-            // blackwork: o contorno vai do inverso da parada da esquerda ao da direita (regra do CatalogoDeInsignias.Ponto), esmaecido junto quando offline
-            (Color Esquerda, Color Direita)? contorno = CatalogoDeInsignias.Blackwork(vis?.Cor)
-                ? (Apagar(CatalogoDeInsignias.Inverso(degrade.Esquerda)), Apagar(CatalogoDeInsignias.Inverso(degrade.Direita))) : null;
-            DrawDegrade(g, area, nome, fonte, flags, Apagar(degrade.Esquerda), Apagar(degrade.Direita), contorno);
+            DrawDegrade(g, area, nome, fonte, flags, Apagar(degrade.Esquerda), Apagar(degrade.Direita));
             return;
         }
         var corDoVis = CatalogoDeInsignias.CorDoNome(vis?.Cor, temaClaro);
@@ -73,17 +78,17 @@ public static class NomeDePessoa
     const int MaxLadoDoNome = 4096, MaxAlturaDoNome = 512, MaxNomesProntos = 128;
     const TextFormatFlags MedirTexto = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
     static readonly object PortaDosNomes = new();
-    static readonly Dictionary<(string Visivel, string Fonte, float Pontos, FontStyle Estilo, float Dpi, int A, TextFormatFlags Vertical, int Esq, int Dir, int ContornoEsq, int ContornoDir, bool ComContorno), Bitmap> NomesProntos = new();
+    static readonly Dictionary<(string Visivel, string Fonte, float Pontos, FontStyle Estilo, float Dpi, int A, TextFormatFlags Vertical, int Esq, int Dir, int Cromo), Bitmap> NomesProntos = new();
     static readonly Dictionary<(string Fonte, float Pontos, FontStyle Estilo, float Dpi, int Altura, TextFormatFlags Vertical), int> AjustesVerticais = new();
 
     /// <summary>
     /// O nome com a cor variando da esquerda para a direita (<see cref="LinearGradientBrush"/> esticado só sobre a largura do texto que ficou visível, não da área toda).
     /// O texto visível e a posição de cada letra vêm do TextRenderer (o mesmo corte com reticências e as mesmas larguras do nome sólido: a largura medida e o espaço da insígnia não mudam);
     /// só o desenho da letra é do GDI+, com antialias em tons de cinza. O resultado fica guardado (a barra repinta o tempo todo).
-    /// Com <paramref name="contorno"/> (blackwork) as letras ganham um traço por fora e o bitmap tem uma margem nos quatro lados para ele: o bitmap é desenhado essa margem
-    /// para cima e para a esquerda, então o texto cai no mesmo lugar e o contorno usa a folga que a linha já tem (a reserva da insígnia não muda).
+    /// Com <paramref name="cromo"/> (preto-branco e cromo-gelo) o degradê é vertical: as paradas valem para a altura das letras (a caixa ascendente-descendente da fonte), e <paramref name="esquerda"/> e
+    /// <paramref name="direita"/> só servem de cor sólida no caso de área fora do normal.
     /// </summary>
-    static void DrawDegrade(Graphics g, Rectangle area, string nome, Font fonte, TextFormatFlags flags, Color esquerda, Color direita, (Color Esquerda, Color Direita)? contorno = null)
+    static void DrawDegrade(Graphics g, Rectangle area, string nome, Font fonte, TextFormatFlags flags, Color esquerda, Color direita, CatalogoDeInsignias.ParadaDoCromo[]? cromo = null)
     {
         if (area.Width <= 0 || area.Height <= 0 || nome.Length == 0) return;
         if (area.Width > MaxLadoDoNome || area.Height > MaxAlturaDoNome) { TextRenderer.DrawText(g, nome, fonte, area, esquerda, flags); return; } // área fora do normal: sem degradê, mas sem sumir o nome
@@ -93,29 +98,26 @@ public static class NomeDePessoa
         int total = MedidaGdi(g, visivel, fonte).Width;
         if (total <= 0) return;
         var vertical = flags & (TextFormatFlags.VerticalCenter | TextFormatFlags.Bottom);
-        var chave = (visivel, fonte.Name, fonte.SizeInPoints, fonte.Style, g.DpiY, area.Height, vertical, esquerda.ToArgb(), direita.ToArgb(),
-            contorno?.Esquerda.ToArgb() ?? 0, contorno?.Direita.ToArgb() ?? 0, contorno != null);
-        int margem = contorno != null ? MargemDoContorno(fonte, g.DpiY) : 0;
+        var chave = (visivel, fonte.Name, fonte.SizeInPoints, fonte.Style, g.DpiY, area.Height, vertical, esquerda.ToArgb(), direita.ToArgb(), HashDoCromo(cromo));
         Bitmap pronto;
         lock (PortaDosNomes)
         {
             if (!NomesProntos.TryGetValue(chave, out pronto!))
             {
                 if (NomesProntos.Count >= MaxNomesProntos) { foreach (var b in NomesProntos.Values) b.Dispose(); NomesProntos.Clear(); }
-                pronto = NomeEmDegrade(visivel, total, fonte, vertical, area.Height, g.DpiX, g.DpiY, esquerda, direita, contorno, margem);
+                pronto = NomeEmDegrade(visivel, total, fonte, vertical, area.Height, g.DpiX, g.DpiY, esquerda, direita, cromo);
                 NomesProntos[chave] = pronto;
             }
         }
         // alinhado como o TextRenderer: à esquerda por padrão; o bitmap tem uma folga à direita para a letra que passa da caixa (itálico, "f"), cortada no fim da área
-        // (com contorno, o corte fica a margem depois do fim da área: o traço do fim do nome cai na folga até a insígnia, que é maior que ele)
         int x = flags.HasFlag(TextFormatFlags.Right) ? area.Right - total : flags.HasFlag(TextFormatFlags.HorizontalCenter) ? area.X + (area.Width - total) / 2 : area.X;
-        int largura = Math.Min(pronto.Width, area.Right + margem - (x - margem));
+        int largura = Math.Min(pronto.Width, area.Right - x);
         if (largura <= 0) return;
         var interpolacao = g.InterpolationMode;
         var deslocamento = g.PixelOffsetMode;
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
         g.PixelOffsetMode = PixelOffsetMode.Half;
-        g.DrawImage(pronto, new Rectangle(x - margem, area.Y - margem, largura, pronto.Height), 0, 0, largura, pronto.Height, GraphicsUnit.Pixel);
+        g.DrawImage(pronto, new Rectangle(x, area.Y, largura, pronto.Height), 0, 0, largura, pronto.Height, GraphicsUnit.Pixel);
         g.InterpolationMode = interpolacao;
         g.PixelOffsetMode = deslocamento;
     }
@@ -183,23 +185,24 @@ public static class NomeDePessoa
         return -1;
     }
 
-    /// <summary>
-    /// A espessura do contorno do blackwork, em px, para o lado de fora da letra: 1/18 do em (0,74 px no Segoe UI 10 a 100%, 1,1 px a 150%), no mínimo 0,6 px.
-    /// Fino de propósito: com 1/12 do em a borda ficou agressiva demais e fechava os vãos das letras pequenas (prova de 2026-12-01).
-    /// </summary>
-    static float EspessuraDoContorno(Font fonte, float dpiY) => Math.Max(0.6f, fonte.SizeInPoints * dpiY / 72f / 18f);
-
-    /// <summary>A margem do bitmap com contorno nos quatro lados: a espessura arredondada para cima e mais 1 px para o antialias da borda.</summary>
-    static int MargemDoContorno(Font fonte, float dpiY) => (int)Math.Ceiling(EspessuraDoContorno(fonte, dpiY)) + 1;
+    /// <summary>Um número que identifica as paradas do cromo (cores e posições) na chave do cache; 0 sem cromo.</summary>
+    static int HashDoCromo(CatalogoDeInsignias.ParadaDoCromo[]? cromo)
+    {
+        if (cromo == null) return 0;
+        var h = new HashCode();
+        foreach (var p in cromo) { h.Add(p.Posicao); h.Add(p.Cor.ToArgb()); }
+        return h.ToHashCode();
+    }
 
     /// <summary>
     /// O <paramref name="visivel"/> (já cortado) pintado em degradê num bitmap com a altura da área e a largura do texto (mais a folga); a posição X é de quem desenha.
-    /// Com <paramref name="contorno"/> (blackwork) o bitmap ganha <paramref name="margem"/> px em cada lado e o texto é desenhado deslocado dela.
+    /// Com <paramref name="cromo"/> o degradê é vertical (topo para a base da caixa ascendente-descendente da fonte); sem ele, horizontal entre
+    /// <paramref name="esquerda"/> e <paramref name="direita"/>.
     /// </summary>
     static Bitmap NomeEmDegrade(string visivel, int total, Font fonte, TextFormatFlags vertical, int alturaDaArea, float dpiX, float dpiY, Color esquerda, Color direita,
-        (Color Esquerda, Color Direita)? contorno = null, int margem = 0)
+        CatalogoDeInsignias.ParadaDoCromo[]? cromo = null)
     {
-        var bmp = new Bitmap(total + FolgaDoBitmap + 2 * margem, alturaDaArea + 2 * margem, PixelFormat.Format32bppArgb);
+        var bmp = new Bitmap(total + FolgaDoBitmap, alturaDaArea, PixelFormat.Format32bppArgb);
         bmp.SetResolution(dpiX, dpiY);
         using var g = Graphics.FromImage(bmp);
         int altura = MedidaGdi(g, "Ag", fonte).Height;
@@ -213,64 +216,28 @@ public static class NomeDePessoa
         // O GDI+ (sem a grade de pixels do GDI) escreve o mesmo nome até ~8% mais estreito: um esticão horizontal pequeno (no máximo 12%) iguala a largura do sólido sem espaçar as letras
         float larguraGdip = Math.Max(1f, g.MeasureString(visivel, fonte, PointF.Empty, formato).Width);
         float esticar = Math.Clamp(total / larguraGdip, 0.95f, 1.12f);
-        if (contorno is { } c)
-        {
-            DesenharBlackwork(g, visivel, fonte, formato, y0, margem, larguraGdip, esticar, alturaDaArea, (esquerda, direita), c, EspessuraDoContorno(fonte, dpiY));
-            return bmp;
-        }
         g.TranslateTransform(x0, 0);
         g.ScaleTransform(esticar, 1f);
-        using var pincel = new LinearGradientBrush(new RectangleF(0, 0, larguraGdip, Math.Max(1, alturaDaArea)), esquerda, direita, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipX };
+        using var pincel = cromo != null
+            ? PincelDoCromo(fonte, g.DpiY, y0, larguraGdip, cromo)
+            : new LinearGradientBrush(new RectangleF(0, 0, larguraGdip, Math.Max(1, alturaDaArea)), esquerda, direita, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipX };
         g.DrawString(visivel, fonte, pincel, new PointF(0, y0), formato);
         return bmp;
     }
 
     /// <summary>
-    /// O blackwork: as letras viram um caminho (o mesmo formato e o mesmo esticão do degradê), o contorno é um traço de 2x a espessura em volta dele (metade fica por baixo do
-    /// preenchimento, metade por fora) e o preenchimento vem por cima. O preenchimento é o degradê linear entre as paradas; o contorno vai do inverso de uma ponta ao da outra
-    /// pela curva de <see cref="CatalogoDeInsignias.TrocaDoContorno"/> (a regra de <see cref="CatalogoDeInsignias.Ponto"/>).
+    /// O pincel do cromo: vertical, esticado sobre a caixa ascendente-descendente da fonte (o topo da linha em <paramref name="y0"/>, de onde o GDI+ escreve, até o fim da descendente),
+    /// com as paradas em <see cref="ColorBlend"/>. A caixa vem da fonte, não das letras do nome, para o horizonte cair no mesmo ponto das letras em qualquer nome.
     /// </summary>
-    static void DesenharBlackwork(Graphics g, string visivel, Font fonte, StringFormat formato, int y0, int margem, float larguraGdip, float esticar, int alturaDaArea,
-        (Color Esquerda, Color Direita) preenchimento, (Color Esquerda, Color Direita) contorno, float espessura)
+    static LinearGradientBrush PincelDoCromo(Font fonte, float dpiY, int y0, float largura, CatalogoDeInsignias.ParadaDoCromo[] cromo)
     {
-        float emPx = fonte.SizeInPoints * g.DpiY / 72f;
-        using var caminho = new GraphicsPath();
-        caminho.AddString(visivel, fonte.FontFamily, (int)fonte.Style, emPx, new PointF(0, y0), formato);
-        using (var m = new Matrix())
+        var familia = fonte.FontFamily;
+        float emPx = fonte.SizeInPoints * dpiY / 72f;
+        float alturaDaCaixa = Math.Max(1f, (familia.GetCellAscent(fonte.Style) + familia.GetCellDescent(fonte.Style)) * emPx / familia.GetEmHeight(fonte.Style));
+        return new LinearGradientBrush(new RectangleF(0, y0, largura, alturaDaCaixa), cromo[0].Cor, cromo[^1].Cor, LinearGradientMode.Vertical)
         {
-            m.Translate(margem, margem);
-            m.Scale(esticar, 1f); // aplicado antes da translação: o esticão é o mesmo do DrawString do degradê
-            caminho.Transform(m);
-        }
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        float largura = Math.Max(1f, larguraGdip * esticar);
-        var faixa = new RectangleF(margem, 0, largura, Math.Max(1, alturaDaArea + 2 * margem));
-        using var pincelDoContorno = PincelDoContorno(faixa, contorno.Esquerda, contorno.Direita);
-        using var pincel = new LinearGradientBrush(faixa, preenchimento.Esquerda, preenchimento.Direita, LinearGradientMode.Horizontal) { WrapMode = WrapMode.TileFlipX };
-        using (var caneta = new Pen(pincelDoContorno, 2 * espessura) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
-            g.DrawPath(caneta, caminho);
-        g.FillPath(pincel, caminho);
-    }
-
-    /// <summary>O pincel do contorno: a cor da esquerda até a troca, a curva de <see cref="CatalogoDeInsignias.TrocaDoContorno"/> no meio e a da direita depois (fora da faixa do texto, cada ponta repete a sua cor).</summary>
-    static LinearGradientBrush PincelDoContorno(RectangleF faixa, Color esquerda, Color direita)
-    {
-        const int Passos = 12; // a curva em 12 trechos retos: a diferença para a curva exata fica em ~1 nível de cinza (de 255)
-        float inicio = CatalogoDeInsignias.MeioDoBlackwork - CatalogoDeInsignias.TrocaDoBlackwork / 2;
-        var cores = new Color[Passos + 3];
-        var posicoes = new float[Passos + 3];
-        cores[0] = esquerda; posicoes[0] = 0f;
-        for (int i = 0; i <= Passos; i++)
-        {
-            float t = inicio + CatalogoDeInsignias.TrocaDoBlackwork * i / Passos, s = CatalogoDeInsignias.TrocaDoContorno(t);
-            posicoes[i + 1] = t;
-            cores[i + 1] = Color.FromArgb((int)Math.Round(esquerda.R + (direita.R - esquerda.R) * s), (int)Math.Round(esquerda.G + (direita.G - esquerda.G) * s), (int)Math.Round(esquerda.B + (direita.B - esquerda.B) * s));
-        }
-        cores[^1] = direita; posicoes[^1] = 1f;
-        return new LinearGradientBrush(faixa, esquerda, direita, LinearGradientMode.Horizontal)
-        {
-            WrapMode = WrapMode.TileFlipX,
-            InterpolationColors = new ColorBlend { Colors = cores, Positions = posicoes },
+            WrapMode = WrapMode.TileFlipY,
+            InterpolationColors = new ColorBlend { Colors = [.. cromo.Select(p => p.Cor)], Positions = [.. cromo.Select(p => p.Posicao)] },
         };
     }
 

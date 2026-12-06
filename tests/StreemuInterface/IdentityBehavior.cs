@@ -268,7 +268,6 @@ static class IdentityBehavior
                 ("[RoxoDegrade] = new(Color.FromArgb(56, 60, 200), Color.FromArgb(150, 30, 160), Color.FromArgb(146, 168, 255), Color.FromArgb(240, 140, 255)),", "paradas do degrade roxo das insignias (spec 042): cor do item, nao do tema"),
                 ("[RosaDegrade] = new(Color.FromArgb(184, 12, 92), Color.FromArgb(178, 60, 20), Color.FromArgb(255, 120, 196), Color.FromArgb(255, 176, 136)),", "paradas do degrade rosa das insignias (spec 042)"),
                 ("[DouradoDegrade] = new(Color.FromArgb(164, 66, 0), Color.FromArgb(116, 96, 0), Color.FromArgb(255, 160, 60), Color.FromArgb(250, 230, 100)),", "paradas do degrade dourado das insignias (spec 042)"),
-                ("[PretoBranco] = new(Color.FromArgb(0, 0, 0), Color.FromArgb(255, 255, 255), Color.FromArgb(255, 255, 255), Color.FromArgb(0, 0, 0), Blackwork: true),", "paradas do blackwork das insignias (spec 042)"),
                 ("? (light ?? Theme.IsLight ? Color.FromArgb(118, 64, 214) : Color.FromArgb(184, 150, 255))", "cor do nome Lilas nas variantes clara e escura (spec 042): cor do item, nao do tema"),
             ],
             ["Ui/Insignias/JanelaDeRevelacao.cs"] =

@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "d8883a8ea1cb295d85988281d9494ccd6e85332c",
-    "notas":  "- Corrige a vaga da instância única, a abertura e a volta do guarda (spec 046)\n- Move o ChecarAbertura.cs para a raiz do projeto (spec 046)\n- Guarda não mata app com janela viva e marcador em duas pastas (spec 046)\n- Precarrega as partes antes de renomear o exe e testa o arquivo único (spec 046)\n- Documenta a atualização à prova de falha (spec 046)\n- Adiciona o guarda da atualização e o --checar-abertura (spec 046)\n- Tira o lado de quem assiste ao filme da MainForm\n- Acerta os comentários e o nome da marcação da sala na fila de avisos\n- Tira a fila de avisos da MainForm (fase 6, passo 6)\n- Tira a transmissão do filme (anfitrião) da MainForm\n- Ajusta a referência ao AplicarVisualNaTela no fichário\n- Tira o visual do Perfil da MainForm (fase 6, passo 6)\n- Tira o histórico de envios do diagnóstico da MainForm",
+    "privado":  "7ad5a46aa82226bf0e5f4ec5d19e45c0c854d05b",
+    "notas":  "- Usa a terra do cromo como cor sólida do mpv no tema claro\n- Troca o preto-branco pelo cromo e adiciona o cromo gelo",
     "obrigatoria":  false
 }

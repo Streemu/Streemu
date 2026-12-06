@@ -379,46 +379,38 @@ double PiorContraste(Color esq, Color dir, (Color Cor, string Nome)[] fundos, ou
         for (int i = 0; i <= 10; i++) { double c = Contraste(Entre(esq, dir, i / 10.0), fundo); if (c < pior) { pior = c; onde = nome; } }
     return pior;
 }
-// blackwork: amostrado pela regra única do catálogo (Ponto) em 1001 pontos. Num ponto, o que separa a letra do fundo é o melhor entre o preenchimento e o contorno (o contorno
-// envolve a letra inteira); e o contorno tem de separar do preenchimento, senão o traço some.
-// Exceção do meio (escolha de 2026-12-01, por um degradê suave em vez do corte seco): em volta do meio a letra e o contorno viram o mesmo cinza. Ali só se exige 3:1
-// contra os fundos de sempre e o palco, e um piso medido nos de destaque (o NeutralHover escuro chega a ~1,9 bem no meio; aceito). A faixa é fixa: se a regra cheia passar a
-// falhar fora dela (o cinza do meio crescer), o teste falha.
-const float ExcecaoDe = 0.35f, ExcecaoAte = 0.57f;
-const double PisoNoMeioDestaque = 1.85;
-var amostrasDoBlackwork = Enumerable.Range(0, 1001).Select(i => i / 1000f).ToArray();
-bool NoMeio(float t) => t >= ExcecaoDe && t <= ExcecaoAte;
-// pior valor de max(preenchimento, contorno) x fundo e de preenchimento x contorno, fora e dentro da faixa do meio, e a faixa de t onde a regra cheia falha
-(double Fora, string OndeFora, double Dentro, string OndeDentro, double InternoFora, float? FalhaDe, float? FalhaAte) PiorBlackwork(string id, bool claro, (Color Cor, string Nome)[] fundos, double alvo)
+// cromo (preto-branco): degradê vertical de 5 paradas (céu até 0,50, corte seco, faixa escura de 0,51 a 1), medido pela regra única do catálogo (Ponto) em 1001 alturas, nas duas
+// cores (`preto-branco` = cromo líquido e `cromo-gelo`) e nos dois temas. Sem contorno: o que separa a letra do fundo é só o preenchimento. A regra é por trecho da altura (exceções documentadas no catálogo):
+// escuro: 4,5:1 em tudo, menos o começo da faixa escura (0,50 a 0,58), que fica perto de 3,7:1 e só pede 3,5; claro: o céu (0 a 0,50) é cinza médio e só pede 3:1 nas pontas
+// contra os fundos de sempre, e a faixa escura de baixo (o corpo das letras) mantém 4,5:1. Os pisos dos fundos de destaque são os valores medidos, arredondados para baixo.
+var amostrasDoCromo = Enumerable.Range(0, 1001).Select(i => i / 1000f).ToArray();
+void ExigeCromo(string id, string onde, (Color Cor, string Nome)[] fundos, bool claro, params (float De, float Ate, double Piso)[] regras)
 {
-    double fora = 99, dentro = 99, internoFora = 99; string ondeF = "", ondeD = ""; float? de = null, ate = null;
-    foreach (float t in amostrasDoBlackwork)
+    foreach (var r in regras)
     {
-        var (p, c) = CatalogoDeInsignias.Ponto(id, t, claro)!.Value;
-        var contorno = c ?? throw new Exception($"{id}: o blackwork deveria ter contorno em t = {t}");
-        double interno = Contraste(p, contorno);
-        bool falha = interno < 4.5;
-        foreach (var (fundo, nome) in fundos)
+        double pior = 99; string ondePior = "";
+        foreach (float t in amostrasDoCromo.Where(t => t >= r.De && t <= r.Ate))
         {
-            double v = Math.Max(Contraste(p, fundo), Contraste(contorno, fundo));
-            if (v < alvo) falha = true;
-            if (NoMeio(t)) { if (v < dentro) { dentro = v; ondeD = $"{nome}, t={t:0.00}"; } }
-            else if (v < fora) { fora = v; ondeF = $"{nome}, t={t:0.00}"; }
+            var p = CatalogoDeInsignias.Ponto(id, t, claro) ?? throw new Exception($"{id}: o cromo deveria ter ponto em t = {t}");
+            foreach (var (fundo, nome) in fundos) { double v = Contraste(p, fundo); if (v < pior) { pior = v; ondePior = $"{nome}, t={t:0.00}"; } }
         }
-        if (!NoMeio(t)) internoFora = Math.Min(internoFora, interno);
-        if (falha) { de ??= t; ate = t; }
+        Console.WriteLine($"      contraste {id,-14} {onde,-17} {r.De:0.00}-{r.Ate:0.00}: {pior:0.00} ({ondePior}), piso {r.Piso}");
+        Exige(pior >= r.Piso, $"{id} {onde}: {pior:0.00} em {ondePior} no trecho {r.De:0.00}-{r.Ate:0.00} (piso {r.Piso})");
     }
-    return (fora, ondeF, dentro, ondeD, internoFora, de, ate);
 }
-void ExigeBlackwork(string id, string onde, (Color Cor, string Nome)[] fundos, bool claro, double alvo, double pisoNoMeio)
+float Horizonte = CatalogoDeInsignias.HorizonteDoCromo;
+void ExigeCromoNosFundos(string id, ThemePalette paleta, bool claro, string tema)
 {
-    var r = PiorBlackwork(id, claro, fundos, alvo);
-    string faixa = r.FalhaDe == null ? "nenhuma" : $"t {r.FalhaDe:0.000}-{r.FalhaAte:0.000}";
-    Console.WriteLine($"      contraste {id,-16} {onde,-17} fora do meio {r.Fora:0.00} ({r.OndeFora}), preenchimento x contorno {r.InternoFora:0.00}; no meio {r.Dentro:0.00} ({r.OndeDentro}); regra cheia falha em {faixa}");
-    Exige(r.Fora >= alvo, $"{id} {onde}: {r.Fora:0.00} em {r.OndeFora} fora da faixa do meio (alvo {alvo})");
-    Exige(r.InternoFora >= 4.5, $"{id} {onde}: o contorno some no preenchimento fora da faixa do meio ({r.InternoFora:0.00}, alvo 4,5)");
-    Exige(r.Dentro >= pisoNoMeio, $"{id} {onde}: {r.Dentro:0.00} em {r.OndeDentro} no meio (piso {pisoNoMeio})");
-    Exige(r.FalhaDe == null || (r.FalhaDe >= ExcecaoDe && r.FalhaAte <= ExcecaoAte), $"{id} {onde}: a regra cheia falha em {faixa}, fora da exceção do meio (t {ExcecaoDe}-{ExcecaoAte})");
+    if (claro)
+    {
+        ExigeCromo(id, $"{tema} de sempre", FundosDeSempre(paleta, palco: false), claro, (0f, Horizonte + 0.01f, 3.0), (Horizonte + 0.011f, 1f, 4.5));
+        ExigeCromo(id, $"{tema} destaque", FundosDeDestaque(paleta), claro, (0f, Horizonte + 0.01f, 2.4), (Horizonte + 0.011f, 1f, 3.0));
+    }
+    else
+    {
+        ExigeCromo(id, $"{tema} de sempre", FundosDeSempre(paleta, palco: false), claro, (0f, Horizonte, 4.5), (Horizonte + 0.001f, 0.58f, 3.5), (0.581f, 1f, 4.5));
+        ExigeCromo(id, $"{tema} destaque", FundosDeDestaque(paleta), claro, (0f, Horizonte, 3.0), (Horizonte + 0.001f, 0.70f, 1.8), (0.701f, 1f, 3.0));
+    }
 }
 Caso("degrade-contraste-minimo-por-id-e-tema", () =>
 {
@@ -427,10 +419,9 @@ Caso("degrade-contraste-minimo-por-id-e-tema", () =>
         {
             var paleta = claro ? ThemePalette.Light : ThemePalette.Dark;
             string tema = claro ? "claro" : "escuro";
-            if (CatalogoDeInsignias.Blackwork(id))
+            if (CatalogoDeInsignias.EhCromo(id))
             {
-                ExigeBlackwork(id, $"{tema} de sempre", FundosDeSempre(paleta, palco: false), claro, 4.5, 3.0);
-                ExigeBlackwork(id, $"{tema} destaque", FundosDeDestaque(paleta), claro, 3.0, PisoNoMeioDestaque);
+                ExigeCromoNosFundos(id, paleta, claro, tema);
                 continue;
             }
             Color esq = CatalogoDeInsignias.Degrade(id, claro)?.Esquerda ?? CatalogoDeInsignias.CorDoNome(id, claro)!.Value, dir = CatalogoDeInsignias.Degrade(id, claro)?.Direita ?? esq;
@@ -442,9 +433,9 @@ Caso("degrade-contraste-minimo-por-id-e-tema", () =>
     // o palco (legenda do vídeo) é preto nos dois temas e forçado para a variante escura
     foreach (var id in CatalogoDeInsignias.CoresConhecidas)
     {
-        if (CatalogoDeInsignias.Blackwork(id))
+        if (CatalogoDeInsignias.EhCromo(id))
         {
-            ExigeBlackwork(id, "palco", FundosDeSempre(ThemePalette.Dark, palco: true), false, 4.5, 3.0);
+            ExigeCromo(id, "palco", FundosDeSempre(ThemePalette.Dark, palco: true), false, (0f, 1f, 4.5));
             continue;
         }
         Color esq = CatalogoDeInsignias.Degrade(id, false)?.Esquerda ?? CatalogoDeInsignias.CorDoNome(id, false)!.Value, dir = CatalogoDeInsignias.Degrade(id, false)?.Direita ?? esq;
@@ -452,69 +443,83 @@ Caso("degrade-contraste-minimo-por-id-e-tema", () =>
         Exige(p >= 4.5, $"{id} no palco: {p:0.00} (alvo 4,5)");
     }
 });
-Caso("blackwork-contorno-inverso", () =>
+// o brilho do pixel de tinta mais forte de cada linha (o mais longe do fundo): imune ao antialias das bordas, que mistura a cor da letra com o fundo
+double BrilhoDaLinha(Bitmap bmp, int y, Color fundo)
 {
-    // analítico: preenchimento linear entre preto e branco puros; contorno no inverso da ponta do seu lado fora da troca e seguindo a curva dentro dela; só o preto-branco é blackwork
-    Exige(CatalogoDeInsignias.Blackwork("preto-branco") && !CatalogoDeInsignias.Blackwork("roxo-degrade") && !CatalogoDeInsignias.Blackwork("lilas") && !CatalogoDeInsignias.Blackwork(null), "só o preto-branco é blackwork");
-    Exige(CatalogoDeInsignias.Ponto("roxo-degrade", 0.3f, true) is { Contorno: null } && CatalogoDeInsignias.Ponto("lilas", 0.3f, true) == null, "degradê contínuo não tem contorno; cor sólida não tem ponto");
-    float trocaDe = CatalogoDeInsignias.MeioDoBlackwork - CatalogoDeInsignias.TrocaDoBlackwork / 2, trocaAte = CatalogoDeInsignias.MeioDoBlackwork + CatalogoDeInsignias.TrocaDoBlackwork / 2;
-    Exige(Math.Abs(trocaDe - 0.41f) < 1e-4 && Math.Abs(trocaAte - 0.59f) < 1e-4, $"a troca do contorno deveria ir de 0,41 a 0,59 (veio {trocaDe}-{trocaAte})");
-    foreach (bool claro in new[] { true, false })
+    double melhor = 0, brilho = Lum(fundo);
+    for (int x = 0; x < bmp.Width; x++)
     {
-        string tema = claro ? "claro" : "escuro";
-        Color esq = claro ? Color.FromArgb(0, 0, 0) : Color.FromArgb(255, 255, 255), dir = Color.FromArgb(255 - esq.R, 255 - esq.G, 255 - esq.B);
-        int anterior = -1;
-        for (int i = 0; i <= 200; i++)
-        {
-            float t = i / 200f;
-            var (p, c) = CatalogoDeInsignias.Ponto("preto-branco", t, claro)!.Value;
-            var linear = Entre(esq, dir, t);
-            Exige(Math.Abs(p.R - linear.R) <= 1 && p.R == p.G && p.G == p.B, $"{tema}, t = {t}: preenchimento {p}, esperado o degradê linear {linear}");
-            var k = c ?? throw new Exception($"{tema}, t = {t}: sem contorno");
-            Exige(k.R == k.G && k.G == k.B, $"{tema}, t = {t}: o contorno deveria ser cinza puro ({k})");
-            if (t < trocaDe) Exige(k.ToArgb() == CatalogoDeInsignias.Inverso(esq).ToArgb(), $"{tema}, t = {t}: antes da troca o contorno é o inverso da ponta esquerda ({k})");
-            else if (t > trocaAte) Exige(k.ToArgb() == CatalogoDeInsignias.Inverso(dir).ToArgb(), $"{tema}, t = {t}: depois da troca o contorno é o inverso da ponta direita ({k})");
-            int nivel = claro ? 255 - k.R : k.R; // anda sempre na mesma direção: do inverso da esquerda ao da direita, sem voltar
-            Exige(nivel >= anterior, $"{tema}, t = {t}: o contorno voltou na troca ({nivel} < {anterior})");
-            anterior = nivel;
-            // contorno e preenchimento andam em sentidos opostos: o contorno é sempre o lado contrário do preenchimento, exceto no cinza do meio
-            if (!NoMeio(t)) Exige(Contraste(p, k) >= 4.5, $"{tema}, t = {t}: fora do meio preenchimento e contorno deveriam separar ({Contraste(p, k):0.00})");
-        }
-        Exige(CatalogoDeInsignias.CorDoNome("preto-branco", claro)!.Value.ToArgb() == esq.ToArgb(), $"{tema}: a sólida do mpv deveria ser a parada da esquerda ({esq})");
+        var c = bmp.GetPixel(x, y);
+        double d = Math.Abs(Lum(c) - Lum(fundo));
+        if (d > melhor) { melhor = d; brilho = Lum(c); }
     }
-    // pintado: num fundo cinza médio, a borda de fora de cada letra é o contorno (claro à esquerda no tema claro, escuro à direita) e logo por dentro vem o preenchimento oposto
-    var bg = Color.FromArgb(128, 128, 128);
+    return brilho;
+}
+Caso("cromo-vertical-sem-contorno", () =>
+{
+    Exige(CatalogoDeInsignias.EhCromo("preto-branco") && CatalogoDeInsignias.EhCromo("cromo-gelo") && !CatalogoDeInsignias.EhCromo("roxo-degrade") && !CatalogoDeInsignias.EhCromo("lilas") && !CatalogoDeInsignias.EhCromo(null), "só o preto-branco e o cromo-gelo são cromo");
+    Exige(CatalogoDeInsignias.Ponto("roxo-degrade", 0.3f, true) != null && CatalogoDeInsignias.Ponto("lilas", 0.3f, true) == null && CatalogoDeInsignias.ParadasDoCromo("roxo-degrade", true) == null, "degradê horizontal não é cromo; cor sólida não tem ponto");
+    foreach (var cromo in new[] { "preto-branco", "cromo-gelo" })
+    foreach (bool claro in new[] { true, false })
+        {
+            string onde = $"{cromo}, {(claro ? "claro" : "escuro")}";
+            var p = CatalogoDeInsignias.ParadasDoCromo(cromo, claro) ?? throw new Exception($"{onde}: sem paradas");
+            Exige(p.Count == 5 && p[0].Posicao == 0f && p[^1].Posicao == 1f, $"{onde}: o cromo tem 5 paradas, do topo (0) à base (1)");
+            for (int i = 1; i < p.Count; i++) Exige(p[i].Posicao > p[i - 1].Posicao, $"{onde}: as posições deveriam crescer ({p[i - 1].Posicao} -> {p[i].Posicao})");
+            int h = p.Select((x, i) => (x, i)).OrderBy(q => Lum(q.x.Cor)).First().i;
+            Exige(p[1].Posicao == CatalogoDeInsignias.HorizonteDoCromo && p[2].Posicao > p[1].Posicao && p[2].Posicao - p[1].Posicao <= 0.011f && h == 2, $"{onde}: a faixa escura deveria começar logo depois do horizonte (em {CatalogoDeInsignias.HorizonteDoCromo}), um corte seco; a parada mais escura veio em {p[h].Posicao}");
+            Exige(Contraste(p[1].Cor, p[2].Cor) >= 2.5, $"{onde}: o corte do horizonte deveria ser visível ({Contraste(p[1].Cor, p[2].Cor):0.00}:1 entre o céu e a faixa escura)");
+            foreach (var q in p) Exige(CatalogoDeInsignias.Ponto(cromo, q.Posicao, claro)!.Value.ToArgb() == q.Cor.ToArgb(), $"{onde}: o Ponto em {q.Posicao} deveria ser a parada ({q.Cor})");
+            // linear entre duas paradas: o meio do trecho é a média das duas cores
+            var meio = CatalogoDeInsignias.Ponto(cromo, (p[2].Posicao + p[3].Posicao) / 2, claro)!.Value;
+            var media = Entre(p[2].Cor, p[3].Cor, 0.5);
+            Exige(Math.Abs(meio.R - media.R) <= 1 && Math.Abs(meio.G - media.G) <= 1 && Math.Abs(meio.B - media.B) <= 1, $"{onde}: entre duas paradas o cromo deveria ser linear ({meio} x {media})");
+            // o mpv não tem o efeito de metal, então não vale a exceção do céu claro: terra no claro, céu no escuro, e 4,5:1 contra o painel do tema (MpvUi.Tema usa SurfaceRaised)
+            var paletaMpv = claro ? ThemePalette.Light : ThemePalette.Dark;
+            Exige(CatalogoDeInsignias.CorDoNome(cromo, claro) is { } s && s.ToArgb() == p[claro ? 3 : 1].Cor.ToArgb(), $"{onde}: a sólida do mpv deveria ser a terra no claro e o céu no escuro");
+            Exige(Contraste(CatalogoDeInsignias.CorDoNome(cromo, claro)!.Value, paletaMpv.SurfaceRaised) >= 4.5, $"{onde}: a sólida do mpv deveria ter 4,5:1 no painel ({Contraste(CatalogoDeInsignias.CorDoNome(cromo, claro)!.Value, paletaMpv.SurfaceRaised):0.00})");
+        }
+    // pintado (as duas cores): no escuro sobre preto e no claro sobre branco, o nome tem uma faixa escura do meio (o horizonte) e fica mais claro em cima,
+    // sem variar da esquerda para a direita (o degradê é só vertical)
+    // o gelo é mais azulado que o líquido (mesmo desenho, outro tom)
+    foreach (bool claro in new[] { true, false })
+        Exige(CatalogoDeInsignias.Ponto("cromo-gelo", 0.75f, claro)!.Value is var gc && CatalogoDeInsignias.Ponto("preto-branco", 0.75f, claro)!.Value is var lc && (gc.B - gc.R) > (lc.B - lc.R) + 10, $"{(claro ? "claro" : "escuro")}: o cromo gelo deveria ser mais azul que o líquido");
+    foreach (var cromo in new[] { "preto-branco", "cromo-gelo" })
     foreach (bool claro in new[] { true, false })
     {
-        using var bmp = PintarNoCinza(new VisualPublico(null, "preto-branco", null, null), claro);
+        string tema = $"{cromo}, {(claro ? "claro" : "escuro")}";
+        var bg = claro ? Color.White : Color.Black;
+        using var bmp = PintarNoCinza(new VisualPublico(null, cromo, null, null), claro, fundo: bg);
+        int y0 = bmp.Height, y1 = -1;
+        for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) { var c = bmp.GetPixel(x, y); if (Math.Abs(c.R - bg.R) + Math.Abs(c.G - bg.G) + Math.Abs(c.B - bg.B) > 200) { y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); break; } }
+        Exige(y1 > y0 + 20, $"{tema}: o nome deveria ter tinta");
         var (tinta, vermelho, _) = Contar(bmp, null);
-        Exige(tinta > 0 && vermelho == 0, $"{(claro ? "claro" : "escuro")}: o nome deveria sair em preto e branco, não na cor padrão");
-        int x0 = bmp.Width, x1 = -1, y0 = bmp.Height, y1 = -1;
-        for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) { var c = bmp.GetPixel(x, y); if (Math.Abs(c.R - bg.R) + Math.Abs(c.G - bg.G) + Math.Abs(c.B - bg.B) < 100) continue; x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
-        int Sinal(Color c) { int d = c.R + c.G + c.B - 3 * 128; return d > 150 ? 1 : d < -150 ? -1 : 0; } // +1 claro, -1 escuro, 0 perto do fundo ou franja
-        // percorre linhas do meio a partir da borda de fora: o primeiro pixel firme é o contorno e, alguns px para dentro, aparece o preenchimento oposto
-        int contornoEsperadoEsq = claro ? 1 : -1, achadosEsq = 0, achadosDir = 0, linhas = 0;
-        for (int y = y0 + (y1 - y0) / 4; y <= y1 - (y1 - y0) / 4; y += 2)
-        {
-            linhas++;
-            int primeiro = 0, xp = -1; // 0 = ainda não achou
-            for (int x = x0; x < x0 + (x1 - x0) / 4 && primeiro == 0; x++) { int s = Sinal(bmp.GetPixel(x, y)); if (s != 0) { primeiro = s; xp = x; } }
-            if (primeiro == contornoEsperadoEsq) for (int x = xp; x < xp + 12; x++) if (Sinal(bmp.GetPixel(x, y)) == -primeiro) { achadosEsq++; break; }
-            primeiro = 0;
-            for (int x = x1; x > x1 - (x1 - x0) / 4 && primeiro == 0; x--) { int s = Sinal(bmp.GetPixel(x, y)); if (s != 0) { primeiro = s; xp = x; } }
-            if (primeiro == -contornoEsperadoEsq) for (int x = xp; x > xp - 12; x--) if (Sinal(bmp.GetPixel(x, y)) == -primeiro) { achadosDir++; break; }
-        }
-        Exige(achadosEsq * 2 > linhas && achadosDir * 2 > linhas, $"{(claro ? "claro" : "escuro")}: contorno inverso por fora do preenchimento em {achadosEsq}/{linhas} linhas à esquerda e {achadosDir}/{linhas} à direita");
+        Exige(tinta > 0 && vermelho == 0, $"{tema}: o nome deveria sair no cromo, não na cor padrão");
+        var brilhos = Enumerable.Range(y0, y1 - y0 + 1).Select(y => (y, b: BrilhoDaLinha(bmp, y, bg))).ToArray();
+        var horizonte = brilhos.OrderBy(q => q.b).First(); // a linha de menor brilho (o horizonte é a faixa mais escura) nos dois temas
+        double posicao = (horizonte.y - y0) / (double)(y1 - y0);
+        Exige(posicao > 0.25 && posicao < 0.8, $"{tema}: a faixa escura deveria ficar no meio das letras (em {posicao:0.00} da altura da tinta)");
+        double topo = brilhos.Where(q => q.y < y0 + (y1 - y0) * 0.1).Average(q => q.b);
+        Exige(topo > horizonte.b + (claro ? 0.02 : 0.15), $"{tema}: o topo deveria ser mais claro que o horizonte (brilho {topo:0.000} x {horizonte.b:0.000})");
+        // sem variação horizontal: a mesma linha do horizonte tem o mesmo brilho no começo e no fim do nome
+        int tx0 = bmp.Width, tx1 = -1;
+        for (int y = y0; y <= y1; y++) for (int x = 0; x < bmp.Width; x++) { var c = bmp.GetPixel(x, y); if (Math.Abs(c.R - bg.R) + Math.Abs(c.G - bg.G) + Math.Abs(c.B - bg.B) > 200) { tx0 = Math.Min(tx0, x); tx1 = Math.Max(tx1, x); } }
+        double Faixa(int de, int ate) { double m = 0, bgl = Lum(bg), b = bgl; for (int x = de; x < ate; x++) { double d = Math.Abs(Lum(bmp.GetPixel(x, horizonte.y)) - bgl); if (d > m) { m = d; b = Lum(bmp.GetPixel(x, horizonte.y)); } } return b; }
+        int terco = (tx1 - tx0) / 3;
+        double esq = Faixa(tx0, tx0 + terco), dir = Faixa(tx1 - terco, tx1 + 1);
+        Exige(Math.Abs(esq - dir) < 0.12, $"{tema}: na linha do horizonte as pontas deveriam ter o mesmo brilho ({esq:0.000} x {dir:0.000})");
     }
 });
 Caso("degrade-ids-e-cor-solida-para-o-mpv", () =>
 {
-    foreach (var id in new[] { "roxo-degrade", "rosa-degrade", "dourado-degrade", "preto-branco" })
+    foreach (var id in new[] { "roxo-degrade", "rosa-degrade", "dourado-degrade", "preto-branco", "cromo-gelo" })
     {
         Exige(CatalogoDeInsignias.ConheceCor(id), $"{id} deveria ser conhecida");
         var d = CatalogoDeInsignias.Degrade(id, true);
         Exige(d != null && d.Value.Esquerda != d.Value.Direita, $"{id} deveria ter duas paradas diferentes");
-        Exige(CatalogoDeInsignias.CorDoNome(id, true) == d!.Value.Esquerda && CatalogoDeInsignias.CorDoNome(id, false) == CatalogoDeInsignias.Degrade(id, false)!.Value.Esquerda, $"{id}: a cor sólida (mpv) deveria ser a parada da esquerda de cada tema");
+        // a sólida do mpv é a parada da esquerda; no cromo (vertical) é o céu no escuro e a terra no claro (4,5:1 no painel)
+        Color Solida(bool claro) => CatalogoDeInsignias.ParadasDoCromo(id, claro) is { } p ? p[claro ? 3 : 1].Cor :CatalogoDeInsignias.Degrade(id, claro)!.Value.Esquerda;
+        Exige(CatalogoDeInsignias.CorDoNome(id, true) == Solida(true) && CatalogoDeInsignias.CorDoNome(id, false) == Solida(false), $"{id}: a cor sólida (mpv) deveria ser a parada esperada de cada tema");
         Exige(P($"{{\"ins\":\"mumu-convencida\",\"cor\":\"{id}\"}}") is { Cor: var c } && c == id, $"{id} deveria passar pelo Parse");
         var cn = Streemu.Filme.MpvUi.PessoaJson(new Streemu.Filme.MpvUi.Pessoa("Bia", null, null), new VisualPublico(null, id, null, null));
         Exige(cn.ContainsKey("cn"), $"{id} deveria mandar cn ao mpv");
@@ -546,13 +551,11 @@ Bitmap Pintar(string nome, int largura, VisualPublico? vis, bool offline = false
 }
 Caso("degrade-mesma-geometria-do-solido", () =>
 {
-    // o blackwork tem o contorno por fora da letra: a tinta pode crescer até a espessura dele (1/18 do em, arredondada para cima) mais 1 px de antialias, e só nele
-    int folgaDoContorno = (int)Math.Ceiling(Math.Max(0.6, fonte.SizeInPoints * 96 / 72.0 / 18)) + 1;
-    foreach (var id in new[] { "roxo-degrade", "preto-branco" })
+    foreach (var id in new[] { "roxo-degrade", "preto-branco", "cromo-gelo" })
         foreach (var (nome, largura) in new[] { ("Amigo 3", 200), ("NomeMuitoLongoDeTesteParaCortarNaLinha", 140) })
         {
             var degrade = new VisualPublico(null, id, null, null);
-            int fh = CatalogoDeInsignias.Blackwork(id) ? folgaDoContorno : 0;
+            const int fh = 0;
             using var s = Pintar(nome, largura, null);
             using var d = Pintar(nome, largura, degrade);
             Rectangle a = Tinta(s), b = Tinta(d);
@@ -576,11 +579,14 @@ Caso("degrade-varia-da-esquerda-para-a-direita", () =>
 });
 Caso("degrade-offline-esmaece", () =>
 {
-    var v = new VisualPublico(null, "rosa-degrade", null, null);
-    using var vivo = Pintar("Amigo 3", 200, v);
-    using var apagado = Pintar("Amigo 3", 200, v, offline: true);
     int Soma(Bitmap b) { long t = 0; for (int x = 0; x < b.Width; x++) for (int y = 0; y < b.Height; y++) { var c = b.GetPixel(x, y); t += 765 - (c.R + c.G + c.B); } return (int)(t / 1000); }
-    Exige(Soma(apagado) < Soma(vivo) * 0.8, $"offline deveria ter bem menos tinta que online ({Soma(apagado)} x {Soma(vivo)})");
+    foreach (var id in new[] { "rosa-degrade", "preto-branco", "cromo-gelo" })
+    {
+        var v = new VisualPublico(null, id, null, null);
+        using var vivo = Pintar("Amigo 3", 200, v);
+        using var apagado = Pintar("Amigo 3", 200, v, offline: true);
+        Exige(Soma(apagado) < Soma(vivo) * 0.8, $"{id}: offline deveria ter bem menos tinta que online ({Soma(apagado)} x {Soma(vivo)})");
+    }
 });
 
 // leva 4: independência entre insígnia e cor, escalas, offline, variante do tema e o aceite 1 (estado local nunca vira insígnia)
@@ -648,7 +654,7 @@ Caso("quatro-combinacoes-de-insignia-e-cor", () =>
 });
 Caso("quatro-combinacoes-com-degrade", () =>
 {
-    foreach (var id in new[] { "roxo-degrade", "rosa-degrade", "dourado-degrade", "preto-branco" })
+    foreach (var id in new[] { "roxo-degrade", "rosa-degrade", "dourado-degrade", "preto-branco", "cromo-gelo" })
         foreach (bool insignia in new[] { false, true })
             foreach (bool claro in new[] { true, false })
             {
@@ -662,6 +668,26 @@ Caso("quatro-combinacoes-com-degrade", () =>
                 Exige(tinta > 0, $"{id}: o nome em degradê deveria ter sido escrito");
                 Exige(vermelho == 0, $"{id} ({(claro ? "claro" : "escuro")}, insígnia = {insignia}): o degradê não deveria sair na cor padrão ({vermelho} px vermelhos)");
             }
+});
+Caso("cromo-no-palco-sai-na-variante-escura", () =>
+{
+    // o palco (legenda do vídeo) é preto e força a variante escura, mesmo com o app no tema claro: o cromo não pode sair na cor padrão nem escuro sobre o preto
+    // liga o tema claro de verdade (o processo de teste começa escuro) e restaura no fim
+    bool antes = Theme.IsLight;
+    try
+    {
+        Theme.Use(light: true);
+        foreach (var id in new[] { "preto-branco", "cromo-gelo" })
+        {
+            using var bmp = PintarNoCinza(new VisualPublico(null, id, null, null), temaClaro: false, fundo: Color.Black);
+            var (tinta, vermelho, _) = Contar(bmp, null, Color.Black);
+            Exige(tinta > 0 && vermelho == 0, $"{id} no palco: o nome deveria ter sido escrito no cromo ({vermelho} px vermelhos de {tinta})");
+            double maior = 0;
+            for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) maior = Math.Max(maior, Lum(bmp.GetPixel(x, y)));
+            Exige(maior > 0.6, $"{id} no palco: o céu do cromo escuro deveria aparecer claro sobre o preto (maior brilho {maior:0.00})");
+        }
+    }
+    finally { Theme.Use(antes); }
 });
 Caso("bitmap-por-escala", () =>
 {
@@ -1089,7 +1115,7 @@ Caso("menu-nome-de-toda-cor-do-catalogo", () =>
     Exige(nomes.All(n => n.Length > 0), $"toda cor tem nome: {string.Join(",", nomes)}");
     Exige(nomes.Distinct().Count() == nomes.Length, "os nomes não se repetem");
     Exige(CatalogoDeInsignias.NomeDaCor("lilas") == "Lilás" && CatalogoDeInsignias.NomeDaCor("roxo-degrade") == "Roxo" && CatalogoDeInsignias.NomeDaCor("rosa-degrade") == "Rosa"
-        && CatalogoDeInsignias.NomeDaCor("dourado-degrade") == "Dourado" && CatalogoDeInsignias.NomeDaCor("preto-branco") == "Preto e branco", "os nomes combinados");
+        && CatalogoDeInsignias.NomeDaCor("dourado-degrade") == "Dourado" && CatalogoDeInsignias.NomeDaCor("preto-branco") == "Cromo" && CatalogoDeInsignias.NomeDaCor("cromo-gelo") == "Cromo gelo", "os nomes combinados");
     Exige(CatalogoDeInsignias.NomeDaCor("verde-neon") == "" && CatalogoDeInsignias.NomeDaCor(null) == "", "cor desconhecida ou nula: vazio");
     Exige(CatalogoDeInsignias.InsigniasConhecidas.Count > 0 && CatalogoDeInsignias.InsigniasConhecidas.All(i => CatalogoDeInsignias.Nome(i).Length > 0), "toda insígnia conhecida tem nome");
 });

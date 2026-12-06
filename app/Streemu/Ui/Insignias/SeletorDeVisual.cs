@@ -7,7 +7,7 @@ namespace Streemu.Ui.Insignias;
 /// <summary>
 /// Uma fileira do menu "Insígnia e cor" do Perfil (spec 042, 4.3): chips em fluxo que quebra de linha, um escolhido. Só desenha e avisa a escolha (<see cref="Escolheu"/>);
 /// não conhece rede nem conta: quem monta diz as opções (<see cref="EscolhaDeVisual"/>) e o que está marcado.
-/// No chip de cor o nome vem escrito na própria cor (degradê e blackwork de verdade, pelo <see cref="NomeDePessoa"/>); no de insígnia vai a arte e o nome.
+/// No chip de cor o nome vem escrito na própria cor (degradê e cromo de verdade, pelo <see cref="NomeDePessoa"/>); no de insígnia vai a arte e o nome.
 /// Teclado: uma parada de Tab, as setas movem e já escolhem (como o <see cref="Segmented"/>), Home e End vão às pontas. Para o leitor de tela é uma lista de botões de opção.
 /// </summary>
 public sealed class SeletorDeVisual : Control

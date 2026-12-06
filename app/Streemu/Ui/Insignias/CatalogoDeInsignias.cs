@@ -72,71 +72,95 @@ public static class CatalogoDeInsignias
     // ------------------------------------------------------------------ cores do nome
 
     const string Lilas = "lilas";
-    public const string RoxoDegrade = "roxo-degrade", RosaDegrade = "rosa-degrade", DouradoDegrade = "dourado-degrade", PretoBranco = "preto-branco";
+    public const string RoxoDegrade = "roxo-degrade", RosaDegrade = "rosa-degrade", DouradoDegrade = "dourado-degrade", PretoBranco = "preto-branco", CromoGelo = "cromo-gelo";
 
-    /// <summary>As duas paradas de cada tema e se a cor é a blackwork (degradê com contorno inverso fino).</summary>
-    readonly record struct Paradas(Color EsquerdaClaro, Color DireitaClaro, Color EsquerdaEscuro, Color DireitaEscuro, bool Blackwork = false);
+    /// <summary>As duas paradas de cada tema (esquerda e direita) de um degradê horizontal.</summary>
+    readonly record struct Paradas(Color EsquerdaClaro, Color DireitaClaro, Color EsquerdaEscuro, Color DireitaEscuro);
 
-    /// <summary>
-    /// As cores em degradê (esquerda para a direita), com duas paradas por tema. Regra: nenhum ponto do nome pode sumir nos fundos onde ele aparece (<c>Surface</c>,
-    /// <c>SurfaceRaised</c>, a linha em destaque, o palco preto): 4,5:1 nos fundos de sempre e 3:1 no mínimo nos de destaque (o teste em <c>tests/Insignias</c> mede pelo
-    /// <see cref="Ponto"/>). Nos degradês contínuos vale o preenchimento, com o matiz mudando bastante de uma ponta à outra (o brilho está preso pelo contraste).
-    /// O preto-branco é blackwork (inspirado em tatuagem): degradê suave do preto ao branco (claro) ou do branco ao preto (escuro e palco), com um contorno fino inverso
-    /// (branco em volta da parte preta, preto em volta da parte branca) que troca de lado suavemente em volta do meio. Exceção aceita no meio do nome: ali a letra e o
-    /// contorno viram o mesmo cinza e só o cinza contra o fundo separa a letra (perto de 3:1, menos na linha em destaque). O corte seco que evitava isso ficou agressivo
-    /// demais; o degradê suave foi a escolha de 2026-12-01.
-    /// </summary>
+    /// <summary>Uma parada do cromo: a <see cref="Posicao"/> (0 = topo, 1 = base) na altura das letras (da caixa ascendente-descendente da fonte) e a cor ali.</summary>
+    public readonly record struct ParadaDoCromo(float Posicao, Color Cor);
+
+    /// <summary>As cores em degradê (esquerda para a direita), com duas paradas por tema. O preto-branco não está aqui: é o cromo, vertical (<see cref="Cromos"/>).</summary>
+    /// <remarks>
+    /// Regra: nenhum ponto do nome pode sumir nos fundos onde ele aparece (<c>Surface</c>, <c>SurfaceRaised</c>, a linha em destaque, o palco preto): 4,5:1 nos fundos de
+    /// sempre e 3:1 no mínimo nos de destaque (o teste em <c>tests/Insignias</c> mede pelo <see cref="Ponto"/>). Nos degradês contínuos vale o preenchimento, com o matiz
+    /// mudando bastante de uma ponta à outra (o brilho está preso pelo contraste).
+    /// </remarks>
     static readonly Dictionary<string, Paradas> Degrades = new()
     {
         [RoxoDegrade] = new(Color.FromArgb(56, 60, 200), Color.FromArgb(150, 30, 160), Color.FromArgb(146, 168, 255), Color.FromArgb(240, 140, 255)),
         [RosaDegrade] = new(Color.FromArgb(184, 12, 92), Color.FromArgb(178, 60, 20), Color.FromArgb(255, 120, 196), Color.FromArgb(255, 176, 136)),
         [DouradoDegrade] = new(Color.FromArgb(164, 66, 0), Color.FromArgb(116, 96, 0), Color.FromArgb(255, 160, 60), Color.FromArgb(250, 230, 100)),
-        [PretoBranco] = new(Color.FromArgb(0, 0, 0), Color.FromArgb(255, 255, 255), Color.FromArgb(255, 255, 255), Color.FromArgb(0, 0, 0), Blackwork: true),
     };
 
-    /// <summary>Onde o contorno do blackwork troca de lado: no meio da largura do texto visível.</summary>
-    public const float MeioDoBlackwork = 0.5f;
-    /// <summary>A largura da troca do contorno, em fração do texto visível (18%: de 0,41 a 0,59). Mais estreita, a troca parece um corte; mais larga, o cinza do meio cresce.</summary>
-    public const float TrocaDoBlackwork = 0.18f;
+    // ---- o cromo (preto-branco): degradê VERTICAL de 5 paradas, sem contorno, que imita metal espelhado: céu claro em cima, um corte seco do horizonte (em 0,50-0,51)
+    // e a faixa escura embaixo, que volta a clarear até a base (o reflexo do chão). O id "preto-branco" fica o mesmo (já está nos servidores); só o desenho mudou do
+    // blackwork (degradê horizontal com contorno inverso) para o cromo.
+    // Duas cores do mesmo desenho: "preto-branco" é o cromo líquido (prata neutro; o nome na tela é "Cromo") e "cromo-gelo" é o cromo gelo (prata azulado).
 
-    /// <summary>A cor é blackwork: degradê com contorno inverso (o desenho do nome segue outro caminho).</summary>
-    public static bool Blackwork(string? id) => id != null && Degrades.TryGetValue(id, out var d) && d.Blackwork;
-
-    /// <summary>O inverso da cor (cada canal em 255 menos ele): as pontas do contorno do blackwork.</summary>
-    public static Color Inverso(Color c) => Color.FromArgb(c.A, 255 - c.R, 255 - c.G, 255 - c.B);
+    static ParadaDoCromo[] Cromo(params (float Posicao, int Rgb)[] paradas) =>
+        [.. paradas.Select(p => new ParadaDoCromo(p.Posicao, Color.FromArgb(unchecked((int)0xFF000000) | p.Rgb)))];
 
     /// <summary>
-    /// Quanto o contorno do blackwork já passou da cor da esquerda para a da direita na posição <paramref name="t"/>: 0 antes da troca, 1 depois, e uma curva suave
-    /// (smoothstep) nos <see cref="TrocaDoBlackwork"/> em volta do <see cref="MeioDoBlackwork"/>.
+    /// As paradas do cromo por tema (as duas cores, <see cref="PretoBranco"/> e <see cref="CromoGelo"/>, têm o mesmo desenho): topo (0), fim do céu (0,50), começo da faixa escura (0,51: o corte seco), meio do reflexo (0,75) e base (1).
+    /// Exceções à regra de contraste do nome (o teste em <c>tests/Insignias</c> mede cada variante pelo <see cref="Ponto"/>): no escuro, o começo da faixa escura (0,50 a ~0,58)
+    /// fica perto de 3,7:1 contra o Surface e só chega a 4,5:1 mais abaixo; no claro, o céu (0 a 0,50) é cinza médio e só se exige 3:1 nas pontas contra os fundos de sempre
+    /// (a faixa escura de baixo, que é o corpo das letras, mantém os 4,5:1). Nos fundos de destaque o piso é menor nessas mesmas partes (~1,9:1 no escuro, ~2,5:1 no claro).
+    /// O céu ficou no cinza médio do claro porque a linha clara/escura só aparece a 10 pt negrito se os dois lados forem bem diferentes.
     /// </summary>
-    public static float TrocaDoContorno(float t)
+    sealed record Cromos(ParadaDoCromo[] Claro, ParadaDoCromo[] Escuro);
+
+    static readonly Dictionary<string, Cromos> CromosPorId = new()
     {
-        float x = Math.Clamp((t - (MeioDoBlackwork - TrocaDoBlackwork / 2)) / TrocaDoBlackwork, 0f, 1f);
-        return x * x * (3 - 2 * x);
+        [PretoBranco] = new(
+            Claro: Cromo((0f, 0x5E6672), (.50f, 0x7A828E), (.51f, 0x121418), (.75f, 0x2E333C), (1f, 0x5E6674)),
+            Escuro: Cromo((0f, 0xFFFFFF), (.50f, 0xE4E8EE), (.51f, 0x7C828D), (.75f, 0xA9B1BE), (1f, 0xEEF1F5))),
+        [CromoGelo] = new(
+            Claro: Cromo((0f, 0x506280), (.50f, 0x6F82A2), (.51f, 0x0B1220), (.75f, 0x263C5E), (1f, 0x4C6590)),
+            Escuro: Cromo((0f, 0xF6FAFF), (.50f, 0xD7E3F2), (.51f, 0x6F82A6), (.75f, 0x9FBCDD), (1f, 0xE8F4FF))),
+    };
+
+    /// <summary>Onde o céu acaba e a faixa escura começa no cromo (o corte seco do horizonte), em fração da altura: o teste de contraste separa as duas partes aqui.</summary>
+    public const float HorizonteDoCromo = 0.50f;
+
+    /// <summary>A cor é o cromo: degradê vertical sem contorno (o desenho do nome segue outro caminho).</summary>
+    public static bool EhCromo(string? id) => id != null && CromosPorId.ContainsKey(id);
+
+    /// <summary>
+    /// As paradas do cromo (topo para a base) na variante do tema de agora (ou do forçado), ou nulo se a cor não é um cromo. O desenho e a medição de contraste usam esta mesma lista.
+    /// </summary>
+    public static IReadOnlyList<ParadaDoCromo>? ParadasDoCromo(string? id, bool? light = null)
+    {
+        if (id == null || !CromosPorId.TryGetValue(id, out var c)) return null;
+        return light ?? Theme.IsLight ? c.Claro : c.Escuro;
     }
 
     static Color Entre(Color a, Color b, float t) =>
         Color.FromArgb((int)Math.Round(a.R + (b.R - a.R) * t), (int)Math.Round(a.G + (b.G - a.G) * t), (int)Math.Round(a.B + (b.B - a.B) * t));
 
     /// <summary>
-    /// A regra única do nome numa posição <paramref name="t"/> (0 = começo, 1 = fim do texto visível): a cor do preenchimento e, só no blackwork, a do contorno.
-    /// O preenchimento é sempre linear entre as paradas; o contorno do blackwork vai do inverso da parada da esquerda ao da direita pela <see cref="TrocaDoContorno"/>.
-    /// O desenho segue esta regra e o teste de contraste a mede. Nulo para cor sólida, desconhecida ou ausente.
+    /// A regra única do nome numa posição <paramref name="t"/>: a cor do preenchimento. Nos degradês horizontais, 0 = começo e 1 = fim do texto visível, linear entre as
+    /// duas paradas; no cromo, 0 = topo e 1 = base da altura das letras, linear entre as paradas verticais. O desenho segue esta regra e o teste de contraste a mede.
+    /// Nulo para cor sólida, desconhecida ou ausente.
     /// </summary>
-    public static (Color Preenchimento, Color? Contorno)? Ponto(string? id, float t, bool? light = null)
+    public static Color? Ponto(string? id, float t, bool? light = null)
     {
+        t = Math.Clamp(t, 0f, 1f);
+        if (ParadasDoCromo(id, light) is { } p)
+        {
+            for (int i = 1; i < p.Count; i++)
+                if (t <= p[i].Posicao) return Entre(p[i - 1].Cor, p[i].Cor, p[i].Posicao <= p[i - 1].Posicao ? 1f : (t - p[i - 1].Posicao) / (p[i].Posicao - p[i - 1].Posicao));
+            return p[^1].Cor;
+        }
         if (id == null || !Degrades.TryGetValue(id, out var d)) return null;
         bool claro = light ?? Theme.IsLight;
-        Color esq = claro ? d.EsquerdaClaro : d.EsquerdaEscuro, dir = claro ? d.DireitaClaro : d.DireitaEscuro;
-        t = Math.Clamp(t, 0f, 1f);
-        Color? contorno = d.Blackwork ? Entre(Inverso(esq), Inverso(dir), TrocaDoContorno(t)) : null;
-        return (Entre(esq, dir, t), contorno);
+        return Entre(claro ? d.EsquerdaClaro : d.EsquerdaEscuro, claro ? d.DireitaClaro : d.DireitaEscuro, t);
     }
 
     /// <summary>Todas as cores do nome que este app desenha (o lilás sólido e os degradês), na ordem da vitrine.</summary>
-    public static IReadOnlyList<string> CoresConhecidas { get; } = [Lilas, RoxoDegrade, RosaDegrade, DouradoDegrade, PretoBranco];
+    public static IReadOnlyList<string> CoresConhecidas { get; } = [Lilas, RoxoDegrade, RosaDegrade, DouradoDegrade, PretoBranco, CromoGelo];
 
-    public static bool ConheceCor(string? id) => id == Lilas || (id != null && Degrades.ContainsKey(id));
+    public static bool ConheceCor(string? id) => id == Lilas || (id != null && (Degrades.ContainsKey(id) || CromosPorId.ContainsKey(id)));
 
     /// <summary>O nome que a pessoa lê no menu do Perfil, ou vazio se a cor não é conhecida. Curto de propósito: o chip mostra o nome escrito na própria cor.</summary>
     public static string NomeDaCor(string? id) => id switch
@@ -145,24 +169,31 @@ public static class CatalogoDeInsignias
         RoxoDegrade => "Roxo",
         RosaDegrade => "Rosa",
         DouradoDegrade => "Dourado",
-        PretoBranco => "Preto e branco",
+        PretoBranco => "Cromo",
+        CromoGelo => "Cromo gelo",
         _ => "",
     };
 
-    /// <summary>O degradê do nome (parada da esquerda e da direita) na variante do tema de agora (ou da forçada), ou nulo se a cor é sólida, desconhecida ou ausente.</summary>
+    /// <summary>
+    /// O degradê do nome (primeira e última parada) na variante do tema de agora (ou da forçada), ou nulo se a cor é sólida, desconhecida ou ausente. Nos degradês horizontais
+    /// são a esquerda e a direita; no cromo, o topo e a base (o desenho do cromo usa todas as paradas, <see cref="ParadasDoCromo"/>).
+    /// </summary>
     public static (Color Esquerda, Color Direita)? Degrade(string? id, bool? light = null)
     {
+        if (ParadasDoCromo(id, light) is { } p) return (p[0].Cor, p[^1].Cor);
         if (id == null || !Degrades.TryGetValue(id, out var d)) return null;
         return light ?? Theme.IsLight ? (d.EsquerdaClaro, d.DireitaClaro) : (d.EsquerdaEscuro, d.DireitaEscuro);
     }
 
     /// <summary>
     /// A cor do nome na variante do tema de agora (cada cor tem a escura e a clara, spec aceite 5), ou nulo para uma cor desconhecida ou ausente. Num degradê, a cor sólida é a
-    /// parada da esquerda: serve a quem não sabe pintar degradê (o mpv). No blackwork é o preto no tema claro e o branco no escuro, que leem bem no painel do mpv (ele segue o tema).
+    /// parada da esquerda: serve a quem não sabe pintar degradê (o mpv). No cromo, no escuro é a segunda parada (a do fim do céu, em 0,50: um cinza-prata claro) e no claro é a quarta
+    /// (a terra, em 0,75: um grafite). No claro o céu é cinza médio (~3:1 no painel do mpv): a exceção de contraste do cromo só se justifica pelo efeito de metal, que no mpv não existe,
+    /// então ali vale a regra de sempre (4,5:1 no painel, que segue o tema).
     /// </summary>
     public static Color? CorDoNome(string? id, bool? light = null) => id == Lilas
         ? (light ?? Theme.IsLight ? Color.FromArgb(118, 64, 214) : Color.FromArgb(184, 150, 255))
-        : Degrade(id, light)?.Esquerda;
+        : ParadasDoCromo(id, light) is { } p ? ((light ?? Theme.IsLight) ? p[3].Cor : p[1].Cor) : Degrade(id, light)?.Esquerda;
 
     // ------------------------------------------------------------------ bitmaps
 

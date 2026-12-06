@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "3a49d388e007691f9bc5423232fba402dc748c85",
-    "notas":  "- Testa o HasAmdGpu com a placa desconhecida\n- Mantém o AMF quando a placa é desconhecida\n- Faz o SystemInfo.Gpus ler a placa pelo Perfil.Wmi (regra 9)\n- Move PosseDePacotes para Net/ e tira a dependencia da conta em Ui/\n- Divide o UiBrand e leva a parte que usa o tema para Ui/Tema\n- Move SeloBarraTarefas.cs de Util para Ui\n- Move Card.cs de Util para Ui\n- Confere a chave do cofre no caso da cifra local e corrige o comentario do UsarPasta\n- Adiciona o caso que prova que o app instala o cifrador do log e do estado\n- Tira a dependencia de Log e AppState em CofreLocal por uma interface\n- Tira a dependencia de Ui.Insignias do Net/VisualPublico\n- Le a paleta uma vez so na cor da tela de pausa\n- Protege a tela de pausa e confere a fronteira do envio com o tema\n- Passa as cores da tela de pausa ao StreamSender por parâmetro\n- Ajusta textos da revisao do tema em Ui/Tema",
+    "privado":  "a5e019b8ad10f34527521f22cb38b9a2e4f852db",
+    "notas":  "- Corrige o comentário do pipeline lembrado\n- Limita a troca do encoder ao PC só com placa Intel\n- Mantém a ordem da main em PC com placa AMD\n- Fixa a faixa e a matriz de cor do QSV na GPU\n- Adiciona o teste de cor da live com o ffmpeg de verdade\n- Corrige as cores da live no Intel: tira o MF da GPU e põe o QSV para valer",
     "obrigatoria":  false
 }

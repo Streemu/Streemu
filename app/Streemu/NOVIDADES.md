@@ -16,6 +16,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
 
 ### Melhorias
+- **Cores certas em PC com placa Intel:** quem transmitia de um PC só com placa Intel aparecia para os amigos com vermelho e azul trocados. Agora as cores saem certas.
 - **Sem travar ao trocar de conta:** em alguns PCs, sair de uma conta e entrar em outra podia deixar a janela sem responder. Isso não acontece mais.
 - **Carta da insígnia sem travadas:** a animação de abertura começa quase na hora e roda bem mais lisa, sem as travadas.
 - **Lives de 90 e 120 FPS lisas:** quem assiste uma live acima de 60 FPS agora vê a imagem fluida, sem picotar. Em monitor de 60 Hz o vídeo também não atrasa mais em relação ao som.

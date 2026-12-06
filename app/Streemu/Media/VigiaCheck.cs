@@ -100,6 +100,38 @@ static class VigiaCheck
         Check("sem lista de placas: testa o AMF", StreamSender.HasAmdGpu(Array.Empty<string>()), true);
         Check("WMI estourou o tempo (placa desconhecida, #536): testa o AMF", StreamSender.HasAmdGpu(new[] { "desconhecida: Tempo limite esgotado" }), true);
 
+        // a lista de pipelines do automático (2026-12-05: o MF na GPU trocava vermelho e azul no Intel; o QSV na GPU nunca abria)
+        static string Lista(IEnumerable<StreamSender.Pipeline> l) => string.Join(" ", l.Select(p => $"{p.Encoder}|{p.Path}"));
+        const string ordemMain = "h264_nvenc|Gpu h264_mf|Gpu h264_qsv|Gpu h264_nvenc|Cpu h264_qsv|Cpu libx264|Cpu";
+        const string ordemMainAmd = "h264_nvenc|Gpu h264_amf|AmfMap h264_amf|Gpu h264_mf|Gpu h264_qsv|Gpu h264_nvenc|Cpu h264_amf|Cpu h264_qsv|Cpu libx264|Cpu";
+        Check("só Intel, sem redução: sem h264_mf na GPU, o QSV na GPU antes dos caminhos pela CPU",
+            Lista(StreamSender.Candidatos(EncoderChoice.Auto, scale: false, temAmd: false, soIntel: true))
+                == "h264_nvenc|Gpu h264_qsv|Gpu h264_nvenc|Cpu h264_qsv|Cpu libx264|Cpu", true);
+        Check("só Intel, com redução: sem caminho na GPU",
+            Lista(StreamSender.Candidatos(EncoderChoice.Auto, scale: true, temAmd: false, soIntel: true)) == "h264_nvenc|Cpu h264_qsv|Cpu libx264|Cpu", true);
+        Check("Intel + NVIDIA (UHD 620 + MX150) ou NVIDIA só, sem redução: a ordem da main, com o MF na GPU (não medido)",
+            Lista(StreamSender.Candidatos(EncoderChoice.Auto, scale: false, temAmd: false, soIntel: false)) == ordemMain, true);
+        Check("AMD só, Intel + AMD ou placa desconhecida, sem redução: a ordem da main (MF na GPU depois do AMF mapeado)",
+            Lista(StreamSender.Candidatos(EncoderChoice.Auto, scale: false, temAmd: true, soIntel: false)) == ordemMainAmd, true);
+        Check("com AMD, com redução: AMF mapeado e AMF vpp primeiro, sem MF",
+            Lista(StreamSender.Candidatos(EncoderChoice.Auto, scale: true, temAmd: true, soIntel: false))
+                == "h264_amf|AmfMap h264_amf|AmfVpp h264_nvenc|Cpu h264_amf|Cpu h264_qsv|Cpu libx264|Cpu", true);
+        // soIntel: true com temAmd: false de propósito: só o "auto &&" do Candidatos segura a escolha manual
+        Check("escolha manual do Media Foundation num PC só Intel: segue com o MF na GPU e na CPU",
+            Lista(StreamSender.Candidatos(EncoderChoice.Mf, scale: false, temAmd: false, soIntel: true)) == "h264_mf|Gpu h264_mf|Cpu", true);
+        Check("escolha manual do Quick Sync num PC só Intel: QSV na GPU e na CPU",
+            Lista(StreamSender.Candidatos(EncoderChoice.Qsv, scale: false, temAmd: false, soIntel: true)) == "h264_qsv|Gpu h264_qsv|Cpu", true);
+        Check("PC só com UHD Graphics: só Intel", StreamSender.SoIntel(new[] { "Intel(R) UHD Graphics (driver 31.0)" }), true);
+        Check("UHD 620 + MX150: só Intel", StreamSender.SoIntel(new[] { "Intel(R) UHD Graphics 620 (driver 26.20)", "NVIDIA GeForce MX150 (driver 391.1)" }), false);
+        Check("UHD + Radeon: só Intel", StreamSender.SoIntel(new[] { "Intel(R) UHD Graphics (driver 31.0)", "AMD Radeon RX 6600 (driver 32.0)" }), false);
+        Check("PC só com RTX: só Intel", StreamSender.SoIntel(new[] { "NVIDIA GeForce RTX 5070 (driver 621.14)" }), false);
+        Check("lista vazia: só Intel", StreamSender.SoIntel(Array.Empty<string>()), false);
+        Check("WMI estourou o tempo (placa desconhecida): só Intel", StreamSender.SoIntel(new[] { "desconhecida: Tempo limite esgotado" }), false);
+        Check("Intel + Microsoft Basic Display Adapter: só Intel", StreamSender.SoIntel(new[] { "Intel(R) UHD Graphics (driver 31.0)", "Microsoft Basic Display Adapter (driver 10.0)" }), false);
+        Check("QSV na GPU: hwmap + vpp_qsv para NV12",
+            StreamSender.VideoFilter(new StreamSender.Pipeline("h264_qsv", StreamSender.Path.Gpu), (1920, 1080), (1920, 1080)) == "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_range=limited:out_color_matrix=bt709", true);
+        Check("NVENC na GPU: sem filtro", StreamSender.VideoFilter(new StreamSender.Pipeline("h264_nvenc", StreamSender.Path.Gpu), (1920, 1080), (1920, 1080)) == null, true);
+
         // que captura abre (sem STREEMU_CAPTURE)
         Check("monitor escolhido na aba Telas abre pelo ddagrab", Capture.WantsDda(null, isWindow: false, fullScreenNow: false), true);
         Check("jogo em tela cheia abre pelo ddagrab", Capture.WantsDda(null, isWindow: true, fullScreenNow: true), true);

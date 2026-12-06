@@ -1635,7 +1635,11 @@ public sealed class StreamSender : IDisposable
         string fmt = p.Encoder == "libx264" ? "yuv420p" : "nv12";
         return p.Path switch
         {
-            Path.Gpu => null,
+            // O h264_qsv não negocia formato com a textura BGRA crua (o candidato sempre falhava no Intel). Mapeado para o QSV e convertido por vpp_qsv
+            // para NV12, ele codifica na GPU com as cores certas (medido 2026-12-05, UHD/Iris, 1080p60: 150 fps; o MF na GPU dava 74 fps e trocava R e B).
+            // Faixa e matriz explícitas: sem elas o vpp_qsv converte em BT.709 mas o vídeo sai sem dizer a matriz, e o player lê como BT.601
+            // (vermelho puro da captura real, ddagrab e gfxcapture: (239,16,15); com limited + bt709, (253,0,0), igual ao caminho pela CPU).
+            Path.Gpu => p.Encoder == "h264_qsv" ? "hwmap=derive_device=qsv,format=qsv,vpp_qsv=format=nv12:out_range=limited:out_color_matrix=bt709" : null,
             // o AMF recusava a textura da captura (erro 18: outro dispositivo D3D11); mapeando para AMF ele usa o mesmo
             Path.AmfMap => scale ? $"hwmap=derive_device=amf,vpp_amf=w={dst.W}:h={dst.H}:format=nv12" : "hwmap=derive_device=amf",
             Path.AmfVpp => $"vpp_amf=w={dst.W}:h={dst.H}:format=nv12",
@@ -1813,12 +1817,14 @@ public sealed class StreamSender : IDisposable
         gpus.All(g => g.StartsWith("desconhecida:", StringComparison.Ordinal))
         || gpus.Any(g => g.Contains("AMD", StringComparison.OrdinalIgnoreCase) || g.Contains("Radeon", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Testa encoders/caminhos em ordem e fica com o primeiro que codifica de verdade alguns quadros desta fonte.</summary>
-    /// <param name="aoFalhar">Só observa (telemetria): o candidato que reprovou, a última linha do ffmpeg e se demorou demais; nulo no fim, quando nenhum passou.</param>
-    internal static Pipeline ChoosePipeline(EncoderChoice choice, Preset preset, CaptureSpec cap, (int W, int H) src, (int W, int H) dst, Pipeline? remembered = null,
-        Action<Pipeline?, string?, bool>? aoFalhar = null)
+    /// <summary>TODAS as placas do PC são Intel? (lista não vazia e todo nome com "Intel"). É o único cenário medido da troca de vermelho e azul do MF
+    /// (2026-12-05); "não sei" (lista vazia, "desconhecida: ...", Microsoft Basic Display), NVIDIA ou AMD na lista contam como NÃO e deixam a ordem de antes.</summary>
+    internal static bool SoIntel(IReadOnlyCollection<string> gpus) =>
+        gpus.Count > 0 && gpus.All(g => !g.StartsWith("desconhecida:", StringComparison.Ordinal) && g.Contains("Intel", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Os pipelines que o <see cref="ChoosePipeline"/> testa, em ordem (sem ffmpeg: dá para conferir no --vigia-check).</summary>
+    internal static List<Pipeline> Candidatos(EncoderChoice choice, bool scale, bool temAmd, bool soIntel)
     {
-        bool scale = src != dst;
         var encoders = choice switch
         {
             EncoderChoice.Nvenc => new[] { "h264_nvenc" },
@@ -1828,19 +1834,38 @@ public sealed class StreamSender : IDisposable
             EncoderChoice.Mf => new[] { "h264_mf" },
             _ => new[] { "h264_nvenc", "h264_amf", "h264_mf", "h264_qsv", "libx264" }
         };
+        bool auto = choice == EncoderChoice.Auto;
         // Sem placa AMD o AMF nem abre ("amfrt64.dll failed to open"): os dois testes dele custavam ~2,4 s no começo de cada live
         // (PC do grupo, RTX 5070, 12/11, com redução 3440x1440 → 2580x1080, em que os caminhos do AMF vêm antes do NVENC).
-        if (choice == EncoderChoice.Auto && !HasAmdGpu(SystemInfo.Gpus())) encoders = encoders.Where(e => e != "h264_amf").ToArray();
+        if (auto && !temAmd) encoders = encoders.Where(e => e != "h264_amf").ToArray();
         // Primeiro todos os caminhos que deixam o quadro na GPU (de todos os encoders), depois os que copiam para a CPU:
         // numa AMD do grupo a cópia para a CPU travava em ~47 fps, então Media Foundation na GPU vem antes dela.
+        // Só no cenário medido, PC em que todas as placas são Intel: o MF na GPU lê a textura BGRA com vermelho e azul trocados (campo e medida de
+        // 2026-12-05: quadro 0xFF0000 saía azul) e ainda é mais lento que o QSV (74 contra 150 fps a 1080p60), então sai da lista.
+        // Qualquer outro caso (Intel + NVIDIA, Intel + AMD, NVIDIA só, AMD só, placa desconhecida) fica na ordem de antes, que não foi medida:
+        // na NVIDIA o MF tem cor certa e 60 fps e é o que sobra quando o NVENC não abre (notebook UHD 620 + MX150, driver Intel de 2020: o MF na GPU
+        // andava a 30–60/s sem queixa de cor, e o vpp_qsv desse driver não foi medido). Quem escolhe "Media Foundation" na mão continua com ele.
+        bool semMfGpu = auto && soIntel && !temAmd;
         var candidates = new List<Pipeline>();
         foreach (var enc in encoders)
         {
             if (enc == "h264_amf") { candidates.Add(new Pipeline(enc, Path.AmfMap)); if (scale) candidates.Add(new Pipeline(enc, Path.AmfVpp)); }
-            if (!scale && enc != "libx264") candidates.Add(new Pipeline(enc, Path.Gpu));
+            if (!scale && enc != "libx264" && !(enc == "h264_mf" && semMfGpu)) candidates.Add(new Pipeline(enc, Path.Gpu));
         }
         foreach (var enc in encoders)
             if (enc != "h264_mf" || encoders.Length == 1) candidates.Add(new Pipeline(enc, Path.Cpu));
+        return candidates;
+    }
+
+    /// <summary>Testa encoders/caminhos em ordem e fica com o primeiro que codifica de verdade alguns quadros desta fonte.</summary>
+    /// <param name="aoFalhar">Só observa (telemetria): o candidato que reprovou, a última linha do ffmpeg e se demorou demais; nulo no fim, quando nenhum passou.</param>
+    internal static Pipeline ChoosePipeline(EncoderChoice choice, Preset preset, CaptureSpec cap, (int W, int H) src, (int W, int H) dst, Pipeline? remembered = null,
+        Action<Pipeline?, string?, bool>? aoFalhar = null)
+    {
+        bool scale = src != dst;
+        var gpus = choice == EncoderChoice.Auto ? SystemInfo.Gpus() : null;
+        var candidates = Candidatos(choice, scale, gpus == null || HasAmdGpu(gpus), gpus != null && SoIntel(gpus));
+        // um pipeline lembrado que a lista não tem mais (h264_mf|Gpu num PC só com placa Intel, de antes do 2026-12-05) não casa no Remove e some sozinho
         if (remembered != null && candidates.Remove(remembered))
         {
             candidates.Insert(0, remembered);

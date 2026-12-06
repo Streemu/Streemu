@@ -39,6 +39,12 @@ static class Program
             Environment.ExitCode = Media.VigiaCheck.Run();
             return;
         }
+        // Confere com o ffmpeg que o pipeline escolhido não troca vermelho e azul, sem janela nem captura: --cor-check
+        if (args.Any(a => a.Equals("--cor-check", StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.ExitCode = Media.CorCheck.Run();
+            return;
+        }
         // Confere que MAC, GUID e SSID não saem na telemetria (netsh em UTF-8 e em 850, regra 9): --higiene-check
         if (args.Any(a => a.Equals("--higiene-check", StringComparison.OrdinalIgnoreCase)))
         {

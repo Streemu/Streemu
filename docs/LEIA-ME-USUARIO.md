@@ -177,8 +177,9 @@ ATUALIZAR
   em "Atualizar agora" nessa hora, ele pergunta antes.
 - A pasta ffmpeg e as suas escolhas continuam como estavam.
 - Algumas atualizações são obrigatórias: com os avisos silenciados, o sino mostra um ponto para lembrar.
-- Se a versão nova não abrir, abra o "Streemu.old.exe" que fica na pasta (é a anterior)
-  e mande o relatório no grupo.
+- Se a versão nova quebrar ao abrir, o Streemu volta sozinho para a anterior e avisa que a nova
+  não abriu; ele só tenta a mesma versão de novo depois de 24 horas. Se mesmo assim não abrir,
+  abra o "Streemu.old.exe" que fica na pasta (é a anterior) e mande o relatório no grupo.
 
 ENVIAR ARQUIVO
 - "Enviar arquivo", na barra lateral (ou no menu da foto de um amigo): escolha o amigo e os arquivos e

@@ -81,6 +81,15 @@ public sealed partial class MainForm
         // a versão fica em Configurações > Sistema e no log; a barra de título mostra só o nome (mockups do Streemu: sem versão nem build)
         Log.Info("Versão: " + Updater.CurrentLabel);
         if (JustUpdated) Load += (_, _) => Notify($"{UiBrand.Name} atualizado: {Updater.CurrentLabel}. Veja o que mudou em Novidades.");
+        // spec 046, 4.2: 3 s depois de criar a janela, pela fila de mensagens dela, o app novo confirma ao guarda que abriu bem (antes de qualquer return abaixo)
+        if (JustUpdated) _ = ConfirmarDepoisAsync();
+        if (LaunchArgs.Any(a => a.Equals(GuardaDaAtualizacao.ArgDesfeita, StringComparison.OrdinalIgnoreCase)))
+        {
+            var r = GuardaDaAtualizacao.LerRecusa();
+            Log.Info(r == null ? "Atualização desfeita: a versão nova não abriu e o guarda voltou a anterior (sem detalhes)."
+                : $"Atualização desfeita: a versão {(r.Arvore.Length > 7 ? r.Arvore[..7] : r.Arvore)} não abriu neste PC (motivo {r.Codigo}, {r.Segundos:0.#} s); voltei para a anterior.");
+            Load += (_, _) => Notify("A versão nova não abriu neste PC; voltei para a anterior. Tento de novo em 24 h ou quando sair uma correção.");
+        }
         // a troca do exe não renova o cache de ícones do Explorer (atalho e botão ficavam com o ícone antigo, 2026-11-19): uma vez por atualização, fora da thread da tela
         if (JustUpdated && !Automated && Environment.ProcessPath is { } exeAtual) _ = Task.Run(() => SeloBarraTarefas.RenovarCacheDeIcones(exeAtual));
         // teste automático não atualiza (nem apaga o exe antigo); STREEMU_TEST_ATUALIZAR=1 liga o atualizador também nos testes (contra um servidor falso: STREEMU_ATUALIZACAO_URL)
@@ -90,6 +99,13 @@ public sealed partial class MainForm
         if (!Updater.Enabled) { Log.Info("Atualização automática desligada neste build (desenvolvimento)."); return; }
         Updater.Preload();
         _ = UpdateLoopAsync(_closing.Token);
+    }
+
+    /// <summary>O await volta para a thread da tela: só chega ao marcador se a fila de mensagens da janela está viva.</summary>
+    async Task ConfirmarDepoisAsync()
+    {
+        try { await Task.Delay(3000); Updater.ConfirmarAbertura(); }
+        catch (Exception e) { Log.Info("Atualização: erro ao confirmar a abertura: " + e.Message); }
     }
 
     /// <summary>
@@ -252,6 +268,13 @@ public sealed partial class MainForm
             _procurandoAtualizacao = false; SinalAtualizacao();
         }
         ShowUpdate(u);
+        if (u == null && Updater.ArvoreRecusadaNaConferencia is { } recusada)
+        {
+            Log.Info($"Procurar atualização: a versão {recusada[..Math.Min(7, recusada.Length)]} não abriu neste PC; não ofereço de novo antes de 24 h.");
+            MessageBox.Show(this, $"A versão nova não abriu neste PC e o {UiBrand.Name} voltou para a anterior. Tento de novo em 24 h ou quando sair uma correção.",
+                UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         if (u == null)
         {
             Log.Info($"Procurar atualização: já está na mais nova ({Updater.CurrentLabel}).");
@@ -288,7 +311,7 @@ public sealed partial class MainForm
             }
             _updateButton.Text = "Instalando...";
             bool hidden = !Visible || WindowState == FormWindowState.Minimized;
-            await Task.Run(() => Updater.ApplyAndRestart(zip, u.Commit, restart: true, hidden: hidden));
+            await Task.Run(() => Updater.ApplyAndRestart(zip, u.Commit, u.Arvore, restart: true, hidden: hidden));
             _autoUpdateFailures = 0;
             ExitApp();
         }

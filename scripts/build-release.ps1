@@ -118,6 +118,9 @@ try {
 }
 finally { Pop-Location }
 
+# trava (spec 046): o publish so tem o que o zip leva, o zip tem exatamente isso e o exe do zip abre sozinho. Falhou = nada vai para os PCs.
+& (Join-Path $PSScriptRoot 'checar-pacote.ps1') -Zip $upd -Publicado $out -Completo:(-not $SoAtualizacao)
+
 # instalador (instalador/streemu.iss): leva a mesma pasta do zip completo (sem grupo.json)
 $inst = Join-Path $dist "Streemu-$ver-instalador.exe"
 if (-not $SoAtualizacao) {

@@ -33,7 +33,34 @@ public static class Updater
         $"{Program.Version}" + (BuildInfo.CommitTime > 0 ? $" · build de {DateTimeOffset.FromUnixTimeSeconds(BuildInfo.CommitTime).ToLocalTime():dd/MM HH:mm}" : "")
         + (BuildInfo.Canal == "dev" ? " (desenvolvimento)" : "");
 
-    static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "atualizacao");
+    // teste (STREEMU_TEST_DIR): o pacote e a pasta de preparo ficam na pasta do teste, nunca na do usuário
+    internal static string Folder => Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") is { Length: > 0 } t
+        ? Path.Combine(t, "atualizacao")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "atualizacao");
+
+    static bool _recusaAvisada;
+
+    /// <summary>Grava <c>.atualizacao-ok-&lt;pid&gt;</c> na pasta do exe: o app novo diz ao guarda que abriu bem (spec 046, 4.2). Nunca lança.</summary>
+    public static void ConfirmarAbertura()
+    {
+        // duas pastas: a do exe (pode estar fechada ao exe novo, ex.: Acesso controlado a pastas em Documentos) e a da atualização; o guarda procura nas duas
+        string? erro1 = null, erro2 = null;
+        try
+        {
+            string? dir = Path.GetDirectoryName(Environment.ProcessPath ?? "");
+            if (dir == null) throw new InvalidOperationException("sem a pasta do exe");
+            File.WriteAllText(Path.Combine(dir, GuardaDaAtualizacao.MarcadorPrefixo + Environment.ProcessId), "ok");
+        }
+        catch (Exception e) { erro1 = e.Message; }
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            File.WriteAllText(Path.Combine(Folder, GuardaDaAtualizacao.MarcadorPrefixo + Environment.ProcessId), "ok");
+        }
+        catch (Exception e) { erro2 = e.Message; }
+        if (erro1 != null && erro2 != null) Log.Info($"Atualização: não consegui gravar a confirmação de abertura em nenhuma pasta (exe: {erro1}; atualização: {erro2}).");
+        else Log.Info("Atualização: confirmei ao guarda que abri bem" + (erro1 != null ? " (só na pasta da atualização)" : erro2 != null ? " (só na pasta do exe)" : "") + ".");
+    }
 
     /// <summary>
     /// Carrega na abertura as DLLs do zip, que só a troca do exe (e a do ffmpeg) usa. O exe é um arquivo único que o .NET lê sob demanda:
@@ -45,6 +72,51 @@ public static class Updater
     {
         try { PreloadZip(); }
         catch (Exception e) { Log.Info("Atualização: não consegui carregar a parte de zip do Streemu na abertura (" + Describe(e) + "). A atualização automática pode falhar; se falhar, rode o instalador de novo."); }
+    }
+
+    static bool _precarregado;
+
+    /// <summary>
+    /// Carrega, ANTES de renomear o exe, tudo o que a troca e o guarda vão usar (spec 046). Descoberta de 2026-12-06 com o publish de arquivo único:
+    /// depois que o próprio exe é renomeado (<c>Streemu.exe</c> para <c>Streemu.old.exe</c>, ou o volta do guarda), o .NET não acha mais partes que ainda não
+    /// estavam carregadas (<c>FileNotFoundException</c> com mensagem vazia, ex.: Microsoft.Win32.Primitives ao falhar um Process.Start, ou o inicializador de
+    /// <c>JsonValue&lt;T&gt;</c> ao gravar a recusa). Provavelmente é a mesma causa do ZipFile de 2026-11-10 (comentário de <see cref="Preload"/>).
+    /// Por isso: carrega o fecho de referências dos assemblies que a troca usa e exercita os caminhos de erro. Nunca lança.
+    /// </summary>
+    public static void PrecarregarParaTroca()
+    {
+        if (_precarregado) return;
+        _precarregado = true;
+        try
+        {
+            var relogio = Stopwatch.StartNew();
+            var vistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var fila = new Queue<System.Reflection.Assembly>();
+            foreach (var t in new[] { typeof(Process), typeof(System.ComponentModel.Win32Exception), typeof(JsonNode), typeof(ZipFile), typeof(File) }) fila.Enqueue(t.Assembly);
+            while (fila.Count > 0)
+            {
+                var a = fila.Dequeue();
+                if (!vistos.Add(a.FullName ?? "")) continue;
+                foreach (var r in a.GetReferencedAssemblies())
+                    try { fila.Enqueue(System.Reflection.Assembly.Load(r)); } catch { }
+            }
+            try { PreloadZip(); } catch { }
+            try { _ = new System.ComponentModel.Win32Exception(2).Message; } catch { }
+            try
+            {
+                var j = new JsonObject { ["a"] = "x", ["b"] = 1.5, ["c"] = 42L };
+                _ = j.ToJsonString();
+                _ = (JsonNode.Parse("{\"a\":\"x\",\"b\":1.5,\"c\":42}") as JsonObject)?["b"]?.GetValue<double>();
+                _ = JsonNode.Parse("{\"c\":42}")?["c"]?.GetValue<long>();
+            }
+            catch { }
+            // o caminho de erro do Process.Start (onde faltava Microsoft.Win32.Primitives)
+            try { Process.Start(new ProcessStartInfo(Path.Combine(Path.GetTempPath(), "streemu-nao-existe-" + Guid.NewGuid().ToString("N") + ".exe")) { UseShellExecute = false })?.Dispose(); }
+            catch { }
+            try { using var eu = Process.GetCurrentProcess(); _ = eu.Id; _ = eu.HasExited; } catch { }
+            Log.Info($"Atualização: partes da troca carregadas ({vistos.Count} assemblies, {relogio.ElapsedMilliseconds} ms).");
+        }
+        catch { }
     }
 
     // separado para a falha de carregar a DLL (que acontece ao compilar ESTE método) cair no try de quem chama
@@ -84,6 +156,9 @@ public static class Updater
     public static string NormalizarCanal(string? canal) => canal == CanalStable ? CanalStable : CanalNightly;
 
     /// <summary>Pergunta ao Worker do grupo. Nulo = nada mais novo (ou sem servidor/rede: só vai para o log).</summary>
+    /// <summary>Árvore que a última conferência não ofereceu por causa da recusa do guarda (nula se nenhuma): o "Procurar atualização" não diz "está na mais nova" quando é isso.</summary>
+    public static string? ArvoreRecusadaNaConferencia { get; private set; }
+
     public static async Task<UpdateInfo?> CheckAsync(RelayConfig.Settings cfg, string? canal, CancellationToken ct)
     {
         // Trocar de canal não volta versão por conta própria: só há aviso com árvore OUTRA e hora mais NOVA (ver abaixo). Para o mesmo código, o público e o
@@ -108,6 +183,14 @@ public static class Updater
             j["notas"]?.GetValue<string>() ?? "", j["url"]?.GetValue<string>() ?? "",
             Obrigatoria: j["obrigatoria"]?.GetValue<bool>() == true);
         bool newer = u.Arvore.Length > 0 && u.Arvore != BuildInfo.Tree && u.Hora > BuildInfo.CommitTime && u.Url.Length > 0;
+        // a árvore que o guarda acabou de recusar não volta por 24 h (spec 046, 4.5); árvore nova (correção ou revert) vem na hora
+        ArvoreRecusadaNaConferencia = null;
+        if (newer && GuardaDaAtualizacao.LerRecusa() is { } r && r.Arvore.Length > 0 && r.Arvore == u.Arvore && r.Idade < TimeSpan.FromHours(24))
+        {
+            if (!_recusaAvisada) { _recusaAvisada = true; Log.Info($"Atualização: a versão {u.Arvore[..Math.Min(7, u.Arvore.Length)]} não abriu neste PC há {r.Idade.TotalHours:0.#} h (código {r.Codigo}); não ofereço de novo antes de 24 h."); }
+            ArvoreRecusadaNaConferencia = u.Arvore;
+            return null;
+        }
         return newer ? u : null;
     }
 
@@ -160,7 +243,7 @@ public static class Updater
     /// <paramref name="restart"/> falso (o instalador): só troca os arquivos, sem abrir o app novo.
     /// <paramref name="hidden"/>: o app novo abre escondido na bandeja (a janela estava escondida; atualizar sozinho não pode "pular" uma janela na cara de quem joga).
     /// </summary>
-    public static void ApplyAndRestart(string zip, string commit, bool restart = true, bool hidden = false)
+    public static void ApplyAndRestart(string zip, string commit, string arvore = "", bool restart = true, bool hidden = false)
     {
         string exe = Environment.ProcessPath ?? throw new InvalidOperationException("não sei onde está o Streemu.exe");
         string dir = Path.GetDirectoryName(exe)!;
@@ -179,6 +262,10 @@ public static class Updater
         try { if (File.Exists(old)) File.Delete(old); }
         catch { old = Path.Combine(dir, $"Streemu.old-{DateTime.Now:yyyyMMddHHmmss}.exe"); } // o .old anterior ainda aberto
 
+        PrecarregarParaTroca(); // antes de renomear o exe (ver o porquê no método)
+        // este app fecha logo depois da troca: uma queda no fechamento, com o exe já renomeado, não pode deixar a janela de erro do Windows (WER) segurando o
+        // processo e a vaga da instância única (mesma descoberta do arquivo único, 2026-12-06). O guarda faz o mesmo para o novo.
+        if (restart) GuardaDaAtualizacao.SetErrorMode(GuardaDaAtualizacao.SEM_FAILCRITICALERRORS | GuardaDaAtualizacao.SEM_NOGPFAULTERRORBOX);
         File.Move(exe, old);
         try
         {
@@ -193,8 +280,10 @@ public static class Updater
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(f, target, overwrite: true);
             }
-            if (restart)
+            if (restart && !AbrirGuarda(old, dir, commit, arvore, hidden))
             {
+                // sem guarda: abre o novo direto, como antes da spec 046 (a proteção nunca impede uma atualização)
+                Log.Info("Atualização: sem guarda; abrindo a versão nova direto.");
                 string args = $"--atualizado --pid {Environment.ProcessId}" + (hidden ? " " + StartWithWindows.Arg : "");
                 var started = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir });
                 if (started == null) throw new InvalidOperationException($"o Windows não abriu o {UiBrand.Name} novo");
@@ -206,6 +295,38 @@ public static class Updater
             throw;
         }
         Log.Info($"Atualização instalada ({commit[..Math.Min(7, commit.Length)]}); " + (restart ? "abrindo a versão nova. " : "") + $"Se ela não abrir, o {Path.GetFileName(old)} na pasta é a versão anterior.");
+    }
+
+    /// <summary>
+    /// Abre o guarda (o exe antigo, já renomeado para <paramref name="old"/>) e espera até 20 s o sinal dele. Verdadeiro = o guarda cuida de abrir o novo
+    /// (ou está lento mas vivo: abrir o novo daqui o duplicaria). Falso = o guarda não subiu ou saiu sem sinal: quem chama abre o novo direto.
+    /// </summary>
+    static bool AbrirGuarda(string old, string dir, string commit, string arvore, bool hidden)
+    {
+        Process? guarda = null;
+        try
+        {
+            string args = $"--guardar-atualizacao --pid {Environment.ProcessId} --arvore {(arvore.Length > 0 ? arvore : "-")} --commit {(commit.Length > 0 ? commit : "-")}" + (hidden ? " " + StartWithWindows.Arg : "");
+            guarda = Process.Start(new ProcessStartInfo(old, args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir });
+            if (guarda == null) return false;
+            string sinal = Path.Combine(dir, GuardaDaAtualizacao.SinalPrefixo + guarda.Id);
+            var fim = DateTime.UtcNow.AddSeconds(20);
+            while (DateTime.UtcNow < fim)
+            {
+                if (File.Exists(sinal))
+                {
+                    try { File.Delete(sinal); } catch { }
+                    Log.Info("Atualização instalada; o guarda abriu a versão nova.");
+                    return true;
+                }
+                if (guarda.HasExited) { Log.Info($"Atualização: o guarda saiu sem sinal (código {guarda.ExitCode})."); return false; }
+                Thread.Sleep(100);
+            }
+            Log.Info("Atualização: o guarda ainda não deu sinal em 20 s, mas está vivo; deixo ele abrir a versão nova.");
+            return true;
+        }
+        catch (Exception e) { Log.Info("Atualização: o guarda não subiu (" + e.GetType().Name + ": " + Describe(e) + ")."); return false; }
+        finally { guarda?.Dispose(); }
     }
 
     /// <summary>
@@ -232,7 +353,7 @@ public static class Updater
                 {
                     Log.Info($"--atualizar: baixando {u.Versao} de {u.Quando}.");
                     string zip = await DownloadAsync(u, new Progress<int>(), cts.Token);
-                    ApplyAndRestart(zip, u.Commit, restart: false);
+                    ApplyAndRestart(zip, u.Commit, u.Arvore, restart: false);
                     Log.Info($"--atualizar: pronto, a pasta agora tem a versão de {u.Quando}.");
                     await FfmpegByNewExeAsync();
                     return 0;
@@ -272,8 +393,21 @@ public static class Updater
     {
         string? dir = Path.GetDirectoryName(Environment.ProcessPath ?? "");
         if (dir != null)
+        {
             foreach (var f in Directory.GetFiles(dir, "Streemu.old*.exe"))
                 try { File.Delete(f); Log.Info($"Atualização: apaguei {Path.GetFileName(f)} (versão anterior)."); } catch { }
+            // spec 046: exe recusado (diagnóstico), marcadores e sinais velhos; a recusa só depois de 24 h (antes disso ela segura a árvore ruim)
+            var h1 = DateTime.UtcNow.AddHours(-1);
+            foreach (var f in Directory.GetFiles(dir, "Streemu.recusado*.exe").Concat(Directory.GetFiles(dir, GuardaDaAtualizacao.MarcadorPrefixo + "*")).Concat(Directory.GetFiles(dir, GuardaDaAtualizacao.SinalPrefixo + "*")))
+                try { if (File.GetLastWriteTimeUtc(f) < h1) File.Delete(f); } catch { }
+            try { foreach (var f in Directory.GetFiles(Folder, GuardaDaAtualizacao.MarcadorPrefixo + "*")) if (File.GetLastWriteTimeUtc(f) < h1) File.Delete(f); } catch { }
+            try
+            {
+                string rec = Path.Combine(dir, GuardaDaAtualizacao.RecusaNome);
+                if (File.Exists(rec) && (GuardaDaAtualizacao.LerRecusa() is not { } r || r.Idade > TimeSpan.FromHours(24))) File.Delete(rec);
+            }
+            catch { }
+        }
         try
         {
             if (!Directory.Exists(Folder)) return;

@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "a5e019b8ad10f34527521f22cb38b9a2e4f852db",
-    "notas":  "- Corrige o comentário do pipeline lembrado\n- Limita a troca do encoder ao PC só com placa Intel\n- Mantém a ordem da main em PC com placa AMD\n- Fixa a faixa e a matriz de cor do QSV na GPU\n- Adiciona o teste de cor da live com o ffmpeg de verdade\n- Corrige as cores da live no Intel: tira o MF da GPU e põe o QSV para valer",
+    "privado":  "d8883a8ea1cb295d85988281d9494ccd6e85332c",
+    "notas":  "- Corrige a vaga da instância única, a abertura e a volta do guarda (spec 046)\n- Move o ChecarAbertura.cs para a raiz do projeto (spec 046)\n- Guarda não mata app com janela viva e marcador em duas pastas (spec 046)\n- Precarrega as partes antes de renomear o exe e testa o arquivo único (spec 046)\n- Documenta a atualização à prova de falha (spec 046)\n- Adiciona o guarda da atualização e o --checar-abertura (spec 046)\n- Tira o lado de quem assiste ao filme da MainForm\n- Acerta os comentários e o nome da marcação da sala na fila de avisos\n- Tira a fila de avisos da MainForm (fase 6, passo 6)\n- Tira a transmissão do filme (anfitrião) da MainForm\n- Ajusta a referência ao AplicarVisualNaTela no fichário\n- Tira o visual do Perfil da MainForm (fase 6, passo 6)\n- Tira o histórico de envios do diagnóstico da MainForm",
     "obrigatoria":  false
 }

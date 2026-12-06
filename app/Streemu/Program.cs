@@ -16,6 +16,28 @@ static class Program
         Log.Info($"Build: {Util.Updater.CurrentLabel}, canal {BuildInfo.Canal}, commit {(BuildInfo.Commit.Length >= 7 ? BuildInfo.Commit[..7] : "?")}.");
         Application.ThreadException += (_, e) => Log.Info("ERRO (UI): " + e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Info("ERRO (fatal): " + e.ExceptionObject);
+        // Guarda da atualização (spec 046): roda no exe ANTIGO, abre o novo e volta o antigo se o novo cair. Sem janela, antes de qualquer outro modo.
+        if (args.Any(a => a.Equals("--guardar-atualizacao", StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.ExitCode = Util.GuardaDaAtualizacao.Run(args);
+            return;
+        }
+        // Confere que este exe tem tudo para abrir (partes, construtor da janela, compilação dos métodos), sem janela nem rede (spec 046, seção 3): --checar-abertura
+        if (args.Any(a => a.Equals("--checar-abertura", StringComparison.OrdinalIgnoreCase)))
+        {
+            Environment.ExitCode = ChecarAbertura.Run();
+            return;
+        }
+        // Só para teste (spec 046): aplica um zip de atualização como o app faria e sai. Exige STREEMU_TEST_DIR: nunca mexe na instalação real por engano.
+        int ta = Array.FindIndex(args, a => a.Equals("--testar-aplicar", StringComparison.OrdinalIgnoreCase));
+        if (ta >= 0)
+        {
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") == null || ta + 1 >= args.Length) { Log.Info("--testar-aplicar: só vale com STREEMU_TEST_DIR e um zip."); Environment.ExitCode = 1; return; }
+            int tv = Array.FindIndex(args, a => a.Equals("--arvore", StringComparison.OrdinalIgnoreCase));
+            try { Util.Updater.ApplyAndRestart(args[ta + 1], "teste000000", tv >= 0 && tv + 1 < args.Length ? args[tv + 1] : "", restart: true); }
+            catch (Exception e) { Log.Info("--testar-aplicar: a troca falhou (" + e.GetType().Name + ": " + Util.Updater.Describe(e) + ")."); Environment.ExitCode = 3; }
+            return;
+        }
         // Validação completa do relay do grupo sem abrir a tela (usa o servidor padrão ou o grupo.json; precisa de conta entrada): --relay-check
         if (args.Any(a => a.Equals("--relay-check", StringComparison.OrdinalIgnoreCase)))
         {
@@ -110,15 +132,30 @@ static class Program
             MainForm.JustUpdated = true;
             try { using var old = System.Diagnostics.Process.GetProcessById(oldPid); if (!old.WaitForExit(20000)) Log.Info("A versão anterior ainda não fechou em 20 s; abrindo mesmo assim."); }
             catch (ArgumentException) { } // já fechou
+            // só para teste (docs/VARIAVEIS-DE-TESTE.md): simula um app novo que quebra, demora ou trava, sem abrir janela
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null && Environment.GetEnvironmentVariable("STREEMU_TESTE_ABERTURA") is { Length: > 0 } hook) { HookDeAbertura(hook); return; }
         }
         if (!localMode && Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") == null)
         {
             var instance = SingleInstance.TryAcquire();
+            // reaberto pela volta do guarda (--atualizacao-desfeita) faz o mesmo que o aberto pela atualização: o antigo ainda pode estar fechando
+            bool esperaAVaga = MainForm.JustUpdated || args.Any(a => a.Equals(Util.GuardaDaAtualizacao.ArgDesfeita, StringComparison.OrdinalIgnoreCase));
+            bool jaEsperou = false;
+            if (instance == null && esperaAVaga)
+            {
+                // spec 046, 4.1 item 5: aberto pela atualização não entrega pedido a outro Streemu: espera o antigo soltar a vez e abre
+                Log.Info("Aberto pela atualização com a vaga ainda ocupada; espero o Streemu antigo soltar.");
+                instance = SingleInstance.WaitAcquire(TimeSpan.FromSeconds(30));
+                jaEsperou = true;
+                if (instance == null) Log.Info("O Streemu antigo não soltou a vaga em 30 s; vejo quem a segura.");
+            }
             if (instance == null)
             {
                 switch (SingleInstance.Forward(args))
                 {
                     case SingleInstance.ForwardResult.Delivered:
+                        // aberto pela atualização, depois de esperar: o que segura a vaga é o antigo (mesmo caminho) que não fechou; abre mesmo assim (spec 046, 4.1)
+                        if (jaEsperou) { Log.Info("O Streemu antigo (mesmo exe) ainda segura a vaga depois de 30 s; abrindo mesmo assim."); break; }
                         Log.Info("Já tem este Streemu aberto: entreguei o pedido a ele.");
                         return;
                     case SingleInstance.ForwardResult.OldInstanceClosing:
@@ -141,6 +178,24 @@ static class Program
         }
         MainForm.LaunchArgs = args;
         Application.Run(new MainForm(localMode));
+    }
+
+    /// <summary>STREEMU_TESTE_ABERTURA (só com --atualizado): morrer | lenta:N | sem-confirmar:N | travar | sair:N. Sempre termina o processo.</summary>
+    static void HookDeAbertura(string hook)
+    {
+        string[] p = hook.Split(':', 2);
+        int n = p.Length > 1 && int.TryParse(p[1], out int v) ? v : 0;
+        Log.Info("Gancho de teste da abertura: " + hook);
+        switch (p[0])
+        {
+            case "morrer": Environment.Exit(unchecked((int)0xE0434352)); break;
+            case "lenta": Thread.Sleep(n * 1000); Util.Updater.ConfirmarAbertura(); Environment.Exit(0); break;
+            case "sem-confirmar": Thread.Sleep(n * 1000); Environment.Exit(0); break;
+            case "travar": Thread.Sleep(Timeout.Infinite); break;
+            case "janela": { using var f = new Form(); _ = f.Handle; Application.Run(); break; } // janela de topo escondida, fila de mensagens viva, sem marcador
+            case "sair": Thread.Sleep(n * 1000); Environment.Exit(n); break;
+        }
+        Environment.Exit(0);
     }
 
     /// <summary>

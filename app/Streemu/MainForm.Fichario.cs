@@ -138,7 +138,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// O que muda o fichário: virar uma insígnia nova (<see cref="AplicarNovas"/>), escolher a do nome e o servidor responder (<see cref="AplicarVisualNaTela"/>). Atualiza o contador da barra
+    /// O que muda o fichário: virar uma insígnia nova (<see cref="AplicarNovas"/>), escolher a do nome e o servidor responder (o <c>AplicarVisualNaTela</c> do <see cref="VisualDoPerfil"/>). Atualiza o contador da barra
     /// (o selo "Insígnias · N novas") e, com a página aberta, manda o estado de novo. Barato: sem página aberta, só o número.
     /// </summary>
     void AtualizarFichario()
@@ -151,7 +151,7 @@ public sealed partial class MainForm
 
     /// <summary>Os bolsos de agora: o que a conta tem (o que o Perfil leu), o que ainda é novo e a insígnia que está no nome.</summary>
     IReadOnlyList<BolsoDoFichario> BolsosDoFichario() =>
-        FicharioDeInsignias.Bolsos(_visualMostrado?.Itens.Where(CatalogoDeInsignias.Conhece) ?? [], _insigniasNovas, _visualMostrado is { } v ? EscolhaDeVisual.InsigniaMarcada(v) : null);
+        FicharioDeInsignias.Bolsos(Visual.Mostrado?.Itens.Where(CatalogoDeInsignias.Conhece) ?? [], _insigniasNovas, Visual.Mostrado is { } v ? EscolhaDeVisual.InsigniaMarcada(v) : null);
 
     void EnviarEstadoDoFichario()
     {
@@ -179,14 +179,14 @@ public sealed partial class MainForm
     void UsarInsigniaDoFichario(string id)
     {
         if (!FicharioDeInsignias.PodeUsar(id, BolsosDoFichario(), _ficharioEntregues)) return; // guardada, ou virada agora há pouco (o servidor ainda pode chamá-la de nova)
-        EscolherNoMenu(e => EscolhaDeVisual.ComInsignia(e, id)); // AplicarVisualNaTela já manda o estado novo à página
+        EscolherNoMenu(e => EscolhaDeVisual.ComInsignia(e, id)); // o AplicarVisualNaTela do VisualDoPerfil já manda o estado novo à página
     }
 
     // ------------------------------------------------------------------ revelar uma insígnia nova dentro do fichário (spec 042, 15.4; spec 043, passo 4)
 
     /// <summary>Quais novas o clique pede (o bolso de <paramref name="posicao"/>, ou todas com <c>-1</c>), a partir do que a conta tem agora.</summary>
     IReadOnlyList<(int Posicao, string Id)> AlvosDaRevelacaoNoFichario(int posicao) =>
-        FicharioDeInsignias.NovasParaVirar(_visualMostrado?.Itens.Where(CatalogoDeInsignias.Conhece) ?? [], _insigniasNovas, _visualMostrado is { } v ? EscolhaDeVisual.InsigniaMarcada(v) : null, posicao);
+        FicharioDeInsignias.NovasParaVirar(Visual.Mostrado?.Itens.Where(CatalogoDeInsignias.Conhece) ?? [], _insigniasNovas, Visual.Mostrado is { } v ? EscolhaDeVisual.InsigniaMarcada(v) : null, posicao);
 
     /// <summary>
     /// A pessoa clicou numa insígnia nova (ou em "Virar todas"): o app confere que o bolso é de uma nova da conta, monta a insígnia e manda para a página revelar ali mesmo, por cima dos bolsos,

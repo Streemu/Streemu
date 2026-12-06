@@ -64,7 +64,7 @@ public sealed partial class MainForm
         bool tem = _insigniasNovas.Count > 0;
         _side.InsigniaNova = tem;
         _settingsPage?.SetBadge("Perfil", tem);
-        _menuVisual?.DefinirNovas(_insigniasNovas); // a linha do cartão e, no mesmo passo, a fileira de insígnias sem elas (15.1)
+        Visual.Menu?.DefinirNovas(_insigniasNovas); // a linha do cartão e, no mesmo passo, a fileira de insígnias sem elas (15.1)
         AtualizarFichario(); // MainForm.Fichario.cs: o selo "Insígnias · N novas" da barra e o bolso de costas da página
     }
 
@@ -125,12 +125,12 @@ public sealed partial class MainForm
             if (_vitrineInsignias) AplicarNovas(_insigniasNovas.Where(id => !ids.Contains(id)).ToList()); // na vitrine o pontinho some como se o servidor tivesse respondido
             return;
         }
-        var daConta = _visualDaConta;
+        var daConta = Visual.ContaAtual;
         await _vistasUma.WaitAsync();
         try
         {
             var r = await _conta.MarcarInsigniasVistasAsync(ids);
-            if (IsDisposed || daConta != _visualDaConta) return;
+            if (IsDisposed || daConta != Visual.ContaAtual) return;
             if (!r.Ok) { Log.Info($"Revelação: não deu para avisar o servidor ({r.Falha}); as insígnias seguem como novas."); return; }
             // a resposta traz o que ainda é novo; sem o campo (servidor antigo), tira só o que acabou de virar
             AplicarNovas(r.Novas ?? _insigniasNovas.Where(id => !ids.Contains(id)).ToList());

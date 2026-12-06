@@ -27,7 +27,8 @@ static class CinemaPlayerBehavior
         stream.Comando += (_, _) => commands++;
         stream.TelaCheiaPedida += () => fullscreen++;
         cinema.MostrarTransmissao(stream);
-        Set(main, "_streamTela", stream); Set(main, "_streamSid", "escolhida");
+        var assistir = Prop(main, "Assistir"); // o lado de quem assiste (Filme/AssistirTransmissao.cs); o FilmeStreamControle continua no MainForm
+        Set(assistir, "_streamTela", stream); Set(assistir, "_streamSid", "escolhida");
         var video = Field<Panel>(stream, "_tela");
         var handle = video.Handle;
         var host = Field<Panel>(cinema, "_transmissaoHost");
@@ -96,16 +97,16 @@ static class CinemaPlayerBehavior
         Call(main, "FilmeStreamControle", other, new JsonObject { ["type"] = "filme_stream_epoca", ["epoca"] = "não deve ser lido" });
         Check(stream.EpocasRecebidas == 0, "Época de outra ligação chegou ao player");
         var info = new TaskCompletionSource<JsonObject>();
-        Set(main, "_streamInfo", info); Set(main, "_streamPedidoSid", "escolhida");
+        Set(assistir, "_streamInfo", info); Set(assistir, "_streamPedidoSid", "escolhida");
         Call(main, "FilmeStreamControle", other, new JsonObject { ["type"] = "filme_stream_info", ["titulo"] = "Outro filme" });
         Check(!info.Task.IsCompleted, "Resposta de outra ligação concluiu a entrada");
         Call(main, "FilmeStreamControle", selected, new JsonObject { ["type"] = "filme_stream_info", ["titulo"] = "Filme escolhido" });
         Check((string?)info.Task.Result["titulo"] == "Filme escolhido", "Resposta escolhida não concluiu a entrada");
-        Set(main, "_streamInfo", null!); Set(main, "_streamPedidoSid", null!);
+        Set(assistir, "_streamInfo", null!); Set(assistir, "_streamPedidoSid", null!);
         Call(stream, "AcaoUi", (object)new[] { "streemu", "sair" });
         stream.Dispose();
         Check(closed == 1 && !cinema.Ocupado && view.Visible, "Saída não limpou a participação uma única vez");
-        Set(main, "_streamTela", null!);
+        Set(assistir, "_streamTela", null!);
         using (var next = new StreamTela("Próximo", "srt://127.0.0.1:1", 10, "", () => null))
         {
             cinema.MostrarTransmissao(next); cinema.Fechar();
@@ -163,6 +164,7 @@ static class CinemaPlayerBehavior
     static PeerLink Link(string sid, string nick) => (PeerLink)Activator.CreateInstance(typeof(PeerLink), Hidden, null, [sid, nick, nick, false, true], null)!;
     static void Pump(int ms) { var w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
     static T Field<T>(object o, string name) => (T)o.GetType().GetField(name, Hidden)!.GetValue(o)!;
+    static object Prop(object o, string name) => o.GetType().GetProperty(name, Hidden)!.GetValue(o)!;
     static void Set(object o, string name, object value) => o.GetType().GetField(name, Hidden)!.SetValue(o, value);
     static object? Call(object o, string name, params object[] args) => o.GetType().GetMethod(name, Hidden)!.Invoke(o, args);
     static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }

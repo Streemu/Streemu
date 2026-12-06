@@ -327,7 +327,7 @@ public partial class MainForm
         e.Responder();
     }
 
-    JsonObject AnuncioSala(JsonObject a) => ComCapa(ComEstado(new() { ["tipo"] = "filme_aberto", ["filme"] = a["filme"]?.DeepClone(), ["nome"] = a["nome"]?.DeepClone(), ["anfitriao"] = a["anfitriao"]?.DeepClone(), ["stream"] = _filmeStream != null }));
+    JsonObject AnuncioSala(JsonObject a) => ComCapa(ComEstado(new() { ["tipo"] = "filme_aberto", ["filme"] = a["filme"]?.DeepClone(), ["nome"] = a["nome"]?.DeepClone(), ["anfitriao"] = a["anfitriao"]?.DeepClone(), ["stream"] = Transmissao.Transmitindo }));
 
     void AnunciarSala(JsonObject? a)
     {

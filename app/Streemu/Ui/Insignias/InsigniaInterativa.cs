@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu.Ui.Insignias;
@@ -20,13 +20,12 @@ namespace Streemu.Ui.Insignias;
 /// </summary>
 internal sealed class InsigniaInterativa : IDisposable
 {
-    /// <summary>O endereço de mentira de onde a página "vem". <c>.invalid</c> nunca resolve na rede: se a interceptação falhasse, nada sairia do PC.</summary>
-    const string Servidor = "insignia.streemu.invalid";
-    const string Origem = "https://" + Servidor;
+    /// <summary>
+    /// O endereço de mentira de onde a página "vem" (<c>.invalid</c> nunca resolve na rede: se a interceptação falhasse, nada sairia do PC), com a fonte dos arquivos: o motor sai do exe e
+    /// as camadas de cada insígnia, da fonte de insígnias (spec 043). Ambiente, argumentos e travas são de <c>Ui/Web/</c> (spec 048, 3.3).
+    /// </summary>
+    static readonly ServidorDeRecursos Servidor = new("insignia.streemu.invalid", "motor/", LerDaFonte, InsigniasEmbutidas.TipoDe);
     static readonly TimeSpan TempoParaIniciar = TimeSpan.FromSeconds(10);
-
-    static bool? _runtimeDisponivel;
-    static int _vivas; // navegadores vivos neste processo: a pasta temporária do teste só se apaga quando o último sai
 
     // ---- medição da abertura (só em Debug ou teste: STREEMU_TEST_INSIGNIA_MEDIR=<arquivo.json>): marcas de tempo desde o clique, tempo de quadro e tarefas longas da página.
     static long _cliqueEm;
@@ -80,12 +79,10 @@ internal sealed class InsigniaInterativa : IDisposable
     Control _pai;
     readonly TaskCompletionSource _iniciada = new(TaskCreationOptions.RunContinuationsAsynchronously);
     WebView2? _web;
-    CoreWebView2Environment? _ambiente;
-    string? _pastaTemporaria;
     CatalogoDeInsignias.DadosDaInsignia? _dados;
     IReadOnlyList<ItemDaRevelacao>? _revelacao;
     Color _fundo;
-    bool _leve, _som, _descartada, _falhou, _paginaEntregue, _fichario;
+    bool _leve, _som, _descartada, _falhou, _fichario, _reservou;
     /// <summary>A página da insígnia está carregada e esperando, escondida na janela principal, até um cartão a adotar (<see cref="Aquecer"/>). Quando o cartão abre, ela já está pronta.</summary>
     bool _aquecendo, _adotada;
     // medição de abertura (uma linha no log por insígnia aberta): onde o tempo vai entre o clique e o primeiro quadro da animação
@@ -217,30 +214,8 @@ internal sealed class InsigniaInterativa : IDisposable
         RenovarValidade();
     }
 
-    /// <summary>
-    /// O runtime da WebView2 existe neste PC? Vem com o Windows 11 e com o Edge, mas pode faltar (Windows 10 sem Edge, instalação cortada); sem ele o cartão usa o GDI.
-    /// STREEMU_TEST_SEM_WEBVIEW2=1 (só em Debug ou teste) finge que falta; =falha finge que ela falhou ao subir, com a janela já aberta (o caminho de volta nos dois casos).
-    /// </summary>
-    public static bool Disponivel()
-    {
-        if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "1") return false;
-        if (_runtimeDisponivel is { } guardado) return guardado;
-        try { _runtimeDisponivel = !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-        catch (Exception) { _runtimeDisponivel = false; } // WebView2RuntimeNotFoundException, ou o WebView2Loader.dll que não abriu
-        return _runtimeDisponivel.Value;
-    }
-
-    /// <summary>
-    /// Pasta de dados do navegador: dentro do estado do app, como o resto. STREEMU_NOSTATE=1 usa uma pasta temporária própria (apagada ao fechar); STREEMU_TEST_DIR usa uma dentro dele.
-    /// </summary>
-    static string PastaDeDados(out string? temporaria)
-    {
-        temporaria = null;
-        if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_PERFIL") is { Length: > 0 } fixa) return fixa; // medição: o mesmo perfil entre as rodadas (perfil já usado, como no app instalado)
-        if (Environment.GetEnvironmentVariable("STREEMU_NOSTATE") == "1") return temporaria = Path.Combine(Path.GetTempPath(), $"streemu-webview2-{Environment.ProcessId}");
-        if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") is { Length: > 0 } teste) return Path.Combine(teste, "webview2");
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Streemu", "webview2");
-    }
+    /// <summary>O runtime da WebView2 existe neste PC? Sem ele o cartão usa o GDI. A regra (e o STREEMU_TEST_SEM_WEBVIEW2) mora em <see cref="AmbienteWeb.Disponivel"/>.</summary>
+    public static bool Disponivel() => AmbienteWeb.Disponivel();
 
     /// <summary>
     /// Cria a WebView2 dentro da janela e carrega a página; a insígnia é montada quando a página avisa que está pronta. Não lança: falha vira o evento <see cref="Falhou"/>.
@@ -283,16 +258,17 @@ internal sealed class InsigniaInterativa : IDisposable
             Marcar("inicio");
             IniciarPulsoDaTela();
             _relogio.Restart();
-            var pasta = PastaDeDados(out _pastaTemporaria);
-            _ambiente = await CoreWebView2Environment.CreateAsync(null, pasta, new CoreWebView2EnvironmentOptions { Language = "pt-BR", AdditionalBrowserArguments = ArgumentosDoNavegador });
+            if (_descartada) return;
+            AmbienteWeb.Reservar(); // ANTES do ambiente: a pasta temporária do teste não pode ser apagada no meio da criação (o Dispose solta, mesmo sem navegador)
+            _reservou = true;
+            var ambiente = await AmbienteWeb.ObterAsync();
             _tAmbiente = _relogio.ElapsedMilliseconds;
             if (_descartada) return;
             Marcar("ambiente_criado");
             _web = new WebView2 { DefaultBackgroundColor = _fundo, AccessibleName = nomeAcessivel, TabStop = true };
             if (_aquecendo) _web.Bounds = new Rectangle(-10, -10, 8, 8); else _web.Dock = DockStyle.Fill; // esperando, o navegador fica minúsculo e fora da vista (e some logo abaixo)
-            _vivas++;
             _pai.Controls.Add(_web);
-            await _web.EnsureCoreWebView2Async(_ambiente);
+            await _web.EnsureCoreWebView2Async(ambiente);
             _tControle = _relogio.ElapsedMilliseconds;
             if (_descartada) return;
             Marcar("webview_pronta");
@@ -308,78 +284,23 @@ internal sealed class InsigniaInterativa : IDisposable
     }
 
     /// <summary>
-    /// A carta única aberta pelo Perfil toca o ambiente sem clique dentro da página (o clique foi no app): sem isto o AudioContext nasce suspenso e não sai som.
-    /// Só a página do app roda aqui (nada de fora), e todas as janelas da insígnia usam a mesma pasta, então os argumentos têm de ser sempre estes (a WebView2 recusa outro conjunto com o navegador aberto).
+    /// A página (<c>motor/pagina.html</c>) com os endereços relativos trocados pelo endereço de mentira (a regra e o porquê do <c>NavigateToString</c> estão em
+    /// <see cref="ServidorDeRecursos.PaginaComEndereco"/>; o argumento do navegador e o ambiente, em <see cref="AmbienteWeb"/>).
     /// </summary>
-    internal const string ArgumentosDoNavegador = "--autoplay-policy=no-user-gesture-required";
-
-    /// <summary>
-    /// A página (<c>motor/pagina.html</c>) com os endereços relativos trocados pelo endereço de mentira. Ela é entregue por <c>NavigateToString</c> e não por <c>Navigate</c> em
-    /// <c>https://insignia.streemu.invalid/...</c>: medido em 2026-12-02, navegar para esse endereço a partir do <c>about:blank</c> inicial leva a WebView2 a abrir um processo de renderização novo
-    /// e a página só começava a carregar uns 2 s depois do clique (a resposta da página saía em 13 ms; o primeiro pedido do CSS, 2 s depois). Com <c>NavigateToString</c> ela reaproveita o
-    /// processo que já está de pé e começa em ~0,25 s. As camadas continuam saindo do endereço de mentira (<see cref="AoPedirRecurso"/>), por isso a política de conteúdo passa a citá-lo.
-    /// </summary>
-    internal static string PaginaComEndereco(string pagina = "motor/pagina.html")
-    {
-        var html = System.Text.Encoding.UTF8.GetString(InsigniasEmbutidas.LerRecurso(pagina) ?? throw new InvalidOperationException($"{pagina} não está no exe"));
-        html = Regex.Replace(html, @"(<(?:link|script)\b[^>]*?\b(?:href|src)="")([a-z0-9._-]+"")", $"$1{Origem}/motor/$2");
-        // entregue por NavigateToString a página não tem endereço (about:blank): o <base> faz os caminhos "/<id>/..." das camadas, miniaturas e bases da revelação e do fichário
-        // caírem no endereço de mentira, como antes; a política de conteúdo libera só ele
-        html = html.Replace("base-uri 'none'", $"base-uri {Origem}");
-        html = Regex.Replace(html, @"<head>", $"<head>\n<base href=\"{Origem}/\">", RegexOptions.None, TimeSpan.FromSeconds(1));
-        return html.Replace("'self'", Origem);
-    }
+    internal static string PaginaComEndereco(string pagina = "motor/pagina.html") =>
+        Servidor.PaginaComEndereco(System.Text.Encoding.UTF8.GetString(InsigniasEmbutidas.LerRecurso(pagina) ?? throw new InvalidOperationException($"{pagina} não está no exe")));
 
     void Configurar(CoreWebView2 web)
     {
-        var s = web.Settings;
-        s.AreDefaultContextMenusEnabled = false;
-        s.AreDevToolsEnabled = false;
-        s.AreBrowserAcceleratorKeysEnabled = false; // sem F5, Ctrl+P, Ctrl+F, F12 etc. dentro do cartão
-        s.AreDefaultScriptDialogsEnabled = false;
-        s.AreHostObjectsAllowed = false;
-        s.IsStatusBarEnabled = false;
-        s.IsZoomControlEnabled = false;
-        s.IsPinchZoomEnabled = false;
-        s.IsSwipeNavigationEnabled = false;
-        s.IsGeneralAutofillEnabled = false;
-        s.IsPasswordAutosaveEnabled = false;
-        s.IsBuiltInErrorPageEnabled = false;
-        s.IsWebMessageEnabled = true;
-        s.IsScriptEnabled = true;
-
-        web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-        web.WebResourceRequested += AoPedirRecurso;
-        web.NavigationStarting += (_, e) =>
+        // as marcas de tempo vêm ANTES das travas: a ordem dos eventos é a de sempre (a medição de abertura vê o pedido antes de ele ser atendido)
+        web.WebResourceRequested += (_, e) =>
         {
-            // só a página que o app entrega (NavigateToString: "data:text/html") e, dentro dela, o endereço de mentira; qualquer outra navegação é cancelada
-            bool daInsignia = e.Uri.StartsWith(Origem + "/", StringComparison.Ordinal) || (!_paginaEntregue && e.Uri.StartsWith("data:text/html", StringComparison.Ordinal));
-            if (!daInsignia) e.Cancel = true; else _paginaEntregue = true;
+            if (ArquivoDeMedida != null) Marcar("pedido " + e.Request.Uri.Split('/').Last());
+            if (_tPagina == 0) _tPagina = _relogio.ElapsedMilliseconds; // o primeiro pedido da página: o navegador já subiu e está carregando
         };
-        web.NewWindowRequested += (_, e) => e.Handled = true;
-        web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-        web.DownloadStarting += (_, e) => e.Cancel = true;
-        web.NavigationCompleted += (_, e) => { Marcar("navegacao_completa"); if (!e.IsSuccess) Falhar($"a navegação falhou ({e.WebErrorStatus})"); };
-        web.ProcessFailed += (_, e) => Falhar($"o processo do navegador caiu ({e.ProcessFailedKind})");
+        web.NavigationCompleted += (_, _) => Marcar("navegacao_completa");
+        TravasDaWeb.Aplicar(web, Servidor, Falhar);
         web.WebMessageReceived += AoReceberMensagem;
-    }
-
-    /// <summary>Serve a página e as camadas da memória do exe; qualquer outro pedido (inclusive de fora) recebe 404 e nada sai pela rede.</summary>
-    void AoPedirRecurso(object? remetente, CoreWebView2WebResourceRequestedEventArgs e)
-    {
-        if (_ambiente == null) return;
-        if (ArquivoDeMedida != null) Marcar("pedido " + e.Request.Uri.Split('/').Last());
-        if (_tPagina == 0) _tPagina = _relogio.ElapsedMilliseconds; // o primeiro pedido da página: o navegador já subiu e está carregando
-        byte[]? bytes = null;
-        string caminho = "";
-        if (e.Request.Uri.StartsWith(Origem + "/", StringComparison.Ordinal) && e.Request.Method == "GET" && Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri))
-        {
-            caminho = Uri.UnescapeDataString(uri.AbsolutePath).TrimStart('/');
-            bytes = LerDaFonte(caminho);
-        }
-        e.Response = bytes == null
-            ? _ambiente.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store")
-            : _ambiente.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", $"Content-Type: {InsigniasEmbutidas.TipoDe(caminho)}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
     }
 
     /// <summary>
@@ -400,7 +321,7 @@ internal sealed class InsigniaInterativa : IDisposable
 
     void AoReceberMensagem(object? remetente, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (e.Source != "about:blank" && !e.Source.StartsWith(Origem + "/", StringComparison.Ordinal)) return; // a página entregue por NavigateToString se apresenta como about:blank
+        if (!Servidor.AceitaOrigemDaMensagem(e.Source)) return; // a página entregue por NavigateToString se apresenta como about:blank
         try
         {
             using var documento = JsonDocument.Parse(e.WebMessageAsJson);
@@ -458,7 +379,7 @@ internal sealed class InsigniaInterativa : IDisposable
         {
             ["tipo"] = "insignia",
             ["manifest"] = JsonNode.Parse(_dados.ManifestoJson),
-            ["base"] = $"{Origem}/{_dados.Id}/",
+            ["base"] = $"{Servidor.Origem}/{_dados.Id}/",
             ["leve"] = _leve,
             ["fundo"] = $"#{_fundo.R:x2}{_fundo.G:x2}{_fundo.B:x2}",
             ["som"] = _som,
@@ -496,6 +417,7 @@ internal sealed class InsigniaInterativa : IDisposable
     {
         if (_falhou || _descartada) return;
         _falhou = true;
+        AmbienteWeb.Esquecer(); // também o "não respondeu a tempo": um ambiente velho pode travar em vez de lançar; a próxima abertura recria
         Log.Info($"Insígnia: a WebView2 não abriu a insígnia ({motivo}); o cartão volta ao desenho simples.");
         Falhou?.Invoke(motivo);
     }
@@ -523,20 +445,7 @@ internal sealed class InsigniaInterativa : IDisposable
         {
             try { _pai.Controls.Remove(web); } catch (Exception) { /* a janela já está fechando */ }
             try { web.Dispose(); } catch (Exception) { /* o navegador já caiu */ }
-            _vivas--;
         }
-        _ambiente = null;
-        if (_pastaTemporaria is { } pasta && _vivas <= 0) _ = ApagarAsync(pasta); // com outro navegador vivo na mesma pasta (a página aquecida), quem sair por último apaga
-    }
-
-    /// <summary>O navegador ainda segura a pasta por um instante depois do Dispose: tenta algumas vezes e desiste sem avisar (sobra de teste em pasta temporária).</summary>
-    static async Task ApagarAsync(string pasta)
-    {
-        for (int i = 0; i < 6; i++)
-        {
-            await Task.Delay(1000);
-            try { if (Directory.Exists(pasta)) Directory.Delete(pasta, recursive: true); return; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* ainda em uso */ }
-        }
+        if (_reservou) { _reservou = false; AmbienteWeb.Liberar(); } // com outro navegador vivo na mesma pasta (a página aquecida), quem sair por último apaga a pasta temporária
     }
 }

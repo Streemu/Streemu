@@ -340,6 +340,7 @@ Caso("insignia-recurso-recusa-caminho-ruim", () =>
         Exige(InsigniasEmbutidas.LerRecurso(ruim) == null, $"o caminho \"{ruim}\" deveria ser recusado");
     Exige(InsigniasEmbutidas.TipoDe("a/b.webp") == "image/webp" && InsigniasEmbutidas.TipoDe("a.js").StartsWith("text/javascript") && InsigniasEmbutidas.TipoDe("a.xyz") == "application/octet-stream", "tipos de conteúdo");
 });
+CasosDaWeb.Registrar(Caso); // Ui/Web/ (spec 048, F1): ambiente único, servidor de recursos e política de suspensão
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();

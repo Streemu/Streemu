@@ -40,6 +40,7 @@ static class Program
         if (args.FirstOrDefault() == "--novidades-leitura-check") { NovidadesLeituraBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--cinema-check") { CinemaBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--cinema-cost") { CinemaBehavior.Cost(args.Skip(1).FirstOrDefault()); return; }
+        if (args.FirstOrDefault() == "--sem-webview2-check") { SemWebView2Behavior.Run(); return; }
         if (args.FirstOrDefault() == "--native-check") { Behavior.Native(); return; }
         if (args.FirstOrDefault() == "--identity-check") { IdentityBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--check") { Behavior.Run(args.Skip(1).FirstOrDefault()); return; }

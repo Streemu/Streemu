@@ -1,0 +1,78 @@
+using Microsoft.Web.WebView2.Core;
+
+namespace Streemu.Ui.Web;
+
+/// <summary>
+/// As travas de toda página do app que roda numa WebView2 (spec 048, 3.3), num só lugar: sem menu de contexto, zoom, arrastar, atalhos do navegador, caixas de diálogo, janela nova,
+/// download nem permissão; só navega no endereço do <see cref="ServidorDeRecursos"/> (e na página que o app entrega); link para fora da página é decisão do app, nunca do navegador.
+/// DevTools só em Debug. Uma instância por navegador (guarda a trava <c>_paginaEntregue</c>).
+/// </summary>
+internal sealed class TravasDaWeb
+{
+    readonly ServidorDeRecursos _servidor;
+    readonly Action<string> _falhou;
+    readonly Action<string>? _aoAbrirFora;
+    bool _paginaEntregue;
+
+    TravasDaWeb(ServidorDeRecursos servidor, Action<string> falhou, Action<string>? aoAbrirFora)
+    {
+        _servidor = servidor; _falhou = falhou; _aoAbrirFora = aoAbrirFora;
+    }
+
+    /// <summary>
+    /// Trava <paramref name="web"/> e liga o servidor. <paramref name="falhou"/> recebe o motivo curto quando a navegação falha ou o processo do navegador cai.
+    /// <paramref name="aoAbrirFora"/>: o endereço de um link que a página quis abrir fora (janela nova); nulo = descarta (a insígnia nunca abre link). O app é quem decide se abre.
+    /// </summary>
+    public static TravasDaWeb Aplicar(CoreWebView2 web, ServidorDeRecursos servidor, Action<string> falhou, Action<string>? aoAbrirFora = null)
+    {
+        var t = new TravasDaWeb(servidor, falhou, aoAbrirFora);
+        t.Ligar(web);
+        return t;
+    }
+
+    /// <summary>
+    /// A trava de navegação: só a página que o app entrega (NavigateToString) e, dentro dela, o endereço de mentira; qualquer outra navegação é cancelada.
+    /// O about:blank inicial não conta como a página do app: a trava só fecha quando ela chega de verdade.
+    /// </summary>
+    internal bool DeixaNavegar(string uri)
+    {
+        if (!_servidor.AceitaNavegacao(uri, _paginaEntregue)) return false;
+        if (uri != "about:blank") _paginaEntregue = true;
+        return true;
+    }
+
+    /// <summary>Só testes: uma trava sem navegador, para conferir a decisão de navegação.</summary>
+    internal static TravasDaWeb ParaTeste(ServidorDeRecursos servidor) => new(servidor, _ => { }, null);
+
+    void Ligar(CoreWebView2 web)
+    {
+        var s = web.Settings;
+        s.AreDefaultContextMenusEnabled = false;
+#if DEBUG
+        s.AreDevToolsEnabled = true;
+#else
+        s.AreDevToolsEnabled = false;
+#endif
+        s.AreBrowserAcceleratorKeysEnabled = false; // sem F5, Ctrl+P, Ctrl+F, F12 etc. dentro da página
+        s.AreDefaultScriptDialogsEnabled = false;
+        s.AreHostObjectsAllowed = false;
+        s.IsStatusBarEnabled = false;
+        s.IsZoomControlEnabled = false;
+        s.IsPinchZoomEnabled = false;
+        s.IsSwipeNavigationEnabled = false;
+        s.IsGeneralAutofillEnabled = false;
+        s.IsPasswordAutosaveEnabled = false;
+        s.IsBuiltInErrorPageEnabled = false;
+        s.IsWebMessageEnabled = true;
+        s.IsScriptEnabled = true;
+
+        web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        web.WebResourceRequested += (_, e) => _servidor.Atender(web, e);
+        web.NavigationStarting += (_, e) => { if (!DeixaNavegar(e.Uri)) e.Cancel = true; };
+        web.NewWindowRequested += (_, e) => { e.Handled = true; if (_aoAbrirFora != null && !string.IsNullOrEmpty(e.Uri)) _aoAbrirFora(e.Uri); };
+        web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        web.DownloadStarting += (_, e) => e.Cancel = true;
+        web.NavigationCompleted += (_, e) => { if (!e.IsSuccess) _falhou($"a navegação falhou ({e.WebErrorStatus})"); };
+        web.ProcessFailed += (_, e) => { AmbienteWeb.AoCairProcesso(e.ProcessFailedKind); _falhou($"o processo do navegador caiu ({e.ProcessFailedKind})"); };
+    }
+}

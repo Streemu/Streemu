@@ -97,12 +97,28 @@
     <EmbeddedResource Include="streemu*.ico" LogicalName="Streemu.Arte.%(Filename)%(Extension)" />
   </ItemGroup>
 
-  <!-- os binários que este exe quer, com o SHA-256 de cada arquivo (spec 004, seção 8): scripts/publicar-ffmpeg.ps1, publicar-ffplay.ps1 e publicar-mpv.ps1 gravam. O app só usa o que bater com eles (Util/Binarios.cs) -->
+  <!-- os binários que este exe quer, com o SHA-256 de cada arquivo (spec 004, seção 8): scripts/publicar-ffmpeg.ps1, publicar-ffplay.ps1 e publicar-mpv.ps1 gravam
+       ffmpeg-desejado.json, ffplay-desejado.json e mpv-desejado.json AQUI, mas eles vão embutidos no núcleo (../Streemu.Nucleo), onde está o Util/Binarios.cs que os lê. -->
   <ItemGroup>
-    <EmbeddedResource Include="ffmpeg-desejado.json" LogicalName="ffmpeg-desejado.json" />
-    <EmbeddedResource Include="ffplay-desejado.json" LogicalName="ffplay-desejado.json" />
-    <EmbeddedResource Include="mpv-desejado.json" LogicalName="mpv-desejado.json" />
     <EmbeddedResource Include="Filme\streemu-osc.lua" LogicalName="streemu-osc.lua" />
+  </ItemGroup>
+
+  <!-- o núcleo sem WinForms (Net/, Media/, sincronia da live; ../Streemu.Nucleo/Streemu.Nucleo.csproj): os arquivos ficam nesta pasta, mas compilam lá.
+       A lista é a MESMA do Streemu.Nucleo.csproj: arquivo que entra lá sai daqui. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Streemu.Nucleo\Streemu.Nucleo.csproj" />
+  </ItemGroup>
+  <!-- o tests/LiveSync usa internos dos dois lados: do núcleo pelo Util/LiveSyncAssembly.cs (que compila lá) e do app (Telemetria/SerieSincronia) por aqui -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="LiveSyncTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="Net\Atividade.cs;Net\GroupRoom.cs;Net\ISala.cs;Net\LocalRelay.cs;Net\MesmaPessoa.cs;Net\PeerCode.cs;Net\PeerLink.cs;Net\PulsoDeUso.cs" />
+    <Compile Remove="Net\RelayConfig.cs;Net\SalaPrivada.cs;Net\SalaUnida.cs;Net\SeloControle.cs;Net\SomNaLive.cs;Net\Tunnel.cs;Net\TurnClient.cs;Net\Upnp.cs;Net\VisualPublico.cs" />
+    <Compile Remove="Media\*.cs" />
+    <Compile Include="Media\CaptureTest.cs" />
+    <Compile Remove="Util\AdvancedColor.cs;Util\AppState.cs;Util\BinarioUpdater.cs;Util\Binarios.cs;Util\Display.cs;Util\LiveSyncAssembly.cs;Util\Log.cs;Util\Native.cs;Util\PipelineMemory.cs" />
+    <Compile Remove="Telemetria\CaminhoMidia.cs;Telemetria\CargaRecente.cs;Telemetria\Higiene.cs" />
   </ItemGroup>
 
 </Project>

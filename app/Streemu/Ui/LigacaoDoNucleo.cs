@@ -19,5 +19,6 @@ static class LigacaoDoNucleo
         StreamSender.FonteDasPlacas = SystemInfo.Gpus;
         StreamSender.PintorDaPausa = ImagemDaPausa.Desenhar;
         Telemetria.CaminhoMidia.ProvedorDoEnvio = Telemetria.ContextoMidia.Envio;
+        Net.GroupRoom.VersaoDoApp = Program.Version;
     }
 }

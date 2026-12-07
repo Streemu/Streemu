@@ -166,8 +166,12 @@ public sealed class GroupRoom : ISala
 
     public Task SendTo(string id, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["msg"] = msg });
 
+    /// <summary>A versão do app que o <c>ola</c> anuncia (o <c>Program.Version</c>). O GroupRoom vai para o núcleo (app/Streemu.Nucleo), que não enxerga o
+    /// Program do app; <c>Ui/LigacaoDoNucleo.cs</c> liga quando o app carrega, antes de qualquer sala.</summary>
+    public static string VersaoDoApp { get; set; } = "";
+
     // o id vem do token que o servidor conferiu: o `ola` não leva id
-    JsonObject Hello() => new() { ["t"] = "ola", ["apelido"] = _nick, ["versao"] = Program.Version };
+    JsonObject Hello() => new() { ["t"] = "ola", ["apelido"] = _nick, ["versao"] = VersaoDoApp };
 
     JsonObject LiveMessage() => new()
     {

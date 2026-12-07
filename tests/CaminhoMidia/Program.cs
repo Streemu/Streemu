@@ -268,6 +268,8 @@ Caso("ganchos-do-envio-ligados-pelo-app", () =>
     Exigir(Nome(Streemu.Media.StreamSender.FonteDasPlacas) == "Streemu.Util.SystemInfo.Gpus", "placas: " + Nome(Streemu.Media.StreamSender.FonteDasPlacas));
     Exigir(Nome(Streemu.Media.StreamSender.PintorDaPausa) == "Streemu.Ui.ImagemDaPausa.Desenhar", "pintor da pausa: " + Nome(Streemu.Media.StreamSender.PintorDaPausa));
     Exigir(Nome(CaminhoMidia.ProvedorDoEnvio) == "Streemu.Telemetria.ContextoMidia.Envio", "caminho do envio: " + Nome(CaminhoMidia.ProvedorDoEnvio));
+    // o `ola` da sala anuncia a versão do app (Program.Version, que o teste não enxerga): vazia seria a sala sem versão
+    Exigir(System.Text.RegularExpressions.Regex.IsMatch(Streemu.Net.GroupRoom.VersaoDoApp, @"^\d+\.\d+\.\d+"), "versão do ola: '" + Streemu.Net.GroupRoom.VersaoDoApp + "'");
 });
 
 Caso("grava-pela-sessao-normal-e-anonima", () =>

@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Núcleo do Streemu (fase 6 do plano 045): rede (Net/), mídia (Media/) e a sincronia da live, SEM WinForms. O compilador impede que a Ui entre aqui:
+    nada de System.Windows.Forms, System.Drawing.Common (Bitmap, Graphics, Font) nem WMI (System.Management; regra 9, WMI só pelo Perfil.Wmi do app).
+    O que só o app tem chega por ganchos ligados em app/Streemu/Ui/LigacaoDoNucleo.cs.
+    Os arquivos ficam NO LUGAR, em app/Streemu/: mapa dos testes, harnesses com <Compile Include> e histórico do git continuam valendo.
+    O app (Streemu.csproj) faz <Compile Remove> da mesma lista e referencia este projeto. Arquivo novo de Net/Media que não usa Ui entra nas duas listas.
+    Atualização automática: o carimbo do código (BuildInfo.Tree, build-main.yml) é a árvore de app/Streemu, que tem os arquivos do núcleo; mudança SÓ
+    neste csproj (ex.: versão do NAudio) gera build mas não troca o carimbo, e o app não a oferece: junte-a a uma mudança em app/Streemu.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>false</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Streemu.Nucleo</AssemblyName>
+    <RootNamespace>Streemu</RootNamespace>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <!-- Rectangle/Point/Size/Color são System.Drawing.Primitives (runtime base, não é o System.Drawing.Common do desktop); o WinForms trazia este using -->
+  <ItemGroup>
+    <Using Include="System.Drawing" />
+  </ItemGroup>
+
+  <!-- o app usa os internos do núcleo (Native, ganchos do VisualPublico); os testes, os que já usavam do app -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Streemu" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Streemu\Net\Atividade.cs" Link="Net\Atividade.cs" />
+    <Compile Include="..\Streemu\Net\GroupRoom.cs" Link="Net\GroupRoom.cs" />
+    <Compile Include="..\Streemu\Net\ISala.cs" Link="Net\ISala.cs" />
+    <Compile Include="..\Streemu\Net\LocalRelay.cs" Link="Net\LocalRelay.cs" />
+    <Compile Include="..\Streemu\Net\MesmaPessoa.cs" Link="Net\MesmaPessoa.cs" />
+    <Compile Include="..\Streemu\Net\PeerCode.cs" Link="Net\PeerCode.cs" />
+    <Compile Include="..\Streemu\Net\PeerLink.cs" Link="Net\PeerLink.cs" />
+    <Compile Include="..\Streemu\Net\PulsoDeUso.cs" Link="Net\PulsoDeUso.cs" />
+    <Compile Include="..\Streemu\Net\RelayConfig.cs" Link="Net\RelayConfig.cs" />
+    <Compile Include="..\Streemu\Net\SalaPrivada.cs" Link="Net\SalaPrivada.cs" />
+    <Compile Include="..\Streemu\Net\SalaUnida.cs" Link="Net\SalaUnida.cs" />
+    <Compile Include="..\Streemu\Net\SeloControle.cs" Link="Net\SeloControle.cs" />
+    <Compile Include="..\Streemu\Net\SomNaLive.cs" Link="Net\SomNaLive.cs" />
+    <Compile Include="..\Streemu\Net\Tunnel.cs" Link="Net\Tunnel.cs" />
+    <Compile Include="..\Streemu\Net\TurnClient.cs" Link="Net\TurnClient.cs" />
+    <Compile Include="..\Streemu\Net\Upnp.cs" Link="Net\Upnp.cs" />
+    <Compile Include="..\Streemu\Net\VisualPublico.cs" Link="Net\VisualPublico.cs" />
+    <!-- Media/ inteira, menos o CaptureTest.cs (diagnóstico do app: usa UsoGpu e SystemInfo) -->
+    <Compile Include="..\Streemu\Media\*.cs" Exclude="..\Streemu\Media\CaptureTest.cs" Link="Media\%(Filename)%(Extension)" />
+    <Compile Include="..\Streemu\Util\AdvancedColor.cs" Link="Util\AdvancedColor.cs" />
+    <Compile Include="..\Streemu\Util\AppState.cs" Link="Util\AppState.cs" />
+    <Compile Include="..\Streemu\Util\BinarioUpdater.cs" Link="Util\BinarioUpdater.cs" />
+    <Compile Include="..\Streemu\Util\Binarios.cs" Link="Util\Binarios.cs" />
+    <Compile Include="..\Streemu\Util\Display.cs" Link="Util\Display.cs" />
+    <Compile Include="..\Streemu\Util\LiveSyncAssembly.cs" Link="Util\LiveSyncAssembly.cs" />
+    <Compile Include="..\Streemu\Util\Log.cs" Link="Util\Log.cs" />
+    <Compile Include="..\Streemu\Util\Native.cs" Link="Util\Native.cs" />
+    <Compile Include="..\Streemu\Util\PipelineMemory.cs" Link="Util\PipelineMemory.cs" />
+    <Compile Include="..\Streemu\Telemetria\CaminhoMidia.cs" Link="Telemetria\CaminhoMidia.cs" />
+    <Compile Include="..\Streemu\Telemetria\CargaRecente.cs" Link="Telemetria\CargaRecente.cs" />
+    <Compile Include="..\Streemu\Telemetria\Higiene.cs" Link="Telemetria\Higiene.cs" />
+  </ItemGroup>
+
+  <!-- os binários que o app quer, com o SHA-256 de cada arquivo (spec 004, seção 8): o Util/Binarios.cs lê do próprio assembly (o núcleo), pelo mesmo nome -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Streemu\ffmpeg-desejado.json" LogicalName="ffmpeg-desejado.json" Link="ffmpeg-desejado.json" />
+    <EmbeddedResource Include="..\Streemu\ffplay-desejado.json" LogicalName="ffplay-desejado.json" Link="ffplay-desejado.json" />
+    <EmbeddedResource Include="..\Streemu\mpv-desejado.json" LogicalName="mpv-desejado.json" Link="mpv-desejado.json" />
+  </ItemGroup>
+
+</Project>

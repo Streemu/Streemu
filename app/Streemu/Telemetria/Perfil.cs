@@ -7,6 +7,9 @@ using System.Text.Json.Nodes;
 using Streemu.Util;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
+using System.Runtime.CompilerServices;
+
+[assembly: InternalsVisibleTo("TelemetriaEnvio")] // o teste do perfil (tests/TelemetriaEnvio) troca a leitura do runtime da WebView2 e confere os três estados
 
 namespace Streemu.Telemetria;
 
@@ -20,11 +23,49 @@ namespace Streemu.Telemetria;
 /// </summary>
 public static partial class Perfil
 {
+    /// <summary>
+    /// Lê a versão do runtime da WebView2 (plano 048, F0b). Chamada própria e única por perfil, sem WMI e sem passar por <c>InsigniaInterativa.Disponivel()</c>
+    /// (aquele tem cache estático e obedece a STREEMU_TEST_SEM_WEBVIEW2: o perfil precisa dizer o que o PC realmente tem). Troca-se nos testes.
+    /// </summary>
+    internal static Func<string?> LerVersaoWebView2 = () => Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString();
+
+    /// <summary>Só o número da versão (dígitos, pontos e um sufixo de canal como "beta"), no máximo 40 caracteres; qualquer outra coisa vira ausente.</summary>
+    static string? VersaoWebView2Limpa(string? bruta)
+    {
+        string v = Higiene.Limpar((bruta ?? "").Trim());
+        return v.Length is > 0 and <= 40 && System.Text.RegularExpressions.Regex.IsMatch(v, @"^[0-9][0-9.]*( [A-Za-z]+)?$") ? v : null;
+    }
+
+    /// <summary>
+    /// O runtime da WebView2 neste PC: <c>true</c> (com a versão), <c>false</c> (só se o runtime não está instalado: <c>WebView2RuntimeNotFoundException</c> ou versão vazia)
+    /// ou <c>"erro"</c> (qualquer outra falha: DLL ausente ou bloqueada etc.; não prova que falta o runtime). Só o TIPO da exceção vai ao log, nunca a mensagem.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)] // fica fora do JIT de Coletar, para o try/catch de lá valer
+    internal static (JsonNode Estado, string? Versao) RuntimeWebView2(Func<string?> ler)
+    {
+        try
+        {
+            string? versao = VersaoWebView2Limpa(ler());
+            return (JsonValue.Create(versao != null)!, versao);
+        }
+        catch (Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException) { return (JsonValue.Create(false)!, null); }
+        catch (Exception e)
+        {
+            try { Log.Info("[telemetria] não consegui ler o runtime da WebView2: " + Higiene.Limpar(e.GetType().Name)); } catch { }
+            return (JsonValue.Create("erro")!, null);
+        }
+    }
+
     public static JsonObject Coletar()
     {
+        // try/catch próprio: o catch tipado de RuntimeWebView2 exige a Microsoft.Web.WebView2.Core.dll na compilação (JIT) do método; se ela não carregar, o perfil não cai
+        (JsonNode webview2, string? versaoWebView2) rt;
+        try { rt = RuntimeWebView2(LerVersaoWebView2); }
+        catch (Exception) { rt = (JsonValue.Create("erro")!, null); }
+        var (webview2, versaoWebView2) = rt;
         var estavel = new JsonObject
         {
-            ["app"] = Tenta(App),
+            ["app"] = Tenta(() => App(webview2)),
             ["windows"] = Tenta(Windows),
             ["maquina"] = Tenta(Maquina),
             ["cpu"] = Tenta(Cpu),
@@ -43,6 +84,8 @@ public static partial class Perfil
             ["energia"] = Tenta(Energia),
             ["wifi"] = Tenta(Wifi),
             ["windows_jogo"] = Tenta(WindowsJogo),
+            // a versão muda a cada atualização do Edge: fora do hash, para não gerar perfil novo por isso (a presença é estavel.app.webview2)
+            ["webview2_versao"] = versaoWebView2,
         };
         return new JsonObject { ["estavel"] = estavel, ["momento"] = momento };
     }
@@ -82,7 +125,7 @@ public static partial class Perfil
 
     static RegistryKey? Hklm(string caminho) => RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(caminho);
 
-    static JsonNode App()
+    static JsonNode App(JsonNode webview2)
     {
         string pasta = AppContext.BaseDirectory.TrimEnd('\\');
         return new JsonObject
@@ -93,6 +136,8 @@ public static partial class Perfil
             // sem caminho: só diz se é o que vem com o app e bate com o SHA-256 esperado ("embutido"), um de teste ("teste") ou se não pode ser usado ("invalido")
             ["ffmpeg"] = Binarios.Origem(Binario.Ffmpeg), ["ffplay"] = Binarios.Origem(Binario.Ffplay), ["mpv"] = Binarios.Origem(Binario.Mpv),
             ["ffmpeg_versao"] = VersaoFfmpeg(),
+            // o runtime da WebView2 existe neste PC? true, false ou "erro" (plano 048, F0b; a D5 decide com estes dados se o app instala o runtime)
+            ["webview2"] = webview2,
         };
     }
 

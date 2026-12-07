@@ -2165,7 +2165,7 @@ static class Casos
                                          "pentes", "fabricante_pc", "modelo", "ssid", "bssid", "mac", "gateway", "ip", "descricao", "taxa_mbps", "radio" }) // "canal" fica de fora: é o canal de lançamento do app em estavel.app (spec 018, 5.1); o do Wi-Fi é conferido abaixo
             Exigir(!chaves.Contains(proibida), $"o perfil ainda leva \"{proibida}\" (spec 018, 5.4)");
         var estavel = (JsonObject)p["estavel"]!; var momento = (JsonObject)p["momento"]!;
-        Exigir(momento.Select(kv => kv.Key).All(k => k is "hora_utc" or "energia" or "wifi" or "windows_jogo"), "o momento tem chave fora da lista: " + string.Join(",", momento.Select(kv => kv.Key)));
+        Exigir(momento.Select(kv => kv.Key).All(k => k is "hora_utc" or "energia" or "wifi" or "windows_jogo" or "webview2_versao"), "o momento tem chave fora da lista: " + string.Join(",", momento.Select(kv => kv.Key)));
         // o nome do fone e do microfone não sobem: o áudio só tem formato e quantidade
         Exigir(!Chaves(estavel["audio"]).Contains("nome") && !Chaves(estavel["audio"]).Contains("id"), "o áudio leva nome de dispositivo: " + estavel["audio"]);
         // a rede só tem tipo, velocidade e VPN
@@ -2195,6 +2195,48 @@ static class Casos
         novo["estavel"]!["windows"] = new JsonObject { ["ubr"] = 999999 };
         Exigir(Perfil.Hash(novo) != antes, "mudar o Windows não mudou o hash");
         Higiene.EsquecerDispositivos();
+
+        // plano 048, F0b: o runtime da WebView2 (presença no estável, versão fora do hash), simulado sem mexer no PC
+        // Sem chamar Coletar() de novo (WMI e ffmpeg): testa a leitura direto e usa o perfil `p` já coletado para o formato e o hash.
+        var (temEstado, temVersao) = Perfil.RuntimeWebView2(() => "131.0.2903.112");
+        Exigir(temEstado.ToJsonString() == "true" && temVersao == "131.0.2903.112", $"com runtime: esperava true e a versão, veio {temEstado.ToJsonString()} / {temVersao}");
+        var (canalEstado, canalVersao) = Perfil.RuntimeWebView2(() => "133.0.3065.4 canary");
+        Exigir(canalEstado.ToJsonString() == "true" && canalVersao == "133.0.3065.4 canary", "a versão com sufixo de canal não passou");
+        var (semEstado, semVersao) = Perfil.RuntimeWebView2(() => throw new Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException("sem runtime"));
+        Exigir(semEstado.ToJsonString() == "false" && semVersao == null, $"runtime ausente: esperava false e sem versão, veio {semEstado.ToJsonString()} / {semVersao}");
+        var (vazioEstado, _) = Perfil.RuntimeWebView2(() => "");
+        Exigir(vazioEstado.ToJsonString() == "false", "versão vazia deveria ser false");
+        var (feioEstado, feioVersao) = Perfil.RuntimeWebView2(() => "texto <caminho> C:\\Pessoas\\x");
+        Exigir(feioEstado.ToJsonString() == "false" && feioVersao == null, "uma versão fora do formato virou true");
+        // qualquer outra falha (DLL ausente ou bloqueada...) não prova que falta o runtime: "erro", sem versão e sem a mensagem em lugar nenhum
+        var linhasDeLog = new List<string>();
+        Action<string> ouvir = l => { lock (linhasDeLog) linhasDeLog.Add(l); };
+        Streemu.Util.Log.Line += ouvir;
+        try
+        {
+            foreach (Exception ex in new Exception[] { new DllNotFoundException("C:\\Users\\ana\\carga-xyz.dll"), new FileNotFoundException("segredo-xyz"), new InvalidOperationException("x") })
+            {
+                var (erroEstado, erroVersao) = Perfil.RuntimeWebView2(() => throw ex);
+                Exigir(erroEstado.ToJsonString() == "\"erro\"" && erroVersao == null, $"{ex.GetType().Name}: esperava \"erro\" e sem versão, veio {erroEstado.ToJsonString()} / {erroVersao}");
+            }
+        }
+        finally { Streemu.Util.Log.Line -= ouvir; }
+        string logado; lock (linhasDeLog) logado = string.Join("\n", linhasDeLog);
+        Exigir(logado.Contains("DllNotFoundException") && logado.Contains("FileNotFoundException"), "o tipo da exceção não foi ao log: " + logado);
+        Exigir(!logado.Contains("segredo-xyz") && !logado.Contains("carga-xyz"), "a mensagem da exceção vazou para o log: " + logado);
+        // o perfil real tem o campo, em um dos três estados, e a versão só existe no momento
+        var appReal = p["estavel"]!["app"]!["webview2"];
+        Exigir(appReal != null && appReal.ToJsonString() is "true" or "false" or "\"erro\"", "o perfil não traz estavel.app.webview2 em true, false ou \"erro\": " + appReal?.ToJsonString());
+        Exigir(!estavel.ToJsonString().Contains("webview2_versao"), "a versão do runtime entrou no estável");
+        // ter ou não ter o runtime está no estável (muda o hash); a versão está só no momento (não entra no hash)
+        var copiaCom = (JsonObject)JsonNode.Parse(p.ToJsonString())!;
+        var copiaSem = (JsonObject)JsonNode.Parse(p.ToJsonString())!;
+        copiaCom["estavel"]!["app"]!["webview2"] = true;
+        copiaSem["estavel"]!["app"]!["webview2"] = false;
+        Exigir(Perfil.Hash(copiaCom) != Perfil.Hash(copiaSem), "ter ou não ter o runtime não mudou o hash (a F0b conta com a mudança única)");
+        string hashCom = Perfil.Hash(copiaCom);
+        copiaCom["momento"]!["webview2_versao"] = "131.0.2903.112";
+        Exigir(Perfil.Hash(copiaCom) == hashCom, "a versão do runtime entrou no hash do perfil");
     }
 
     /// <summary>N4 e N5: o mesmo perfil no Completo e no Anônimo; o anônimo não leva identidade, nem o ID aleatório cru, nem o id real do PC (nem no cabeçalho HTTP).</summary>

@@ -1,3 +1,4 @@
+using System.Drawing;
 using Streemu.Util;
 
 namespace Streemu.Media;
@@ -53,15 +54,16 @@ public sealed class PlayerWindow
     /// <summary>
     /// Aperta uma tecla no ffplay (ex.: F alterna a tela cheia). Posta a mensagem direto na janela dele: não precisa de foco,
     /// e `keybd_event` com foco NÃO funcionou (medido em 2026-11-06: 1302 → 1920 com PostMessage; sem efeito com foco + keybd_event).
-    /// Uso: <c>viewer.Window.PressKey(Keys.F);</c>
+    /// Recebe o código de tecla virtual (VK_*) como int, não o <c>Keys</c> do WinForms, para o Media não depender do WinForms.
+    /// Uso: <c>viewer.Window.PressKey((int)Keys.F);</c>
     /// </summary>
-    public void PressKey(Keys key)
+    public void PressKey(int virtualKey)
     {
         var hwnd = Resolve();
         if (hwnd == IntPtr.Zero) return;
-        uint scan = Native.MapVirtualKey((uint)key, Native.MAPVK_VK_TO_VSC);
-        Native.PostMessage(hwnd, Native.WM_KEYDOWN, (IntPtr)(int)key, (IntPtr)(1 | (scan << 16)));
-        Native.PostMessage(hwnd, Native.WM_KEYUP, (IntPtr)(int)key, (IntPtr)(1 | (scan << 16) | (1 << 30) | (1u << 31)));
+        uint scan = Native.MapVirtualKey((uint)virtualKey, Native.MAPVK_VK_TO_VSC);
+        Native.PostMessage(hwnd, Native.WM_KEYDOWN, (IntPtr)virtualKey, (IntPtr)(1 | (scan << 16)));
+        Native.PostMessage(hwnd, Native.WM_KEYUP, (IntPtr)virtualKey, (IntPtr)(1 | (scan << 16) | (1 << 30) | (1u << 31)));
     }
 
     /// <summary>A janela do ffplay ainda tem título e borda do Windows? (Sai da tela cheia do ffplay com moldura de volta.)</summary>

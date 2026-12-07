@@ -250,7 +250,8 @@ static class IdentityBehavior
             ["Ui/Tema/Theme.cs"] = "a paleta",
             ["Ui/Tema/ThemePalette.cs"] = "os valores das paletas escura e clara",
             ["Ui/Tema/UiResources.cs"] = "tipografia e glifos",
-            ["Media/StreamSender.cs"] = "texto desenhado dentro do vídeo enviado, não é interface; e as 4 cores literais de PauseColors.Padrao (cópia do tema escuro, conferida em PausaPadraoIgualAoEscuro)",
+            ["Media/StreamSender.cs"] = "as 4 cores literais de PauseColors.Padrao (cópia do tema escuro, conferida em PausaPadraoIgualAoEscuro)",
+            ["Ui/ImagemDaPausa.cs"] = "texto desenhado dentro do vídeo enviado (tela de pausa), não é interface; saiu do StreamSender para o envio não depender do System.Drawing.Common",
             ["Ui/Avatars/AvatarDecoder.cs"] = "fundo em que GIFs com transparência são achatados no cache de avatares",
         };
         // Ocorrencias que ja existiam quando o guarda entrou na bateria (2026-12-04): arquivo + LINHA INTEIRA (sem o recuo; nunca o numero, que muda). Qualquer valor

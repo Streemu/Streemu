@@ -296,7 +296,7 @@ public sealed class PlayerOverlay : Form
         if (_stage != null) _stage.Placed += FollowStage;
         _mute.Click += (_, _) => _viewer.Audio.ToggleMuted();
         _volume.ValueChanged += OnVolumeDragged;
-        _fullscreen.Click += (_, _) => { if (_stage is { Active: true }) _stage.ToggleFullscreen(); else _viewer.Window.PressKey(Keys.F); };
+        _fullscreen.Click += (_, _) => { if (_stage is { Active: true }) _stage.ToggleFullscreen(); else _viewer.Window.PressKey((int)Keys.F); };
         _mini.Click += (_, _) => ToggleSmall();
         _liveButton.Click += (_, _) => ToggleLiveNow();
         _report.Click += (_, _) => OnReport();

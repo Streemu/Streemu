@@ -260,6 +260,16 @@ Caso("caminho-do-envio-neste-pc", () =>
     Exigir(S(p, "decodificador") == "vulkan" && S(p, "renderizador") == "vulkan" && S(p, "codec") == "h264", "caminho do player");
 });
 
+Caso("ganchos-do-envio-ligados-pelo-app", () =>
+{
+    // Ui/LigacaoDoNucleo.cs (ModuleInitializer) liga ao envio o que só o app tem; sem ele a live esconderia a placa da memória do caminho e a pausa
+    // sairia sem texto. Confere pelo Method do delegate, sem chamar o WMI nem desenhar nada.
+    static string Nome(Delegate? d) => d == null ? "nulo" : $"{d.Method.DeclaringType?.FullName}.{d.Method.Name}";
+    Exigir(Nome(Streemu.Media.StreamSender.FonteDasPlacas) == "Streemu.Util.SystemInfo.Gpus", "placas: " + Nome(Streemu.Media.StreamSender.FonteDasPlacas));
+    Exigir(Nome(Streemu.Media.StreamSender.PintorDaPausa) == "Streemu.Ui.ImagemDaPausa.Desenhar", "pintor da pausa: " + Nome(Streemu.Media.StreamSender.PintorDaPausa));
+    Exigir(Nome(CaminhoMidia.ProvedorDoEnvio) == "Streemu.Telemetria.ContextoMidia.Envio", "caminho do envio: " + Nome(CaminhoMidia.ProvedorDoEnvio));
+});
+
 Caso("grava-pela-sessao-normal-e-anonima", () =>
 {
     foreach (bool anonima in new[] { false, true })

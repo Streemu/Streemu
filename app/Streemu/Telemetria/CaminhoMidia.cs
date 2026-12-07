@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Drawing;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -71,6 +72,22 @@ public static class CaminhoMidia
             ["decodificador"] = DaLista(decodificador, Decodificadores), ["renderizador"] = DaLista(renderizador, Renderizadores),
             ["codec"] = "h264", ["previa"] = previa,
         });
+
+    /// <summary>Monta o caminho do envio de uma tentativa (assinatura do <c>ContextoMidia.Envio</c>).</summary>
+    public delegate Func<JsonObject?> MontadorDoEnvio(string capturaNome, int placaDda, IntPtr monitor, string encoderFfmpeg, string caminho,
+        (int W, int H) fonte, (int W, int H) saida, int fps, int kbps, string? preset, string escolha, bool lembrado, int fpsPedido, int? monitorHz);
+
+    /// <summary>
+    /// Quem monta o caminho do envio com a placa (<c>ContextoMidia.Envio</c>), ligado na carga do app (<c>Ui/LigacaoDoNucleo.cs</c>): o envio (Media/) não chama
+    /// o ContextoMidia direto porque ele lê o WMI e a tela e fica no app, e o envio vai para uma biblioteca sem WinForms. Nulo = sem caminho no evento.
+    /// </summary>
+    public static MontadorDoEnvio? ProvedorDoEnvio { get; set; }
+
+    /// <summary>O caminho do envio desta tentativa, pelo <see cref="ProvedorDoEnvio"/>.</summary>
+    public static Func<JsonObject?> CaminhoDoEnvio(string capturaNome, int placaDda, IntPtr monitor, string encoderFfmpeg, string caminho,
+        (int W, int H) fonte, (int W, int H) saida, int fps, int kbps, string? preset, string escolha, bool lembrado, int fpsPedido, int? monitorHz) =>
+        ProvedorDoEnvio?.Invoke(capturaNome, placaDda, monitor, encoderFfmpeg, caminho, fonte, saida, fps, kbps, preset, escolha, lembrado, fpsPedido, monitorHz)
+        ?? (() => null);
 
     /// <summary>O destino dos eventos (a sessão da telemetria). Nulo = nada é registrado (teste automático sem servidor, CaptureTest).</summary>
     public static void Ligar(Action<string, JsonObject>? grava) => _grava = grava;

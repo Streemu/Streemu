@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.Globalization;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -402,7 +403,7 @@ public sealed class StreamSender : IDisposable
     Func<System.Text.Json.Nodes.JsonObject?> CaminhoParaTelemetria(Settings s, CaptureSpec cap, Pipeline p, (int W, int H) src, (int W, int H) dst, bool lembrado)
     {
         var mon = cap.Dda ? IntPtr.Zero : s.Source.IsWindow ? Display.MonitorOf(s.Source.Handle) : s.Source.Handle;
-        return Telemetria.ContextoMidia.Envio(cap.Name, cap.Dda ? cap.Adapter : -1, mon, p.Encoder, CodigoDoCaminho(p.Path), src, dst,
+        return Telemetria.CaminhoMidia.CaminhoDoEnvio(cap.Name, cap.Dda ? cap.Adapter : -1, mon, p.Encoder, CodigoDoCaminho(p.Path), src, dst,
             s.Preset.Fps, s.Preset.Kbps, s.Preset.Name, s.Encoder.ToString().ToLowerInvariant(), lembrado, _fpsRequested, _monitorHz);
     }
 
@@ -708,28 +709,31 @@ public sealed class StreamSender : IDisposable
         return a;
     }
 
-    /// <summary>PNG da tela de pausa no tamanho da saída (cores do tema do app, ver <see cref="PauseColorsSource"/>), guardado na pasta temporária.</summary>
-    static string PauseImage(int w, int h, string caption, PauseColors colors)
+    /// <summary>
+    /// Quem desenha a imagem da tela de pausa: (largura, altura, legenda, cores) → caminho do arquivo de imagem. Ligado na carga do app ao
+    /// <c>Ui/ImagemDaPausa.cs</c> (<c>Ui/LigacaoDoNucleo.cs</c>): o desenho com texto usa o System.Drawing.Common (só Windows desktop) e fica no app,
+    /// para o envio ir para uma biblioteca sem WinForms. Sem ninguém ligar: <see cref="FundoDaPausa"/> (só a cor de fundo, sem texto).
+    /// </summary>
+    public static Func<int, int, string, PauseColors, string>? PintorDaPausa { get; set; }
+
+    /// <summary>Imagem da tela de pausa no tamanho da saída (cores do tema do app, ver <see cref="PauseColorsSource"/>), guardada na pasta temporária.</summary>
+    static string PauseImage(int w, int h, string caption, PauseColors colors) =>
+        PintorDaPausa is { } pintor ? pintor(w, h, caption, colors) : FundoDaPausa(w, h, colors);
+
+    static bool _avisouSemPintor;
+
+    /// <summary>Sem o pintor do app: um PPM só com a cor de fundo (o ffmpeg lê PPM sem nada além do .NET base). Não acontece no app, que sempre liga o pintor.</summary>
+    static string FundoDaPausa(int w, int h, PauseColors colors)
     {
-        string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"streemu-pausa-{Environment.ProcessId}-{w}x{h}.png");
-        using var bmp = new Bitmap(w, h);
-        using (var g = Graphics.FromImage(bmp))
-        {
-            g.Clear(colors.Fundo);
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            float k = h / 1080f;
-            using var big = new Font("Segoe UI", 54 * k, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var small = new Font("Segoe UI", 30 * k, GraphicsUnit.Pixel);
-            using var accent = new SolidBrush(colors.Destaque);
-            int bar = (int)(10 * k);
-            g.FillRectangle(accent, w / 2 - 60 * k, h / 2 - 110 * k, 120 * k, bar);
-            var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var text = new SolidBrush(colors.Titulo);
-            using var muted = new SolidBrush(colors.Legenda);
-            g.DrawString("Transmissão pausada", big, text, new RectangleF(0, h / 2 - 70 * k, w, 90 * k), fmt);
-            g.DrawString(caption, small, muted, new RectangleF(0, h / 2 + 25 * k, w, 60 * k), fmt);
-        }
-        bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        // uma vez por processo: quem usar o núcleo sem ligar o pintor vê no log por que a pausa saiu sem o texto
+        if (!_avisouSemPintor) { _avisouSemPintor = true; Log.Info("[pausa] sem o pintor do app (StreamSender.PintorDaPausa): a tela de pausa sai só com a cor de fundo, sem texto."); }
+        string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"streemu-pausa-{Environment.ProcessId}-{w}x{h}.ppm");
+        var header = System.Text.Encoding.ASCII.GetBytes($"P6\n{w} {h}\n255\n");
+        var px = new byte[w * h * 3];
+        for (int i = 0; i < px.Length; i += 3) { px[i] = colors.Fundo.R; px[i + 1] = colors.Fundo.G; px[i + 2] = colors.Fundo.B; }
+        using var f = System.IO.File.Create(file);
+        f.Write(header);
+        f.Write(px);
         return file;
     }
 
@@ -1672,8 +1676,16 @@ public sealed class StreamSender : IDisposable
         return s;
     }
 
+    /// <summary>
+    /// As placas de vídeo do PC ("Nome (driver X)"), ligadas na carga do app ao <c>SystemInfo.Gpus</c> (<c>Ui/LigacaoDoNucleo.cs</c>): a leitura é por WMI, que só
+    /// passa pelo <c>Perfil.Wmi</c> (regra 9) e fica no app; o envio vai para uma biblioteca sem WinForms nem System.Management.
+    /// Sem ninguém ligar: lista vazia, que o <see cref="HasAmdGpu"/> trata como "não sei" (mantém o AMF), e o <c>MemoryKey</c> fica sem a placa
+    /// (o caminho lembrado deixa de separar PCs/placas): quem hospedar o núcleo fora deste app precisa ligar a fonte.
+    /// </summary>
+    public static Func<IReadOnlyCollection<string>> FonteDasPlacas { get; set; } = Array.Empty<string>;
+
     static string MemoryKey(Settings s, CaptureSpec cap) =>
-        $"{string.Join("+", SystemInfo.Gpus())}|{(cap.Dda ? "dda" : "wgc")}|{cap.Width}x{cap.Height}->{s.Preset.OutputSize(cap.Width, cap.Height).W}x{s.Preset.OutputSize(cap.Width, cap.Height).H}@{s.Preset.Fps}|{s.Encoder}";
+        $"{string.Join("+", FonteDasPlacas())}|{(cap.Dda ? "dda" : "wgc")}|{cap.Width}x{cap.Height}->{s.Preset.OutputSize(cap.Width, cap.Height).W}x{s.Preset.OutputSize(cap.Width, cap.Height).H}@{s.Preset.Fps}|{s.Encoder}";
 
     static string FormatPipeline(Pipeline p) => $"{p.Encoder}|{p.Path}";
 
@@ -1810,7 +1822,7 @@ public sealed class StreamSender : IDisposable
     }
 
     /// <summary>Alguma placa AMD no PC? (nome da placa como o Windows lista). "Não sei" conta como sim, para não esconder o AMF:
-    /// lista vazia ou só com "desconhecida: ..." (desde o #536 o SystemInfo.Gpus() devolve isso quando o WMI passa de 10 s ou falha,
+    /// lista vazia ou só com "desconhecida: ..." (desde o #536 o SystemInfo.Gpus(), via <see cref="FonteDasPlacas"/>, devolve isso quando o WMI passa de 10 s ou falha,
     /// e o erro fica no cache até reabrir o app; sem isso, um PC AMD com WMI lento perdia o AMF em todas as lives da sessão).
     /// Errar para o sim custa só os ~2,4 s do teste do AMF num PC sem AMD; o AMF que não abre cai sozinho no teste.</summary>
     internal static bool HasAmdGpu(IReadOnlyCollection<string> gpus) =>
@@ -1863,7 +1875,7 @@ public sealed class StreamSender : IDisposable
         Action<Pipeline?, string?, bool>? aoFalhar = null)
     {
         bool scale = src != dst;
-        var gpus = choice == EncoderChoice.Auto ? SystemInfo.Gpus() : null;
+        var gpus = choice == EncoderChoice.Auto ? FonteDasPlacas() : null;
         var candidates = Candidatos(choice, scale, gpus == null || HasAmdGpu(gpus), gpus != null && SoIntel(gpus));
         // um pipeline lembrado que a lista não tem mais (h264_mf|Gpu num PC só com placa Intel, de antes do 2026-12-05) não casa no Remove e some sozinho
         if (remembered != null && candidates.Remove(remembered))

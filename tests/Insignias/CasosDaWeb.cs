@@ -1,4 +1,5 @@
 using Microsoft.Web.WebView2.Core;
+using Streemu.Telemetria;
 using Streemu.Ui.Insignias;
 using Streemu.Ui.Web;
 
@@ -273,6 +274,272 @@ static class CasosDaWeb
             Exige(!p2.Suspensa, "navegador que falha ao suspender não fica marcado como suspenso");
             p2.AoMostrar();
         });
+
+        RegistrarCasca(caso);
+    }
+
+    // ---- a casca WebView2 (spec 048, F2): chave, queda de processo, teclas e o fallback sem janela. Nada abre navegador: o criador do ambiente é falso e o painel dono nunca é mostrado.
+    static void RegistrarCasca(Action<string, Action> caso)
+    {
+        caso("web-casca-chave-variavel-e-conta", () =>
+        {
+            var tabela = new (string? Variavel, bool Conta, bool Esperado)[]
+            {
+                (null, false, false), (null, true, true), ("", true, true), ("web", false, true), ("WEB", false, true), ("web", true, true),
+                ("winforms", true, false), ("winforms", false, false), (" WinForms ", true, false), ("outra", true, true), ("outra", false, false),
+            };
+            foreach (var (variavel, conta, esperado) in tabela)
+                Exige(ChaveInterfaceWeb.Efetiva(variavel, conta) == esperado, $"STREEMU_UI={variavel ?? "(ausente)"} com a chave da conta {conta} deveria dar {esperado}");
+            ComVariaveis([("STREEMU_UI", null)], () =>
+            {
+                int avisos = 0;
+                void Ouvir() => avisos++;
+                ChaveInterfaceWeb.Mudou += Ouvir;
+                try
+                {
+                    ChaveInterfaceWeb.Zerar(); avisos = 0;
+                    Exige(!ChaveInterfaceWeb.Ligada, "sem variável e sem chave da conta, o padrão é o WinForms");
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    Exige(ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.DaConta && avisos == 1, "a conta liberou: liga e avisa uma vez");
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    Exige(avisos == 1, "o mesmo valor de novo não avisa");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", "winforms");
+                    Exige(!ChaveInterfaceWeb.Ligada, "winforms força desligado mesmo com a chave da conta");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", null);
+                    ChaveInterfaceWeb.Zerar();
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 2, "saiu ou trocou de conta: desliga e avisa");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+                    Exige(ChaveInterfaceWeb.Ligada, "web liga sem a chave da conta");
+                }
+                finally { Environment.SetEnvironmentVariable("STREEMU_UI", null); ChaveInterfaceWeb.Zerar(); ChaveInterfaceWeb.Mudou -= Ouvir; }
+            });
+        });
+        caso("web-casca-nenhuma-tela-migrada-na-f2", () =>
+        {
+            TelasDaCasca.LimparParaTeste();
+            Exige(TelasDaCasca.Quantas == 0 && !TelasDaCasca.EstaMigrada("novidades") && !TelasDaCasca.EstaMigrada(null), "na F2 nenhuma tela migrou: o registro começa vazio");
+            TelasDaCasca.Registrar("novidades");
+            Exige(TelasDaCasca.EstaMigrada("novidades") && !TelasDaCasca.EstaMigrada("config"), "o ponto de registro da F5 funciona");
+            TelasDaCasca.LimparParaTeste();
+        });
+        caso("web-casca-queda-do-renderizador-recarrega-uma-vez-e-a-segunda-e-fallback-pegajoso", () =>
+        {
+            var e = new EstadoDaCasca();
+            Exige(e.PodeAbrir && !e.Pegajoso && e.Quedas == 0, "estado novo pode abrir");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.GpuProcessExited) == DecisaoDaQueda.Ignorar && e.AoCair(CoreWebView2ProcessFailedKind.UtilityProcessExited) == DecisaoDaQueda.Ignorar
+                && e.AoCair(CoreWebView2ProcessFailedKind.FrameRenderProcessExited) == DecisaoDaQueda.Ignorar && e.Quedas == 0, "GPU, utilitário e quadro a WebView2 resolve: não contam");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited) == DecisaoDaQueda.Recarregar && e.Quedas == 1 && e.PodeAbrir, "a primeira queda do renderizador recarrega");
+            e.PaginaRecarregada(); // o recarregamento terminou: a página nova é outra vida
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) == DecisaoDaQueda.Fallback && e.Quedas == 2, "a segunda (travado conta igual) vai para o WinForms");
+            e.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu); // quem desmonta a casca registra
+            Exige(e.Fallback == MotivoDoFallbackWeb.ProcessoCaiu && e.Pegajoso && !e.PodeAbrir, "depois de 2 quedas o fallback é pegajoso");
+            Exige(!e.PodeEntrar(false) && !e.PodeEntrar(true), "pegajoso: sair e entrar de novo numa tela migrada não traz a casca de volta");
+        });
+        caso("web-casca-aviso-repetido-da-mesma-pagina-conta-uma-queda", () =>
+        {
+            var e = new EstadoDaCasca();
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) == DecisaoDaQueda.Recarregar && e.Quedas == 1, "o primeiro aviso recarrega");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) == DecisaoDaQueda.Ignorar && e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited) == DecisaoDaQueda.Ignorar
+                && e.Quedas == 1 && !e.Pegajoso, "travou e depois caiu antes do recarregamento: a mesma queda, sem segundo fallback");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited) == DecisaoDaQueda.Fallback && e.Quedas == 2, "o navegador caindo sempre conta");
+            var f = new EstadoDaCasca();
+            f.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+            f.PaginaRecarregada();
+            Exige(f.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited) == DecisaoDaQueda.Fallback && f.Quedas == 2 && f.Pegajoso, "depois do recarregamento concluído, uma queda da página nova é a segunda");
+        });
+        caso("web-casca-queda-do-navegador-vai-direto-ao-fallback", () =>
+        {
+            var e = new EstadoDaCasca();
+            Exige(e.PodeEntrar(true), "estado novo: a tela migrada pede a casca");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited) == DecisaoDaQueda.Fallback && e.Quedas == 1, "o navegador caiu: fallback na hora");
+            e.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu);
+            Exige(!e.Pegajoso && e.PodeAbrir, "uma queda só: não é pegajoso e queda de processo se perdoa");
+            Exige(!e.PodeEntrar(true), "na mesma tela migrada a casca não reabre na hora (o app reabriria o navegador no meio da queda)");
+            Exige(!e.PodeEntrar(false) && e.PodeEntrar(true), "saiu da tela migrada e entrou de novo: tenta reabrir");
+            Exige(e.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited) == DecisaoDaQueda.Fallback && e.Pegajoso && e.Quedas == 2, "a segunda queda da sessão (do renderizador) já é fallback e pegajosa");
+            e.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu);
+            Exige(!e.PodeEntrar(false) && !e.PodeEntrar(true), "com duas quedas a casca não volta mais nesta sessão");
+        });
+        caso("web-casca-motivos-e-evento-lista-fechada", () =>
+        {
+            var esperados = new (MotivoDoFallbackWeb, string)[]
+            {
+                (MotivoDoFallbackWeb.RuntimeAusente, "runtime_ausente"), (MotivoDoFallbackWeb.CriarFalhou, "criar_falhou"),
+                (MotivoDoFallbackWeb.CriarDemorou, "criar_demorou"), (MotivoDoFallbackWeb.ProcessoCaiu, "processo_caiu"),
+            };
+            Exige(Enum.GetValues<MotivoDoFallbackWeb>().Length == esperados.Length, "a lista de motivos é fechada: quatro");
+            foreach (var (motivo, codigo) in esperados) Exige(InterfaceWebFallback.Codigo(motivo) == codigo, $"{motivo} deveria ter o código {codigo}");
+            Exige(InterfaceWebFallback.Tipo == "interface_web_fallback", "o tipo do evento");
+            var campos = InterfaceWebFallback.Evento(MotivoDoFallbackWeb.CriarDemorou, 1).Select(p => p.Key).OrderBy(k => k).ToArray();
+            Exige(campos.SequenceEqual(["motivo", "quedas"]), "campos do evento: " + string.Join(",", campos));
+            Exige(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 2).ToJsonString() == "{\"motivo\":\"processo_caiu\",\"quedas\":2}", "o corpo exato do evento");
+        });
+        caso("web-casca-teclas-do-app", () =>
+        {
+            var tabela = new (uint Tecla, bool Ctrl, bool Alt, AcaoDeTecla Esperada)[]
+            {
+                (0xBB, true, false, AcaoDeTecla.MaisEscala), (0x6B, true, false, AcaoDeTecla.MaisEscala), (0xBD, true, false, AcaoDeTecla.MenosEscala), (0x6D, true, false, AcaoDeTecla.MenosEscala),
+                (0x30, true, false, AcaoDeTecla.EscalaPadrao), (0x60, true, false, AcaoDeTecla.EscalaPadrao), (0x1B, false, false, AcaoDeTecla.Esc),
+                (0xBB, false, false, AcaoDeTecla.Nenhuma), (0x30, false, false, AcaoDeTecla.Nenhuma), (0xBB, true, true, AcaoDeTecla.Nenhuma), (0x1B, true, false, AcaoDeTecla.Nenhuma),
+                (0x09, false, false, AcaoDeTecla.Nenhuma), (0x41, true, false, AcaoDeTecla.Nenhuma), // o Tab e as letras são da página
+            };
+            foreach (var (tecla, ctrl, alt, esperada) in tabela) Exige(TeclasDaCasca.Mapear(tecla, ctrl, alt) == esperada, $"tecla 0x{tecla:X} ctrl={ctrl} alt={alt} deveria dar {esperada}");
+            // o que a casca faz com cada ação: chama o gancho que o app ligou (e marca a tecla como tratada), ou deixa a tecla para a página
+            using var painel = new Panel();
+            using var casca = new CascaWeb(painel, () => "", () => 1, Color.Black);
+            Exige(!casca.TratarTecla(0xBB, true, false), "sem gancho ligado a tecla é da página");
+            var chamadas = new List<string>();
+            bool esc = true;
+            casca.AoPassoDeEscala = p => chamadas.Add("passo" + p); casca.AoEscalaPadrao = () => chamadas.Add("padrao"); casca.AoEsc = () => { chamadas.Add("esc"); return esc; };
+            Exige(casca.TratarTecla(0xBB, true, false) && casca.TratarTecla(0xBD, true, false) && casca.TratarTecla(0x30, true, false) && casca.TratarTecla(0x1B, false, false), "as teclas do app são tratadas");
+            Exige(chamadas.SequenceEqual(["passo1", "passo-1", "padrao", "esc"]), "chamadas: " + string.Join(",", chamadas));
+            esc = false;
+            Exige(!casca.TratarTecla(0x1B, false, false), "Esc que o app não usou segue para a página (fechar um painel dela, por exemplo)");
+            Exige(!casca.TratarTecla(0x09, false, false) && !casca.TratarTecla(0x41, true, false), "Tab e Ctrl+letra seguem para a página");
+        });
+        caso("web-casca-sem-runtime-volta-ao-winforms-sem-criar-nada", () =>
+        {
+            int criacoes = 0;
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                var eventos = new List<(string Tipo, string Json)>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add((t, d.ToJsonString()));
+                AmbienteWeb.ReiniciarParaTeste(_ => { criacoes++; return new TaskCompletionSource<CoreWebView2Environment>().Task; });
+                ComVariaveis([("STREEMU_TEST_SEM_WEBVIEW2", "1")], () =>
+                {
+                    using var painel = new Panel();
+                    using var casca = new CascaWeb(painel, () => "", () => 1, Color.Black);
+                    MotivoDoFallbackWeb? avisado = null;
+                    casca.CaiuParaWinForms += m => avisado = m;
+                    Exige(!Esperar(() => casca.IniciarAsync()), "sem o runtime a casca não sobe");
+                    Exige(avisado == MotivoDoFallbackWeb.RuntimeAusente && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.RuntimeAusente, $"o motivo deveria ser runtime_ausente, veio {avisado}");
+                    Exige(criacoes == 0 && painel.Controls.Count == 0, "sem runtime nada é criado (nem o ambiente, nem o navegador)");
+                    Exige(eventos.Count == 1 && eventos[0].Tipo == "interface_web_fallback" && eventos[0].Json == "{\"motivo\":\"runtime_ausente\",\"quedas\":0}", "a telemetria leva só o motivo e as quedas: " + string.Join(";", eventos));
+                    Exige(!CascaWeb.Sessao.PodeAbrir && !CascaWeb.Sessao.Pegajoso && !CascaWeb.Sessao.PodeEntrar(false) && !CascaWeb.Sessao.PodeEntrar(true), "sem runtime a casca não é tentada de novo na sessão (não é pegajoso: é só inútil)");
+                });
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-criar-falhou-e-criar-demorou", () =>
+        {
+            int criacoes = 0;
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                ComVariaveis([("STREEMU_NOSTATE", null), ("STREEMU_TEST_DIR", "C:\\Users\\ana\\estado-de-teste"), ("STREEMU_TEST_INSIGNIA_PERFIL", null), ("STREEMU_TEST_SEM_WEBVIEW2", null)], () =>
+                {
+                    // 1) o ambiente lança: criar_falhou, sem janela de erro
+                    AmbienteWeb.ReiniciarParaTeste(_ => { criacoes++; return Task.FromException<CoreWebView2Environment>(new InvalidOperationException("sem runtime")); });
+                    using (var painel = new Panel())
+                    using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
+                    {
+                        MotivoDoFallbackWeb? avisado = null;
+                        casca.CaiuParaWinForms += m => avisado = m;
+                        Exige(!Esperar(() => casca.IniciarAsync()) && avisado == MotivoDoFallbackWeb.CriarFalhou, $"o ambiente que lança deveria dar criar_falhou, veio {avisado}");
+                        Exige(painel.Controls.Count == 0 && !casca.EmPe, "nenhum navegador sobra");
+                    }
+                    Exige(eventos.SequenceEqual(["{\"motivo\":\"criar_falhou\",\"quedas\":0}"]), "telemetria: " + string.Join(";", eventos));
+                    Exige(!CascaWeb.Sessao.PodeAbrir, "enquanto o fallback vale, a casca não tenta de novo");
+                    using (var painel = new Panel())
+                    using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
+                        Exige(!Esperar(() => casca.IniciarAsync()) && criacoes == 1, "com o fallback em vigor nem o ambiente é pedido");
+
+                    Exige(!CascaWeb.Sessao.PodeEntrar(false) && !CascaWeb.Sessao.PodeEntrar(true), "criar_falhou não se tenta de novo na sessão (cada tentativa que demora custaria 10 s)");
+
+                    // 2) outra sessão (estado novo). Agora a criação nunca termina: criar_demorou no prazo (encurtado para o teste)
+                    CascaWeb.ReiniciarParaTeste();
+                    CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                    CascaWeb.LimiteDeCriacao = TimeSpan.FromMilliseconds(250);
+                    var nunca = new TaskCompletionSource<CoreWebView2Environment>();
+                    AmbienteWeb.ReiniciarParaTeste(_ => { criacoes++; return nunca.Task; });
+                    using (var painel = new Panel())
+                    using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
+                    {
+                        MotivoDoFallbackWeb? avisado = null;
+                        casca.CaiuParaWinForms += m => avisado = m;
+                        var relogio = System.Diagnostics.Stopwatch.StartNew();
+                        Exige(!Esperar(() => casca.IniciarAsync()) && avisado == MotivoDoFallbackWeb.CriarDemorou, $"a criação que não termina deveria dar criar_demorou, veio {avisado}");
+                        Exige(relogio.ElapsedMilliseconds is >= 200 and < 5000, $"o prazo foi respeitado ({relogio.ElapsedMilliseconds} ms)");
+                        int antes = criacoes;
+                        _ = AmbienteWeb.ObterAsync();
+                        Exige(criacoes == antes + 1, "o ambiente que travou foi esquecido: a próxima abertura recria");
+                        nunca.TrySetException(new InvalidOperationException("tarde demais")); // a criação que volta depois do prazo não pode virar exceção sem dono nem navegador
+                    }
+                    Exige(eventos.Count == 2 && eventos[1] == "{\"motivo\":\"criar_demorou\",\"quedas\":0}", "telemetria: " + string.Join(";", eventos));
+                    // repetir o mesmo motivo na sessão não enche a fila de telemetria
+                    Exige(!CascaWeb.Sessao.PodeAbrir && !CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.CriarDemorou), "criar_demorou sai uma vez por sessão");
+                    Exige(CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.ProcessoCaiu) && CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.ProcessoCaiu), "cada queda de processo (no máximo duas) sai");
+                });
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-queda-reabre-na-proxima-entrada-e-quedas-na-telemetria", () =>
+        {
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                var sessao = CascaWeb.Sessao;
+                Exige(sessao.PodeEntrar(true), "a primeira entrada pede a casca");
+                // 1ª queda: o navegador cai com a página aberta
+                using (var painel = new Panel())
+                using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
+                {
+                    MotivoDoFallbackWeb? avisado = null;
+                    casca.CaiuParaWinForms += m => avisado = m;
+                    casca.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+                    Exige(avisado == MotivoDoFallbackWeb.ProcessoCaiu && sessao.Quedas == 1 && !sessao.Pegajoso, "a primeira queda vai ao WinForms, sem ser pegajosa");
+                }
+                Exige(!sessao.PodeEntrar(true) && !sessao.PodeEntrar(false) && sessao.PodeEntrar(true), "sair da tela migrada e voltar reabre a casca depois de uma queda");
+                // 2ª queda: pegajoso
+                using (var painel = new Panel())
+                using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
+                    casca.AoCair(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
+                Exige(sessao.Quedas == 2 && sessao.Pegajoso && !sessao.PodeEntrar(false) && !sessao.PodeEntrar(true), "duas quedas: pegajoso até reabrir o app");
+                Exige(eventos.SequenceEqual(["{\"motivo\":\"processo_caiu\",\"quedas\":1}", "{\"motivo\":\"processo_caiu\",\"quedas\":2}"]), "a telemetria leva a contagem de quedas: " + string.Join(";", eventos));
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-pegajosa-nao-cria-nada", () =>
+        {
+            int criacoes = 0;
+            try
+            {
+                var estado = new EstadoDaCasca();
+                estado.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited); estado.PaginaRecarregada(); estado.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+                CascaWeb.ReiniciarParaTeste(estado);
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                AmbienteWeb.ReiniciarParaTeste(_ => { criacoes++; return new TaskCompletionSource<CoreWebView2Environment>().Task; });
+                using var painel = new Panel();
+                using var casca = new CascaWeb(painel, () => "", () => 1, Color.Black);
+                Exige(!Esperar(() => casca.IniciarAsync()) && criacoes == 0 && painel.Controls.Count == 0 && eventos.Count == 0, "depois de 2 quedas a casca nem tenta, nem manda telemetria de novo");
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-criacao-com-limite", () =>
+        {
+            var (ok, _) = Esperar(() => CriacaoComLimite.ExecutarAsync(() => Task.CompletedTask, TimeSpan.FromSeconds(5)));
+            Exige(ok == ResultadoDaCriacao.Ok, "criação que termina é ok");
+            var (falhou, erro) = Esperar(() => CriacaoComLimite.ExecutarAsync(() => Task.FromException(new InvalidOperationException("x")), TimeSpan.FromSeconds(5)));
+            Exige(falhou == ResultadoDaCriacao.Falhou && erro is InvalidOperationException, "criação que lança é falhou, com a exceção");
+            var (sincrono, _) = Esperar(() => CriacaoComLimite.ExecutarAsync(() => throw new InvalidOperationException("x"), TimeSpan.FromSeconds(5)));
+            Exige(sincrono == ResultadoDaCriacao.Falhou, "criação que lança antes de devolver a tarefa também é falhou");
+            var (demorou, _) = Esperar(() => CriacaoComLimite.ExecutarAsync(() => new TaskCompletionSource().Task, TimeSpan.FromMilliseconds(100)));
+            Exige(demorou == ResultadoDaCriacao.Demorou, "criação que não termina é demorou");
+        });
+    }
+
+    // fora da thread do teste: depois do primeiro Control o .NET instala o contexto do WinForms, e um await que volta para ele travaria contra o Wait daqui
+    static T Esperar<T>(Func<Task<T>> f)
+    {
+        var t = Task.Run(f);
+        if (!t.Wait(TimeSpan.FromSeconds(30))) throw new Exception("a tarefa não terminou em 30 s");
+        return t.Result;
     }
 
     sealed class AlvoFalso : IAlvoDaSuspensao

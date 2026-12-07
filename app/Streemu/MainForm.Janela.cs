@@ -69,6 +69,7 @@ public sealed partial class MainForm : IStageHost
         IniciarDicasDeUso(); // MainForm.DicasDeUso.cs
         AdicionarMumu(); // aba da Mumu (MainForm.Mumu.cs)
         AdicionarFichario(); // fichário de insígnias, desligado sem a chave de teste (MainForm.Fichario.cs)
+        AdicionarCascaWeb(); // casca WebView2 da interface, dormente: sem a chave não nasce nada (MainForm.CascaWeb.cs, spec 048)
         _hoverTimer.Tick += (_, _) => TickFlyout();
         _hoverTimer.Start();
         LocationChanged += (_, _) => _playerStage?.Relayout(); // os vídeos acompanham a janela
@@ -330,6 +331,7 @@ public sealed partial class MainForm : IStageHost
         _apoiarHost.Visible = _apoiarView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         _ficharioHost.Visible = _ficharioView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         SincronizarFichario(); // MainForm.Fichario.cs: a página só existe com o fichário à vista
+        SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (nenhuma na F2)
         _settingsHost.Visible = _settingsView;
         _stageCanvas.Visible = _stageView;
         PlacePreparation();

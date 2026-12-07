@@ -47,9 +47,10 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 
 /// <summary>
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
+/// <see cref="InterfaceWeb"/>: a chave por conta da interface web (spec 048; campo <c>interfaceWeb</c>, lido como o <c>insignias07</c>; ausente = falso). O servidor só passa a mandá-lo na F5.
 /// <see cref="Novas"/> são as insígnias que a conta recebeu e a pessoa ainda não viu virar (spec 042, 14); nulo = a resposta não trouxe o campo (servidor antigo, ou nenhuma nova).
 /// </summary>
-public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null)
+public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -374,7 +375,7 @@ public sealed partial class Conta : IDisposable
         {
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
-            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]));
+            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)

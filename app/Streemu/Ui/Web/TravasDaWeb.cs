@@ -41,6 +41,9 @@ internal sealed class TravasDaWeb
         return true;
     }
 
+    /// <summary>A página do app pode ser entregue de novo: o renderizador caiu e a casca recarrega a mesma página (spec 048, 3.2), que a trava, já fechada, cancelaria.</summary>
+    internal void PermitirNovaEntrega() => _paginaEntregue = false;
+
     /// <summary>Só testes: uma trava sem navegador, para conferir a decisão de navegação.</summary>
     internal static TravasDaWeb ParaTeste(ServidorDeRecursos servidor) => new(servidor, _ => { }, null);
 

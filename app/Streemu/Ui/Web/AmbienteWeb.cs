@@ -153,10 +153,10 @@ internal static class AmbienteWeb
         }
     }
 
-    /// <summary>Só testes: esquece o ambiente guardado e a conta de navegadores.</summary>
+    /// <summary>Só testes: esquece o ambiente guardado e a conta de navegadores. Com um criador falso o runtime "existe" (quem decide o que acontece é o criador); sem ele, volta a perguntar ao PC.</summary>
     internal static void ReiniciarParaTeste(Func<string, Task<CoreWebView2Environment>>? criador = null)
     {
-        lock (Trava) { _tarefa = null; _pastaTemporaria = null; _vivas = 0; _orfas.Clear(); }
+        lock (Trava) { _tarefa = null; _pastaTemporaria = null; _vivas = 0; _orfas.Clear(); _runtimeDisponivel = criador != null ? true : null; }
         Criador = criador ?? CriarDeVerdade;
     }
 }

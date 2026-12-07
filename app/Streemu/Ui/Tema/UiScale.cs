@@ -13,7 +13,8 @@ public static class UiScale
     public static int Dp(Control owner, int value) => (int)Math.Round(value * owner.DeviceDpi / 96.0 * Factor(owner));
 
     static readonly HashSet<Control> Watched = new();
-    static event Action? Changed;
+    /// <summary>A escala do usuário mudou (<see cref="RaiseChanged"/>). Pública para a casca web seguir o <c>ZoomFactor</c> (spec 048): quem assina precisa se desassinar ao ser descartado.</summary>
+    public static event Action? Changed;
     /// <summary>Avisa os componentes registrados de que a escala do usuário mudou.</summary>
     public static void RaiseChanged() => Changed?.Invoke();
 

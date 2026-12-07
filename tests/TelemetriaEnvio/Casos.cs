@@ -70,6 +70,7 @@ static class Casos
         Caso("conta-arquivos-de-antes-do-login-sobem-completos-depois-do-login", ArquivosDeAntesDoLoginSobemDepois);
         Caso("login-sem-conta-fila-limita-em-20-e-so-leva-os-campos-permitidos", LoginFila);
         Caso("login-sem-conta-corpo-cabe-em-2kb-e-sinal-nao-fica-verde-nem-vermelho", LoginCorpoESinal);
+        Caso("interface-web-fallback-so-leva-motivo-da-lista-e-quedas", InterfaceWebFallbackCampos);
         Caso("conta-401-renova-o-token-e-tenta-de-novo", Conta401Renova);
         Caso("aviso-instalacao-nova-nao-envia-antes-de-ler-o-aviso", AguardaOAviso);
         Caso("aviso-texto-bate-com-o-worker-e-diz-o-que-importa", TextoBateComOWorker);
@@ -2067,6 +2068,27 @@ static class Casos
         Exigir(LoginSemConta.Limpo("a@b.com") == "ab" + "com" && LoginSemConta.Limpo("  ") == null && LoginSemConta.Limpo("###") == "outro", "limpeza do texto");
         Exigir(!corpo.Contains("@"), "corpo com e-mail");
         LoginSemConta.Limpar();
+    }
+
+    /// <summary>O evento da casca WebView2 que voltou ao WinForms (spec 048, 3.2): só dois campos, o motivo da lista fechada e as quedas; nada de texto de exceção, caminho nem versão. Sobe pela sessão como os outros eventos.</summary>
+    static void InterfaceWebFallbackCampos()
+    {
+        var motivos = new[] { MotivoDoFallbackWeb.RuntimeAusente, MotivoDoFallbackWeb.CriarFalhou, MotivoDoFallbackWeb.CriarDemorou, MotivoDoFallbackWeb.ProcessoCaiu };
+        Exigir(Enum.GetValues<MotivoDoFallbackWeb>().Length == motivos.Length, "a lista de motivos é fechada: quatro");
+        Exigir(motivos.Select(InterfaceWebFallback.Codigo).SequenceEqual(new[] { "runtime_ausente", "criar_falhou", "criar_demorou", "processo_caiu" }), "códigos dos motivos");
+        foreach (var m in motivos)
+        {
+            var campos = InterfaceWebFallback.Evento(m, 1).Select(p => p.Key).OrderBy(k => k).ToArray();
+            Exigir(campos.SequenceEqual(new[] { "motivo", "quedas" }), "campos do evento: " + string.Join(",", campos));
+        }
+        Exigir(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 500)["quedas"]!.GetValue<int>() == 99, "quedas limitadas a um número pequeno");
+        // pela sessão: o evento é gravado com tipo, eid e hora, e os dois campos
+        var s = Sessao(5, 1);
+        s.Evento(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(MotivoDoFallbackWeb.CriarDemorou, 0));
+        Gravador.Descarregar(TimeSpan.FromSeconds(10));
+        var linha = File.ReadAllLines(Path.Combine(s.Dir, SessaoLocal.Eventos)).Select(l => JsonNode.Parse(l)!.AsObject()).Single(o => o["tipo"]?.GetValue<string>() == InterfaceWebFallback.Tipo);
+        var gravados = linha.Select(p => p.Key).Where(k => k is not ("tipo" or "eid" or "hora" or "hora_utc" or "sessao")).OrderBy(k => k).ToArray();
+        Exigir(gravados.SequenceEqual(new[] { "motivo", "quedas" }) && linha["motivo"]!.GetValue<string>() == "criar_demorou", "evento gravado: " + linha.ToJsonString());
     }
 
     static void LoginCorpoESinal()

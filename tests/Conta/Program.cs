@@ -761,6 +761,34 @@ Caso("visual-insignias07-campo-presente-ausente-ou-falso", async () =>
     Exige(!estado.Insignias07 && (estado with { Insignias07 = true }).Insignias07, "EstadoDoVisual leva o campo, falso por padrão");
 });
 
+Caso("visual-interface-web-campo-presente-ausente-ou-falso", async () =>
+{
+    // a chave por conta da interface web (spec 048, F2) vem na mesma resposta do insignias07 e se lê igual: só `true` liga; o servidor só passa a mandar o campo na F5
+    var (c, _, f, _, _, _) = await Entrar();
+    JsonObject Resposta(JsonNode? chave, bool incluir)
+    {
+        var o = new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("lilas"), ["insignia"] = null, ["cor"] = null, ["esconder"] = false, ["insignias07"] = true };
+        if (incluir) o["interfaceWeb"] = chave;
+        return o;
+    }
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(true), true));
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.InterfaceWeb && r.Insignias07, "interfaceWeb: true liga, sem mexer no insignias07");
+    f.Rota = (m, p, b) => (200, Resposta(null, false));
+    r = await c.ObterVisualAsync();
+    Exige(r.Ok && !r.InterfaceWeb && r.Insignias07, "campo ausente (servidor de hoje): desligado");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(false), true));
+    Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "false: desligado");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create("true"), true));
+    Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "texto no lugar do booleano não liga");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(1), true));
+    Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "número no lugar do booleano não liga");
+    f.Rota = (m, p, b) => (200, Resposta(null, true));
+    Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "nulo: desligado");
+    f.Rota = (m, p, b) => (404, new JsonObject());
+    Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "erro: desligado");
+});
+
 Caso("insignias07-ponto-unico-liga-desliga-e-avisa-so-quando-muda", async () =>
 {
     await Task.Yield();

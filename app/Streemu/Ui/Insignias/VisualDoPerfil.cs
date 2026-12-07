@@ -191,6 +191,7 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
             _visualLeitura = LeituraDoVisual.Ok;
             _insignias07Lido = true;
             Insignias07.DefinirDoServidor(r.Insignias07); // cada leitura do cartão renova a chave por conta (a do início da sessão está em LerInsignias07Async)
+            Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(r.InterfaceWeb); // a chave da interface web (spec 048) vem na mesma resposta
             Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("leitura do Perfil"); // o Perfil acabou de ler a conta: se o baixador ficou sem a posse (login depois da abertura), recomeça agora
             var lido = new EstadoDoVisual(r.Itens, r.Insignia, r.Cor, r.Esconder, r.Insignias07);
             _visualConfirmado = lido;
@@ -228,6 +229,7 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
         _insignias07Conta = id;
         _insignias07Lido = false;
         Insignias07.Zerar();
+        Streemu.Ui.Web.ChaveInterfaceWeb.Zerar();
     }
 
     /// <summary>
@@ -249,6 +251,7 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
             {
                 _insignias07Lido = true;
                 Insignias07.DefinirDoServidor(r.Insignias07);
+                Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(r.InterfaceWeb);
                 Log.Info("Insígnias 0.7: " + (Insignias07.Ligado ? "ligadas" : "desligadas") + " para esta conta.");
             }
             else Log.Info($"Insígnias 0.7: não deu para ler a chave da conta ({r.Falha}); fica desligada por enquanto.");

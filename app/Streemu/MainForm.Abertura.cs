@@ -42,7 +42,7 @@ public sealed partial class MainForm
     /// </summary>
     void IniciarBinarios()
     {
-        Binarios.Servidor = () => RelayConfig.Load(_state);
+        Streemu.Ui.LigacaoDoNucleo.LigarBinarios(_state); // aqui e não no construtor: ver o porquê no LigacaoDoNucleo
         Binarios.Aviso = (texto, precisaDeVoce) => Ui(() =>
         {
             Log.Info("[binarios] " + texto);

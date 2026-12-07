@@ -55,7 +55,7 @@ public sealed partial class MainForm : Form
         _sender.PauseColorsSource = () => { var p = Theme.Current; return new PauseColors(p.SurfaceInput, p.Accent, p.Text, p.TextMuted); };
         // caminho de mídia de cada tentativa e falha (Telemetria/CaminhoMidia.cs): vai para a mesma sessão da telemetria, que só existe depois do Load; sem ela, nada é gravado
         Telemetria.ContextoMidia.Ligar((tipo, dados) => _teleSessao?.Evento(tipo, dados));
-        Telemetria.CaminhoMidia.Lives = () => System.Text.Json.Nodes.JsonNode.Parse(_teleLives); // mesmo contexto de lives do Vigia
+        Streemu.Ui.LigacaoDoNucleo.LigarDaJanela(() => _room, () => _teleLives); // contexto de lives do Vigia e visual da sala no mpv
 
         BuildLayout();
         Theme.Apply(this);

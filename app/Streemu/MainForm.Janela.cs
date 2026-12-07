@@ -57,7 +57,6 @@ public sealed partial class MainForm : IStageHost
         LigarMenuAmigo(_side); // MainForm.MenuAmigo.cs
         _stageCanvas.CaptionDragged += (from, at, done) => CaptionDragged?.Invoke(from, at, done);
         _liveCards.Picked += PickLiveCard;
-        Filme.MpvUi.VisualDe = id => _room?.Find(id)?.Visual; // a cor do nome na lista "Na sessão" do mpv (spec 042; MainForm.Insignias.cs)
         _side.Slid += FinishSlide;
         _side.SizeChanged += (_, _) => { _playerStage?.Relayout(); RepintarConteudoDuranteDeslize(); }; // a barra desliza: os vídeos acompanham a cada passo
         InitPreparation();

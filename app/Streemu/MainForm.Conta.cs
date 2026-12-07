@@ -95,7 +95,7 @@ public sealed partial class MainForm
         if (!Automated) IdsConta.IniciarHardware(); // em teste automático não há WMI (a telemetria também não sobe)
         _conta.NomeAdotadoNaMigracao += nome => Ui(() => AvisarNomeAdotado(nome));
         var c = _conta;
-        RelayConfig.Token = async () => c.TemConta ? await c.AcessoAsync() : null; // relay, ffmpeg e mpv só atendem quem tem conta
+        Streemu.Ui.LigacaoDoNucleo.LigarConta(c); // RelayConfig.Token: relay, ffmpeg e mpv só atendem quem tem conta
         _contaTimer.Tick += (_, _) => _ = VerificarContaAsync();
         _contaTimer.Start();
         _contaRetry.Tick += (_, _) => { _contaRetry.Stop(); _ = VerificarContaAsync(); };

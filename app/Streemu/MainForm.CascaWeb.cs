@@ -81,7 +81,8 @@ public sealed partial class MainForm
     string PaginaDaCasca() => PaginaDeTesteDaCasca
         ? "<!doctype html><html><head><meta charset=\"utf-8\"><title>casca</title></head><body>"
           + "<input id=\"a\" aria-label=\"a\"><input id=\"b\" aria-label=\"b\"><button id=\"c\">ok</button>"
-          + "<script>window.teclas=[];addEventListener('keydown',function(e){window.teclas.push((e.ctrlKey?'C+':'')+e.key)});</script></body></html>"
+          + "<script>window.teclas=[];addEventListener('keydown',function(e){window.teclas.push((e.ctrlKey?'C+':'')+e.key)});"
+          + "window.mensagens=[];chrome.webview.addEventListener('message',function(e){window.mensagens.push(e.data)});</script></body></html>" // mensagens: o que a ponte devolve (--ponte-check)
         : "";
 
     void AtualizarEscalaDaCasca() => _cascaWeb?.AtualizarEscala();

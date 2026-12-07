@@ -42,6 +42,7 @@ static class Program
         if (args.FirstOrDefault() == "--cinema-cost") { CinemaBehavior.Cost(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--sem-webview2-check") { SemWebView2Behavior.Run(); return; }
         if (args.FirstOrDefault() == "--casca-web-check") { CascaWebBehavior.Run(); return; }
+        if (args.FirstOrDefault() == "--ponte-check") { PonteBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--native-check") { Behavior.Native(); return; }
         if (args.FirstOrDefault() == "--identity-check") { IdentityBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--check") { Behavior.Run(args.Skip(1).FirstOrDefault()); return; }

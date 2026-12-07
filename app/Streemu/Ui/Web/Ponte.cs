@@ -1,0 +1,213 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Streemu.Ui.Web;
+
+/// <summary>
+/// A ponte entre a página da casca e o app (spec 048, seção 5; docs/CONTRATO-INTERFACE.md, seções 1, 2 e 4): recebe o comando da página, valida e devolve a resposta; monta os eventos.
+/// Regra pura (sem WebView2): quem liga ao navegador é a <see cref="CascaWeb"/>, que entrega aqui o que o <c>WebMessageReceived</c> trouxe e posta o que sair daqui.
+/// <para>Lista fechada na F3: o comando <c>app.iniciar</c> e o evento <c>app.tema</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>; a F5 acrescenta os da tela Novidades.</para>
+/// <para>O que se descarta (sem resposta, só contado e registrado no log com o motivo, nunca o conteúdo): origem errada, mensagem de mais de 1 MiB, JSON inválido, mensagem sem <c>id</c> de texto.
+/// O que tem <c>id</c> e está errado recebe um erro com <c>frase</c> (versão maior, tipo fora da lista, campo inválido). Tudo o que sai passa por <see cref="TemDadoSensivel"/>: IP inteiro,
+/// <c>sa1.</c>/<c>st1.</c>, Bearer e JWT nunca vão à página (a página é conteúdo web: o contrato, seção 2, regra 3).</para>
+/// </summary>
+internal sealed partial class Ponte
+{
+    /// <summary>A versão do contrato que o app fala (<c>v</c> do envelope). Comando de versão maior recebe <c>versao_nao_suportada</c>.</summary>
+    public const int VersaoDoContrato = 1;
+    /// <summary>O teto de uma mensagem, em bytes UTF-8 (o mesmo da sala, CONTRATO seção 1).</summary>
+    public const int TetoDeBytes = 1024 * 1024;
+
+    const int TetoDoId = 128;
+    const int TetoDoTipo = 64;
+
+    /// <summary>Os motivos que a ponte conta e registra. Lista fechada: o log nunca leva o conteúdo da mensagem.</summary>
+    public static class Motivo
+    {
+        // descartados (sem resposta)
+        public const string OrigemErrada = "origem_errada";
+        public const string GrandeDemais = "grande_demais";
+        public const string JsonInvalido = "json_invalido";
+        public const string FormaInvalida = "forma_invalida";
+        // recusados (com resposta de erro; os códigos do CONTRATO, seção 1)
+        public const string RequisicaoInvalida = "requisicao_invalida";
+        public const string VersaoNaoSuportada = "versao_nao_suportada";
+        public const string ComandoDesconhecido = "comando_desconhecido";
+        public const string DadoRecusado = "dado_recusado";
+        public const string EventoDesconhecido = "evento_desconhecido";
+    }
+
+    /// <summary>As capacidades da primeira versão do contrato (seção 4). No app todas valem; no navegador a 045 devolve falso com o motivo em <c>bloqueadas</c>.</summary>
+    public static readonly IReadOnlyList<string> Capacidades =
+    [
+        "transmitir", "audioDoJogo", "encoderDeHardware", "cinema", "arquivos", "bandeja", "atalhosGlobais", "iniciarComOWindows", "atualizacaoAutomatica",
+        "avatarDoDiscord", "telemetriaDeHardware", "continuarAssistindoSemAba", "presetsAvancados",
+    ];
+
+    static readonly HashSet<string> Comandos = new(StringComparer.Ordinal) { "app.iniciar" };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema" };
+
+    // As mesmas regras da Telemetria/Higiene.cs (IPv4 inteiro, sa1./st1., Bearer e JWT), copiadas de propósito: aqui só se DETECTA (a resposta é trocada por um erro, nunca reescrita) e a
+    // Higiene.cs é da telemetria. O caso web-ponte-filtro-igual-a-higiene confere que as duas concordam, para uma não andar sem a outra.
+    [GeneratedRegex(@"(?<![\d.])((?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d))\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.]|\.x)")]
+    private static partial Regex Ipv4();
+    [GeneratedRegex(@"\b(?:sa1|st1)\.[A-Za-z0-9_.-]+")] private static partial Regex TokensDaConta();
+    [GeneratedRegex(@"Bearer\s+[A-Za-z0-9._~+/=-]+", RegexOptions.IgnoreCase)] private static partial Regex Bearer();
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")] private static partial Regex Jwt();
+
+    readonly string _origem;
+    readonly Func<bool> _paginaDaCascaEntregue;
+    readonly Func<string> _tema;
+    readonly string _versaoApp;
+    readonly Action<string> _log;
+    readonly ConcurrentDictionary<string, int> _contadores = new(StringComparer.Ordinal);
+
+    /// <param name="origem">A origem da página da casca (<c>https://interface.streemu.invalid</c>).</param>
+    /// <param name="paginaDaCascaEntregue">
+    /// A casca já entregou a página dela? A página entregue por <c>NavigateToString</c> se apresenta como <c>about:blank</c> (a mesma regra do <see cref="ServidorDeRecursos.AceitaOrigemDaMensagem"/>
+    /// e da insígnia interativa); navegar para o endereço de mentira em vez disso custaria uns 2 s medidos (um processo de renderização novo). Então o <c>about:blank</c> só vale enquanto a página
+    /// entregue é a da casca; antes disso, ou depois de a casca cair, vira <c>origem_errada</c>.
+    /// </param>
+    /// <param name="tema">O tema de agora: <c>claro</c> ou <c>escuro</c>.</param>
+    /// <param name="versaoApp">A versão do app (<c>Program.Version</c>).</param>
+    /// <param name="log">Onde registrar (o log do app).</param>
+    public Ponte(string origem, Func<bool> paginaDaCascaEntregue, Func<string> tema, string versaoApp, Action<string> log)
+    {
+        _origem = origem; _paginaDaCascaEntregue = paginaDaCascaEntregue; _tema = tema; _versaoApp = versaoApp; _log = log;
+    }
+
+    /// <summary>Quantas mensagens foram descartadas ou recusadas por motivo (<see cref="Motivo"/>). Para os testes e o log; não vai à telemetria.</summary>
+    public IReadOnlyDictionary<string, int> Contadores => new Dictionary<string, int>(_contadores);
+
+    public int Contagem(string motivo) => _contadores.TryGetValue(motivo, out int n) ? n : 0;
+
+    /// <summary>Há IP inteiro, token da conta (<c>sa1.</c>, <c>st1.</c>), Bearer ou JWT no texto? Detecta; não reescreve.</summary>
+    public static bool TemDadoSensivel(string texto) => Ipv4().IsMatch(texto) || TokensDaConta().IsMatch(texto) || Bearer().IsMatch(texto) || Jwt().IsMatch(texto);
+
+    // ------------------------------------------------------------------ entrada
+
+    /// <summary>
+    /// Uma mensagem da página. Devolve a resposta (JSON de uma linha) ou nulo se a mensagem foi descartada. Nunca lança.
+    /// </summary>
+    /// <param name="origem">De onde a mensagem veio (<c>e.Source</c> do <c>WebMessageReceived</c>).</param>
+    /// <param name="json">O que a página postou, como JSON (<c>e.WebMessageAsJson</c>).</param>
+    public string? Receber(string origem, string json)
+    {
+        try
+        {
+            if (!OrigemValida(origem)) return Descartar(Motivo.OrigemErrada);
+            if (json == null || Encoding.UTF8.GetByteCount(json) > TetoDeBytes) return Descartar(Motivo.GrandeDemais);
+            JsonDocument doc;
+            try { doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); }
+            catch (JsonException) { return Descartar(Motivo.JsonInvalido); }
+            using (doc) return Tratar(doc.RootElement);
+        }
+        catch (Exception e)
+        {
+            _log($"Interface web: a ponte tropeçou numa mensagem ({e.GetType().Name}); descartada.");
+            return null;
+        }
+    }
+
+    bool OrigemValida(string? origem) =>
+        origem != null && (origem == _origem || origem.StartsWith(_origem + "/", StringComparison.Ordinal) || (origem == "about:blank" && _paginaDaCascaEntregue()));
+
+    string? Tratar(JsonElement raiz)
+    {
+        if (raiz.ValueKind != JsonValueKind.Object) return Descartar(Motivo.FormaInvalida);
+        // sem um id de texto não há a quem responder: descarta (o id também não pode carregar IP nem token, porque a resposta o repete)
+        if (!raiz.TryGetProperty("id", out var idJson) || idJson.ValueKind != JsonValueKind.String) return Descartar(Motivo.FormaInvalida);
+        string id = idJson.GetString()!;
+        if (id.Length == 0 || id.Length > TetoDoId || TemDadoSensivel(id)) return Descartar(Motivo.FormaInvalida);
+
+        if (!raiz.TryGetProperty("v", out var v) || v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int versao) || versao < 1)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da tela veio sem a versão do contrato. Reabra o Streemu; se continuar, avise o grupo.");
+        if (!raiz.TryGetProperty("tipo", out var tipoJson) || tipoJson.ValueKind != JsonValueKind.String || tipoJson.GetString() is not { Length: > 0 and <= TetoDoTipo } tipo)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da tela veio sem o tipo. Reabra o Streemu; se continuar, avise o grupo.");
+        if (versao > VersaoDoContrato)
+            return Recusar(id, Motivo.VersaoNaoSuportada, "A tela é de uma versão mais nova que o app. Atualize o Streemu e abra de novo.");
+        if (!Comandos.Contains(tipo))
+            return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        JsonElement dados = default;
+        if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
+            return Recusar(id, Motivo.RequisicaoInvalida, "Os dados do pedido da tela vieram fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+
+        return tipo switch
+        {
+            "app.iniciar" => Iniciar(id, dados),
+            _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
+        };
+    }
+
+    // ------------------------------------------------------------------ comandos
+
+    string Iniciar(string id, JsonElement dados)
+    {
+        // CONTRATO 3.1: { interface: "app"|"web", versaoUi }. No app a interface é sempre "app": uma página que diz "web" está na ponte errada
+        if (dados.ValueKind != JsonValueKind.Object
+            || !dados.TryGetProperty("interface", out var interf) || interf.ValueKind != JsonValueKind.String
+            || !dados.TryGetProperty("versaoUi", out var versaoUi) || versaoUi.ValueKind != JsonValueKind.String || versaoUi.GetString() is not { Length: > 0 and <= 64 })
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de início da tela veio incompleto. Reabra o Streemu; se continuar, avise o grupo.");
+        if (interf.GetString() != "app")
+            return Recusar(id, Motivo.RequisicaoInvalida, "Esta tela diz que roda no navegador, mas quem responde é o app. Reabra o Streemu; se continuar, avise o grupo.");
+
+        var capacidades = new JsonObject();
+        foreach (var c in Capacidades) capacidades[c] = true;
+        return Ok(id, new JsonObject
+        {
+            ["versaoApp"] = _versaoApp,
+            ["versaoContrato"] = VersaoDoContrato,
+            ["capacidades"] = capacidades,
+            ["bloqueadas"] = new JsonObject(),
+            ["tema"] = _tema(),
+        });
+    }
+
+    // ------------------------------------------------------------------ saída
+
+    /// <summary>O evento <c>app.tema</c> com o tema de agora.</summary>
+    public string? EventoDeTema() => Evento("app.tema", new JsonObject { ["nome"] = _tema() });
+
+    /// <summary>
+    /// Um evento para a página (JSON de uma linha), ou nulo se o tipo não está na lista fechada ou os dados levam IP inteiro ou token (o evento é suprimido e o motivo vai ao log:
+    /// um evento sem dono não tem a quem responder com erro).
+    /// </summary>
+    public string? Evento(string tipo, JsonObject dados)
+    {
+        if (!Eventos.Contains(tipo)) { Contar(Motivo.EventoDesconhecido); return null; }
+        string json = new JsonObject { ["v"] = VersaoDoContrato, ["tipo"] = tipo, ["dados"] = dados }.ToJsonString();
+        if (TemDadoSensivel(json)) { Contar(Motivo.DadoRecusado); return null; }
+        return json;
+    }
+
+    string Ok(string re, JsonNode dados)
+    {
+        string json = new JsonObject { ["v"] = VersaoDoContrato, ["re"] = re, ["ok"] = true, ["dados"] = dados }.ToJsonString();
+        // o filtro da saída: a resposta que levaria IP inteiro ou token é trocada por um erro (e nunca sai)
+        return TemDadoSensivel(json)
+            ? Recusar(re, Motivo.DadoRecusado, "O app não enviou a resposta porque ela levava um dado que não pode sair do PC (endereço ou chave). Reabra o Streemu; se continuar, avise o grupo.")
+            : json;
+    }
+
+    string Recusar(string re, string codigo, string frase)
+    {
+        Contar(codigo);
+        return new JsonObject
+        {
+            ["v"] = VersaoDoContrato, ["re"] = re, ["ok"] = false,
+            ["erro"] = new JsonObject { ["codigo"] = codigo, ["frase"] = frase },
+        }.ToJsonString();
+    }
+
+    string? Descartar(string motivo) { Contar(motivo); return null; }
+
+    /// <summary>Conta e registra, sem o conteúdo da mensagem. Uma página em laço não pode encher o log: as 5 primeiras de cada motivo e depois uma a cada 100.</summary>
+    void Contar(string motivo)
+    {
+        int n = _contadores.AddOrUpdate(motivo, 1, (_, atual) => atual + 1);
+        if (n <= 5 || n % 100 == 0) _log($"Interface web: mensagem da página recusada pela ponte ({motivo}, {n}ª vez).");
+    }
+}

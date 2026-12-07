@@ -190,8 +190,8 @@ internal sealed class CascaWeb : IDisposable
     /// <summary>O estado da sessão: quedas, fallback em vigor, sinais já mandados. Um por processo.</summary>
     public static EstadoDaCasca Sessao { get; private set; } = new();
 
-    /// <summary>De onde saem os arquivos da página (o caminho sem a barra do começo). Vazio na F2; a F5 liga a pasta embutida do exe.</summary>
-    public static Func<string, byte[]?> LerRecurso { get; set; } = _ => null;
+    /// <summary>De onde saem os arquivos da página (o caminho sem a barra do começo): o pacote da interface web embutido no exe (<see cref="RecursosWeb"/>, F3). Dormente até a F5 migrar a primeira tela.</summary>
+    public static Func<string, byte[]?> LerRecurso { get; set; } = RecursosWeb.Ler;
 
     /// <summary>Quem grava o evento de telemetria (a sessão da <c>MainForm</c>). Nulo = nada é registrado (testes, diagnóstico sem sessão).</summary>
     public static Action<string, JsonObject>? Telemetria { get; set; }
@@ -217,6 +217,7 @@ internal sealed class CascaWeb : IDisposable
     TravasDaWeb? _travas;
     PoliticaDeSuspensao? _politica;
     string? _html;
+    Action? _aoMudarTema;
     bool _descartada, _caiu, _reservou, _liberou, _primeiraNavegacao = true, _olhando = true;
 
     /// <param name="host">O painel que recebe o navegador (ocupa a área da tela; o dono decide quando ele aparece).</param>
@@ -226,7 +227,15 @@ internal sealed class CascaWeb : IDisposable
     {
         _host = host; _pagina = pagina; _escala = escala; _fundo = fundo;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info);
     }
+
+    readonly Ponte _ponte;
+    /// <summary>A ponte com a página (CONTRATO-INTERFACE, seções 1 e 2): contadores e filtro para os testes.</summary>
+    internal Ponte Ponte => _ponte;
+
+    /// <summary>A página da casca já foi entregue ao navegador e a casca segue de pé: só então o <c>about:blank</c> da <c>NavigateToString</c> vale como origem da mensagem (<see cref="Ponte"/>).</summary>
+    bool PaginaEntregue => _html != null && !Abandonada;
 
     /// <summary>A página carregou (também depois de um recarregamento por queda do renderizador).</summary>
     public event Action? PaginaPronta;
@@ -290,6 +299,9 @@ internal sealed class CascaWeb : IDisposable
         _travas = TravasDaWeb.Aplicar(core, _servidor, motivo => Log.Info($"Interface web: {motivo}."));
         core.NavigationCompleted += (_, e) => AoNavegar(e.IsSuccess, e.WebErrorStatus);
         core.ProcessFailed += (_, e) => AoCair(e.ProcessFailedKind);
+        core.WebMessageReceived += (_, e) => AoReceberMensagem(e);
+        _aoMudarTema = () => { if (_ponte.EventoDeTema() is { } evento) Adiar(() => Postar(evento)); }; // o tema muda na thread da tela; o evento segue o que a página já pode ler
+        Theme.Changed += _aoMudarTema;
         // o controle WinForms repassa o AcceleratorKeyPressed do navegador como KeyDown (e copia o Handled de volta) e já trata o MoveFocusRequested (o Tab sai da página
         // para o controle nativo seguinte ou anterior): aqui só se escolhe o que é do app
         web.KeyDown += (_, e) => { if (TratarTecla((uint)e.KeyCode, e.Control, e.Alt)) e.Handled = true; };
@@ -306,6 +318,31 @@ internal sealed class CascaWeb : IDisposable
         if (ok) { _primeiraNavegacao = false; PaginaPronta?.Invoke(); return; }
         if (primeira) { _primeiraNavegacao = false; Adiar(() => Falhar(MotivoDoFallbackWeb.CriarFalhou, $"navegação {erro}")); }
         else Log.Info($"Interface web: a navegação falhou ({erro}).");
+    }
+
+    // ------------------------------------------------------------------ ponte
+
+    void AoReceberMensagem(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (Abandonada) return;
+        try
+        {
+            if (_ponte.Receber(e.Source, e.WebMessageAsJson) is { } resposta) Postar(resposta);
+        }
+        catch (Exception ex) { Log.Info($"Interface web: a ponte não respondeu ({ex.GetType().Name})."); } // a página nunca derruba o app
+    }
+
+    void Postar(string json)
+    {
+        if (Abandonada || _web?.CoreWebView2 is not { } core) return;
+        try { core.PostWebMessageAsJson(json); }
+        catch (Exception ex) { Log.Info($"Interface web: a ponte não enviou a mensagem ({ex.GetType().Name})."); }
+    }
+
+    /// <summary>Manda um evento à página (CONTRATO, seção 1). Só os da lista fechada da <see cref="Ponte"/>; com IP inteiro ou token nos dados ele é suprimido. Chame na thread da tela.</summary>
+    internal void EmitirEvento(string tipo, JsonObject dados)
+    {
+        if (_ponte.Evento(tipo, dados) is { } evento) Postar(evento);
     }
 
     // ------------------------------------------------------------------ queda do processo
@@ -426,6 +463,7 @@ internal sealed class CascaWeb : IDisposable
 
     void Soltar()
     {
+        if (_aoMudarTema != null) { Theme.Changed -= _aoMudarTema; _aoMudarTema = null; }
         _politica?.Dispose(); _politica = null;
         LimparNavegador();
         if (_reservou && !_liberou) { _liberou = true; AmbienteWeb.Liberar(); }

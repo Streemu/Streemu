@@ -74,6 +74,68 @@
     </ItemGroup>
   </Target>
 
+  <!-- a interface web (spec 048, D4; pasta web/ da raiz): o build do app roda o npm run build e embute web/public/index.html, web/dist/principal.js e web/dist/principal.css como Streemu.Web.<caminho> (Ui/Web/RecursosWeb.cs
+       os serve da memória; nada é extraído em disco). Precisa do Node 24 (web/.node-version); sem ele o build falha com a frase de instalar. O npm ci só roda se faltar web/node_modules ou o package-lock.json for mais novo que o gravado lá, e o
+       npm run build só quando algo de web/src, web/public, package*.json, gerar-novidades.mjs ou NOVIDADES.md mudou (Inputs/Outputs); com tudo em dia só a conferência da versão do Node roda.
+       Sem a pasta web/ (cópia do código que não a leva) o build segue com um aviso e a interface web fica sem pacote: ela está dormente até a F5. -->
+  <PropertyGroup>
+    <StreemuWebDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'web'))</StreemuWebDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <StreemuWebEntrada Include="$(StreemuWebDir)src\**;$(StreemuWebDir)public\**;$(StreemuWebDir)package.json;$(StreemuWebDir)package-lock.json;$(StreemuWebDir)gerar-novidades.mjs;$(MSBuildProjectDirectory)\NOVIDADES.md"
+                       Exclude="$(StreemuWebDir)src\novidades.gerado.json" />
+  </ItemGroup>
+
+  <Target Name="StreemuWebSemPasta" BeforeTargets="AssignTargetPaths" Condition="!Exists('$(StreemuWebDir)package.json')">
+    <Warning Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/: o exe sai sem o pacote dela. Isto só é esperado numa cópia do código que não leva web/ (a interface web está dormente)." />
+  </Target>
+
+  <Target Name="StreemuWebNode" Condition="Exists('$(StreemuWebDir)package.json')">
+    <Exec Command="node --version" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="StreemuNodeVersao" />
+      <Output TaskParameter="ExitCode" PropertyName="StreemuNodeSaida" />
+    </Exec>
+    <Error Condition="'$(StreemuNodeSaida)' != '0'" Code="STREEMU_NODE" Text="O Streemu precisa do Node 24 para montar a interface web (web/), e o Node não foi encontrado neste PC. Instale o Node 24 (web/.node-version), abra um terminal novo e compile de novo. Passo a passo: docs/COMO-TRABALHAMOS.md, Primeiro acesso." />
+    <!-- o mesmo critério do engines de web/package.json (>=24.13.1 <25, engine-strict): o mínimo vem de web/.node-version e o major tem de ser 24 -->
+    <PropertyGroup Condition="'$(StreemuNodeSaida)' == '0'">
+      <StreemuNodeMinimo>$([System.IO.File]::ReadAllText('$(StreemuWebDir).node-version').Trim())</StreemuNodeMinimo>
+      <StreemuNodeNumero>$([System.Text.RegularExpressions.Regex]::Match('$(StreemuNodeVersao)', '\d+\.\d+\.\d+').Value)</StreemuNodeNumero>
+      <StreemuNodeServe>false</StreemuNodeServe>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(StreemuNodeNumero)' != '' And $(StreemuNodeNumero.StartsWith('24.'))">
+      <StreemuNodeComparacao>$([System.Version]::Parse('$(StreemuNodeNumero)').CompareTo($([System.Version]::Parse('$(StreemuNodeMinimo)'))))</StreemuNodeComparacao>
+      <StreemuNodeServe Condition="$(StreemuNodeComparacao) &gt;= 0">true</StreemuNodeServe>
+    </PropertyGroup>
+    <Error Condition="'$(StreemuNodeSaida)' == '0' And '$(StreemuNodeServe)' != 'true'" Code="STREEMU_NODE" Text="O Streemu precisa do Node $(StreemuNodeMinimo) ou mais novo da série 24 para montar a interface web (web/), mas este PC usa $(StreemuNodeVersao). Instale o Node 24 (web/.node-version), abra um terminal novo e compile de novo. Passo a passo: docs/COMO-TRABALHAMOS.md, Primeiro acesso." />
+  </Target>
+
+  <!-- npm ci roda se faltar node_modules ou se o package-lock.json for mais novo que o que ele gravou lá. Sem scripts de instalação: o esbuild traz o binário pela dependência opcional da plataforma (@esbuild/win32-x64), conferido com o npm run build -->
+  <Target Name="StreemuWebNpmCi" DependsOnTargets="StreemuWebNode" Condition="Exists('$(StreemuWebDir)package.json')"
+          Inputs="$(StreemuWebDir)package-lock.json" Outputs="$(StreemuWebDir)node_modules\.package-lock.json">
+    <Exec Command="npm ci --ignore-scripts" WorkingDirectory="$(StreemuWebDir)" Timeout="600000"
+          EnvironmentVariables="npm_config_audit=false;npm_config_fund=false" StandardOutputImportance="high" StandardErrorImportance="high" />
+    <!-- sem scripts de instalação o binário do esbuild vem só pela dependência opcional da plataforma; se ela faltou (instalação pela metade), o build seguinte falharia com um erro difícil de ler -->
+    <PropertyGroup>
+      <StreemuEsbuildArq>$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant())</StreemuEsbuildArq>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(StreemuWebDir)node_modules\@esbuild\win32-$(StreemuEsbuildArq)')" Code="STREEMU_NPM" Text="O npm ci não instalou o esbuild (web/node_modules/@esbuild/win32-$(StreemuEsbuildArq)). Apague web/node_modules, feche o que estiver usando web/ e compile de novo." />
+  </Target>
+
+  <Target Name="StreemuWebCompilar" DependsOnTargets="StreemuWebNode;StreemuWebNpmCi" Condition="Exists('$(StreemuWebDir)package.json')"
+          Inputs="@(StreemuWebEntrada)" Outputs="$(StreemuWebDir)dist\principal.js;$(StreemuWebDir)dist\principal.css">
+    <Exec Command="npm run build" WorkingDirectory="$(StreemuWebDir)" Timeout="600000" StandardOutputImportance="high" StandardErrorImportance="high" />
+  </Target>
+
+  <!-- os EmbeddedResource nascem DENTRO do target: o dist/ só existe depois do build, e um target pulado por Inputs/Outputs não cria item, então este não tem Inputs.
+       Só no build de verdade: os tests/* chamam GetCopyToOutputDirectoryItems com BuildProjectReferences=false e o VS faz build de design, e nenhum dos dois deve rodar Node -->
+  <Target Name="StreemuWeb" BeforeTargets="AssignTargetPaths" DependsOnTargets="StreemuWebCompilar" Condition="Exists('$(StreemuWebDir)package.json') And '$(BuildingProject)' == 'true' And '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <EmbeddedResource Include="$(StreemuWebDir)public\index.html" LogicalName="Streemu.Web.index.html" />
+      <EmbeddedResource Include="$(StreemuWebDir)dist\principal.js" LogicalName="Streemu.Web.dist/principal.js" />
+      <EmbeddedResource Include="$(StreemuWebDir)dist\principal.css" LogicalName="Streemu.Web.dist/principal.css" />
+    </ItemGroup>
+  </Target>
+
   <!-- insígnias interativas (spec 042, seção Insígnias): o motor (HTML/JS/CSS) e as camadas de cada insígnia vão DENTRO do exe, porque o pacote de atualização é só o exe.
        O app as serve à WebView2 da memória (Ui/Insignias/InsigniaInterativa.cs); nada é extraído em disco. Nome do recurso: Streemu.Insignia.<pasta>\<arquivo> -->
   <ItemGroup>

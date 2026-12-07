@@ -341,6 +341,7 @@ Caso("insignia-recurso-recusa-caminho-ruim", () =>
     Exige(InsigniasEmbutidas.TipoDe("a/b.webp") == "image/webp" && InsigniasEmbutidas.TipoDe("a.js").StartsWith("text/javascript") && InsigniasEmbutidas.TipoDe("a.xyz") == "application/octet-stream", "tipos de conteúdo");
 });
 CasosDaWeb.Registrar(Caso); // Ui/Web/ (spec 048, F1): ambiente único, servidor de recursos e política de suspensão
+CasosDaPonte.Registrar(Caso); // Ui/Web/Ponte.cs (spec 048, F3): a ponte da página com o app e o pacote da interface web embutido no exe
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();

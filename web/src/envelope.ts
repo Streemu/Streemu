@@ -2,7 +2,7 @@
 // Uma mensagem por vez, em JSON, com no máximo 1 MiB. O app valida de novo tudo o que recebe (CONTRATO, seção 2, regra 7):
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
-import type { RespostaNovidades } from "./contrato";
+import type { CategoriaDeConfig, ChaveEditavel, NomeDeTela, RespostaConfig, RespostaNovidades } from "./contrato";
 
 /** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
 export const VERSAO_CONTRATO = 1;
@@ -51,6 +51,8 @@ export interface IniciarSaida {
   /** Quando uma capacidade é falsa, o motivo para mostrar (vazio no app). */
   readonly bloqueadas: Readonly<Record<string, string>>;
   readonly tema: NomeDoTema;
+  /** A tela da casca que está à vista agora (F6, PROPOSTA ao dono do Motor): a página abre nela, sem depender de um `tela.aberta` que já passou. Ausente quando nenhuma. */
+  readonly tela?: string;
 }
 
 /**
@@ -62,6 +64,13 @@ export interface Comandos {
   "app.iniciar": { entrada: IniciarEntrada; saida: IniciarSaida };
   "novidades.obter": { entrada: Record<string, never>; saida: RespostaNovidades };
   "novidades.vistas": { entrada: { readonly chaves: readonly string[] }; saida: Record<string, never> };
+  /** F6 (`Ui/Web/Ponte.Config.cs`, CONTRATO 3.8): `config.obter` e `config.definir` (na F6b só `dicasDeUso`, `animacoesLeves` e `avisosDesligados`, booleanos). */
+  "config.obter": { entrada: Record<string, never>; saida: RespostaConfig };
+  "config.definir": { entrada: { readonly chave: ChaveEditavel; readonly valor: boolean }; saida: { readonly valor: boolean } };
+  /** PROPOSTA (F6a): abre a categoria na tela WinForms de Configurações (enquanto a web não a tem inteira). */
+  "config.abrirNoApp": { entrada: { readonly categoria: CategoriaDeConfig }; saida: Record<string, never> };
+  /** PROPOSTA (F6a): leva a pessoa a outra tela da casca (hoje só `novidades`). */
+  "tela.abrir": { entrada: { readonly tela: NomeDeTela }; saida: Record<string, never> };
 }
 
 /** Os eventos que existem, com os dados de cada um. */
@@ -69,4 +78,8 @@ export interface Eventos {
   "app.tema": { readonly nome: NomeDoTema };
   /** A pessoa voltou à tela Novidades com a página já de pé (F5): pergunte `novidades.obter` de novo. Sem dados. */
   "novidades.aberta": Record<string, never>;
+  /** F6 (PROPOSTA): as opções mudaram (pela página, pela tela WinForms ou por outra parte do app); os dados são os do `config.obter`. */
+  "config.mudou": RespostaConfig;
+  /** F6 (PROPOSTA): a pessoa entrou numa tela da casca; a página mostra a tela certa. O `novidades.aberta` segue valendo (compatibilidade da F5). */
+  "tela.aberta": { readonly tela: string };
 }

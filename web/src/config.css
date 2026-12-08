@@ -1,0 +1,45 @@
+/* Tela de Configurações (spec 048, F6; spec 047, seção 4 e faixas). Só tokens de tokens.css. Cartão de 56 de alto, interruptor 44x24 (componentes.css).
+   As faixas medem o #raiz (a área da tela, não a janela), com os mesmos números da tela WinForms: o combo no topo (S) abaixo de 908 = coluna de categorias (220) + largura compacta (688); a coluna de
+   categorias de 220 com os cartões (M) a partir daí; os cartões limitados a 800 (L) e o conjunto centrado a partir de 1366. @container não aceita var(): o 908 é a soma de --ui-category-width e --ui-settings-compact-width. */
+
+.config-pagina { height: 100cqh; padding: 24px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.config-pagina[hidden] { display: none; }
+.config-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 16px; }
+.config-lado { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: var(--ui-settings-content-max); }
+.config-erro:empty { display: none; }
+.config-erro { margin: 0; }
+.config-painel { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px;
+  scrollbar-width: thin; scrollbar-color: var(--accent) transparent; scrollbar-gutter: stable; }
+.config-titulo { margin: 0; }
+
+/* S: o combo no topo; a coluna some */
+.config-combo { display: block; max-width: 100%; }
+.config-categorias { display: none; }
+
+/* M e L: a coluna de categorias */
+@container (min-width: 908px) {
+  .config-corpo { flex-direction: row; align-items: stretch; gap: 24px; }
+  .config-combo { display: none; }
+  .config-categorias { display: flex; flex-direction: column; flex: none; gap: 4px; width: var(--ui-category-width); overflow-y: auto; scrollbar-width: thin; }
+}
+@container (min-width: 1366px) {
+  .config-corpo { justify-content: center; }
+}
+
+.config-categoria { display: flex; align-items: center; gap: 12px; min-height: var(--ui-category-height); padding: 0 12px; border: 1px solid transparent; border-radius: var(--ui-small-radius);
+  background: none; color: var(--text-muted); cursor: pointer; font-size: var(--tipo-body); text-align: left; }
+.config-categoria:hover { background: var(--selection-soft); color: var(--text); }
+.config-categoria.selecionada { background: var(--card-selected); border-color: var(--card-selected-border); color: var(--text); }
+.config-categoria .icone { width: 22px; height: 22px; }
+
+/* Um cartão por opção: rótulo à esquerda, controle à direita */
+.config-cartao { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--card-border);
+  border-radius: var(--ui-radius); background: var(--surface-raised); }
+.config-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.config-valor { color: var(--text-muted); flex: none; }
+.config-cartao .botao { flex: none; }
+.interruptor:disabled { opacity: .5; cursor: default; }
+
+/* A frase curta da categoria (só leitura, ou "ainda não chegou") */
+.config-frase { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 14px; border-radius: var(--ui-radius);
+  background: var(--surface-raised); color: var(--text-muted); }

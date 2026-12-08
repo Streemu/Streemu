@@ -45,9 +45,22 @@ public sealed partial class MainForm
         if (!_animacoesLevesLigada) // a página dos Ajustes pode ser montada de novo: o evento é assinado uma vez só
         {
             _animacoesLevesLigada = true;
-            _animacoesLeves.CheckedChanged += (_, _) => { _state.AnimacoesLeves = _animacoesLeves.Checked; if (!Automated) _state.Save(); };
+            _animacoesLeves.CheckedChanged += (_, _) => AplicarAnimacoesLeves(_animacoesLeves.Checked);
         }
         return [_animacoesLeves, B.Nota("A insígnia nova vira na hora, sem espera nem efeitos, e as insígnias ficam mais simples. Só o som da revelação continua. Desligado, a animação completa toca sempre, até durante uma live.")];
+    }
+
+    /// <summary>
+    /// A regra única de "Animações leves": a tela WinForms (o interruptor) e a casca web (<c>config.definir</c>, MainForm.ConfigWeb.cs) chamam este método. Grava, deixa o interruptor igual ao estado e avisa
+    /// a página (<c>config.mudou</c>). A guarda no começo corta o retorno do próprio <c>CheckedChanged</c> quando a mudança veio da web.
+    /// </summary>
+    void AplicarAnimacoesLeves(bool leves)
+    {
+        if (_state.AnimacoesLeves == leves && _animacoesLeves.Checked == leves) return;
+        _state.AnimacoesLeves = leves;
+        if (!Automated) _state.Save();
+        if (_animacoesLeves.Checked != leves) _animacoesLeves.Checked = leves;
+        NotificarConfigWeb();
     }
 
     // ------------------------------------------------------------------ o aviso discreto
@@ -73,6 +86,7 @@ public sealed partial class MainForm
     {
         if (IsDisposed) return;
         AplicarNovas(_novasDoServidor);
+        NotificarConfigWeb(); // a opção "Animações leves" entra e sai da página das Configurações com a chave
         AdicionarFichario(); // MainForm.Fichario.cs: o item "Insígnias" da barra entra e sai com a chave
         if (_cartaoAnimacoes != null && _cartaoAnimacoes.Visible != Insignias07.Ligado)
         {

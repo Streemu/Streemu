@@ -40,14 +40,23 @@ public sealed partial class MainForm
     Control AvisosOpcao()
     {
         _avisos.Checked = !_state.AvisosDesligados;
-        _avisos.CheckedChanged += (_, _) =>
-        {
-            _state.AvisosDesligados = !_avisos.Checked;
-            if (!_avisos.Checked) { FilaAvisos.Limpar(); _avisoTimer?.Stop(); }
-            if (!Automated) _state.Save();
-        };
+        _avisos.CheckedChanged += (_, _) => AplicarAvisosDesligados(!_avisos.Checked);
         Disposed += (_, _) => _avisoTimer?.Dispose();
         return _avisos;
+    }
+
+    /// <summary>
+    /// A regra única de ligar ou desligar os avisos de amigos: a tela WinForms (o interruptor) e a casca web (<c>config.definir</c>, MainForm.ConfigWeb.cs) chamam este método. Desligar esvazia a fila e para o
+    /// relógio; o interruptor (de onde a fila lê se pode avisar) fica igual ao estado; a página é avisada (<c>config.mudou</c>). A guarda no começo corta o retorno do próprio <c>CheckedChanged</c>.
+    /// </summary>
+    void AplicarAvisosDesligados(bool desligados)
+    {
+        if (_state.AvisosDesligados == desligados && _avisos.Checked == !desligados) return;
+        _state.AvisosDesligados = desligados;
+        if (desligados) { FilaAvisos.Limpar(); _avisoTimer?.Stop(); }
+        if (!Automated) _state.Save();
+        if (_avisos.Checked == desligados) _avisos.Checked = !desligados;
+        NotificarConfigWeb();
     }
 
     /// <summary>A cada mudança da sala (OnRoomChanged): lives que começaram agora.</summary>

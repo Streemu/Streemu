@@ -15,19 +15,22 @@ public sealed partial class MainForm
     readonly BufferedPanel _cascaHost = new() { Dock = DockStyle.Fill, Visible = false };
     CascaWeb? _cascaWeb;
     bool _cascaNoLugar, _cascaIniciando;
-    /// <summary>A página real já carregou (para o aviso <c>novidades.aberta</c> só sair quando ela existe) e a tela Novidades estava na casca na última sincronização (para avisar só na entrada).</summary>
-    bool _cascaPaginaPronta, _novidadesNaCasca;
+    /// <summary>A página real já carregou (para os avisos <c>tela.aberta</c> e <c>novidades.aberta</c> só saírem quando ela existe).</summary>
+    bool _cascaPaginaPronta;
+    /// <summary>A tela que estava na casca na última sincronização (nulo = nenhuma): para avisar a página só na entrada, não a cada ApplyView.</summary>
+    string? _telaNaCasca;
     Action? _aoMudarChaveWeb;
 
     static bool PaginaDeTesteDaCasca => Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA") == "1";
 
     /// <summary>
-    /// O nome da tela atual na casca, ou nulo se a tela é do WinForms. A página de teste vence; depois, a vista Novidades (F5). Cada tela migrada nova mapeia aqui a sua vista para o
-    /// nome que registra em <see cref="TelasDaCasca"/>.
+    /// O nome da tela atual na casca, ou nulo se a tela é do WinForms. A página de teste vence; depois, a vista Novidades (F5) e a de Configurações (F6). Cada tela migrada nova mapeia aqui a sua vista
+    /// para o nome que registra em <see cref="TelasDaCasca"/>.
     /// </summary>
     string? TelaDaCasca() =>
         PaginaDeTesteDaCasca ? "teste"
         : NovidadesNaCasca && PacoteWebEmbutido ? "novidades"
+        : ConfiguracoesNaCasca && PacoteWebEmbutido ? "configuracoes"
         : null;
 
     /// <summary>Build dev sem a pasta <c>web/</c> não embute a página: a casca abriria em branco, então a Novidades fica no WinForms (o aviso STREEMU_WEB do build já diz isso).</summary>
@@ -37,14 +40,22 @@ public sealed partial class MainForm
     /// <summary>A tela Novidades é a vista de agora (a mesma condição do <c>_novidadesHost.Visible</c> em <c>ApplyView</c>).</summary>
     bool NovidadesNaCasca => _novidadesView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
 
+    /// <summary>
+    /// A tela de Configurações é a vista de agora e a pessoa não pediu a de sempre (<c>config.abrirNoApp</c>, ou Perfil e Diagnóstico, que a web ainda não tem: veja <c>MainForm.ConfigWeb.cs</c>).
+    /// A mesma condição do <c>_settingsHost.Visible</c> em <c>ApplyView</c>.
+    /// </summary>
+    bool ConfiguracoesNaCasca => _settingsView && !_preparationView && !_ajustesNoWinForms;
+
     /// <summary>Chamado no BuildShell: liga os avisos (chave, escala, janela escondida) e, só com a chave ligada e uma tela migrada, cria a casca. Com a chave desligada não cria nada.</summary>
     void AdicionarCascaWeb()
     {
         TelasDaCasca.Registrar("novidades"); // F5: a primeira tela migrada. Só vale com a chave ligada: sem ela a casca nem nasce
+        TelasDaCasca.Registrar("configuracoes"); // F6: Configurações por categoria (as opções que ainda não editam na web aparecem só leitura)
         CascaWeb.Telemetria = (tipo, dados) => _teleSessao?.Evento(tipo, dados); // Telemetria/InterfaceWebFallback.cs; a sessão local respeita diagnóstico desligado e modo anônimo
         _aoMudarChaveWeb = () => Ui(ApplyView); // a chave vem da thread da leitura da conta. ApplyView (que chama o SincronizarCascaWeb) e não só ele: mostrar/esconder o host da Novidades precisa passar pelo CorrigirOrdemDoEncaixe do fim dele
         ChaveInterfaceWeb.Mudou += _aoMudarChaveWeb;
         UiScale.Changed += AtualizarEscalaDaCasca;
+        LigarAvisosDeConfigWeb(); // config.mudou também para as opções de Live, Assistir e Sistema (MainForm.ConfigWeb.cs)
         Disposed += (_, _) => { ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
         DpiChanged += (_, _) => BeginInvoke(AtualizarEscalaDaCasca); // outro monitor: a compensação de 1,12 (UiScale.Factor) pode mudar
         VisibleChanged += (_, _) => AtualizarOlharDaCasca();
@@ -55,9 +66,10 @@ public sealed partial class MainForm
     /// <summary>Chamado a cada <see cref="ApplyView"/> e quando a chave muda: mostra o host só se a tela atual é migrada e a casca pode abrir; cria a casca ao precisar e a descarta com a chave desligada.</summary>
     void SincronizarCascaWeb()
     {
+        if (!_settingsView) _ajustesNoWinForms = false; // o pedido de "a tela de sempre" vale só até sair das Configurações (MainForm.ConfigWeb.cs)
         if (!ChaveInterfaceWeb.Ligada)
         {
-            if (_cascaWeb != null || _cascaNoLugar) { DescartarCascaWeb(); _novidadesHost.Visible = NovidadesNaCasca; } // a chave desligou com a tela aberta: volta a de sempre
+            if (_cascaWeb != null || _cascaNoLugar) { DescartarCascaWeb(); _novidadesHost.Visible = NovidadesNaCasca; _settingsHost.Visible = _settingsView; } // a chave desligou com a tela aberta: volta a de sempre
             return;
         }
         var tela = TelaDaCasca();
@@ -74,17 +86,25 @@ public sealed partial class MainForm
         // a tela Novidades do WinForms fica escondida enquanto a da casca está de pé; se a casca cair, o ApplyView mostra a de sempre (CaiuParaWinForms)
         bool novidadesAgora = quer && tela == "novidades";
         if (tela == "novidades" || _cascaNoLugar) _novidadesHost.Visible = NovidadesNaCasca && !novidadesAgora;
-        // voltou à tela com a página já de pé: ela precisa perguntar de novo (o que foi marcado ao sair). Na primeira entrada ela mesma pergunta ao carregar
-        bool voltou = novidadesAgora && !_novidadesNaCasca && _cascaPaginaPronta;
-        _novidadesNaCasca = novidadesAgora;
+        // o mesmo para as Configurações: o ApplyView já deixou o _settingsHost como a vista pede, e a casca só o esconde enquanto a página é a tela
+        if (_cascaNoLugar) _settingsHost.Visible = _settingsView && !(quer && tela == "configuracoes");
+        // entrou numa tela da casca com a página já de pé (voltou, ou trocou de uma para outra): ela precisa saber qual é e, nas Novidades, perguntar de novo o que foi marcado ao sair.
+        // Na primeira entrada ela mesma pergunta ao carregar (o app.iniciar devolve a tela de agora)
+        string? agora = quer ? tela : null;
+        bool entrou = agora != null && agora != _telaNaCasca && _cascaPaginaPronta;
+        _telaNaCasca = agora;
         if (quer && _cascaWeb == null && !_cascaIniciando && IsHandleCreated) IniciarCascaWeb();
         AtualizarOlharDaCasca(); // antes do aviso: o navegador tem de estar retomado quando a mensagem chegar
-        if (voltou) _cascaWeb?.EmitirEvento(Ponte.EventoNovidadesAberta, new System.Text.Json.Nodes.JsonObject());
+        if (entrou && agora is "novidades" or "configuracoes")
+        {
+            _cascaWeb?.EmitirTelaAberta(agora!);
+            if (novidadesAgora) _cascaWeb?.EmitirEvento(Ponte.EventoNovidadesAberta, new System.Text.Json.Nodes.JsonObject()); // mantido da F5 (compatibilidade): quem só escuta as Novidades continua funcionando
+        }
     }
 
     void IniciarCascaWeb()
     {
-        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), Theme.Surface, FonteDeNovidadesDaCasca());
+        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), Theme.Surface, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca);
         // o mesmo guard do ScaleKeyFilter: a tecla só vale com a janela principal ativa
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };
         casca.AoEscalaPadrao = () => { if (Form.ActiveForm == this) ApplyUserScale(1, save: true); };
@@ -118,7 +138,8 @@ public sealed partial class MainForm
     {
         var casca = _cascaWeb;
         _cascaWeb = null;
-        _cascaPaginaPronta = _novidadesNaCasca = false;
+        _cascaPaginaPronta = false;
+        _telaNaCasca = null;
         _cascaHost.Visible = false;
         casca?.Dispose();
     }

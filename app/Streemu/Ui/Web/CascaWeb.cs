@@ -224,11 +224,13 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="pagina">O HTML da página (com os caminhos relativos; o servidor os põe no endereço de mentira).</param>
     /// <param name="escala">A escala efetiva do app agora (<c>UiScale.Factor</c>).</param>
     /// <param name="novidades">De onde a ponte lê a tela Novidades (F5); nulo nos testes que não a usam.</param>
-    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null)
+    /// <param name="config">De onde a ponte lê e para onde grava as Configurações (F6); nulo nos testes que não a usam.</param>
+    /// <param name="telaAtual">A tela da casca à vista agora (F6): o <c>app.iniciar</c> a devolve para a página abrir na tela certa.</param>
+    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null)
     {
         _host = host; _pagina = pagina; _escala = escala; _fundo = fundo;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
-        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades);
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual };
     }
 
     readonly Ponte _ponte;
@@ -344,6 +346,18 @@ internal sealed class CascaWeb : IDisposable
     internal void EmitirEvento(string tipo, JsonObject dados)
     {
         if (_ponte.Evento(tipo, dados) is { } evento) Postar(evento);
+    }
+
+    /// <summary>Manda o <c>config.mudou</c> com o estado de agora (as opções mudaram pela página, pela tela WinForms ou por outra parte do app). Sem fonte de Configurações não manda nada. Chame na thread da tela.</summary>
+    internal void EmitirConfigMudou()
+    {
+        if (_ponte.EventoDeConfig() is { } evento) Postar(evento);
+    }
+
+    /// <summary>Avisa a página de que a pessoa entrou numa tela da casca (<c>tela.aberta</c>). Chame na thread da tela.</summary>
+    internal void EmitirTelaAberta(string tela)
+    {
+        if (_ponte.EventoDeTela(tela) is { } evento) Postar(evento);
     }
 
     // ------------------------------------------------------------------ queda do processo

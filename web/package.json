@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js",
     "tipos": "node gerar-novidades.mjs && tsc --noEmit",
-    "test": "esbuild testes/ponte.teste.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist-testes/ponte.teste.mjs && node --test dist-testes/ponte.teste.mjs"
+    "test": "esbuild testes/ponte.teste.ts testes/config.teste.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-testes --out-extension:.js=.mjs && node --test dist-testes/ponte.teste.mjs dist-testes/config.teste.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.0",

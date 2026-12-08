@@ -38,10 +38,205 @@ static class PonteBehavior
         Application.Run(form);
         if (falha != null) throw falha;
         NovidadesNaPaginaReal();
+        ConfiguracoesNaPaginaReal();
         GC.Collect(); GC.WaitForPendingFinalizers();
         Pump(200);
         Check(Erros.Count == 0, string.Join(" | ", Erros));
-        Console.WriteLine("ponte-check OK: app.iniciar, comando desconhecido, versão maior, descarte sem resposta, o evento app.tema e as Novidades na página real passam pela página de verdade.");
+        Console.WriteLine("ponte-check OK: app.iniciar, comando desconhecido, versão maior, descarte sem resposta, o evento app.tema, as Novidades e as Configurações na página real passam pela página de verdade.");
+    }
+
+    // ---------------------------------------------------------------- F6: a tela de Configurações, a página real do pacote web na casca
+
+    static void ConfiguracoesNaPaginaReal()
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
+        CascaWeb.ReiniciarParaTeste();
+        CascaWeb.LerRecurso = RecursosWeb.Ler;
+        using var form = new MainForm(true) { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), Size = new Size(1100, 700), ShowInTaskbar = false, WindowState = FormWindowState.Normal };
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosConfiguracoes(form); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        if (falha != null) throw falha;
+    }
+
+    static async Task PassosConfiguracoes(MainForm form)
+    {
+        var estado = Campo<AppState>(form, "_state");
+        var host = Campo<Control>(form, "_cascaHost");
+        var hostWinForms = Campo<Control>(form, "_settingsHost");
+        var dicasWinForms = Campo<CheckBox>(form, "_dicasDeUso");
+        var avisosWinForms = Campo<CheckBox>(form, "_avisos");
+        var side = Campo<object>(form, "_side");
+        bool DicaDaBarra() => (bool)side.GetType().GetProperty("DicaToggle")!.GetValue(side)!;
+        estado.DicaBarraVista = false;
+        dicasWinForms.Checked = true; avisosWinForms.Checked = true; // o ponto de partida: dicas ligadas e avisos ligados (estado e interruptores iguais)
+        Check(estado.DicasDeUso && !estado.AvisosDesligados, "o ponto de partida do teste");
+
+        // a engrenagem (ShowSettings, sem seção): com a chave, é a Configurações da casca; a do WinForms fica escondida
+        form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") is { EmPe: true }, 30_000, "a casca não subiu para as Configurações em 30 s");
+        var casca = Campo<CascaWeb>(form, "_cascaWeb");
+        Check(host.Visible && !hostWinForms.Visible, "com a chave, as Configurações são as da casca e as do WinForms ficam escondidas");
+        async Task<string> Js(string script) => await casca.ExecutarAsync(script);
+        async Task EsperaJs(string condicao, string motivo, int ms = 20_000) =>
+            await Ate(async () => await Js($"({condicao}) ? 'sim' : 'nao'") == "\"sim\"", ms, $"{motivo} (contadores: {Descreve(casca)})");
+        const string Dicas = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"dicas\"]')";
+        await EsperaJs("document.querySelector('.config-pagina:not([hidden]) h1.pagina-titulo')?.textContent === 'Configurações' && " + Dicas + " !== null", "a página real das Configurações não desenhou");
+        Check(await Js("document.documentElement.dataset.casca ?? ''") == "\"app\"", "o raiz da página tem de vir marcado data-casca=app");
+
+        // as sete categorias da 047, sem Conexão; o app.iniciar disse à página que a tela era a de Configurações
+        string nomes = await Js("JSON.stringify([...document.querySelectorAll('.config-categoria')].map(b => b.textContent))");
+        Check(JsonSerializer.Deserialize<string>(nomes) == "[\"Perfil\",\"Aparência\",\"Live\",\"Assistir\",\"Avisos\",\"Sistema\",\"Diagnóstico\"]", $"as categorias da página: {nomes}");
+        // o valor que a página mostra é o do AppState
+        Check(await Js(Dicas + ".getAttribute('aria-checked')") == "\"true\"", "a página mostra as dicas de uso ligadas, como o AppState");
+        Check(casca.Ponte.Contadores.Count == 0, $"a página real não pode ter sido recusada pela ponte: {Descreve(casca)}");
+        Console.WriteLine("  Configurações na página real: sete categorias, valor igual ao do AppState, nenhuma recusa da ponte.");
+
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_FOTOS") is { Length: > 0 } pasta)
+        {
+            Directory.CreateDirectory(pasta);
+            using var arquivo = File.Create(Path.Combine(pasta, $"configuracoes-casca-app-{(Theme.IsLight ? "claro" : "escuro")}.png"));
+            await casca.Navegador!.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, arquivo);
+        }
+
+        // trocar a opção PELA PÁGINA: o AppState muda, o interruptor do WinForms acompanha e a dica da barra segue (o mesmo código nas duas interfaces)
+        Check(DicaDaBarra(), "com as dicas ligadas e a dica da barra ainda não vista, a barra mostra a dica");
+        await Js(Dicas + ".click(); 'ok'");
+        await Ate(() => !estado.DicasDeUso, 5_000, "clicar no interruptor da página não desligou as dicas de uso");
+        Check(!dicasWinForms.Checked, "o interruptor do WinForms tem de acompanhar a mudança feita pela página");
+        Check(!DicaDaBarra(), "a dica da barra tem de sumir ao desligar as dicas pela página (efeito colateral do mesmo código)");
+        await EsperaJs(Dicas + ".getAttribute('aria-checked') === 'false'", "a página não refletiu o interruptor desligado");
+
+        // trocar PELO WINFORMS: o app avisa a página (config.mudou) e ela acompanha
+        dicasWinForms.Checked = true;
+        Check(estado.DicasDeUso && DicaDaBarra(), "pelo WinForms o mesmo código roda: estado ligado e dica de volta");
+        await EsperaJs(Dicas + ".getAttribute('aria-checked') === 'true'", "o config.mudou não chegou à página quando o WinForms mudou a opção");
+        Console.WriteLine("  dicasDeUso: pela página muda o AppState, o interruptor e a dica da barra; pelo WinForms a página acompanha (config.mudou).");
+
+        // avisos de amigos: a chave é invertida (avisosDesligados) e desligar esvazia a fila, como no WinForms
+        await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Avisos').click(); 'ok'");
+        const string Avisos = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"avisos-amigos\"]')";
+        await EsperaJs(Avisos + " !== null && " + Avisos + ".getAttribute('aria-checked') === 'true'", "a categoria Avisos não mostrou o interruptor ligado");
+        var fila = form.GetType().GetProperty("FilaAvisos", Hidden)!.GetValue(form)!;
+        var lista = fila.GetType().GetField("_avisoFila", Hidden)!.GetValue(fila)!;
+        lista.GetType().GetMethod("Add")!.Invoke(lista, [("amigo-1", "fulano", "começou uma live", "fulano começou uma live")]); // o teste automático nunca enfileira: põe um aviso na fila à mão
+        Check(!(bool)fila.GetType().GetProperty("Vazia")!.GetValue(fila)!, "o aviso de teste devia estar na fila");
+        await Js(Avisos + ".click(); 'ok'");
+        await Ate(() => estado.AvisosDesligados, 5_000, "desligar os avisos pela página não gravou avisosDesligados");
+        Check(!avisosWinForms.Checked, "o interruptor de avisos do WinForms acompanha");
+        Check((bool)fila.GetType().GetProperty("Vazia")!.GetValue(fila)!, "desligar os avisos pela página tem de esvaziar a fila (efeito colateral do mesmo código)");
+        await EsperaJs(Avisos + ".getAttribute('aria-checked') === 'false'", "a página não mostrou os avisos desligados");
+        Console.WriteLine("  avisosDesligados: a chave invertida e o efeito colateral (fila limpa) são os mesmos do WinForms.");
+
+        // o que a web ainda não edita: o app recusa, nada muda, e a página mostra o interruptor desabilitado
+        bool sinalAntes = estado.LiveBadgeHidden;
+        await Js("chrome.webview.postMessage({v:1,id:'d1',tipo:'config.definir',dados:{chave:'liveBadgeHidden',valor:" + (!sinalAntes ? "true" : "false") + "}});'ok'");
+        await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ChaveDesconhecida) == 1, 5_000, $"config.definir de uma chave só de leitura deveria ser recusado: {Descreve(casca)}");
+        await Js("chrome.webview.postMessage({v:1,id:'d2',tipo:'config.definir',dados:{chave:'dicasDeUso',valor:'sim'}});'ok'");
+        await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido) == 1, 5_000, $"valor de tipo errado deveria ser recusado: {Descreve(casca)}");
+        Check(estado.LiveBadgeHidden == sinalAntes && estado.DicasDeUso, "as recusas não podem ter mudado nada");
+        await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Live').click(); 'ok'");
+        await EsperaJs("[...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].length === 4 && [...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].every(b => b.disabled)", "as opções de Live deviam aparecer só leitura");
+        Console.WriteLine("  chave só de leitura e valor de tipo errado recusados pelo app; Live aparece desabilitada.");
+
+        // config.mudou de uma chave que a web ainda não edita: o interruptor do WinForms muda e a página (categoria Live, aberta) acompanha. Só _openMyLive: ele só grava o estado
+        // (o _somNaLiveOn mexeria no SomDaLive estático)
+        var minhaLive = Campo<CheckBox>(form, "_openMyLive");
+        bool minhaLiveAntes = minhaLive.Checked;
+        const string MinhaLive = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"minha-live\"]')";
+        try
+        {
+            await EsperaJs(MinhaLive + ".getAttribute('aria-checked') === '" + (minhaLiveAntes ? "true" : "false") + "'", "a página deveria mostrar a opção Abrir a minha live como o estado de agora");
+            minhaLive.Checked = !minhaLiveAntes;
+            await EsperaJs(MinhaLive + ".getAttribute('aria-checked') === '" + (!minhaLiveAntes ? "true" : "false") + "'", "o config.mudou de uma chave que só o WinForms edita não chegou à página");
+        }
+        finally { minhaLive.Checked = minhaLiveAntes; estado.OpenMyLiveOnStart = minhaLiveAntes; }
+        Console.WriteLine("  config.mudou também para as chaves que só o WinForms edita (openMyLiveOnStart).");
+
+        // Sistema: o botão "Ver novidades" leva à tela Novidades (já migrada) e a volta às Configurações traz a página certa
+        await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Sistema').click(); 'ok'");
+        await EsperaJs("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"novidades\"]') !== null", "o botão Ver novidades não apareceu em Sistema");
+        await Js("document.querySelector('[data-opcao=\"novidades\"]').click(); 'ok'");
+        await Ate(() => Campo<bool>(form, "_novidadesView"), 5_000, "o botão Ver novidades não abriu a tela Novidades do app");
+        await EsperaJs("document.querySelector('.pagina:not([hidden]) h1.pagina-titulo')?.textContent === 'Novidades' && document.querySelector('.config-pagina').hidden", "a página não trocou para as Novidades");
+        form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
+        await EsperaJs("!document.querySelector('.config-pagina').hidden && document.querySelector('.pagina').hidden", "ao voltar às Configurações a página deveria mostrar a tela certa (tela.aberta)");
+        Console.WriteLine("  Sistema > Ver novidades abre a tela Novidades; voltar às Configurações mostra a página certa (tela.aberta).");
+
+        // "Abrir no app": a página pede a tela WinForms; a casca se esconde até sair das Configurações, e a engrenagem de novo traz a web
+        await Js("chrome.webview.postMessage({v:1,id:'a1',tipo:'config.abrirNoApp',dados:{categoria:'assistir'}});'ok'");
+        await Ate(() => hostWinForms.Visible && !host.Visible, 10_000, "config.abrirNoApp deveria mostrar a tela WinForms de Configurações");
+        var paginaDoWinForms = Campo<object>(form, "_settingsPage");
+        Check((string?)paginaDoWinForms.GetType().GetProperty("SelectedCategory")!.GetValue(paginaDoWinForms) == "Assistir", "a categoria pedida abre no WinForms");
+        form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]); // sai das Configurações
+        form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
+        await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "depois de sair das Configurações a engrenagem deveria trazer a web de volta");
+        // Perfil e Diagnóstico ainda não existem na web: chegar por eles vai à tela de sempre
+        form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Perfil", false]);
+        Check(hostWinForms.Visible && !host.Visible, "o Perfil ainda é só do WinForms: a casca se esconde");
+        // quem entrou pelo avatar (Perfil no WinForms) e clica na engrenagem (o evento SettingsClicked da barra, não o método) volta à web, na mesma ida
+        ((Delegate?)side.GetType().GetField("SettingsClicked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(side))?.DynamicInvoke();
+        await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "a engrenagem, depois de entrar pelo Perfil do WinForms, deveria abrir as Configurações da web");
+        Console.WriteLine("  config.abrirNoApp abre a categoria no WinForms; Perfil e Diagnóstico seguem no WinForms; a engrenagem (mesmo depois do Perfil) traz a web de volta.");
+
+        // Animações leves ponta a ponta: a chave das insígnias liga, a opção aparece na página, a página muda pelo mesmo AplicarAnimacoesLeves do WinForms; a chave desliga e a opção some (e a ponte recusa a chave)
+        var animacoesWinForms = Campo<CheckBox>(form, "_animacoesLeves");
+        Check(!Streemu.Ui.Insignias.Insignias07.Ligado, "o ponto de partida: sem a chave das insígnias");
+        const string Animacoes = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"animacoes\"]')";
+        await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Aparência').click(); 'ok'");
+        await EsperaJs(Animacoes + " === null && document.querySelector('.config-pagina:not([hidden]) [data-opcao]') !== null", "sem a chave das insígnias a opção Animações leves não pode aparecer");
+        bool animacoesAntes = estado.AnimacoesLeves;
+        try
+        {
+            Streemu.Ui.Insignias.Insignias07.DefinirDoServidor(true);
+            form.GetType().GetMethod("AoMudarInsignias07", Hidden)!.Invoke(form, null); // o que a leitura da conta faz ao avisar (aqui sem conta)
+            await EsperaJs(Animacoes + " !== null", "com a chave das insígnias a opção Animações leves tinha de entrar na página (config.mudou)");
+            await Js(Animacoes + ".click(); 'ok'");
+            await Ate(() => estado.AnimacoesLeves == !animacoesAntes, 5_000, "clicar em Animações leves na página não mudou o AppState");
+            Check(animacoesWinForms.Checked == estado.AnimacoesLeves, "o interruptor do WinForms acompanha as Animações leves mudadas pela página");
+            await EsperaJs(Animacoes + ".getAttribute('aria-checked') === '" + (estado.AnimacoesLeves ? "true" : "false") + "'", "a página não refletiu as Animações leves");
+        }
+        finally
+        {
+            estado.AnimacoesLeves = animacoesAntes; if (animacoesWinForms.Checked != animacoesAntes) animacoesWinForms.Checked = animacoesAntes; // restaura o estado (nada de teste é salvo)
+            Streemu.Ui.Insignias.Insignias07.DefinirDoServidor(false);
+            form.GetType().GetMethod("AoMudarInsignias07", Hidden)!.Invoke(form, null);
+        }
+        await EsperaJs(Animacoes + " === null", "sem a chave das insígnias (desligada com a página aberta) a opção Animações leves tinha de sair da página");
+        int recusasAntes = casca.Ponte.Contagem(Ponte.Motivo.ChaveDesconhecida);
+        await Js("chrome.webview.postMessage({v:1,id:'z1',tipo:'config.definir',dados:{chave:'animacoesLeves',valor:true}});'ok'");
+        await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ChaveDesconhecida) == recusasAntes + 1, 5_000, "com a chave das insígnias desligada o config.definir de animacoesLeves devia ser recusado");
+        Check(estado.AnimacoesLeves == animacoesAntes, "a recusa não pode mudar as Animações leves");
+        Console.WriteLine("  Animações leves: a chave das insígnias liga (a opção entra, a página muda pelo mesmo método do WinForms) e desliga (a opção sai e a ponte recusa).");
+
+        // a chave da interface web desliga com as Configurações abertas: volta a tela WinForms, sem a casca, e o encaixe segue na ordem certa; religar traz a casca de volta
+        bool OrdemErrada() => (bool)form.GetType().GetMethod("OrdemDoEncaixeErrada", Hidden)!.Invoke(form, null)!;
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(true);
+        Environment.SetEnvironmentVariable("STREEMU_UI", "winforms");
+        try
+        {
+            Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(true);
+            await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") == null && !host.Visible && hostWinForms.Visible, 10_000, "com a chave desligada as Configurações deveriam voltar ao WinForms");
+            Check(!OrdemErrada(), "ao desligar a chave com as Configurações abertas, o encaixe tem de seguir na ordem certa");
+        }
+        finally { Environment.SetEnvironmentVariable("STREEMU_UI", "web"); Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(false); }
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") is { EmPe: true } && host.Visible && !hostWinForms.Visible, 60_000,
+            $"ao religar a chave a casca deveria voltar às Configurações (casca {(Campo<CascaWeb?>(form, "_cascaWeb") is { } c ? (c.EmPe ? "de pé" : "subindo") : "ausente")}, host da casca {host.Visible}, WinForms {hostWinForms.Visible})");
+        Console.WriteLine("  a chave desligando com as Configurações abertas devolve a tela WinForms; religar traz a casca de volta.");
+
+        // a queda do navegador com as Configurações abertas: o mesmo fallback da F5, sem mexer no resto do app
+        Campo<CascaWeb>(form, "_cascaWeb").AoCair(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited);
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") == null && !host.Visible && hostWinForms.Visible, 15_000, "com a casca caindo nas Configurações, a tela deveria voltar ao WinForms");
+        Check(!OrdemErrada(), "depois do fallback o encaixe segue na ordem certa");
+        Console.WriteLine("  a casca caindo com as Configurações abertas devolve a tela WinForms.");
+        form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]);
     }
 
     // ---------------------------------------------------------------- F5: a tela Novidades, a página real do pacote web na casca

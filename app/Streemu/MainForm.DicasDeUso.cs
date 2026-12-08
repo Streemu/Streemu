@@ -13,15 +13,22 @@ public sealed partial class MainForm
     void IniciarDicasDeUso()
     {
         _dicasDeUso.Checked = _state.DicasDeUso;
-        _dicasDeUso.CheckedChanged += (_, _) => SetDicasDeUso(_dicasDeUso.Checked);
+        _dicasDeUso.CheckedChanged += (_, _) => AplicarDicasDeUso(_dicasDeUso.Checked);
         AtualizarDicaDaBarra();
     }
 
-    void SetDicasDeUso(bool ligadas)
+    /// <summary>
+    /// A regra única de ligar ou desligar as dicas: a tela WinForms (o interruptor) e a casca web (<c>config.definir</c>, MainForm.ConfigWeb.cs) chamam este método. Grava, atualiza a dica da barra, deixa o
+    /// interruptor igual ao estado e avisa a página (<c>config.mudou</c>). A guarda no começo corta o retorno do próprio <c>CheckedChanged</c> quando a mudança veio da web.
+    /// </summary>
+    void AplicarDicasDeUso(bool ligadas)
     {
+        if (_state.DicasDeUso == ligadas && _dicasDeUso.Checked == ligadas) return;
         _state.DicasDeUso = ligadas;
         if (!Automated) _state.Save();
         AtualizarDicaDaBarra();
+        if (_dicasDeUso.Checked != ligadas) _dicasDeUso.Checked = ligadas;
+        NotificarConfigWeb();
     }
 
     /// <summary>A dica do botão de recolher vale até o primeiro uso e só com as dicas ligadas. Ex.: <c>AtualizarDicaDaBarra()</c> depois de mudar o estado.</summary>

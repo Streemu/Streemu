@@ -1,0 +1,118 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Streemu.Ui.Web;
+
+/// <summary>
+/// De onde a ponte lê e para onde manda as Configurações (F6): quem monta é a <c>MainForm</c> (<c>MainForm.ConfigWeb.cs</c>), com o mesmo estado e o mesmo código de gravar da tela WinForms, para as duas
+/// interfaces terem uma regra só. Chamado na thread da tela.
+/// </summary>
+/// <param name="Valores">Os valores de agora, por chave (<c>bool</c> ou <c>string</c>). A ponte só deixa sair as chaves de <see cref="ConfigDaPonte.Chaves"/>.</param>
+/// <param name="Bloqueadas">As chaves que não valem para esta conta agora, com o motivo (ex.: <c>animacoesLeves</c> sem a liberação das insígnias).</param>
+/// <param name="Definir">Grava uma chave editável (<see cref="ConfigDaPonte.Editaveis"/>, já validada) pelo mesmo código da tela WinForms e devolve o valor que ficou.</param>
+/// <param name="AbrirNoApp">Abre a categoria (<see cref="ConfigDaPonte.Categorias"/>) na tela WinForms de Configurações. Pode adiar o trabalho para depois da resposta.</param>
+/// <param name="AbrirTela">Leva a pessoa a outra tela da casca (<see cref="ConfigDaPonte.Telas"/>). Pode adiar o trabalho para depois da resposta.</param>
+internal sealed record FonteDeConfig(
+    Func<IReadOnlyDictionary<string, object>> Valores,
+    Func<IReadOnlyDictionary<string, string>> Bloqueadas,
+    Func<string, bool, bool> Definir,
+    Action<string> AbrirNoApp,
+    Action<string> AbrirTela);
+
+/// <summary>As listas fechadas das Configurações na ponte (docs/CONTRATO-INTERFACE.md, 3.8): nenhuma chave do <c>AppState</c> sai ou entra fora delas.</summary>
+internal static class ConfigDaPonte
+{
+    /// <summary>Tudo o que <c>config.obter</c> pode devolver. Só o necessário para a tela desenhar as categorias; nunca segredo, endereço ou id (a ponte ainda filtra a saída).</summary>
+    public static readonly IReadOnlyList<string> Chaves =
+    [
+        "dicasDeUso", "animacoesLeves", "avisosDesligados",
+        "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada",
+        "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
+    ];
+
+    /// <summary>O que <c>config.definir</c> aceita na F6b: três opções sem efeito em LIVE. O resto é só leitura até a fatia que o liberar.</summary>
+    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados"];
+
+    /// <summary>As categorias da 047, seção 4 (o <c>firewall</c> é o botão de Sistema, que na tela WinForms mora na página Conexão).</summary>
+    public static readonly IReadOnlyList<string> Categorias = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"];
+
+    /// <summary>As telas que o comando <c>tela.abrir</c> sabe abrir (só as que já vivem na casca).</summary>
+    public static readonly IReadOnlyList<string> Telas = ["novidades"];
+}
+
+internal sealed partial class Ponte
+{
+    /// <summary>Os dois eventos novos da F6. <c>config.mudou</c>: o estado das opções mudou (pela página ou por outra parte do app); os dados são os mesmos do <c>config.obter</c>.
+    /// <c>tela.aberta</c>: a pessoa entrou numa tela da casca (<c>{ tela }</c>); a página mostra a tela certa. Os dois são PROPOSTA ao dono do Motor (spec 045 D7).</summary>
+    public const string EventoConfigMudou = "config.mudou", EventoTelaAberta = "tela.aberta";
+
+    /// <summary>Quem diz a tela da casca que está à vista agora (nulo = nenhuma). Entra no <c>app.iniciar</c>: a página pode abrir depois de a pessoa já ter trocado de tela e não perde o evento <c>tela.aberta</c> que já passou.</summary>
+    internal Func<string?>? TelaAtual { get; set; }
+
+    /// <summary>Os dados de <c>config.obter</c> e do evento <c>config.mudou</c>: <c>{ valores: { chave: valor }, bloqueadas: { chave: motivo } }</c>.</summary>
+    JsonObject MontarConfig()
+    {
+        var fonte = _config!;
+        var valores = new JsonObject();
+        var lidos = fonte.Valores();
+        foreach (var chave in ConfigDaPonte.Chaves) // a ordem e o conjunto são os da lista fechada, não os da fonte
+        {
+            if (!lidos.TryGetValue(chave, out var valor)) continue;
+            if (valor is bool b) valores[chave] = b;
+            else if (valor is string s) valores[chave] = s;
+        }
+        var bloqueadas = new JsonObject();
+        foreach (var (chave, motivo) in fonte.Bloqueadas())
+            if (ConfigDaPonte.Chaves.Contains(chave)) bloqueadas[chave] = motivo;
+        return new JsonObject { ["valores"] = valores, ["bloqueadas"] = bloqueadas };
+    }
+
+    /// <summary>O evento <c>config.mudou</c> com o estado de agora, ou nulo se a tela de Configurações não está ligada.</summary>
+    public string? EventoDeConfig() => _config == null ? null : Evento(EventoConfigMudou, MontarConfig());
+
+    /// <summary>O evento <c>tela.aberta</c> com o nome da tela.</summary>
+    public string? EventoDeTela(string tela) => Evento(EventoTelaAberta, new JsonObject { ["tela"] = tela });
+
+    /// <summary>CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas }</c>.</summary>
+    string ConfigObter(string id) => Ok(id, MontarConfig());
+
+    /// <summary>
+    /// CONTRATO 3.8, <c>config.definir</c>: <c>{ chave, valor }</c> → <c>{ valor }</c>. Na F6b só <see cref="ConfigDaPonte.Editaveis"/> e só booleano. Chave fora da lista, só de leitura ou bloqueada nesta conta
+    /// = <c>chave_desconhecida</c> (nada muda); valor que não é verdadeiro/falso = <c>valor_invalido</c> (nada muda).
+    /// </summary>
+    string ConfigDefinir(string id, JsonElement dados)
+    {
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("chave", out var chaveJson) || chaveJson.ValueKind != JsonValueKind.String
+            || chaveJson.GetString() is not { Length: > 0 and <= TetoDoTipo } chave || !dados.TryGetProperty("valor", out var valorJson))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de mudar uma opção veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+        if (!ConfigDaPonte.Editaveis.Contains(chave))
+            return Recusar(id, Motivo.ChaveDesconhecida, "Esta opção ainda não muda por aqui. Mude pela tela do app e a página acompanha.");
+        var fonte = _config!;
+        if (fonte.Bloqueadas().TryGetValue(chave, out var motivoDoBloqueio))
+            return Recusar(id, Motivo.ChaveDesconhecida, $"Esta opção não vale para a sua conta agora ({motivoDoBloqueio.TrimEnd('.')}). Ela aparece quando a conta receber a liberação.");
+        if (valorJson.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            return Recusar(id, Motivo.ValorInvalido, "O valor dessa opção tem que ser ligado ou desligado. Reabra o Streemu; se continuar, avise o grupo.");
+        bool ficou = fonte.Definir(chave, valorJson.GetBoolean());
+        return Ok(id, new JsonObject { ["valor"] = ficou });
+    }
+
+    /// <summary>PROPOSTA (F6a), <c>config.abrirNoApp</c>: <c>{ categoria }</c> → <c>{}</c>. Abre a categoria na tela WinForms de Configurações (enquanto a web não a tem inteira). Categoria fora da lista é recusada.</summary>
+    string ConfigAbrirNoApp(string id, JsonElement dados)
+    {
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("categoria", out var c) || c.ValueKind != JsonValueKind.String || c.GetString() is not { } categoria
+            || !ConfigDaPonte.Categorias.Contains(categoria))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de abrir a categoria no app veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+        _config!.AbrirNoApp(categoria);
+        return Ok(id, new JsonObject());
+    }
+
+    /// <summary>PROPOSTA (F6a), <c>tela.abrir</c>: <c>{ tela }</c> → <c>{}</c>. Leva a pessoa a outra tela da casca (hoje só <c>novidades</c>, o botão de Sistema). Tela fora da lista é recusada.</summary>
+    string TelaAbrir(string id, JsonElement dados)
+    {
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("tela", out var t) || t.ValueKind != JsonValueKind.String || t.GetString() is not { } tela
+            || !ConfigDaPonte.Telas.Contains(tela))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de abrir a tela veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+        _config!.AbrirTela(tela);
+        return Ok(id, new JsonObject());
+    }
+}

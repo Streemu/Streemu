@@ -11,6 +11,8 @@ import type { Ponte } from "./ponte";
 export interface MotorIniciado {
   readonly motor: Motor;
   readonly versaoApp: string;
+  /** A tela da casca à vista quando o app respondeu (F6); nulo se o app não disse. */
+  readonly tela: string | null;
 }
 
 export const ERRO_TROCAR_TEMA = "A troca de tema pela ponte não existe: o tema é o da Aparência do app. Mude lá e a página acompanha.";
@@ -60,6 +62,20 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     async novidadesVistas(chaves) {
       await ponte.chamar("novidades.vistas", { chaves });
     },
+    // F6 (PROPOSTA ao dono do Motor): Configurações e navegação entre as telas da casca
+    configObter: () => ponte.chamar("config.obter", {}),
+    async configDefinir(chave, valor) {
+      return (await ponte.chamar("config.definir", { chave, valor })).valor;
+    },
+    aoMudarConfig: (aoMudar) => ponte.aoEvento("config.mudou", (dados) => aoMudar(dados)),
+    podeAbrirNoApp: () => true,
+    async configAbrirNoApp(categoria) {
+      await ponte.chamar("config.abrirNoApp", { categoria });
+    },
+    async abrirTela(tela) {
+      await ponte.chamar("tela.abrir", { tela });
+    },
+    aoAbrirTela: (aoAbrir) => ponte.aoEvento("tela.aberta", (dados) => { if (typeof dados.tela === "string") aoAbrir(dados.tela); }),
   };
   return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); } };
 }
@@ -72,5 +88,5 @@ export async function iniciarMotorPonte(ponte: Ponte, versaoUi: string): Promise
   const { motor, temaDoIniciar } = montar(ponte, "escuro");
   const r = await ponte.chamar("app.iniciar", { interface: "app", versaoUi });
   temaDoIniciar(r.tema);
-  return { motor, versaoApp: r.versaoApp };
+  return { motor, versaoApp: r.versaoApp, tela: typeof r.tela === "string" ? r.tela : null };
 }

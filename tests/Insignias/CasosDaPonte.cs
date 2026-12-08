@@ -39,6 +39,19 @@ static class CasosDaPonte
         public void Marcar(IReadOnlyList<string> chaves) => Marcadas.Add(chaves.ToList());
     }
 
+    /// <summary>A fonte das Configurações dos casos: guarda o que a ponte mandou gravar e abrir, sem estado de verdade.</summary>
+    sealed class FonteDeConfigDoCaso
+    {
+        public Dictionary<string, object> Valores = new() { ["dicasDeUso"] = true };
+        public Dictionary<string, string> Bloqueadas = new();
+        public readonly List<(string Chave, bool Valor)> Definidas = [];
+        public readonly List<string> Abertas = [];
+        public readonly List<string> Telas = [];
+        public bool Definir(string chave, bool valor) { Definidas.Add((chave, valor)); return valor; }
+        public void Abrir(string categoria) => Abertas.Add(categoria);
+        public void AbrirTela(string tela) => Telas.Add(tela);
+    }
+
     public static void Registrar(Action<string, Action> caso)
     {
         caso("web-ponte-app-iniciar", () =>
@@ -221,6 +234,126 @@ static class CasosDaPonte
             var real = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, new FonteDeNovidades(() => Novidades.Embutidas(), () => [], _ => { }));
             var rr = Resp(real.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}")));
             Exige((bool)rr["ok"]! && ((JsonArray)rr["dados"]!["versoes"]!).Count == Novidades.Embutidas().Count, $"as novidades reais saem inteiras: {(rr["ok"]!.GetValue<bool>() ? "ok" : rr.ToJsonString()[..Math.Min(200, rr.ToJsonString().Length)])}");
+        });
+
+        // ---- as Configurações (F6): config.obter, config.definir (só as três da F6b), config.abrirNoApp e tela.abrir, com a fonte injetada (nenhuma janela, nenhum navegador)
+
+        static (Ponte Ponte, FonteDeConfigDoCaso Fonte) ComConfig(Dictionary<string, object>? valores = null, Dictionary<string, string>? bloqueadas = null, Func<string?>? tela = null)
+        {
+            var f = new FonteDeConfigDoCaso();
+            if (valores != null) f.Valores = valores;
+            if (bloqueadas != null) f.Bloqueadas = bloqueadas;
+            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela)) { TelaAtual = tela };
+            return (ponte, f);
+        }
+
+        caso("web-ponte-config-obter", () =>
+        {
+            var (ponte, _) = ComConfig(new Dictionary<string, object>
+            {
+                ["dicasDeUso"] = true, ["animacoesLeves"] = false, ["avisosDesligados"] = true, ["canalAtualizacao"] = "stable", ["decodificarNaPlaca"] = true,
+                ["ContaSegredoProtegido"] = "nao-pode-sair", ["relayUrl"] = "https://nao-pode-sair.example", ["numero"] = 42, // fora da lista fechada, ou de tipo que a tela não usa: a ponte não deixa sair
+            }, new Dictionary<string, string> { ["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias.", ["tokenQualquer"] = "fora" });
+            string? saida = ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}"));
+            var r = Resp(saida);
+            Exige((bool)r["ok"]! && (string)r["re"]! == "c1" && (int)r["v"]! == 1, $"config.obter deveria responder ok: {saida}");
+            var valores = (JsonObject)r["dados"]!["valores"]!;
+            Exige((bool)valores["dicasDeUso"]! && !(bool)valores["animacoesLeves"]! && (bool)valores["avisosDesligados"]! && (string)valores["canalAtualizacao"]! == "stable" && (bool)valores["decodificarNaPlaca"]!, $"valores com o tipo certo: {valores.ToJsonString()}");
+            Exige(valores.Count == 5 && !saida!.Contains("nao-pode-sair") && !saida.Contains("ContaSegredoProtegido") && !saida.Contains("42"), $"só as chaves da lista fechada saem: {valores.ToJsonString()}");
+            var bloqueadas = (JsonObject)r["dados"]!["bloqueadas"]!;
+            Exige(bloqueadas.Count == 1 && ((string)bloqueadas["animacoesLeves"]!).Contains("liberação"), $"bloqueadas só com chave da lista e com o motivo: {bloqueadas.ToJsonString()}");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
+            // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
+            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows"]),
+                "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
+            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "na F6b só três chaves editam, e as três estão na lista de leitura");
+        });
+
+        caso("web-ponte-config-definir", () =>
+        {
+            var (ponte, fonte) = ComConfig();
+            // válido: chama o gravador comum com a chave e o valor, devolve o que ficou
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"dicasDeUso\",\"valor\":false}")));
+            Exige((bool)r["ok"]! && !(bool)r["dados"]!["valor"]! && ((JsonObject)r["dados"]!).Count == 1, $"config.definir válido responde {{ valor }}: {r.ToJsonString()}");
+            Exige(fonte.Definidas.SequenceEqual([("dicasDeUso", false)]), "chamou o gravador uma vez com a chave e o valor");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"avisosDesligados\",\"valor\":true}")))["dados"]!["valor"]!, "avisosDesligados também");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"animacoesLeves\",\"valor\":true}")))["ok"]!, "animacoesLeves também (sem bloqueio)");
+            Exige(fonte.Definidas.Count == 3, "três chamadas válidas");
+            // chave fora da lista, ou na lista mas só de leitura: chave_desconhecida e NADA muda (nenhuma chamada ao gravador)
+            foreach (var chave in new[] { "liveBadgeHidden", "canalAtualizacao", "iniciarComWindows", "decodificarNaPlaca", "contaSegredoProtegido", "ContaSegredoProtegido", "relayUrl", "DicasDeUso", "x", "temaClaro", "interfaceScale" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":true}}")), Ponte.Motivo.ChaveDesconhecida);
+            // valor de tipo errado numa chave editável: valor_invalido
+            foreach (var valor in new[] { "\"true\"", "1", "0", "null", "{}", "[]", "\"\"", "1.5" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"dicasDeUso\",\"valor\":{valor}}}")), Ponte.Motivo.ValorInvalido);
+            // pedido fora do formato: requisicao_invalida
+            foreach (var ruim in new[] { "{}", "{\"chave\":\"dicasDeUso\"}", "{\"valor\":true}", "{\"chave\":7,\"valor\":true}", "{\"chave\":null,\"valor\":true}", "{\"chave\":\"\",\"valor\":true}", $"{{\"chave\":\"{new string('a', 65)}\",\"valor\":true}}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "[]")), Ponte.Motivo.RequisicaoInvalida); // dados que não é objeto
+            ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"config.definir\"}"), Ponte.Motivo.RequisicaoInvalida); // sem dados
+            Exige(fonte.Definidas.Count == 3, "nenhum pedido inválido pode ter chamado o gravador");
+            // bloqueada nesta conta (animacoesLeves sem a liberação): chave_desconhecida com frase, nada muda
+            var (bloqueada, f2) = ComConfig(bloqueadas: new Dictionary<string, string> { ["animacoesLeves"] = "sem liberação" });
+            ExigeErro(bloqueada.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"animacoesLeves\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida);
+            Exige(f2.Definidas.Count == 0, "chave bloqueada não grava");
+            Exige((bool)Resp(bloqueada.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"dicasDeUso\",\"valor\":true}")))["ok"]!, "as outras seguem valendo");
+        });
+
+        caso("web-ponte-config-abrir-e-tela", () =>
+        {
+            var (ponte, fonte) = ComConfig();
+            foreach (var categoria in ConfigDaPonte.Categorias)
+                Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.abrirNoApp", dados: $"{{\"categoria\":\"{categoria}\"}}")))["ok"]!, $"a categoria {categoria} da lista fechada abre");
+            Exige(fonte.Abertas.SequenceEqual(["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"]), "as oito categorias, na ordem, e a Conexão não é uma delas: " + string.Join(",", fonte.Abertas));
+            foreach (var ruim in new[] { "{}", "{\"categoria\":\"conexao\"}", "{\"categoria\":\"Perfil\"}", "{\"categoria\":3}", "{\"categoria\":null}", "{\"categoria\":\"\"}", "{\"categoria\":\"../x\"}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.abrirNoApp", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            Exige(fonte.Abertas.Count == 8, "categoria fora da lista não abre nada");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("tela.abrir", dados: "{\"tela\":\"novidades\"}")))["ok"]!, "tela.abrir novidades");
+            Exige(fonte.Telas.SequenceEqual(["novidades"]), "levou à tela Novidades");
+            foreach (var ruim in new[] { "{}", "{\"tela\":\"configuracoes\"}", "{\"tela\":\"inicio\"}", "{\"tela\":1}", "{\"tela\":null}", "{\"tela\":\"\"}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("tela.abrir", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            Exige(fonte.Telas.Count == 1, "tela fora da lista não abre nada");
+        });
+
+        caso("web-ponte-config-sem-fonte-e-filtro", () =>
+        {
+            // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos, como os das Novidades
+            var sem = Nova();
+            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "tela.abrir" })
+                ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            Exige(sem.EventoDeConfig() == null, "sem fonte não há evento config.mudou");
+            // outro config.* continua desconhecido mesmo com a fonte
+            var (com, _) = ComConfig();
+            ExigeErro(com.Receber(Origem + "/", Cmd("config.apagar", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            ExigeErro(com.Receber(Origem + "/", Cmd("tela.fechar", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            // o filtro da saída vale para as Configurações: IP ou token num valor troca a resposta (e o evento) por um erro/silêncio
+            var (suja, _) = ComConfig(new Dictionary<string, object> { ["canalAtualizacao"] = "192.168.0.10" });
+            string? saida = suja.Receber(Origem + "/", Cmd("config.obter", dados: "{}"));
+            ExigeErro(saida, Ponte.Motivo.DadoRecusado);
+            Exige(!saida!.Contains("192.168"), "a resposta de erro não leva o dado");
+            Exige(suja.EventoDeConfig() == null && suja.Contagem(Ponte.Motivo.DadoRecusado) == 2, "o evento com IP é suprimido e contado");
+            // o pedido de definir NÃO devolve o valor de nenhuma outra chave: só { valor }
+            var (limpa, _) = ComConfig(new Dictionary<string, object> { ["canalAtualizacao"] = "stable" });
+            Exige(Resp(limpa.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"dicasDeUso\",\"valor\":true}")))["dados"]!.ToJsonString() == "{\"valor\":true}", "só { valor }");
+        });
+
+        caso("web-ponte-config-eventos-e-tela", () =>
+        {
+            var (ponte, fonte) = ComConfig(new Dictionary<string, object> { ["dicasDeUso"] = true, ["canalAtualizacao"] = "nightly" });
+            var e = Resp(ponte.EventoDeConfig());
+            Exige((int)e["v"]! == 1 && (string)e["tipo"]! == "config.mudou" && !e.ContainsKey("re") && !e.ContainsKey("id"), $"evento config.mudou: {e.ToJsonString()}");
+            var obter = Resp(ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}")));
+            Exige(e["dados"]!.ToJsonString() == obter["dados"]!.ToJsonString(), "os dados do config.mudou são os do config.obter (a página se refaz com eles)");
+            var t = Resp(ponte.EventoDeTela("configuracoes"));
+            Exige((string)t["tipo"]! == "tela.aberta" && (string)t["dados"]!["tela"]! == "configuracoes", $"evento tela.aberta: {t.ToJsonString()}");
+            Exige(ponte.Evento(Ponte.EventoNovidadesAberta, new JsonObject()) != null, "o novidades.aberta da F5 segue valendo");
+            // o app.iniciar diz a tela da casca à vista; sem fonte de tela, o campo não existe
+            string? atual = "configuracoes";
+            var (comTela, _) = ComConfig(tela: () => atual);
+            Exige((string)Resp(comTela.Receber(Origem + "/", Cmd()))["dados"]!["tela"]! == "configuracoes", "app.iniciar traz a tela à vista");
+            atual = null;
+            Exige(!((JsonObject)Resp(comTela.Receber(Origem + "/", Cmd()))["dados"]!).ContainsKey("tela"), "sem tela à vista o campo não existe");
+            Exige(!((JsonObject)Resp(Nova().Receber(Origem + "/", Cmd()))["dados"]!).ContainsKey("tela"), "sem fonte de tela o campo não existe");
+            Exige(fonte.Definidas.Count == 0, "nenhum evento ou leitura grava");
         });
 
         caso("web-ponte-log-sem-conteudo", () =>

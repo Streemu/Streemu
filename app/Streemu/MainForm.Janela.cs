@@ -47,7 +47,7 @@ public sealed partial class MainForm : IStageHost
         Controls.Add(_side);
         _side.HomeClicked += () => ShowView(stage: false);
         _side.StageClicked += () => ShowView(stage: true);
-        _side.SettingsClicked += ShowSettings;
+        _side.SettingsClicked += () => { _ajustesNoWinForms = false; ShowSettings(); }; // a engrenagem sempre abre a web (MainForm.ConfigWeb.cs: o pedido da tela de sempre vale só para a entrada que o fez)
         _side.TransmitClicked += OpenTransmission;
         _side.ProfileClicked += () => ShowSettingsAt("Perfil");
         _side.SelfClicked += ToggleMyLive; // MainForm.MinhaLive.cs
@@ -331,8 +331,8 @@ public sealed partial class MainForm : IStageHost
         _apoiarHost.Visible = _apoiarView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         _ficharioHost.Visible = _ficharioView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         SincronizarFichario(); // MainForm.Fichario.cs: a página só existe com o fichário à vista
-        SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (desde a F5, só a Novidades)
-        _settingsHost.Visible = _settingsView;
+        _settingsHost.Visible = _settingsView; // antes da casca: com a tela de Configurações da web de pé (F6) é a casca que a esconde, como faz com o host das Novidades
+        SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (Novidades desde a F5, Configurações desde a F6)
         _stageCanvas.Visible = _stageView;
         PlacePreparation();
         CorrigirOrdemDoEncaixe(); // mostrar um painel pela 1a vez cria o handle dele, e o WinForms pode trocar a ordem nessa hora
@@ -551,7 +551,7 @@ public sealed partial class MainForm : IStageHost
         panel.InsigniasClicked += MostrarFichario; // MainForm.Fichario.cs
         panel.ApoiarClicked += MostrarApoiar; // MainForm.Apoiar.cs
         panel.StageClicked += () => { HideFlyout(); ShowView(stage: true); };
-        panel.SettingsClicked += () => { HideFlyout(); ShowSettings(); };
+        panel.SettingsClicked += () => { HideFlyout(); _ajustesNoWinForms = false; ShowSettings(); }; // como a engrenagem da barra (:50): sempre abre a web, mesmo vindo do Perfil
         panel.ToggleClicked += () => { HideFlyout(); ToggleSidebar(); }; // o « » da barra flutuante a fixa aberta
         panel.FriendClicked += friend => ToggleWatchFriend(friend.Id);
         panel.FriendAvatarClicked += (amigo, foto) => { HideFlyout(); MostrarMenuAmigo(amigo, foto); };

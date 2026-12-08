@@ -34,8 +34,10 @@ public sealed partial class MainForm
         return _settingsPage;
     }
 
-    void ShowSettingsAt(string section)
+    /// <param name="noWinForms">A casca web pediu a tela WinForms (<c>config.abrirNoApp</c>, MainForm.ConfigWeb.cs). Perfil e Diagnóstico vão sempre à de sempre enquanto a web só tem a frase de que eles chegam nas fatias F7 e F9.</param>
+    void ShowSettingsAt(string section, bool noWinForms = false)
     {
+        _ajustesNoWinForms = noWinForms || SecaoSoDoWinForms(section);
         ShowSettings();
         _settingsPage?.SelectCategory(section);
         TickTelemetria();

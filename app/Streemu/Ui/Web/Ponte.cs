@@ -9,7 +9,7 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// A ponte entre a página da casca e o app (spec 048, seção 5; docs/CONTRATO-INTERFACE.md, seções 1, 2 e 4): recebe o comando da página, valida e devolve a resposta; monta os eventos.
 /// Regra pura (sem WebView2): quem liga ao navegador é a <see cref="CascaWeb"/>, que entrega aqui o que o <c>WebMessageReceived</c> trouxe e posta o que sair daqui.
-/// <para>Lista fechada: o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
+/// <para>Lista fechada: o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c> e <c>tela.abrir</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
 /// <para>O que se descarta (sem resposta, só contado e registrado no log com o motivo, nunca o conteúdo): origem errada, mensagem de mais de 1 MiB, JSON inválido, mensagem sem <c>id</c> de texto.
 /// O que tem <c>id</c> e está errado recebe um erro com <c>frase</c> (versão maior, tipo fora da lista, campo inválido). Tudo o que sai passa por <see cref="TemDadoSensivel"/>: IP inteiro,
 /// <c>sa1.</c>/<c>st1.</c>, Bearer e JWT nunca vão à página (a página é conteúdo web: o contrato, seção 2, regra 3).</para>
@@ -38,6 +38,9 @@ internal sealed partial class Ponte
         public const string ComandoDesconhecido = "comando_desconhecido";
         public const string DadoRecusado = "dado_recusado";
         public const string EventoDesconhecido = "evento_desconhecido";
+        // das Configurações (F6; CONTRATO 3.8)
+        public const string ChaveDesconhecida = "chave_desconhecida";
+        public const string ValorInvalido = "valor_invalido";
     }
 
     /// <summary>As capacidades da primeira versão do contrato (seção 4). No app todas valem; no navegador a 045 devolve falso com o motivo em <c>bloqueadas</c>.</summary>
@@ -47,8 +50,12 @@ internal sealed partial class Ponte
         "avatarDoDiscord", "telemetriaDeHardware", "continuarAssistindoSemAba", "presetsAvancados",
     ];
 
-    static readonly HashSet<string> Comandos = new(StringComparer.Ordinal) { "app.iniciar", "novidades.obter", "novidades.vistas" };
-    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta };
+    static readonly HashSet<string> Comandos = new(StringComparer.Ordinal)
+    {
+        "app.iniciar", "novidades.obter", "novidades.vistas",
+        "config.obter", "config.definir", "config.abrirNoApp", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
+    };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta };
 
     /// <summary>
     /// A pessoa voltou à tela Novidades com a página já de pé (F5): a página pergunta <c>novidades.obter</c> de novo para refletir o que foi marcado ao sair. Existe porque o <c>visibilityState</c> da
@@ -70,6 +77,7 @@ internal sealed partial class Ponte
     readonly string _versaoApp;
     readonly Action<string> _log;
     readonly FonteDeNovidades? _novidades;
+    readonly FonteDeConfig? _config;
     readonly ConcurrentDictionary<string, int> _contadores = new(StringComparer.Ordinal);
 
     /// <param name="origem">A origem da página da casca (<c>https://interface.streemu.invalid</c>).</param>
@@ -85,9 +93,10 @@ internal sealed partial class Ponte
         : this(origem, paginaDaCascaEntregue, tema, versaoApp, log, null) { }
 
     /// <param name="novidades">De onde a tela Novidades lê as versões e as vistas e para onde manda marcar (F5). Nulo = a tela não está ligada e <c>novidades.*</c> são comandos desconhecidos.</param>
-    public Ponte(string origem, Func<bool> paginaDaCascaEntregue, Func<string> tema, string versaoApp, Action<string> log, FonteDeNovidades? novidades)
+    /// <param name="config">De onde as Configurações lêem e para onde gravam (F6). Nulo = a tela não está ligada e <c>config.*</c> e <c>tela.abrir</c> são comandos desconhecidos.</param>
+    public Ponte(string origem, Func<bool> paginaDaCascaEntregue, Func<string> tema, string versaoApp, Action<string> log, FonteDeNovidades? novidades, FonteDeConfig? config = null)
     {
-        _origem = origem; _paginaDaCascaEntregue = paginaDaCascaEntregue; _tema = tema; _versaoApp = versaoApp; _log = log; _novidades = novidades;
+        _origem = origem; _paginaDaCascaEntregue = paginaDaCascaEntregue; _tema = tema; _versaoApp = versaoApp; _log = log; _novidades = novidades; _config = config;
     }
 
     /// <summary>Quantas mensagens foram descartadas ou recusadas por motivo (<see cref="Motivo"/>). Para os testes e o log; não vai à telemetria.</summary>
@@ -140,7 +149,8 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da tela veio sem o tipo. Reabra o Streemu; se continuar, avise o grupo.");
         if (versao > VersaoDoContrato)
             return Recusar(id, Motivo.VersaoNaoSuportada, "A tela é de uma versão mais nova que o app. Atualize o Streemu e abra de novo.");
-        if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null))
+        if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null)
+            || ((tipo.StartsWith("config.", StringComparison.Ordinal) || tipo == "tela.abrir") && _config == null))
             return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
         JsonElement dados = default;
         if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
@@ -151,6 +161,10 @@ internal sealed partial class Ponte
             "app.iniciar" => Iniciar(id, dados),
             "novidades.obter" => NovidadesObter(id),
             "novidades.vistas" => NovidadesVistas(id, dados),
+            "config.obter" => ConfigObter(id),
+            "config.definir" => ConfigDefinir(id, dados),
+            "config.abrirNoApp" => ConfigAbrirNoApp(id, dados),
+            "tela.abrir" => TelaAbrir(id, dados),
             _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
         };
     }
@@ -169,14 +183,16 @@ internal sealed partial class Ponte
 
         var capacidades = new JsonObject();
         foreach (var c in Capacidades) capacidades[c] = true;
-        return Ok(id, new JsonObject
+        var saida = new JsonObject
         {
             ["versaoApp"] = _versaoApp,
             ["versaoContrato"] = VersaoDoContrato,
             ["capacidades"] = capacidades,
             ["bloqueadas"] = new JsonObject(),
             ["tema"] = _tema(),
-        });
+        };
+        if (TelaAtual?.Invoke() is { Length: > 0 } tela) saida["tela"] = tela; // F6: a tela da casca à vista (a página pode abrir depois do aviso; o evento tela.aberta cobre as trocas)
+        return Ok(id, saida);
     }
 
     // ------------------------------------------------------------------ saída

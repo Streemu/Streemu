@@ -22,6 +22,8 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
     async novidadesVistas(chaves: readonly string[]): Promise<void> {
       vistas = [...(vistas ?? []), ...chaves];
     },
+    podeProcurarAtualizacao: () => true, // a página de prova só mostra o desenho: o botão fica como o do app
+    aoAbrirNovidades: () => () => {}, // a página de prova nunca "volta": não há outra tela
     tema: () => tema,
     definirTema(modo: ModoDeTema): void {
       if (modo === tema) return;

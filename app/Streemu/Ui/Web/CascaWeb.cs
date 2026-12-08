@@ -59,7 +59,7 @@ internal static class ChaveInterfaceWeb
 }
 
 /// <summary>
-/// As telas que já vivem na casca web. <b>Vazia na F2</b>: nenhuma tela foi migrada (a primeira, Novidades, é da F5, que chama <see cref="Registrar"/>). Enquanto a lista está vazia a casca nunca aparece
+/// As telas que já vivem na casca web (a <c>MainForm</c> chama <see cref="Registrar"/> para cada uma; desde a F5, a Novidades). Se nenhuma tela migrada é a de agora, a casca não aparece
 /// e, com a chave desligada, nada é criado.
 /// </summary>
 internal static class TelasDaCasca
@@ -174,7 +174,7 @@ internal static class CriacaoComLimite
 
 /// <summary>
 /// A casca WebView2 da interface (spec 048, F2): um controle WebView2 na área da tela, com uma página só, sobre a infraestrutura de <c>Ui/Web/</c> (um ambiente, o servidor de recursos, as travas, a
-/// política de suspensão). A <c>MainForm</c> continua sendo a janela e dona de tudo (conta, live, player): a casca só desenha. Dormente: nenhuma tela foi migrada (<see cref="TelasDaCasca"/>).
+/// política de suspensão). A <c>MainForm</c> continua sendo a janela e dona de tudo (conta, live, player): a casca só desenha. Só nasce com a chave ligada e uma tela migrada na vista (<see cref="TelasDaCasca"/>).
 /// <para>Quando não dá, volta ao WinForms <b>sem janela de erro</b>, com o motivo no log e na telemetria (<see cref="MotivoDoFallbackWeb"/>; ver <see cref="EstadoDaCasca"/> para as quedas).</para>
 /// <para>Teclado: Ctrl +/−/0 e Esc vão para o app (<see cref="AoPassoDeEscala"/> e companhia); o Tab sai da página para o controle nativo seguinte ou anterior. Escala: o <c>ZoomFactor</c> é a escala
 /// efetiva do app (a do usuário e a compensação de 1,12 do <c>UiScale</c>), uma fonte só. Crie e chame na thread da tela.</para>
@@ -190,7 +190,7 @@ internal sealed class CascaWeb : IDisposable
     /// <summary>O estado da sessão: quedas, fallback em vigor, sinais já mandados. Um por processo.</summary>
     public static EstadoDaCasca Sessao { get; private set; } = new();
 
-    /// <summary>De onde saem os arquivos da página (o caminho sem a barra do começo): o pacote da interface web embutido no exe (<see cref="RecursosWeb"/>, F3). Dormente até a F5 migrar a primeira tela.</summary>
+    /// <summary>De onde saem os arquivos da página (o caminho sem a barra do começo): o pacote da interface web embutido no exe (<see cref="RecursosWeb"/>, F3). Só é lido com a casca de pé (chave ligada).</summary>
     public static Func<string, byte[]?> LerRecurso { get; set; } = RecursosWeb.Ler;
 
     /// <summary>Quem grava o evento de telemetria (a sessão da <c>MainForm</c>). Nulo = nada é registrado (testes, diagnóstico sem sessão).</summary>
@@ -223,11 +223,12 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="host">O painel que recebe o navegador (ocupa a área da tela; o dono decide quando ele aparece).</param>
     /// <param name="pagina">O HTML da página (com os caminhos relativos; o servidor os põe no endereço de mentira).</param>
     /// <param name="escala">A escala efetiva do app agora (<c>UiScale.Factor</c>).</param>
-    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo)
+    /// <param name="novidades">De onde a ponte lê a tela Novidades (F5); nulo nos testes que não a usam.</param>
+    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null)
     {
         _host = host; _pagina = pagina; _escala = escala; _fundo = fundo;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
-        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info);
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades);
     }
 
     readonly Ponte _ponte;

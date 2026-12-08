@@ -7,7 +7,7 @@
      - largura < 600, qualquer ponteiro: abas embaixo;
      - 600 até a faixa S (< 1008) com toque (pointer: coarse): trilho de 88 px à esquerda; com mouse, as faixas da 047 como estão;
      - >= 1008: as faixas da 047.
-   NUNCA na casca do app do PC: a F5 vai marcar o raiz com data-casca="app" (hoje ninguém marca) e todo seletor de celular abaixo tem :not([data-casca="app"]).
+   NUNCA na casca do app do PC: a casca marca o raiz com data-casca="app" no HTML que entrega (RecursosWeb.PaginaDaCasca, F5) e todo seletor de celular abaixo tem :not([data-casca="app"]).
    Escolha por largura e ponteiro, nunca por user-agent. Nada depende de hover (só realce extra) nem de clique direito. */
 
 :root {

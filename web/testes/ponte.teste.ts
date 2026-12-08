@@ -2,7 +2,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TETO_BYTES, VERSAO_CONTRATO } from "../src/envelope";
-import { criarMotorPonte } from "../src/motor-ponte";
+import { criarMotorFalso } from "../src/motor-falso";
+import { ERRO_TROCAR_TEMA, criarMotorPonte, iniciarMotorPonte } from "../src/motor-ponte";
+import type { RespostaNovidades } from "../src/contrato";
+import { criarCarregador, mudouDesdeODesenho } from "../src/novidades-tela";
 import { ErroDaPonte, criarPonte } from "../src/ponte";
 import type { Transporte } from "../src/ponte";
 
@@ -183,12 +186,156 @@ test("dados que o JSON.stringify não aceita viram promessa rejeitada, não exce
   ponte.encerrar();
 });
 
-test("o motor da ponte recusa definirTema (a troca de tema pela ponte é da F5) e tema() devolve escuro", () => {
+test("o motor da ponte recusa definirTema com uma frase clara e não troca o tema", () => {
   const ponte = criarPonte(transporteFalso());
   const motor = criarMotorPonte(ponte);
   assert.equal(motor.tema(), "escuro");
   let erro: unknown = null;
   try { motor.definirTema("claro"); } catch (e) { erro = e; }
-  assert.ok(erro instanceof Error && /F5/.test(erro.message), "definirTema tem de lançar e dizer que é da F5");
+  assert.ok(erro instanceof Error && erro.message === ERRO_TROCAR_TEMA, "definirTema tem de lançar a frase da Aparência do app");
+  assert.equal(motor.tema(), "escuro", "recusar não pode mudar o tema da página");
   ponte.encerrar();
+});
+
+test("o motor da ponte segue o evento app.tema (claro/escuro) e avisa quem escuta, uma vez por troca", () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte, "claro");
+  assert.equal(motor.tema(), "claro", "o tema inicial é o que o app disse");
+  const vistos: string[] = [];
+  const parar = motor.aoMudarTema((modo) => vistos.push(modo));
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "escuro" } });
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "escuro" } }); // repetido: sem aviso
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "auto" } }); // o app nunca manda auto: ignorado
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "claro" } });
+  assert.deepEqual(vistos, ["escuro", "claro"]);
+  assert.equal(motor.tema(), "claro");
+  parar();
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "escuro" } });
+  assert.deepEqual(vistos, ["escuro", "claro"], "quem parou de escutar não recebe mais");
+  ponte.encerrar();
+});
+
+test("iniciarMotorPonte pergunta app.iniciar como app e começa no tema que o app respondeu", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const promessa = iniciarMotorPonte(ponte, "teste");
+  const enviada = t.enviadas[0]!;
+  assert.equal(enviada["tipo"], "app.iniciar");
+  assert.deepEqual(enviada["dados"], { interface: "app", versaoUi: "teste" });
+  t.chegou({ v: 1, re: enviada["id"], ok: true, dados: { ...SAIDA_INICIAR, tema: "claro" } });
+  const { motor, versaoApp } = await promessa;
+  assert.equal(motor.tema(), "claro");
+  assert.equal(versaoApp, "0.6.0");
+  ponte.encerrar();
+});
+
+test("um app.tema que chega antes da resposta do app.iniciar vale mais que a resposta", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const promessa = iniciarMotorPonte(ponte, "teste");
+  t.chegou({ v: 1, tipo: "app.tema", dados: { nome: "claro" } }); // o tema mudou no meio do caminho
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { ...SAIDA_INICIAR, tema: "escuro" } }); // a resposta saiu antes da troca
+  assert.equal((await promessa).motor.tema(), "claro");
+  ponte.encerrar();
+});
+
+test("iniciarMotorPonte rejeita se o app recusa o início", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const promessa = iniciarMotorPonte(ponte, "teste");
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: false, erro: { codigo: "requisicao_invalida", frase: "O pedido de início da tela veio incompleto." } });
+  await assert.rejects(promessa, (e) => e instanceof ErroDaPonte && e.codigo === "requisicao_invalida");
+  ponte.encerrar();
+});
+
+test("o motor da ponte pede novidades.obter com {} e devolve o que o app respondeu", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  const resposta = { versaoInstalada: "0.6.0", versoes: [], vistas: null };
+  const promessa = motor.novidadesObter();
+  assert.equal(t.enviadas[0]!["tipo"], "novidades.obter");
+  assert.deepEqual(t.enviadas[0]!["dados"], {});
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: resposta });
+  assert.deepEqual(await promessa, resposta);
+  ponte.encerrar();
+});
+
+test("o motor da ponte só manda novidades.vistas quando a tela pede (criar o motor não marca nada)", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  assert.equal(t.enviadas.length, 0, "criar o motor não manda nada ao app");
+  const promessa = motor.novidadesVistas(["aaa111bbb222"]);
+  assert.equal(t.enviadas[0]!["tipo"], "novidades.vistas");
+  assert.deepEqual(t.enviadas[0]!["dados"], { chaves: ["aaa111bbb222"] });
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: {} });
+  await promessa;
+  ponte.encerrar();
+});
+
+test("o motor da ponte repassa o evento novidades.aberta a quem escuta, e quem para de escutar não recebe", () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  let vezes = 0;
+  const parar = motor.aoAbrirNovidades(() => { vezes++; });
+  t.chegou({ v: 1, tipo: "novidades.aberta", dados: {} });
+  t.chegou({ v: 1, tipo: "novidades.aberta", dados: {} });
+  assert.equal(vezes, 2);
+  parar();
+  t.chegou({ v: 1, tipo: "novidades.aberta", dados: {} });
+  assert.equal(vezes, 2);
+  ponte.encerrar();
+});
+
+test("o motor da ponte não procura atualização (a tela desabilita o botão com o motivo); o falso mostra o botão ativo", () => {
+  const ponte = criarPonte(transporteFalso());
+  assert.equal(criarMotorPonte(ponte).podeProcurarAtualizacao(), false);
+  assert.equal(criarMotorFalso(null).podeProcurarAtualizacao(), true);
+  ponte.encerrar();
+});
+
+test("criarCarregador: falha na primeira leitura sobe o erro; voltar à tela lê de novo e desenha", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t, { prazoMs: 20 });
+  const motor = criarMotorPonte(ponte);
+  const desenhos: string[] = [];
+  const carregar = criarCarregador(() => motor.novidadesObter(), (r) => desenhos.push(r.versaoInstalada));
+  await assert.rejects(carregar(), (e) => e instanceof ErroDaPonte && e.codigo === "sem_resposta");
+  const segunda = carregar();
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: { versaoInstalada: "0.6.0", versoes: [], vistas: null } });
+  await segunda;
+  assert.deepEqual(desenhos, ["0.6.0"]);
+  ponte.encerrar();
+});
+
+test("criarCarregador: leitura velha que falha depois de um desenho bom não vira erro, e a que chega atrasada não desenha por cima", async () => {
+  const resolvedores: Array<{ ok: (r: RespostaNovidades) => void; erro: (e: unknown) => void }> = [];
+  const obter = (): Promise<RespostaNovidades> => new Promise((ok, erro) => { resolvedores.push({ ok, erro }); });
+  const desenhos: string[] = [];
+  const carregar = criarCarregador(obter, (r) => desenhos.push(r.versaoInstalada));
+  const primeira = carregar();
+  const segunda = carregar();
+  resolvedores[1]!.ok({ versaoInstalada: "0.6.1", versoes: [], vistas: [] });
+  await segunda;
+  resolvedores[0]!.erro(new ErroDaPonte("sem_resposta", "Prazo."));
+  await primeira; // não pode rejeitar: já há tela boa
+  assert.deepEqual(desenhos, ["0.6.1"]);
+  const terceira = carregar();
+  const quarta = carregar();
+  resolvedores[3]!.ok({ versaoInstalada: "0.6.2", versoes: [], vistas: [] });
+  await quarta;
+  resolvedores[2]!.ok({ versaoInstalada: "0.6.1", versoes: [], vistas: ["x"] }); // mais velha: descartada
+  await terceira;
+  assert.deepEqual(desenhos, ["0.6.1", "0.6.2"]);
+});
+
+test("mudouDesdeODesenho: só as vistas, a versão ou a quantidade de versões pedem refazer a tela", () => {
+  const base = { versaoInstalada: "0.6.0", versoes: [], vistas: ["a"] as readonly string[] | null };
+  assert.equal(mudouDesdeODesenho(base, { ...base }), false);
+  assert.equal(mudouDesdeODesenho(base, { ...base, vistas: ["a", "b"] }), true);
+  assert.equal(mudouDesdeODesenho(base, { ...base, vistas: null }), true);
+  assert.equal(mudouDesdeODesenho(base, { ...base, versaoInstalada: "0.6.1" }), true);
 });

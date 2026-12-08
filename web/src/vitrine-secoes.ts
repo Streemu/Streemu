@@ -31,12 +31,12 @@ function segmentos<T extends string>(rotulo: string, opcoes: readonly (readonly 
     return b;
   });
   function escolher(valor: T): void {
+    aoEscolher(valor); // primeiro a troca: se o motor recusar (a ponte não troca o tema), a marca não muda e o erro aparece
     for (const b of botoes) {
       const marcado = b.dataset["valor"] === valor;
       b.setAttribute("aria-checked", String(marcado));
       b.tabIndex = marcado ? 0 : -1;
     }
-    aoEscolher(valor);
   }
   grupo.append(...botoes);
   for (const b of botoes) { const marcado = b.dataset["valor"] === atual; b.setAttribute("aria-checked", String(marcado)); b.tabIndex = marcado ? 0 : -1; }

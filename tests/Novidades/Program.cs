@@ -270,4 +270,33 @@ Caso("marcar-vistas-limite-de-400", () =>
     Exige(Novidades.NaoLidas(amostra, r) == 0, "as atuais continuam vistas");
 });
 
+// ---------- a regra "marca vista ao sair" (uma só, para o WinForms e para a casca web) e o comando novidades.vistas da ponte ----------
+
+Caso("vistas-ao-sair-marca-tudo-que-a-tela-mostrou", () =>
+{
+    // a primeira vez (nulo) e as seguintes: tudo o que a tela mostrou vira visto, sem repetir, e o que já era visto fica
+    Exige(Novidades.VistasAoSair(amostra, null).SequenceEqual(new[] { kA, kB, kC }), "primeira vez: tudo, na ordem da tela");
+    var depois = Novidades.VistasAoSair(amostra, new[] { kB, "antiga" });
+    Exige(depois.SequenceEqual(new[] { kA, kB, kC, "antiga" }), "com vistas antigas: " + string.Join(",", depois));
+    Exige(Novidades.NaoLidas(amostra, depois) == 0, "ao sair, o selo some");
+    Exige(Novidades.VistasAoSair(Array.Empty<VersaoNovidade>(), new[] { "x" }).SequenceEqual(new[] { "x" }), "sem versões, as vistas ficam como estão");
+    Exige(Novidades.VistasAoSair(amostra, new[] { kA }).SequenceEqual(Novidades.MarcarVistas(amostra, new[] { kA })), "é a mesma regra do MarcarVistas");
+});
+
+Caso("marcar-chaves-so-as-dadas-e-so-as-que-existem", () =>
+{
+    var r = Novidades.MarcarChaves(amostra, new[] { kC, "naoexiste", kC, "" }, new[] { kB, "antiga" });
+    Exige(r.SequenceEqual(new[] { kC, kB, "antiga" }), "as dadas que existem primeiro, depois as antigas, sem repetir: " + string.Join(",", r));
+    Exige(Novidades.NaoLidas(amostra, r) == 1, "só o A continua novo");
+    Exige(Novidades.MarcarChaves(amostra, new[] { kA }, null).SequenceEqual(new[] { kA }), "sem vistas antes (nulo) marca só a dada");
+    Exige(Novidades.MarcarChaves(amostra, Array.Empty<string>(), new[] { kA }).SequenceEqual(new[] { kA }), "lista vazia não muda nada");
+});
+
+Caso("marcar-chaves-limite-de-400", () =>
+{
+    var antigas = Enumerable.Range(0, 1000).Select(i => "antiga" + i).ToList();
+    var r = Novidades.MarcarChaves(amostra, new[] { kA }, antigas);
+    Exige(r.Count == Novidades.TetoDeVistas && Novidades.TetoDeVistas == 400 && r[0] == kA, "limita a 400 e a dada nunca cai");
+});
+
 return falhas == 0 ? 0 : 1;

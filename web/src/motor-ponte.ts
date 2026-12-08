@@ -1,25 +1,76 @@
-// PROPOSTA ao dono do Motor (spec 045 D7): o Motor da tela Novidades sobre a ponte, ou seja, o mesmo código de tela falando com o app.
-// A interface `Motor` (contrato.ts) ganhou o tema na F4 (`tema`, `definirTema`, `aoMudarTema`), que este motor ainda não liga ao app: veja abaixo.
-// O app só responde a `novidades.obter` e `novidades.vistas` na F5 do plano 048; até lá devolve
-// `comando_desconhecido`. Quem liga isto à tela (trocar o motor falso por este em principal.ts) é a F5, não esta fatia.
+// O Motor da tela Novidades sobre a ponte, ou seja, o mesmo código de tela falando com o app (spec 048, F5). PROPOSTA ao dono do Motor (spec 045 D7).
+//
+// Tema: o app só conhece "claro" e "escuro" (o "auto" é decidido do lado do C#, que manda o tema já resolvido pelo `app.iniciar` e pelo evento `app.tema`). Não há comando
+// de trocar o tema pela ponte (CONTRATO 3.1: quem troca é a Aparência do app), então `definirTema` recusa com uma frase clara em vez de trocar só a página.
 
 import type { ModoDeTema, Motor } from "./contrato";
+import type { NomeDoTema } from "./envelope";
 import type { Ponte } from "./ponte";
 
-export function criarMotorPonte(ponte: Ponte): Motor {
-  return {
-    // Provisório até a F5 ligar o evento `app.tema` (claro/escuro, sem "auto"): hoje o app não informa o tema de verdade, então vale o padrão escuro.
-    tema: (): ModoDeTema => "escuro",
+/** O que a tela precisa do motor da ponte antes de desenhar: o motor e o tema que o app já tinha ao responder `app.iniciar`. */
+export interface MotorIniciado {
+  readonly motor: Motor;
+  readonly versaoApp: string;
+}
+
+export const ERRO_TROCAR_TEMA = "A troca de tema pela ponte não existe: o tema é o da Aparência do app. Mude lá e a página acompanha.";
+
+/**
+ * O motor sobre a ponte, com o tema inicial dado. Já escuta `app.tema` (a troca de tema do app chega à página sem recarregar). Use `iniciarMotorPonte` na página; esta função
+ * existe separada para os testes.
+ */
+export function criarMotorPonte(ponte: Ponte, temaInicial: NomeDoTema = "escuro"): Motor {
+  return montar(ponte, temaInicial).motor;
+}
+
+interface Montado {
+  readonly motor: Motor;
+  /** Aplica o tema que `app.iniciar` devolveu, a menos que um evento `app.tema` mais novo já tenha chegado. */
+  readonly temaDoIniciar: (nome: NomeDoTema) => void;
+}
+
+function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
+  let atual: ModoDeTema = temaInicial;
+  let chegouEvento = false;
+  const ouvintes = new Set<(modo: ModoDeTema) => void>();
+  const mudar = (nome: NomeDoTema): void => {
+    if (nome === atual) return;
+    atual = nome;
+    for (const aoMudar of [...ouvintes]) {
+      try { aoMudar(nome); } catch { /* um ouvinte com defeito não pode calar os outros */ }
+    }
+  };
+  ponte.aoEvento("app.tema", (dados) => {
+    if (dados.nome !== "claro" && dados.nome !== "escuro") return; // o app só manda claro ou escuro; o resto é ignorado
+    chegouEvento = true;
+    mudar(dados.nome);
+  });
+  const motor: Motor = {
+    tema: (): ModoDeTema => atual,
     definirTema(_modo: ModoDeTema): void {
-      // Recusa em vez de trocar só a página: o WinForms e o tema salvo não mudariam, e o "auto" nem existe no envelope.
-      throw new Error("A troca de tema pela ponte chega na F5 (plano 048); por enquanto o app define o tema.");
+      throw new Error(ERRO_TROCAR_TEMA);
     },
-    aoMudarTema(_aoMudar: (modo: ModoDeTema) => void): () => void {
-      return () => {};
+    aoMudarTema(aoMudar: (modo: ModoDeTema) => void): () => void {
+      ouvintes.add(aoMudar);
+      return () => { ouvintes.delete(aoMudar); };
     },
+    podeProcurarAtualizacao: () => false, // a ponte não tem comando de atualização (CONTRATO 3.x): o app procura pela tela dele
+    aoAbrirNovidades: (aoAbrir) => ponte.aoEvento("novidades.aberta", () => aoAbrir()),
     novidadesObter: () => ponte.chamar("novidades.obter", {}),
     async novidadesVistas(chaves) {
       await ponte.chamar("novidades.vistas", { chaves });
     },
   };
+  return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); } };
+}
+
+/**
+ * O que a página do app faz ao abrir: escuta `app.tema` e só então pergunta `app.iniciar` (um evento que chegue no meio não se perde), e devolve o motor com o tema que o app já tem.
+ * Rejeita com `ErroDaPonte` se o app recusar o início.
+ */
+export async function iniciarMotorPonte(ponte: Ponte, versaoUi: string): Promise<MotorIniciado> {
+  const { motor, temaDoIniciar } = montar(ponte, "escuro");
+  const r = await ponte.chamar("app.iniciar", { interface: "app", versaoUi });
+  temaDoIniciar(r.tema);
+  return { motor, versaoApp: r.versaoApp };
 }

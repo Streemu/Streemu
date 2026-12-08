@@ -331,7 +331,7 @@ public sealed partial class MainForm : IStageHost
         _apoiarHost.Visible = _apoiarView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         _ficharioHost.Visible = _ficharioView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
         SincronizarFichario(); // MainForm.Fichario.cs: a página só existe com o fichário à vista
-        SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (nenhuma na F2)
+        SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (desde a F5, só a Novidades)
         _settingsHost.Visible = _settingsView;
         _stageCanvas.Visible = _stageView;
         PlacePreparation();

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Streemu.Telemetria;
 using Streemu.Ui.Web;
+using Streemu.Util;
 
 // Casos da ponte entre a página da casca e o app (spec 048, F3; app/Streemu/Ui/Web/Ponte.cs): validação do envelope, teto de 1 MiB, lista fechada, origem, o filtro de saída (IP inteiro e token
 // nunca vão à página) e o pacote da interface web embutido no exe. Regra pura: nenhum caso abre navegador nem janela. A ponte de verdade, com a página no WebView2, é o --ponte-check
@@ -27,6 +28,15 @@ static class CasosDaPonte
         Exige((string)r["erro"]!["codigo"]! == codigo, $"o código deveria ser {codigo}: {json}");
         string frase = (string)r["erro"]!["frase"]!;
         Exige(frase.Length >= 20 && frase.TrimEnd().EndsWith('.'), $"a frase do erro tem que dizer o motivo e a próxima ação: \"{frase}\"");
+    }
+
+    /// <summary>A fonte das Novidades dos casos: guarda o que a ponte mandou marcar, sem estado de verdade.</summary>
+    sealed class FonteDoCaso
+    {
+        public IReadOnlyList<VersaoNovidade> Versoes = [];
+        public IReadOnlyList<string>? VistasAgora;
+        public readonly List<IReadOnlyList<string>> Marcadas = [];
+        public void Marcar(IReadOnlyList<string> chaves) => Marcadas.Add(chaves.ToList());
     }
 
     public static void Registrar(Action<string, Action> caso)
@@ -121,10 +131,96 @@ static class CasosDaPonte
             var ponte = Nova();
             ExigeErro(ponte.Receber(Origem + "/", Cmd(v: 2)), Ponte.Motivo.VersaoNaoSuportada);
             ExigeErro(ponte.Receber(Origem + "/", Cmd(tipo: "coisa.desconhecida", v: 9)), Ponte.Motivo.VersaoNaoSuportada); // a versão vem antes do tipo
-            foreach (var fora in new[] { "coisa.desconhecida", "conta.estado", "novidades.obter", "live.transmitir", "app.tema", "App.Iniciar", "app.iniciar ", "config.definir" })
+            foreach (var fora in new[] { "coisa.desconhecida", "conta.estado", "novidades.apagar", "live.transmitir", "app.tema", "App.Iniciar", "app.iniciar ", "config.definir" })
                 ExigeErro(ponte.Receber(Origem + "/", Cmd(tipo: fora)), Ponte.Motivo.ComandoDesconhecido);
             Exige(ponte.Contagem(Ponte.Motivo.ComandoDesconhecido) == 8 && ponte.Contagem(Ponte.Motivo.VersaoNaoSuportada) == 2, "as recusas estão contadas por motivo");
             Exige(Resp(ponte.Receber(Origem + "/", Cmd(v: 1)))["ok"]!.GetValue<bool>(), "e o comando da lista passa");
+        });
+
+        // ---- a tela Novidades (F5): novidades.obter e novidades.vistas, com a fonte injetada (nenhuma janela, nenhum navegador)
+
+        static (Ponte Ponte, FonteDoCaso Fonte) ComNovidades(IReadOnlyList<string>? vistas, string? detalhe = null)
+        {
+            var fonte = new FonteDoCaso { VistasAgora = vistas };
+            var itemA = new ItemNovidade("Novo", "Titulo A", detalhe ?? "Detalhe de A.", Novidades.Chave("Titulo A"));
+            var itemB = new ItemNovidade("Correções", "Titulo B", "", Novidades.Chave("Titulo B"));
+            fonte.Versoes =
+            [
+                new VersaoNovidade("", null, "", false, true, [itemA]),
+                new VersaoNovidade("0.6.0", new DateOnly(2026, 12, 1), "Um resumo.", true, false, [itemB]),
+            ];
+            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, new FonteDeNovidades(() => fonte.Versoes, () => fonte.VistasAgora, fonte.Marcar));
+            return (ponte, fonte);
+        }
+
+        caso("web-ponte-novidades-obter", () =>
+        {
+            var (ponte, fonte) = ComNovidades(["abc"]);
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}")));
+            Exige((bool)r["ok"]! && (string)r["re"]! == "c1", $"novidades.obter deveria responder ok: {r.ToJsonString()}");
+            var d = (JsonObject)r["dados"]!;
+            Exige((string)d["versaoInstalada"]! == "0.6.0", "a versão instalada é a do app");
+            var versoes = (JsonArray)d["versoes"]!;
+            Exige(versoes.Count == 2, "as duas versões, na ordem da tela");
+            var v0 = (JsonObject)versoes[0]!;
+            Exige((string)v0["rotulo"]! == "Não lançado" && v0["data"] is null && (string)v0["resumo"]! == "" && (bool)v0["obrigatoria"]! == false, $"o 'Não lançado' vira rótulo, sem data: {v0.ToJsonString()}");
+            var v1 = (JsonObject)versoes[1]!;
+            Exige((string)v1["rotulo"]! == "0.6.0" && (string)v1["data"]! == "2026-12-01" && (string)v1["resumo"]! == "Um resumo." && (bool)v1["obrigatoria"]! == true, $"versão com data AAAA-MM-DD: {v1.ToJsonString()}");
+            var item = (JsonObject)((JsonArray)v0["itens"]!)[0]!;
+            Exige(item.Count == 4 && (string)item["grupo"]! == "Novo" && (string)item["titulo"]! == "Titulo A" && (string)item["detalhe"]! == "Detalhe de A." && (string)item["chave"]! == Novidades.Chave("Titulo A"), $"item com grupo, titulo, detalhe e chave: {item.ToJsonString()}");
+            Exige(((JsonArray)d["vistas"]!).Select(x => (string)x!).SequenceEqual(["abc"]), "as vistas são as do app");
+            // primeira vez: vistas nulo (o literal null no JSON, não ausente)
+            var (primeira, _) = ComNovidades(null);
+            var dp = (JsonObject)Resp(primeira.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}")))["dados"]!;
+            Exige(dp.ContainsKey("vistas") && dp["vistas"] is null, "primeira vez: vistas é null");
+            // dados ausentes também valem (o pedido não tem entrada)
+            Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c9\",\"tipo\":\"novidades.obter\"}"))["ok"]!, "sem dados também responde");
+            Exige(fonte.Marcadas.Count == 0, "obter nunca marca nada");
+        });
+
+        caso("web-ponte-novidades-vistas", () =>
+        {
+            string kA = Novidades.Chave("Titulo A"), kB = Novidades.Chave("Titulo B");
+            var (ponte, fonte) = ComNovidades(["velha"]);
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: $"{{\"chaves\":[\"{kA}\"]}}")));
+            Exige((bool)r["ok"]! && ((JsonObject)r["dados"]!).Count == 0, $"novidades.vistas válida responde {{}}: {r.ToJsonString()}");
+            Exige(fonte.Marcadas.Count == 1 && fonte.Marcadas[0].SequenceEqual([kA]), "marcou só a chave dada");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: $"{{\"chaves\":[\"{kA}\",\"{kB}\",\"{kA}\"]}}")))["ok"]!, "duas chaves (uma repetida) valem");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: "{\"chaves\":[]}")))["ok"]!, "lista vazia vale e não marca nada novo");
+            // inválidas: nada é marcado (a lista inteira é recusada)
+            int marcadas = fonte.Marcadas.Count;
+            foreach (var ruim in new[]
+            {
+                "{}", "{\"chaves\":\"x\"}", "{\"chaves\":null}", "{\"chaves\":{}}", "{\"chaves\":[1]}", "{\"chaves\":[null]}", "{\"chaves\":[\"\"]}",
+                $"{{\"chaves\":[\"{kA}\",\"naoexiste\"]}}",                       // uma desconhecida derruba a lista
+                $"{{\"chaves\":[\"{new string('a', 65)}\"]}}",                   // grande demais
+                "{\"outro\":[]}",
+            })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: "[]")), Ponte.Motivo.RequisicaoInvalida); // dados que não é objeto
+            Exige(fonte.Marcadas.Count == marcadas, "nenhuma chamada inválida pode marcar algo");
+            // teto de quantidade: 401 chaves são recusadas antes de olhar uma a uma
+            string muitas = string.Join(",", Enumerable.Repeat($"\"{kA}\"", Novidades.TetoDeVistas + 1));
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: $"{{\"chaves\":[{muitas}]}}")), Ponte.Motivo.RequisicaoInvalida);
+            string noTeto = string.Join(",", Enumerable.Repeat($"\"{kA}\"", Novidades.TetoDeVistas));
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("novidades.vistas", dados: $"{{\"chaves\":[{noTeto}]}}")))["ok"]!, "exatamente o teto ainda vale");
+        });
+
+        caso("web-ponte-novidades-sem-fonte-e-filtro", () =>
+        {
+            // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos
+            var sem = Nova();
+            ExigeErro(sem.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            ExigeErro(sem.Receber(Origem + "/", Cmd("novidades.vistas", dados: "{\"chaves\":[]}")), Ponte.Motivo.ComandoDesconhecido);
+            // o texto das novidades passa pelo filtro de saída: IP inteiro ou token numa novidade troca a resposta por um erro (e nunca sai)
+            var (suja, _) = ComNovidades([], detalhe: "Servidor em 192.168.0.10 ou sa1.eyJjIjoiYy0xMjM0In0.abc");
+            string? saida = suja.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}"));
+            ExigeErro(saida, Ponte.Motivo.DadoRecusado);
+            Exige(!saida!.Contains("192.168") && !saida.Contains("sa1."), "a resposta de erro não leva o dado");
+            // o NOVIDADES.md de verdade (embutido no exe) passa pelo filtro: nenhuma novidade real pode ser barrada como se fosse segredo
+            var real = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, new FonteDeNovidades(() => Novidades.Embutidas(), () => [], _ => { }));
+            var rr = Resp(real.Receber(Origem + "/", Cmd("novidades.obter", dados: "{}")));
+            Exige((bool)rr["ok"]! && ((JsonArray)rr["dados"]!["versoes"]!).Count == Novidades.Embutidas().Count, $"as novidades reais saem inteiras: {(rr["ok"]!.GetValue<bool>() ? "ok" : rr.ToJsonString()[..Math.Min(200, rr.ToJsonString().Length)])}");
         });
 
         caso("web-ponte-log-sem-conteudo", () =>
@@ -172,6 +268,8 @@ static class CasosDaPonte
             var e = Resp(ponte.EventoDeTema());
             Exige((int)e["v"]! == 1 && (string)e["tipo"]! == "app.tema" && (string)e["dados"]!["nome"]! == "claro" && !e.ContainsKey("re") && !e.ContainsKey("id"), $"evento app.tema: {e.ToJsonString()}");
             Exige(ponte.Evento("conta.mudou", new JsonObject()) == null && ponte.Contagem(Ponte.Motivo.EventoDesconhecido) == 1, "evento fora da lista fechada não sai");
+            var aberta = Resp(ponte.Evento(Ponte.EventoNovidadesAberta, new JsonObject()));
+            Exige((string)aberta["tipo"]! == "novidades.aberta" && ((JsonObject)aberta["dados"]!).Count == 0 && !aberta.ContainsKey("re"), $"evento novidades.aberta (F5): {aberta.ToJsonString()}");
             Exige(ponte.Evento("app.tema", new JsonObject { ["nome"] = "10.0.0.7" }) == null && ponte.Contagem(Ponte.Motivo.DadoRecusado) == 1, "evento com IP inteiro é suprimido e contado");
             Exige(ponte.Evento("app.tema", new JsonObject { ["nome"] = "Bearer aaaa.bbbb" }) == null, "evento com Bearer é suprimido");
             Exige(!log.Any(l => l.Contains("10.0.0.7") || l.Contains("aaaa")), "o log do evento suprimido não leva o dado");
@@ -201,6 +299,17 @@ static class CasosDaPonte
             foreach (var fora in new[] { "", "dist/", "dist/principal.js.map", "../Streemu.exe", "dist\\principal.js", "index.html/", "Index.html", "Streemu.Web.index.html" })
                 Exige(RecursosWeb.Ler(fora) == null, $"o caminho \"{fora}\" não está na lista fechada");
             Exige(RecursosWeb.Caminhos.Count() == 3, "a lista fechada tem três caminhos");
+            // a página da casca é o mesmo index.html com o raiz marcado (a NavigateToString não tem query string; sem a marca apareceriam as abas de celular em janela estreita)
+            string pagina = RecursosWeb.PaginaDaCasca();
+            Exige(pagina.Contains("<html data-casca=\"app\" lang=\"pt-BR\">") && pagina.Replace(" data-casca=\"app\"", "") == html, "PaginaDaCasca = index.html + data-casca=app no <html>, nada mais");
+            // com o tema do app a página já sai no tema certo (sem piscar escuro no tema claro); valor fora da lista é ignorado
+            string clara = RecursosWeb.PaginaDaCasca("claro");
+            Exige(clara.Contains("<html data-casca=\"app\" data-tema=\"claro\" lang=\"pt-BR\">") && clara.Replace(" data-tema=\"claro\"", "") == pagina, "PaginaDaCasca(\"claro\") = a página da casca + data-tema no <html>");
+            Exige(RecursosWeb.PaginaDaCasca("escuro").Contains("data-tema=\"escuro\"") && RecursosWeb.PaginaDaCasca("x\" onload=\"y") == pagina, "tema fora da lista não entra no HTML");
+            Exige(html.IndexOf("data-casca", StringComparison.Ordinal) < 0, "o index.html do pacote não traz a marca (ela é só da casca do app; no navegador não vale)");
+            // e depois do servidor trocar os caminhos pelo endereço de mentira a marca continua no raiz
+            var servidor = new ServidorDeRecursos("interface.streemu.invalid", "", _ => null, _ => "");
+            Exige(servidor.PaginaComEndereco(pagina).Contains("data-casca=\"app\""), "a marca sobrevive à troca de endereços");
         });
     }
 }

@@ -1,4 +1,5 @@
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -70,10 +71,21 @@ public sealed partial class MainForm
         if (_novidadesView == _novidadesAberta) return;
         _novidadesAberta = _novidadesView;
         if (_novidadesView) return;
-        _state.NovidadesVistas = Novidades.MarcarVistas(_novidadesVersoes, _state.NovidadesVistas);
+        _state.NovidadesVistas = Novidades.VistasAoSair(_novidadesVersoes, _state.NovidadesVistas); // a mesma regra para a tela WinForms e para a casca web (a página não marca ao abrir)
         if (!Automated) _state.Save();
         AtualizarSeloNovidades();
     }
+
+    /// <summary>O que a ponte da casca web usa para a tela Novidades: as mesmas versões, as mesmas vistas e o mesmo selo da tela WinForms.</summary>
+    FonteDeNovidades FonteDeNovidadesDaCasca() => new(
+        () => _novidadesVersoes,
+        () => _state.NovidadesVistas,
+        chaves =>
+        {
+            _state.NovidadesVistas = Novidades.MarcarChaves(_novidadesVersoes, chaves, _state.NovidadesVistas);
+            if (!Automated) _state.Save();
+            AtualizarSeloNovidades();
+        });
 
     /// <summary>O selo "NOVO" (barra aberta) ou a bolinha (trilho) nas duas barras, pelo que a pessoa ainda não viu.</summary>
     void AtualizarSeloNovidades()

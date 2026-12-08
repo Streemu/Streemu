@@ -3,7 +3,7 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// O pacote da interface web (a pasta <c>web/</c> da raiz do repositório) embutido no exe pelo target <c>StreemuWeb</c> do <c>Streemu.csproj</c> (spec 048, D4): o <c>web/public/index.html</c> e o que
 /// o <c>npm run build</c> grava em <c>web/dist/</c>. Nada é extraído em disco: o <see cref="ServidorDeRecursos"/> os serve da memória. Nome do recurso: <c>Streemu.Web.&lt;caminho&gt;</c>.
-/// <b>Lista fechada</b> (o caminho vem da página, que é conteúdo web): só os três arquivos abaixo existem para ela. A F5 acrescenta o que a tela precisar.
+/// <b>Lista fechada</b> (o caminho vem da página, que é conteúdo web): só os arquivos listados abaixo existem para ela; tela nova que precise de outro arquivo o acrescenta aqui.
 /// </summary>
 internal static class RecursosWeb
 {
@@ -31,4 +31,19 @@ internal static class RecursosWeb
 
     /// <summary>O <c>index.html</c> embutido como texto (a página da casca, a partir da F5), ou vazio se não foi embutido.</summary>
     public static string PaginaInicial() => Ler("index.html") is { } b ? System.Text.Encoding.UTF8.GetString(b) : "";
+
+    /// <summary>
+    /// A página da casca do app: o <c>index.html</c> com o raiz marcado <c>data-casca="app"</c> (F5, herdado da F4). A casca entrega a página por <c>NavigateToString</c>, que não tem query string, então o
+    /// <c>?casca=app</c> que a prova usa no navegador não chega; sem a marca, em janela abaixo de 600 px CSS apareceriam as abas de celular, que nunca são da casca do app (spec 048, seção 13).
+    /// Com <paramref name="tema"/> (<c>claro</c> ou <c>escuro</c>, o do app agora) o raiz já sai com <c>data-tema</c>: sem isso o tema claro piscaria escuro até o <c>app.iniciar</c> responder.
+    /// Qualquer outro valor é ignorado (o texto vai para dentro de um atributo HTML). Vazio se o pacote não foi embutido.
+    /// </summary>
+    public static string PaginaDaCasca(string? tema = null)
+    {
+        string html = PaginaInicial();
+        int i = html.IndexOf("<html", StringComparison.Ordinal);
+        if (i < 0) return html;
+        string marcas = " data-casca=\"app\"" + (tema is "claro" or "escuro" ? $" data-tema=\"{tema}\"" : "");
+        return html.Insert(i + "<html".Length, marcas);
+    }
 }

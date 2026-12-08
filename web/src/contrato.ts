@@ -31,7 +31,11 @@ export type ModoDeTema = "escuro" | "claro" | "auto";
 export interface Motor {
   novidadesObter(): Promise<RespostaNovidades>;
   novidadesVistas(chaves: readonly string[]): Promise<void>;
-  /** Tema de agora. Na F4 só o motor falso o implementa de verdade; o evento `app.tema` existe desde a F3 (CONTRATO 3.1); ligá-lo à página é da F5. */
+  /** O "Procurar atualização" funciona neste motor? Na casca do app ainda não há comando de atualização na ponte: a tela desabilita o botão e diz o motivo (CONTRATO: "a tela desabilita, com o motivo"). */
+  podeProcurarAtualizacao(): boolean;
+  /** Chama `aoAbrir` quando a pessoa volta à tela Novidades com a página já de pé (o app marcou o que ela viu ao sair): a tela pergunta `novidadesObter` de novo. Só o motor da ponte dispara; devolve a função que cancela. */
+  aoAbrirNovidades(aoAbrir: () => void): () => void;
+  /** Tema de agora. O motor falso o guarda; o motor da ponte o segue pelo evento `app.tema` (F5), sempre `claro` ou `escuro` (o app resolve o `auto`). */
   tema(): ModoDeTema;
   definirTema(modo: ModoDeTema): void;
   /** Chama `aoMudar` a cada troca de tema (sem recarregar a página); devolve a função que cancela. */

@@ -83,7 +83,7 @@
   <!-- a interface web (spec 048, D4; pasta web/ da raiz): o build do app roda o npm run build e embute web/public/index.html, web/dist/principal.js e web/dist/principal.css como Streemu.Web.<caminho> (Ui/Web/RecursosWeb.cs
        os serve da memória; nada é extraído em disco). Precisa do Node 24 (web/.node-version); sem ele o build falha com a frase de instalar. O npm ci só roda se faltar web/node_modules ou o package-lock.json for mais novo que o gravado lá, e o
        npm run build só quando algo de web/src, web/public, package*.json, gerar-novidades.mjs ou NOVIDADES.md mudou (Inputs/Outputs); com tudo em dia só a conferência da versão do Node roda.
-       Sem a pasta web/ o build de canal dev segue com um aviso e a interface web fica sem pacote (ela está dormente até a F5); os canais release e main (o exe entregue) FALHAM com STREEMU_WEB: exe entregue sem o pacote
+       Sem a pasta web/ o build de canal dev segue com um aviso e a interface web fica sem pacote (a tela Novidades segue no WinForms mesmo com a chave ligada); os canais release e main (o exe entregue) FALHAM com STREEMU_WEB: exe entregue sem o pacote
        quebraria a interface web de todo mundo. A mesma pasta entra no carimbo do código (scripts/arvore-da-entrega.ps1). -->
   <PropertyGroup>
     <StreemuWebDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'web'))</StreemuWebDir>
@@ -94,7 +94,7 @@
   </ItemGroup>
 
   <Target Name="StreemuWebSemPasta" BeforeTargets="AssignTargetPaths" Condition="!Exists('$(StreemuWebDir)package.json')">
-    <Warning Condition="'$(StreemuCanal)' == 'dev'" Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/: o exe sai sem o pacote dela. Num build de desenvolvimento isso só desliga a interface web; o exe entregue (canal release ou main) não compila sem ela." />
+    <Warning Condition="'$(StreemuCanal)' == 'dev'" Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/: o exe sai sem o pacote dela. Num build de desenvolvimento a tela Novidades fica no WinForms mesmo com STREEMU_UI=web; o exe entregue (canal release ou main) não compila sem ela." />
     <Error Condition="'$(StreemuCanal)' != 'dev'" Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/ e o canal $(StreemuCanal) gera o exe que chega ao grupo: sem o pacote web a interface quebraria para todos. Confira se a cópia do código leva web/ (scripts/publicar-fonte.ps1) e compile de novo." />
   </Target>
 

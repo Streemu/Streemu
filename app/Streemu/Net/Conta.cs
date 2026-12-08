@@ -47,7 +47,7 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 
 /// <summary>
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
-/// <see cref="InterfaceWeb"/>: a chave por conta da interface web (spec 048; campo <c>interfaceWeb</c>, lido como o <c>insignias07</c>; ausente = falso). O servidor só passa a mandá-lo na F5.
+/// <see cref="InterfaceWeb"/>: a chave por conta da interface web (spec 048; campo <c>interfaceWeb</c>, lido como o <c>insignias07</c>; ausente = falso). O Worker passa a mandar o campo quando o PR #572 entrar e for publicado (lista INTERFACE_WEB_TESTADORES); até lá só a variável liga, e servidor sem o campo = falso.
 /// <see cref="Novas"/> são as insígnias que a conta recebeu e a pessoa ainda não viu virar (spec 042, 14); nulo = a resposta não trouxe o campo (servidor antigo, ou nenhuma nova).
 /// </summary>
 public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false)

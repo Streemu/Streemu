@@ -55,8 +55,8 @@ export interface IniciarSaida {
 
 /**
  * Os comandos que existem, com a entrada e a saída de cada um: a lista fechada do contrato (seção 2, regra 1).
- * `app.iniciar` está implementado no app (F3). `novidades.obter` e `novidades.vistas` são a PROPOSTA ao dono do Motor (docs/CONTRATO-INTERFACE.md, 3.5):
- * o app só responde a eles na F5, e até lá devolve `comando_desconhecido`.
+ * `app.iniciar` está implementado no app (F3); `novidades.obter` e `novidades.vistas` também (F5, `Ui/Web/Ponte.Novidades.cs`), a PROPOSTA ao dono do Motor
+ * (docs/CONTRATO-INTERFACE.md, 3.5). `novidades.vistas` é para quem lê fora da janela do app: no app quem marca é o C#, ao SAIR da tela.
  */
 export interface Comandos {
   "app.iniciar": { entrada: IniciarEntrada; saida: IniciarSaida };
@@ -67,4 +67,6 @@ export interface Comandos {
 /** Os eventos que existem, com os dados de cada um. */
 export interface Eventos {
   "app.tema": { readonly nome: NomeDoTema };
+  /** A pessoa voltou à tela Novidades com a página já de pé (F5): pergunte `novidades.obter` de novo. Sem dados. */
+  "novidades.aberta": Record<string, never>;
 }

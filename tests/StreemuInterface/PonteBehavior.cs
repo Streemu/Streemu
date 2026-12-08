@@ -37,10 +37,115 @@ static class PonteBehavior
         };
         Application.Run(form);
         if (falha != null) throw falha;
+        NovidadesNaPaginaReal();
         GC.Collect(); GC.WaitForPendingFinalizers();
         Pump(200);
         Check(Erros.Count == 0, string.Join(" | ", Erros));
-        Console.WriteLine("ponte-check OK: app.iniciar, comando desconhecido, versão maior, descarte sem resposta e o evento app.tema passam pela página de verdade.");
+        Console.WriteLine("ponte-check OK: app.iniciar, comando desconhecido, versão maior, descarte sem resposta, o evento app.tema e as Novidades na página real passam pela página de verdade.");
+    }
+
+    // ---------------------------------------------------------------- F5: a tela Novidades, a página real do pacote web na casca
+
+    static void NovidadesNaPaginaReal()
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null); // sem a página de teste: a casca entrega o index.html embutido (RecursosWeb.PaginaDaCasca)
+        CascaWeb.ReiniciarParaTeste();
+        CascaWeb.LerRecurso = RecursosWeb.Ler;
+        using var form = new MainForm(true) { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), Size = new Size(1100, 700), ShowInTaskbar = false, WindowState = FormWindowState.Normal };
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosNovidades(form); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        Application.Run(form);
+        if (falha != null) throw falha;
+    }
+
+    static async Task PassosNovidades(MainForm form)
+    {
+        var estado = Campo<AppState>(form, "_state");
+        var todas = Novidades.Embutidas().SelectMany(v => v.Itens).Select(i => i.Chave).Distinct().ToList();
+        Check(todas.Count >= 4, "o NOVIDADES.md embutido deveria ter itens para o teste");
+        // metade vista, metade nova: as bolinhas de "novo" têm de aparecer
+        var vistasAntes = todas.Where((_, n) => n % 2 == 0).ToList();
+        estado.NovidadesVistas = [.. vistasAntes];
+        var host = Campo<Control>(form, "_cascaHost");
+        var hostWinForms = Campo<Control>(form, "_novidadesHost");
+
+        form.GetType().GetMethod("MostrarNovidades", Hidden)!.Invoke(form, null); // o clique no item "Novidades" da barra
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") is { EmPe: true }, 30_000, "a casca não subiu para as Novidades em 30 s");
+        var casca = Campo<CascaWeb>(form, "_cascaWeb");
+        Check(host.Visible && !hostWinForms.Visible, "com a chave, a tela Novidades é a da casca e a do WinForms fica escondida");
+        await Ate(async () => await casca.ExecutarAsync("document.querySelector('h1.pagina-titulo')?.textContent === 'Novidades' ? 'sim' : 'nao'") == "\"sim\"", 20_000,
+            $"a página real das Novidades não desenhou (contadores: {Descreve(casca)})");
+        Check(await casca.ExecutarAsync("document.documentElement.dataset.casca ?? ''") == "\"app\"", "o raiz da página tem de vir marcado data-casca=app (sem query string na NavigateToString)");
+        Check(await casca.ExecutarAsync("document.documentElement.dataset.tema ?? ''") == (Theme.IsLight ? "\"claro\"" : "\"escuro\""), "o tema da página é o do app");
+        Check(await casca.ExecutarAsync($"document.body.innerText.includes('{Streemu.Program.Version}') ? 'sim' : 'nao'") == "\"sim\"", "a versão instalada aparece na página");
+        string pontos = await casca.ExecutarAsync("String(document.querySelectorAll('.ponto-novo').length)");
+        Check(pontos != "\"0\"" && pontos != "0", $"com metade das novidades por ver deveria haver bolinhas de novo, veio {pontos}");
+        Check(casca.Ponte.Contadores.Count == 0, $"a página real não pode ter sido recusada pela ponte: {Descreve(casca)}");
+        Console.WriteLine($"  Novidades na página real: desenhou, data-casca=app, tema e versão certos, {pontos} bolinhas de novo, nenhuma recusa da ponte.");
+
+        // foto da página dentro do app (só com STREEMU_TEST_FOTOS=<pasta>; fora do git): o que a casca desenha de verdade, para comparar com a da tela WinForms
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_FOTOS") is { Length: > 0 } pastaDeFotos)
+        {
+            Directory.CreateDirectory(pastaDeFotos);
+            using var arquivo = File.Create(Path.Combine(pastaDeFotos, $"novidades-casca-app-{(Theme.IsLight ? "claro" : "escuro")}.png"));
+            await casca.Navegador!.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png, arquivo);
+        }
+
+        // a página NÃO marca ao abrir: depois de desenhar e de um tempo, as vistas continuam as de antes
+        Pump(500);
+        Check(estado.NovidadesVistas!.SequenceEqual(vistasAntes), "abrir a tela não pode marcar nada como visto (quem marca é o app, ao sair)");
+
+        // novidades.vistas direto, como o navegador faria: uma chave existente entra; chave que não existe é recusada e nada muda
+        string nova = todas.First(k => !vistasAntes.Contains(k));
+        await Postar(casca, $"{{v:1,id:'v1',tipo:'novidades.vistas',dados:{{chaves:['{nova}']}}}}");
+        await Ate(() => estado.NovidadesVistas!.Contains(nova), 5_000, "novidades.vistas com chave existente não marcou");
+        int antes = estado.NovidadesVistas!.Count;
+        await Postar(casca, "{v:1,id:'v2',tipo:'novidades.vistas',dados:{chaves:['naoexiste']}}");
+        await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) == 1, 5_000, $"a chave que não existe deveria ser recusada: {Descreve(casca)}");
+        Check(estado.NovidadesVistas!.Count == antes, "a recusa não pode marcar nada");
+
+        // sair da tela: o app marca tudo (a mesma regra do WinForms) e o selo da barra some
+        form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]);
+        Check(todas.All(k => estado.NovidadesVistas!.Contains(k)), "ao sair da tela o app marca tudo como visto");
+        Check(!host.Visible, "fora da tela Novidades o host da casca fica escondido");        Check(!Campo<bool>(Campo<object>(form, "_side"), "_novidadesNovas"), "o selo NOVO da barra some junto");
+
+        // voltar: o app avisa a página (evento novidades.aberta), ela pergunta de novo e se redesenha sem as bolinhas
+        form.GetType().GetMethod("MostrarNovidades", Hidden)!.Invoke(form, null);
+        await Ate(async () => await casca.ExecutarAsync("String(document.querySelectorAll('.ponto-novo').length)") is "\"0\"" or "0", 10_000,
+            "ao voltar às Novidades a página deveria se redesenhar sem bolinhas");
+        Console.WriteLine("  novidades.vistas aceita chave existente e recusa a que não existe; sair da tela marca tudo e apaga o selo; ao voltar a página se redesenha.");
+
+        // a chave desliga com a tela Novidades aberta (a conta saiu ou o servidor tirou o acesso): volta a tela WinForms, sem a casca, e a ordem do encaixe segue certa
+        bool OrdemErrada() => (bool)form.GetType().GetMethod("OrdemDoEncaixeErrada", Hidden)!.Invoke(form, null)!;
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(true); // só para a chave "lembrar" que estava ligada: o aviso só sai quando o valor muda
+        Environment.SetEnvironmentVariable("STREEMU_UI", "winforms");
+        try
+        {
+            Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(true); // ligada -> desligada: dispara o aviso que a MainForm escuta
+            await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") == null && !host.Visible && hostWinForms.Visible, 10_000,
+                $"com a chave desligada a tela Novidades deveria voltar ao WinForms (casca {(Campo<CascaWeb?>(form, "_cascaWeb") == null ? "descartada" : "viva")}, host da casca {host.Visible}, WinForms {hostWinForms.Visible})");
+            Check(!OrdemErrada(), "ao desligar a chave com a tela aberta, o encaixe tem de seguir na ordem certa (a troca passa pelo ApplyView)");
+        }
+        finally { Environment.SetEnvironmentVariable("STREEMU_UI", "web"); Streemu.Ui.Web.ChaveInterfaceWeb.DefinirDaConta(false); } // religa: a casca volta
+        // 60 s, não 30: religar recria a WebView2 do zero, e na C4 com 4 faixas em paralelo isso passou de 30 s uma vez em 2026-12-08 (isolado o caso inteiro leva ~25 s). A mensagem diz em que pé a casca ficou.
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") is { EmPe: true } && host.Visible && !hostWinForms.Visible, 60_000,
+            $"ao religar a chave a casca deveria voltar às Novidades (casca {(Campo<CascaWeb?>(form, "_cascaWeb") is { } c ? (c.EmPe ? "de pé" : "subindo") : "ausente")}, host da casca {host.Visible}, WinForms {hostWinForms.Visible})");
+        Console.WriteLine("  a chave desligando com a tela Novidades aberta devolve a tela WinForms; religar traz a casca de volta.");
+
+        // a casca cai com a tela Novidades aberta: fallback para o WinForms, sem mexer no resto do app
+        var viva = Campo<CascaWeb>(form, "_cascaWeb");
+        viva.AoCair(Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.BrowserProcessExited);
+        await Ate(() => Campo<CascaWeb?>(form, "_cascaWeb") == null && !host.Visible && hostWinForms.Visible, 15_000,
+            "com a casca caindo na tela Novidades, a tela deveria voltar ao WinForms");
+        Check(!OrdemErrada(), "depois do fallback o encaixe segue na ordem certa");
+        Console.WriteLine("  a casca caindo com a tela Novidades aberta devolve a tela WinForms.");
     }
 
     static async Task Passos(MainForm form)

@@ -6,20 +6,29 @@ import { marcarEscolhida, montarIndice, montarPilulas } from "./novidades-navega
 const TITULO = "Novidades";
 const APOIO = "O que mudou em cada versão do Streemu. Tudo aqui já está no seu app.";
 
-function cartaoSuaVersao(instalada: string): HTMLElement {
+/** Dentro do app o botão não tem comando por trás (a ponte ainda não procura atualização; no WinForms ele fica em Configurações > Sistema): fica desabilitado e a frase, visível, diz onde fazer. */
+const MOTIVO_SEM_ATUALIZACAO = "Aqui não dá para procurar. Use Configurações > Sistema.";
+
+function botaoAtualizacao(podeProcurar: boolean): HTMLButtonElement {
   const botao = el("button", "botao", "Procurar atualização");
   botao.type = "button";
-  return el("aside", "cartao-sua-versao", undefined, [
-    el("div", "legenda", "SUA VERSÃO"),
-    el("div", "sua-versao-rotulo mono", instalada),
-    botao,
-  ]);
+  if (!podeProcurar) {
+    botao.disabled = true;
+    botao.title = MOTIVO_SEM_ATUALIZACAO;
+  }
+  return botao;
 }
 
-function faixaVersao(instalada: string): HTMLElement {
-  const botao = el("button", "botao", "Procurar atualização");
-  botao.type = "button";
-  return el("div", "faixa", undefined, [el("span", "faixa-texto", `Versão ${instalada}`), botao]);
+function cartaoSuaVersao(instalada: string, podeProcurar: boolean): HTMLElement {
+  const filhos = [el("div", "legenda", "SUA VERSÃO"), el("div", "sua-versao-rotulo mono", instalada), botaoAtualizacao(podeProcurar)];
+  if (!podeProcurar) filhos.push(el("p", "legenda", MOTIVO_SEM_ATUALIZACAO)); // visível: o title do botão desabilitado não aparece com o mouse
+  return el("aside", "cartao-sua-versao", undefined, filhos);
+}
+
+function faixaVersao(instalada: string, podeProcurar: boolean): HTMLElement {
+  const lado: HTMLElement[] = [botaoAtualizacao(podeProcurar)];
+  if (!podeProcurar) lado.unshift(el("span", "legenda faixa-motivo", MOTIVO_SEM_ATUALIZACAO)); // visível também aqui (880 a 1179 px): o title do botão desabilitado não aparece
+  return el("div", "faixa", undefined, [el("span", "faixa-texto", `Versão ${instalada}`), el("div", "faixa-lado", undefined, lado)]);
 }
 
 function chavesNovas(r: RespostaNovidades): Set<string> {
@@ -39,29 +48,69 @@ function escolherVersao(raiz: HTMLElement, rotulo: string): void {
   document.getElementById(idDaVersao(rotulo))?.scrollIntoView({ block: "start" });
 }
 
-function montarCorpo(r: RespostaNovidades, raiz: HTMLElement): HTMLElement {
+function montarCorpo(r: RespostaNovidades, raiz: HTMLElement, podeProcurar: boolean): HTMLElement {
   const novas = chavesNovas(r);
   const ctx = { versaoInstalada: r.versaoInstalada, novas, rotuloAtual: rotuloDoCartaoAtual(r) };
   const escolher = (rotulo: string): void => escolherVersao(raiz, rotulo);
   const leitura = el("main", "leitura", undefined, r.versoes.map((v) => cartaoDaVersao(v, ctx)));
   leitura.tabIndex = 0;
-  const lateral = el("div", "lateral", undefined, [cartaoSuaVersao(r.versaoInstalada)]);
+  const lateral = el("div", "lateral", undefined, [cartaoSuaVersao(r.versaoInstalada, podeProcurar)]);
   return el("div", "area", undefined, [
     montarPilulas(r.versoes, escolher),
     montarIndice(r.versoes, r.versaoInstalada, novas, escolher),
-    el("div", "coluna-leitura", undefined, [faixaVersao(r.versaoInstalada), leitura]),
+    el("div", "coluna-leitura", undefined, [faixaVersao(r.versaoInstalada, podeProcurar), leitura]),
     lateral,
   ]);
 }
 
-export async function montarNovidades(raiz: HTMLElement, motor: Motor): Promise<void> {
-  const resposta = await motor.novidadesObter();
+function desenhar(raiz: HTMLElement, resposta: RespostaNovidades, podeProcurar: boolean): void {
   const cabecalho = el("header", "pagina-cabecalho", undefined, [
     el("h1", "pagina-titulo", TITULO),
     el("p", "pagina-apoio", APOIO),
   ]);
-  raiz.replaceChildren(cabecalho, montarCorpo(resposta, raiz));
+  raiz.replaceChildren(cabecalho, montarCorpo(resposta, raiz, podeProcurar));
   marcarEscolhida(raiz, resposta.versoes[0]?.rotulo ?? "");
-  const todas = resposta.versoes.flatMap((v) => v.itens.map((i) => i.chave));
-  await motor.novidadesVistas(todas);
+}
+
+/** A tela mudou de verdade desde o último desenho? (só as vistas e a versão mudam entre duas entradas na tela; evita refazer a página e perder a rolagem à toa). */
+export function mudouDesdeODesenho(antes: RespostaNovidades, agora: RespostaNovidades): boolean {
+  return JSON.stringify([antes.versaoInstalada, antes.vistas, antes.versoes.length]) !== JSON.stringify([agora.versaoInstalada, agora.vistas, agora.versoes.length]);
+}
+
+/**
+ * A leitura que desenha a tela. Leituras podem se cruzar (a primeira ainda pendente quando a pessoa volta à tela): cada uma ganha um número, e o resultado de uma leitura mais velha
+ * que a já desenhada é descartado. Erro: só sobe se nada foi desenhado ainda (quem chama mostra o aviso); com a tela já boa, uma leitura que falha não a troca pelo erro.
+ */
+export function criarCarregador(
+  obter: () => Promise<RespostaNovidades>,
+  desenharNova: (r: RespostaNovidades) => void,
+): () => Promise<void> {
+  let atual: RespostaNovidades | null = null;
+  let iniciadas = 0;
+  let aplicada = 0;
+  return async () => {
+    const minha = ++iniciadas;
+    let nova: RespostaNovidades;
+    try { nova = await obter(); }
+    catch (e) { if (atual === null) throw e; return; }
+    if (minha < aplicada) return; // chegou depois de uma leitura mais nova já desenhada
+    aplicada = minha;
+    if (atual !== null && !mudouDesdeODesenho(atual, nova)) return;
+    atual = nova;
+    desenharNova(nova);
+  };
+}
+
+/**
+ * Desenha as Novidades. A página NÃO marca nada como visto ao abrir: no app, quem marca é o C#, quando a pessoa SAI da tela (a mesma regra da tela WinForms; as bolinhas de "novo"
+ * ficam enquanto ela lê). Ao voltar para a tela o app avisa (`novidades.aberta`): ela pergunta de novo e só se redesenha se as vistas mudaram.
+ * (O `visibilitychange` não serve: medido na WebView2, o `visibilityState` segue `visible` com o host escondido.)
+ */
+export async function montarNovidades(raiz: HTMLElement, motor: Motor): Promise<void> {
+  const podeProcurar = motor.podeProcurarAtualizacao();
+  const carregar = criarCarregador(() => motor.novidadesObter(), (nova) => desenhar(raiz, nova, podeProcurar));
+  // O ouvinte entra ANTES do primeiro await: uma abertura que chegue durante a primeira leitura não se perde, e se a primeira leitura falhar, voltar à tela tenta de novo
+  // (quem chama mostra a falha dentro de `raiz`; o desenho seguinte a troca pela tela).
+  motor.aoAbrirNovidades(() => { void carregar().catch(() => { /* sem resposta agora: fica o que já está na tela */ }); });
+  await carregar();
 }

@@ -61,6 +61,8 @@ button { font: inherit; color: inherit; }
 /* Faixa e botão */
 .faixa { align-items: center; justify-content: space-between; gap: 12px; min-height: 54px;
   padding: 10px 14px; border-radius: var(--ui-radius); background: var(--surface-raised); }
+.faixa-lado { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.faixa-motivo { text-align: right; }
 .botao { height: 34px; padding: 0 16px; border: 0; border-radius: var(--ui-small-radius); background: var(--neutral);
   color: var(--neutral-text); cursor: pointer; }
 .botao:hover { background: var(--neutral-hover); }

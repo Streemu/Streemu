@@ -211,6 +211,33 @@ public static class Novidades
         return lista;
     }
 
+    /// <summary>
+    /// A regra de "marca vista ao SAIR" das duas interfaces (WinForms e casca web): quando a tela Novidades deixa de ser a vista, tudo o que ela mostrou vira visto, junto com o que já era.
+    /// Nulo (primeira vez) também marca tudo, sem selo. Uma regra só: a casca web não marca ao abrir, e o <c>MainForm.Novidades.cs</c> chama isto na saída das duas.
+    /// </summary>
+    public static List<string> VistasAoSair(IReadOnlyList<VersaoNovidade> versoes, IEnumerable<string>? vistasAntes) => MarcarVistas(versoes, vistasAntes);
+
+    /// <summary>
+    /// Marca só as chaves dadas (o comando <c>novidades.vistas</c> da ponte, para quem lê fora da janela do app): as dadas, na ordem, seguidas das que já estavam, sem repetir e no máximo 400.
+    /// Chave que não existe nas versões é descartada (a ponte já recusa antes; aqui é o cinto e o suspensório).
+    /// </summary>
+    public static List<string> MarcarChaves(IReadOnlyList<VersaoNovidade> versoes, IEnumerable<string> chaves, IEnumerable<string>? vistasAntes)
+    {
+        var existentes = new HashSet<string>(versoes.SelectMany(v => v.Itens.Select(i => i.Chave)));
+        var lista = new List<string>();
+        var jaTem = new HashSet<string>();
+        foreach (var k in chaves)
+            if (existentes.Contains(k) && jaTem.Add(k)) lista.Add(k);
+        if (vistasAntes != null)
+            foreach (var k in vistasAntes)
+                if (!string.IsNullOrEmpty(k) && jaTem.Add(k)) lista.Add(k);
+        if (lista.Count > LimiteVistas) lista.RemoveRange(LimiteVistas, lista.Count - LimiteVistas);
+        return lista;
+    }
+
+    /// <summary>O teto de chaves vistas guardadas (a ponte usa o mesmo para recusar uma lista maior).</summary>
+    public const int TetoDeVistas = LimiteVistas;
+
     static string NomeDoGrupo(string texto) => SemAcento(texto).ToLowerInvariant() switch
     {
         "novo" => "Novo",

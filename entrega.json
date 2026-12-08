@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "7ad5a46aa82226bf0e5f4ec5d19e45c0c854d05b",
-    "notas":  "- Usa a terra do cromo como cor sólida do mpv no tema claro\n- Troca o preto-branco pelo cromo e adiciona o cromo gelo",
+    "privado":  "b448e8b041797b95f0f31744fd813f21d37b7bf8",
+    "notas":  "- Tira o apelido do comentário do motor-ponte barrado pelo espelho\n- Corrige o código de saída do carimbo nos workflows e restringe web/ no espelho público\n- Garante o carimbo do código, o Node no instalador do público e a ordem de publicação\n- Calcula o carimbo do código da entrega com os insumos de web/ que entram no exe\n- Aplica a segunda revisao da ponte: CI pelo caminho do MSBuild, prazos e pacote enxuto\n- Faz a ponte rejeitar pedido depois de encerrar e dados que o JSON não aceita\n- Roda o npm ci também quando o package-lock muda e só no build de verdade\n- Embute o pacote da interface web no exe: o build do app roda o npm run build (D4)\n- Adiciona a ponte em TypeScript (envelope, transporte do WebView2 e testes) e trava o Node 24\n- Adiciona a ponte da casca web com a página (envelope, lista fechada e filtro de saída)\n- Conta uma queda so para o aviso repetido da mesma pagina e fecha detalhes da revisao\n- Ajusta a casca WebView2 apos a revisao: teclas pelo KeyDown, fallback da spec 3.2\n- Adiciona a casca WebView2 dormente e o fallback para o WinForms (spec 048, F2)\n- Torna publico o aviso de mudanca de escala do UiScale\n- Corrige o texto dos ganchos do LigacaoDoNucleo",
     "obrigatoria":  false
 }

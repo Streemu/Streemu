@@ -1,0 +1,18 @@
+{
+  "name": "streemu-web",
+  "private": true,
+  "engines": { "node": ">=24.13.1 <25" },
+  "type": "module",
+  "description": "Interface única do Streemu (spec 045): o mesmo HTML/CSS/TS roda no WebView2 do app e no navegador. Ver LEIA-ME.md.",
+  "scripts": {
+    "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js",
+    "tipos": "node gerar-novidades.mjs && tsc --noEmit",
+    "test": "esbuild testes/ponte.teste.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist-testes/ponte.teste.mjs && node --test dist-testes/ponte.teste.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0",
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0",
+    "typescript": "5.8.3"
+  }
+}

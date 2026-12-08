@@ -6,7 +6,7 @@
     O que só o app tem chega por ganchos ligados em app/Streemu/Ui/LigacaoDoNucleo.cs.
     Os arquivos ficam NO LUGAR, em app/Streemu/: mapa dos testes, harnesses com <Compile Include> e histórico do git continuam valendo.
     O app (Streemu.csproj) faz <Compile Remove> da mesma lista e referencia este projeto. Arquivo novo de Net/Media que não usa Ui entra nas duas listas.
-    Atualização automática: o carimbo do código (BuildInfo.Tree, build-main.yml) é a árvore de app/Streemu, que tem os arquivos do núcleo; mudança SÓ
+    Atualização automática: o carimbo do código (BuildInfo.Tree, scripts/arvore-da-entrega.ps1) cobre a árvore de app/Streemu, que tem os arquivos do núcleo, e os insumos de web/; mudança SÓ
     neste csproj (ex.: versão do NAudio) gera build mas não troca o carimbo, e o app não a oferece: junte-a a uma mudança em app/Streemu.
   -->
   <PropertyGroup>

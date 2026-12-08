@@ -37,6 +37,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # o build do app embute a interface web (spec 048, D4) e precisa do Node 24 (web/.node-version)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+
       - name: Compilar (canal main)
         shell: pwsh
         run: |
@@ -54,9 +59,15 @@ jobs:
           $e = Get-Content entrega.json -Raw -Encoding UTF8 | ConvertFrom-Json
           if ($e.versao -ne $ver) { throw "entrega.json diz $($e.versao), o Streemu.csproj diz $ver" }
           # commit, árvore e hora DESTE repositório: são os que o exe compilado aqui leva (BuildInfo) e o que o app compara.
-          # A árvore de app/Streemu é igual à do repositório de trabalho para o mesmo código, então quem já roda esse código não recebe aviso.
+          # O carimbo (scripts/arvore-da-entrega.ps1: árvore de app/Streemu + os insumos de web/ que entram no exe) é igual ao do repositório de trabalho
+          # para o mesmo código, então quem já roda esse código não recebe aviso.
+          # (sem Select-Object direto no pipe: ele encerra o filho e o $LASTEXITCODE vira -1)
+          $saida = @(powershell -NoProfile -ExecutionPolicy Bypass -File scripts/arvore-da-entrega.ps1)
+          $cod = $LASTEXITCODE
+          $arvore = "$($saida | Select-Object -First 1)".Trim()
+          if ($cod -ne 0 -or $arvore -notmatch '^[0-9a-f]{64}$') { throw "não consegui calcular o carimbo do código (scripts/arvore-da-entrega.ps1)" }
           $info = [ordered]@{
-            versao = $ver; commit = (git rev-parse HEAD); arvore = (git rev-parse HEAD:app/Streemu); hora = [long](git log -1 --format=%ct)
+            versao = $ver; commit = (git rev-parse HEAD); arvore = $arvore; hora = [long](git log -1 --format=%ct)
             sha256 = (Get-FileHash pub/streemu-main.zip -Algorithm SHA256).Hash.ToLower()
             tamanho = (Get-Item pub/streemu-main.zip).Length
             notas = $e.notas; run = [int]$env:GITHUB_RUN_NUMBER; obrigatoria = [bool]$e.obrigatoria; privado = $e.privado

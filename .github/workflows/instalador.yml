@@ -42,6 +42,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # o build do app embute a interface web (spec 048, D4) e precisa do Node 24 (web/.node-version)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.node-version
+
       - name: Conferir a tag
         shell: pwsh
         run: |

@@ -1,0 +1,70 @@
+// O envelope da ponte entre a interface e o app (docs/CONTRATO-INTERFACE.md, seção 1; spec 048, seção 5).
+// Uma mensagem por vez, em JSON, com no máximo 1 MiB. O app valida de novo tudo o que recebe (CONTRATO, seção 2, regra 7):
+// estes tipos só ajudam quem escreve a tela; não são prova de nada.
+
+import type { RespostaNovidades } from "./contrato";
+
+/** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
+export const VERSAO_CONTRATO = 1;
+
+/** O teto de uma mensagem, em bytes UTF-8 (o mesmo da sala, CONTRATO seção 1). */
+export const TETO_BYTES = 1024 * 1024;
+
+/** UI → motor. `id` é uma string única por pedido; a resposta o repete em `re`. */
+export interface Comando<T extends string = string, D = unknown> {
+  readonly v: number;
+  readonly id: string;
+  readonly tipo: T;
+  readonly dados: D;
+}
+
+/** O erro de uma resposta: `codigo` é fixo (a tela decide pelo código); `frase` é texto em pt-BR para mostrar, com o motivo e a próxima ação. */
+export interface Erro {
+  readonly codigo: string;
+  readonly frase: string;
+}
+
+/** Motor → UI, resposta a um comando. */
+export type Resposta<D = unknown> =
+  | { readonly v: number; readonly re: string; readonly ok: true; readonly dados: D }
+  | { readonly v: number; readonly re: string; readonly ok: false; readonly erro: Erro };
+
+/** Motor → UI, um fato (sem pedido). */
+export interface Evento<T extends string = string, D = unknown> {
+  readonly v: number;
+  readonly tipo: T;
+  readonly dados: D;
+}
+
+export type NomeDoTema = "claro" | "escuro";
+
+export interface IniciarEntrada {
+  readonly interface: "app" | "web";
+  readonly versaoUi: string;
+}
+
+export interface IniciarSaida {
+  readonly versaoApp: string;
+  readonly versaoContrato: number;
+  /** As chaves da seção 4 do contrato (`transmitir`, `audioDoJogo`...). No app todas valem. */
+  readonly capacidades: Readonly<Record<string, boolean>>;
+  /** Quando uma capacidade é falsa, o motivo para mostrar (vazio no app). */
+  readonly bloqueadas: Readonly<Record<string, string>>;
+  readonly tema: NomeDoTema;
+}
+
+/**
+ * Os comandos que existem, com a entrada e a saída de cada um: a lista fechada do contrato (seção 2, regra 1).
+ * `app.iniciar` está implementado no app (F3). `novidades.obter` e `novidades.vistas` são a PROPOSTA ao dono do Motor (docs/CONTRATO-INTERFACE.md, 3.5):
+ * o app só responde a eles na F5, e até lá devolve `comando_desconhecido`.
+ */
+export interface Comandos {
+  "app.iniciar": { entrada: IniciarEntrada; saida: IniciarSaida };
+  "novidades.obter": { entrada: Record<string, never>; saida: RespostaNovidades };
+  "novidades.vistas": { entrada: { readonly chaves: readonly string[] }; saida: Record<string, never> };
+}
+
+/** Os eventos que existem, com os dados de cada um. */
+export interface Eventos {
+  "app.tema": { readonly nome: NomeDoTema };
+}

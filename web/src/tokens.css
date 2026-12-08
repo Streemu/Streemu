@@ -1,0 +1,24 @@
+/* Tokens da interface. Fonte: DESIGN.md e app/Streemu/Ui/Tema/ThemePalette.cs (:78 escuro, :102 claro).
+   Escritos à mão nesta prova (T7); a geração a partir do DESIGN.md é tarefa da P2. */
+:root {
+  color-scheme: dark;
+  --surface: #2A2640; --surface-raised: #1E1B2E;
+  --text: #F4F0FA; --text-muted: #C5BADB;
+  --accent: #7C62DC; --accent-hover: #8F76ED; --accent-soft: #B9A8F4; --accent-text: #FFFFFF;
+  --neutral: #49415F; --neutral-hover: #5A4E76; --neutral-text: #FFFFFF;
+  --card-selected: #3A3160; --card-selected-border: #9B7BFF;
+  --ok: #3DDC6A; --warn: #F0B232; --warn-surface: #3A2F2B; --warn-border: #7A5A3A;
+  --radius: 8px; --radius-small: 6px;
+  --font-ui: "Segoe UI", system-ui, sans-serif;
+  --font-semibold: "Segoe UI Semibold", "Segoe UI", system-ui, sans-serif;
+  --font-mono: Consolas, ui-monospace, monospace;
+}
+:root[data-tema="claro"] {
+  color-scheme: light;
+  --surface: #F4F3F8; --surface-raised: #E5E4ED;
+  --text: #343144; --text-muted: #6B687A;
+  --accent: #7469AD; --accent-hover: #62589A; --accent-soft: #7568AE;
+  --neutral: #DEDDE9; --neutral-hover: #D2D1E1; --neutral-text: #4A465B;
+  --card-selected: #E4E3EF; --card-selected-border: #AAA5C7;
+  --ok: #16814B; --warn: #8B5B08; --warn-surface: #FBF0D9; --warn-border: #E0C99A;
+}

@@ -23,7 +23,7 @@
 
   <!--
     Identidade do build para a atualização automática (spec 004): commit, hora do commit, carimbo do código
-    (hash da árvore desta pasta no git: código igual = carimbo igual) e canal (dev | release | main).
+    (carimbo de scripts/arvore-da-entrega.ps1: árvore de app/Streemu mais os insumos de web/ que entram no exe; código igual = carimbo igual) e canal (dev | release | main).
     O build-release.ps1 passa -p:StreemuCanal=release e o GitHub Actions -p:StreemuCanal=main; build local fica "dev" e não se atualiza.
   -->
   <PropertyGroup>
@@ -33,16 +33,22 @@
     <Exec Command="git rev-parse HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ConsoleOutput" PropertyName="StreemuCommit" />
     </Exec>
-    <Exec Command="git rev-parse HEAD:./" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+    <!-- o carimbo cobre app/Streemu E os insumos de web/ que entram no exe (scripts/arvore-da-entrega.ps1, o mesmo valor do build-main.yml e do publico/): sem isso, mudar só a interface web não geraria atualização -->
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\..\scripts\arvore-da-entrega.ps1&quot;" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ConsoleOutput" PropertyName="StreemuTree" />
     </Exec>
     <Exec Command="git log -1 --format=%%ct" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ConsoleOutput" PropertyName="StreemuCommitTime" />
     </Exec>
     <PropertyGroup>
+      <!-- sem git ou sem o script a saída é erro ou vazio: o carimbo fica vazio (build local sem git não se atualiza) em vez de quebrar o BuildInfo.g.cs -->
+      <StreemuTree Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(StreemuTree)', '^[0-9a-f]{64}$'))"></StreemuTree>
       <StreemuCommitTime Condition="'$(StreemuCommitTime)' == '' Or !$([System.Text.RegularExpressions.Regex]::IsMatch('$(StreemuCommitTime)', '^\d+$'))">0</StreemuCommitTime>
       <StreemuInfoFile>$(IntermediateOutputPath)BuildInfo.g.cs</StreemuInfoFile>
     </PropertyGroup>
+    <!-- carimbo vazio num exe entregue (canal release ou main) nunca se atualizaria (o app só oferece a atualização com carimbo): falha em vez de gerar o exe; no dev só avisa -->
+    <Warning Condition="'$(StreemuTree)' == '' And '$(StreemuCanal)' == 'dev'" Code="STREEMU_TREE" Text="Não consegui calcular o carimbo do código (scripts/arvore-da-entrega.ps1; falta git ou o repositório?). Num build de desenvolvimento isso só impede este exe de se atualizar." />
+    <Error Condition="'$(StreemuTree)' == '' And '$(StreemuCanal)' != 'dev'" Code="STREEMU_TREE" Text="Não consegui calcular o carimbo do código (scripts/arvore-da-entrega.ps1; falta git ou o repositório?) e o canal $(StreemuCanal) gera o exe que chega ao grupo: sem carimbo ele nunca se atualizaria. Compile dentro do clone git (com o git no PATH) e de novo." />
     <ItemGroup>
       <StreemuInfoLine Include="namespace Streemu%3B" />
       <StreemuInfoLine Include="/// &lt;summary&gt;Gerado pelo Streemu.csproj (target StreemuBuildInfo). Não editar.&lt;/summary&gt;" />
@@ -77,17 +83,19 @@
   <!-- a interface web (spec 048, D4; pasta web/ da raiz): o build do app roda o npm run build e embute web/public/index.html, web/dist/principal.js e web/dist/principal.css como Streemu.Web.<caminho> (Ui/Web/RecursosWeb.cs
        os serve da memória; nada é extraído em disco). Precisa do Node 24 (web/.node-version); sem ele o build falha com a frase de instalar. O npm ci só roda se faltar web/node_modules ou o package-lock.json for mais novo que o gravado lá, e o
        npm run build só quando algo de web/src, web/public, package*.json, gerar-novidades.mjs ou NOVIDADES.md mudou (Inputs/Outputs); com tudo em dia só a conferência da versão do Node roda.
-       Sem a pasta web/ (cópia do código que não a leva) o build segue com um aviso e a interface web fica sem pacote: ela está dormente até a F5. -->
+       Sem a pasta web/ o build de canal dev segue com um aviso e a interface web fica sem pacote (ela está dormente até a F5); os canais release e main (o exe entregue) FALHAM com STREEMU_WEB: exe entregue sem o pacote
+       quebraria a interface web de todo mundo. A mesma pasta entra no carimbo do código (scripts/arvore-da-entrega.ps1). -->
   <PropertyGroup>
     <StreemuWebDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'web'))</StreemuWebDir>
   </PropertyGroup>
   <ItemGroup>
-    <StreemuWebEntrada Include="$(StreemuWebDir)src\**;$(StreemuWebDir)public\**;$(StreemuWebDir)package.json;$(StreemuWebDir)package-lock.json;$(StreemuWebDir)gerar-novidades.mjs;$(MSBuildProjectDirectory)\NOVIDADES.md"
+    <StreemuWebEntrada Include="$(StreemuWebDir)src\**;$(StreemuWebDir)public\**;$(StreemuWebDir)package.json;$(StreemuWebDir)package-lock.json;$(StreemuWebDir)tsconfig.json;$(StreemuWebDir)gerar-novidades.mjs;$(MSBuildProjectDirectory)\NOVIDADES.md"
                        Exclude="$(StreemuWebDir)src\novidades.gerado.json" />
   </ItemGroup>
 
   <Target Name="StreemuWebSemPasta" BeforeTargets="AssignTargetPaths" Condition="!Exists('$(StreemuWebDir)package.json')">
-    <Warning Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/: o exe sai sem o pacote dela. Isto só é esperado numa cópia do código que não leva web/ (a interface web está dormente)." />
+    <Warning Condition="'$(StreemuCanal)' == 'dev'" Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/: o exe sai sem o pacote dela. Num build de desenvolvimento isso só desliga a interface web; o exe entregue (canal release ou main) não compila sem ela." />
+    <Error Condition="'$(StreemuCanal)' != 'dev'" Code="STREEMU_WEB" Text="A pasta web/ (a interface web, spec 048) não está ao lado de app/ e o canal $(StreemuCanal) gera o exe que chega ao grupo: sem o pacote web a interface quebraria para todos. Confira se a cópia do código leva web/ (scripts/publicar-fonte.ps1) e compile de novo." />
   </Target>
 
   <Target Name="StreemuWebNode" Condition="Exists('$(StreemuWebDir)package.json')">

@@ -43,6 +43,16 @@ public static class UiSinais
         "Conexão" => "conexao", "Sistema" => "sistema", "Diagnóstico" => "diagnostico", _ => "outra",
     };
 
+    /// <summary>As abas das Configurações na interface web (047, seção 4), como a página as chama. O <c>firewall</c> não é aba (é o botão de Sistema). É a lista fechada que a ponte aceita em <c>config.categoria</c>.</summary>
+    public static readonly IReadOnlyList<string> PaginasWeb = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "diagnostico"];
+
+    /// <summary>A aba da web como entra na telemetria (mesmo vocabulário de <see cref="NomeDaPagina"/>; <c>live</c> é valor novo, porque a web separou Live de Aparência). Fora da lista vira "outra": nunca texto livre.</summary>
+    public static string NomeDaPaginaWeb(string aba) => aba switch
+    {
+        "perfil" => "perfil", "aparencia" => "aparencia", "live" => "live", "assistir" => "assistir", "avisos" => "notificacoes",
+        "sistema" => "sistema", "diagnostico" => "diagnostico", _ => "outra",
+    };
+
     /// <summary>
     /// A tela (e, nas Configurações, a categoria) mudou. Só grava o evento <c>tela</c> quando algo mudou de fato. Chamado pela thread da interface.
     /// </summary>
@@ -87,12 +97,14 @@ public static class UiSinais
     /// Tempo de montar as Configurações (<c>montagem</c>, uma vez por sessão) ou de abrir uma categoria. Grava <c>abrir_pagina</c> com <c>pagina</c> e <c>ms</c>
     /// inteiro quando passa de <see cref="LimiteAbrirMs"/> (a montagem grava sempre: é uma só). Chamado pela thread da interface.
     /// </summary>
-    public static void AbriuPagina(string pagina, double ms)
+    public static void AbriuPagina(string pagina, double ms, bool web = false)
     {
         try
         {
             if (ms < LimiteAbrirMs && pagina != "montagem") return;
-            Emitir?.Invoke("abrir_pagina", new JsonObject { ["pagina"] = pagina, ["ms"] = (int)Math.Round(ms) });
+            var dados = new JsonObject { ["pagina"] = pagina, ["ms"] = (int)Math.Round(ms) };
+            if (web) dados["interface"] = "web"; // separa a troca medida na página (clique até a pintura) da do WinForms (clique até o layout); sem o campo = WinForms
+            Emitir?.Invoke("abrir_pagina", dados);
         }
         catch { }
     }

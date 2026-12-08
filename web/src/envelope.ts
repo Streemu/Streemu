@@ -2,7 +2,7 @@
 // Uma mensagem por vez, em JSON, com no máximo 1 MiB. O app valida de novo tudo o que recebe (CONTRATO, seção 2, regra 7):
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
-import type { CategoriaDeConfig, ChaveEditavel, NomeDeTela, RespostaConfig, RespostaNovidades } from "./contrato";
+import type { AbaDeConfig, CategoriaDeConfig, ChaveEditavel, NomeDeTela, RespostaConfig, RespostaNovidades } from "./contrato";
 
 /** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
 export const VERSAO_CONTRATO = 1;
@@ -69,6 +69,8 @@ export interface Comandos {
   "config.definir": { entrada: { readonly chave: ChaveEditavel; readonly valor: boolean }; saida: { readonly valor: boolean } };
   /** PROPOSTA (F6a): abre a categoria na tela WinForms de Configurações (enquanto a web não a tem inteira). */
   "config.abrirNoApp": { entrada: { readonly categoria: CategoriaDeConfig }; saida: Record<string, never> };
+  /** PROPOSTA (plano 048): a página avisa a aba das Configurações que mostrou, só para a telemetria. `ms` é opcional (só na troca de aba: clique até a pintura; de 0 a 60000). O app recusa fora das Configurações. */
+  "config.categoria": { entrada: { readonly pagina: AbaDeConfig; readonly ms?: number }; saida: Record<string, never> };
   /** PROPOSTA (F6a): leva a pessoa a outra tela da casca (hoje só `novidades`). */
   "tela.abrir": { entrada: { readonly tela: NomeDeTela }; saida: Record<string, never> };
 }

@@ -1,3 +1,4 @@
+using Streemu.Telemetria;
 using Streemu.Ui;
 using Streemu.Ui.Insignias;
 using Streemu.Ui.Web;
@@ -34,7 +35,30 @@ public sealed partial class MainForm
         _ => "Sistema",
     };
 
-    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca);
+    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb);
+
+    /// <summary>
+    /// A categoria das Configurações que a página web mostra, no vocabulário da telemetria (<c>UiSinais.NomeDaPaginaWeb</c>); vazio fora das Configurações na casca. Só a thread da interface mexe.
+    /// O <c>NotificarTela</c> a usa no lugar da categoria do WinForms, que com a casca à vista estaria velha.
+    /// </summary>
+    string _paginaNaCasca = "";
+
+    /// <summary>
+    /// A página avisou a aba aberta (<c>config.categoria</c>, já validada e só com as Configurações à vista): grava a troca de página. O tempo (<c>ms</c>) só vem na troca de aba e só vira
+    /// <c>abrir_pagina</c> com a casca à vista: janela minimizada ou escondida entre o clique e a pintura daria um tempo falso. Telemetria nunca derruba a interface.
+    /// </summary>
+    void CategoriaDaWeb(string aba, int? ms)
+    {
+        try
+        {
+            string pagina = UiSinais.NomeDaPaginaWeb(aba);
+            _paginaNaCasca = pagina;
+            NotificarTela();
+            if (ms is { } tempo && Visible && WindowState != FormWindowState.Minimized && _cascaHost.Visible)
+                UiSinais.AbriuPagina(pagina, tempo, web: true);
+        }
+        catch { }
+    }
 
     /// <summary>Os valores de agora, lidos da mesma fonte que a tela WinForms (o estado salvo e, onde o WinForms guarda no controle, o controle).</summary>
     IReadOnlyDictionary<string, object> ValoresDeConfig() => new Dictionary<string, object>

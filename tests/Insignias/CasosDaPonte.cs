@@ -47,6 +47,8 @@ static class CasosDaPonte
         public readonly List<(string Chave, bool Valor)> Definidas = [];
         public readonly List<string> Abertas = [];
         public readonly List<string> Telas = [];
+        public readonly List<(string Pagina, int? Ms)> Categorias = [];
+        public void Categoria(string pagina, int? ms) => Categorias.Add((pagina, ms));
         public bool Definir(string chave, bool valor) { Definidas.Add((chave, valor)); return valor; }
         public void Abrir(string categoria) => Abertas.Add(categoria);
         public void AbrirTela(string tela) => Telas.Add(tela);
@@ -243,7 +245,7 @@ static class CasosDaPonte
             var f = new FonteDeConfigDoCaso();
             if (valores != null) f.Valores = valores;
             if (bloqueadas != null) f.Bloqueadas = bloqueadas;
-            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela)) { TelaAtual = tela };
+            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela, f.Categoria)) { TelaAtual = tela };
             return (ponte, f);
         }
 
@@ -314,11 +316,84 @@ static class CasosDaPonte
             Exige(fonte.Telas.Count == 1, "tela fora da lista não abre nada");
         });
 
+        caso("web-ponte-config-categoria", () =>
+        {
+            var (ponte, fonte) = ComConfig(tela: () => "configuracoes");
+            // as sete abas da web entram na lista fechada, sem o firewall, e cada uma tem um nome de telemetria (avisos vira notificacoes, live é valor novo)
+            Exige(UiSinais.PaginasWeb.SequenceEqual(["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "diagnostico"]), "as sete abas da web");
+            Exige(UiSinais.PaginasWeb.SequenceEqual(ConfigDaPonte.Categorias.Where(c => c != "firewall")), "a lista das abas é a das categorias sem o firewall");
+            foreach (var aba in UiSinais.PaginasWeb)
+            {
+                var r = Resp(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: $"{{\"pagina\":\"{aba}\",\"ms\":12}}")));
+                Exige((bool)r["ok"]! && r["dados"]!.ToJsonString() == "{}", $"a aba {aba} é aceita e responde {{}}: {r.ToJsonString()}");
+            }
+            Exige(fonte.Categorias.Select(c => c.Pagina).SequenceEqual(UiSinais.PaginasWeb) && fonte.Categorias.All(c => c.Ms == 12), "a fonte recebeu as sete abas com o tempo");
+            Exige(UiSinais.NomeDaPaginaWeb("avisos") == "notificacoes" && UiSinais.NomeDaPaginaWeb("live") == "live" && UiSinais.NomeDaPaginaWeb("aparencia") == "aparencia", "o nome de telemetria de cada aba");
+            Exige(UiSinais.PaginasWeb.All(a => UiSinais.NomeDaPaginaWeb(a) != "outra") && UiSinais.NomeDaPaginaWeb("firewall") == "outra", "toda aba tem nome; o resto vira outra");
+            // limites de ms: 0 e 60000 valem; decimal arredonda
+            foreach (var ms in new[] { "0", "60000", "0.4", "59999.9", "10000" })
+                Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: $"{{\"pagina\":\"perfil\",\"ms\":{ms}}}")))["ok"]!, $"ms {ms} vale");
+            Exige(fonte.Categorias.Skip(7).Select(c => c.Ms).SequenceEqual([0, 60000, 0, 60000, 10000]), "ms inteiro e arredondado: " + string.Join(",", fonte.Categorias.Skip(7).Select(c => c.Ms)));
+            // sem ms (a abertura): aceito, a fonte recebe só a página
+            var semMs = Resp(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: "{\"pagina\":\"live\"}")));
+            Exige((bool)semMs["ok"]! && semMs["dados"]!.ToJsonString() == "{}", "sem ms também é aceito");
+            Exige(fonte.Categorias[^1] == ("live", null), "sem ms a fonte recebe ms nulo");
+            int aceitas = fonte.Categorias.Count;
+            // página fora da lista, de outro tipo ou vazia: recusada sem eco do texto e sem efeito
+            string longo = new string('x', 5000);
+            foreach (var pagina in new[] { "\" perfil\"", "\"Perfil\"", "\"firewall\"", "\"Aparência\"", "\"conexao\"", "\"notificacoes\"", "\"\"", $"\"{longo}\"", "\"192.168.0.10\"", "\"sa1.eyJjIjoiYy0xMjM0In0.abc\"", "7", "null", "true", "{}", "[]" })
+            {
+                string? saida = ponte.Receber(Origem + "/", Cmd("config.categoria", dados: $"{{\"pagina\":{pagina},\"ms\":5}}"));
+                ExigeErro(saida, Ponte.Motivo.RequisicaoInvalida);
+                Exige(!saida!.Contains("xxxx") && !saida.Contains("192.168") && !saida.Contains("sa1.") && !saida.Contains("firewall") && !saida.Contains("Aparência") && saida.Length < 400, $"a recusa não repete o texto recebido: {saida}");
+            }
+            // ms fora de 0..60000 ou que não é número
+            foreach (var ms in new[] { "-1", "-0.5", "60000.1", "60001", "1e9", "1e999", "\"5\"", "null", "true", "{}", "[]", "\"NaN\"" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: $"{{\"pagina\":\"sistema\",\"ms\":{ms}}}")), Ponte.Motivo.RequisicaoInvalida);
+            // sem dados, dados que não é objeto, ou faltando um campo
+            ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"config.categoria\"}"), Ponte.Motivo.RequisicaoInvalida);
+            foreach (var ruim in new[] { "{}", "{\"ms\":5}", "[]" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            Exige(fonte.Categorias.Count == aceitas, "nenhum pedido inválido chegou à fonte");
+            // fora das Configurações (outra tela da casca, ou nenhuma): recusado com código e sem efeito, mesmo com os campos certos
+            // (é a corrida normal ao trocar de tela: o código é o mesmo, mas não entra no contador nem no log, para não ocupar os logs de erro real)
+            foreach (Func<string?> onde in new Func<string?>[] { () => null, () => "novidades", () => "" })
+            {
+                var (fora, f2) = ComConfig(tela: onde);
+                ExigeErro(fora.Receber(Origem + "/", Cmd("config.categoria", dados: "{\"pagina\":\"perfil\",\"ms\":5}")), Ponte.Motivo.RequisicaoInvalida);
+                Exige(f2.Categorias.Count == 0, "fora das Configurações nada chega à telemetria");
+                Exige(fora.Contagem(Ponte.Motivo.RequisicaoInvalida) == 0 && fora.Contadores.Count == 0, "a recusa por tela fora das Configurações não conta");
+            }
+            var (semTela, f3) = ComConfig(); // sem TelaAtual ligada
+            ExigeErro(semTela.Receber(Origem + "/", Cmd("config.categoria", dados: "{\"pagina\":\"perfil\",\"ms\":5}")), Ponte.Motivo.RequisicaoInvalida);
+            Exige(f3.Categorias.Count == 0, "sem a tela da casca nada chega à telemetria");
+            Exige(semTela.Contagem(Ponte.Motivo.RequisicaoInvalida) == 0, "sem a tela da casca a recusa também não conta");
+            Exige(ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) > 0, "o formato inválido, com as Configurações à vista, continua contando");
+            // uma fonte que lança não derruba a ponte
+            var quebrada = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null,
+                new FonteDeConfig(() => new Dictionary<string, object>(), () => new Dictionary<string, string>(), (_, v) => v, _ => { }, _ => { }, (_, _) => throw new InvalidOperationException("boom"))) { TelaAtual = () => "configuracoes" };
+            Exige((bool)Resp(quebrada.Receber(Origem + "/", Cmd("config.categoria", dados: "{\"pagina\":\"perfil\",\"ms\":5}")))["ok"]!, "erro na telemetria não vira erro da ponte");
+            // o abrir_pagina da web: troca com ms >= 50 grava pagina, ms e interface "web"; abaixo de 50 e o WinForms não (o WinForms não leva o campo)
+            var gravados = new List<(string Tipo, JsonObject Dados)>();
+            var emitirAntes = UiSinais.Emitir;
+            UiSinais.Emitir = (t, d) => gravados.Add((t, d));
+            try
+            {
+                UiSinais.AbriuPagina("sistema", 120.4, web: true);
+                UiSinais.AbriuPagina("sistema", 12, web: true); // rápida: sem evento
+                UiSinais.AbriuPagina("aparencia", 80); // WinForms
+                Exige(gravados.Count == 2 && gravados.All(g => g.Tipo == "abrir_pagina"), "dois abrir_pagina: " + gravados.Count);
+                Exige((string)gravados[0].Dados["pagina"]! == "sistema" && (int)gravados[0].Dados["ms"]! == 120 && (string)gravados[0].Dados["interface"]! == "web", "a web grava pagina, ms e interface: " + gravados[0].Dados.ToJsonString());
+                Exige(!gravados[1].Dados.ContainsKey("interface") && (int)gravados[1].Dados["ms"]! == 80, "o WinForms não leva o campo interface: " + gravados[1].Dados.ToJsonString());
+            }
+            finally { UiSinais.Emitir = emitirAntes; }
+        });
+
         caso("web-ponte-config-sem-fonte-e-filtro", () =>
         {
             // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos, como os das Novidades
             var sem = Nova();
-            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "tela.abrir" })
+            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir" })
                 ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
             Exige(sem.EventoDeConfig() == null, "sem fonte não há evento config.mudou");
             // outro config.* continua desconhecido mesmo com a fonte

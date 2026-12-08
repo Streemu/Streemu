@@ -12,12 +12,14 @@ namespace Streemu.Ui.Web;
 /// <param name="Definir">Grava uma chave editável (<see cref="ConfigDaPonte.Editaveis"/>, já validada) pelo mesmo código da tela WinForms e devolve o valor que ficou.</param>
 /// <param name="AbrirNoApp">Abre a categoria (<see cref="ConfigDaPonte.Categorias"/>) na tela WinForms de Configurações. Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="AbrirTela">Leva a pessoa a outra tela da casca (<see cref="ConfigDaPonte.Telas"/>). Pode adiar o trabalho para depois da resposta.</param>
+/// <param name="Categoria">A página mostrou a aba (<c>UiSinais.PaginasWeb</c>, já validada) e, se veio, em <c>ms</c> ms (0 a 60000, inteiro; nulo = a página só disse a aba, sem tempo): vai à telemetria. Fonte nula = ninguém escuta.</param>
 internal sealed record FonteDeConfig(
     Func<IReadOnlyDictionary<string, object>> Valores,
     Func<IReadOnlyDictionary<string, string>> Bloqueadas,
     Func<string, bool, bool> Definir,
     Action<string> AbrirNoApp,
-    Action<string> AbrirTela);
+    Action<string> AbrirTela,
+    Action<string, int?>? Categoria = null);
 
 /// <summary>As listas fechadas das Configurações na ponte (docs/CONTRATO-INTERFACE.md, 3.8): nenhuma chave do <c>AppState</c> sai ou entra fora delas.</summary>
 internal static class ConfigDaPonte
@@ -103,6 +105,30 @@ internal sealed partial class Ponte
             || !ConfigDaPonte.Categorias.Contains(categoria))
             return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de abrir a categoria no app veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
         _config!.AbrirNoApp(categoria);
+        return Ok(id, new JsonObject());
+    }
+
+    /// <summary>
+    /// PROPOSTA (plano 048, Configurações), <c>config.categoria</c>: <c>{ pagina, ms? }</c> → <c>{}</c>. A página avisa qual aba mostrou e, só na troca de aba, quanto levou (do clique à pintura): é só para a telemetria.
+    /// <c>pagina</c> só das abas de <see cref="Streemu.Telemetria.UiSinais.PaginasWeb"/>; <c>ms</c> é opcional (ausente = só a página) e, se vier, número finito de 0 a 60000. Só vale com as Configurações à vista na casca. Nada do que veio é ecoado.
+    /// </summary>
+    string ConfigCategoria(string id, JsonElement dados)
+    {
+        int? tempo = null;
+        if (dados.ValueKind != JsonValueKind.Object
+            || !dados.TryGetProperty("pagina", out var p) || p.ValueKind != JsonValueKind.String || p.GetString() is not { } pagina || !Streemu.Telemetria.UiSinais.PaginasWeb.Contains(pagina))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O aviso da categoria aberta veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+        if (dados.TryGetProperty("ms", out var m))
+        {
+            if (m.ValueKind != JsonValueKind.Number || !m.TryGetDouble(out double ms) || !double.IsFinite(ms) || ms < 0 || ms > 60_000)
+                return Recusar(id, Motivo.RequisicaoInvalida, "O aviso da categoria aberta veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+            tempo = (int)Math.Round(ms);
+        }
+        // Corrida normal ao trocar de tela (o aviso chega depois de a pessoa sair das Configurações): mesmo código ao chamador, mas sem contar nem logar, para não ocupar os 5 primeiros logs de erro real.
+        if (TelaAtual?.Invoke() != "configuracoes")
+            return Recusar(id, Motivo.RequisicaoInvalida, "O aviso da categoria aberta veio com as Configurações fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        try { _config!.Categoria?.Invoke(pagina, tempo); }
+        catch { /* telemetria nunca derruba a interface nem a ponte */ }
         return Ok(id, new JsonObject());
     }
 

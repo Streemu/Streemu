@@ -168,7 +168,45 @@ test("config.mudou, tela.aberta e as ações de abrir chegam e saem no envelope 
   assert.deepEqual(t.enviadas[1]!["dados"], { tela: "novidades" });
   t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: {} });
   await tela;
+  // a troca de aba (e a abertura) vai como config.categoria { pagina, ms }
+  const categoria = motor.configCategoria("avisos", 12);
+  assert.equal(t.enviadas[2]!["tipo"], "config.categoria");
+  assert.deepEqual(t.enviadas[2]!["dados"], { pagina: "avisos", ms: 12 });
+  t.chegou({ v: 1, re: t.enviadas[2]!["id"], ok: true, dados: {} });
+  await categoria;
+  const recusada = motor.configCategoria("live", 5);
+  t.chegou({ v: 1, re: t.enviadas[3]!["id"], ok: false, erro: { codigo: "requisicao_invalida", frase: "Reabra o Streemu." } });
+  await assert.rejects(recusada, (e) => e instanceof ErroDaPonte && e.codigo === "requisicao_invalida");
+  // a abertura (e a volta às Configurações) manda só a página, sem ms
+  const semMs = motor.configCategoria("perfil");
+  assert.deepEqual(t.enviadas[4]!["dados"], { pagina: "perfil" });
+  t.chegou({ v: 1, re: t.enviadas[4]!["id"], ok: true, dados: {} });
+  await semMs;
   assert.equal(motor.podeAbrirNoApp(), true);
+  ponte.encerrar();
+});
+
+test("um ouvinte de tela.aberta que registra outro no mesmo evento não faz o novo rodar agora (a engrenagem não duplica config.obter nem config.categoria)", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  // como principal.ts: o ouvinte da casca "monta" as Configurações, que registra o seu ouvinte de tela.aberta e pede config.obter
+  let montagens = 0;
+  let obter = 0;
+  let categoria = 0;
+  motor.aoAbrirTela((tela) => {
+    if (tela !== "configuracoes") return;
+    montagens++;
+    motor.aoAbrirTela((t2) => { if (t2 === "configuracoes") { obter++; categoria++; } }); // o ouvinte da tela volta a ler e a avisar a aba quando a pessoa volta
+    void motor.configObter().catch(() => {});
+  });
+  t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "configuracoes" } });
+  assert.equal(montagens, 1);
+  assert.equal(obter, 0, "o ouvinte novo só vale para o próximo evento");
+  assert.equal(categoria, 0);
+  assert.equal(t.enviadas.filter((m) => m["tipo"] === "config.obter").length, 1, "um só config.obter");
+  t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "configuracoes" } });
+  assert.equal(obter, 1, "no evento seguinte (volta às Configurações) o ouvinte novo roda");
   ponte.encerrar();
 });
 
@@ -202,4 +240,5 @@ test("o motor falso leva ao 'Ver novidades' como o app: abrirTela avisa quem esc
   motor.aoAbrirTela((t) => telas.push(t));
   await motor.abrirTela("novidades");
   assert.deepEqual(telas, ["novidades"]);
+  await motor.configCategoria("sistema", 3); // no navegador de prova não há app: aceita sem efeito
 });

@@ -162,8 +162,18 @@ static class PonteBehavior
         // Sistema: o botão "Ver novidades" leva à tela Novidades (já migrada) e a volta às Configurações traz a página certa
         await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Sistema').click(); 'ok'");
         await EsperaJs("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"novidades\"]') !== null", "o botão Ver novidades não apareceu em Sistema");
+        // config.categoria na página real: a troca de aba avisa o app (a telemetria passa a ter a página); um pedido inválido é recusado e não muda nada
+        await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "sistema", 5_000, "a página não avisou a aba Sistema (config.categoria)");
+        var ponteReal = Campo<CascaWeb>(form, "_cascaWeb").Ponte;
+        int recusasDaCategoria = ponteReal.Contagem(Ponte.Motivo.RequisicaoInvalida);
+        await Js("chrome.webview.postMessage({v:1,id:'k1',tipo:'config.categoria',dados:{pagina:'firewall',ms:5}});chrome.webview.postMessage({v:1,id:'k2',tipo:'config.categoria',dados:{pagina:'assistir',ms:-1}});'ok'");
+        await Js("chrome.webview.postMessage({v:1,id:'k3',tipo:'config.categoria',dados:{pagina:'assistir',ms:7}});'ok'");
+        await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "assistir", 5_000, "o config.categoria válido (assistir) não chegou à telemetria");
+        Check(ponteReal.Contagem(Ponte.Motivo.RequisicaoInvalida) == recusasDaCategoria + 2, "firewall e ms negativo deveriam ser recusados pela ponte real");
+        Console.WriteLine("  config.categoria: a troca de aba chega à telemetria; página fora da lista e ms negativo são recusados.");
         await Js("document.querySelector('[data-opcao=\"novidades\"]').click(); 'ok'");
         await Ate(() => Campo<bool>(form, "_novidadesView"), 5_000, "o botão Ver novidades não abriu a tela Novidades do app");
+        await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "", 5_000, "ao sair das Configurações a página da telemetria deveria zerar (não ficar em assistir)");
         await EsperaJs("document.querySelector('.pagina:not([hidden]) h1.pagina-titulo')?.textContent === 'Novidades' && document.querySelector('.config-pagina').hidden", "a página não trocou para as Novidades");
         form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
         await EsperaJs("!document.querySelector('.config-pagina').hidden && document.querySelector('.pagina').hidden", "ao voltar às Configurações a página deveria mostrar a tela certa (tela.aberta)");

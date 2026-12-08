@@ -72,7 +72,7 @@ export function criarPonte(transporte: Transporte, opcoes: OpcoesDaPonte = {}): 
       return;
     }
     if (typeof mensagem["tipo"] === "string") {
-      for (const ouvinte of ouvintes.get(mensagem["tipo"]) ?? []) {
+      for (const ouvinte of [...(ouvintes.get(mensagem["tipo"]) ?? [])]) { // cópia: um ouvinte que registra outro no mesmo evento não faz o novo ser visitado agora
         try { ouvinte((mensagem["dados"] ?? {}) as never); } catch { /* um ouvinte com defeito não pode calar os outros */ }
       }
     }

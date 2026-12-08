@@ -21,6 +21,9 @@ function frase(erro: unknown): string {
  * Nenhum texto do app vira HTML (`el` usa `textContent`).
  * @param versaoApp a versão que o app disse no `app.iniciar` (a opção "Versão instalada" de Sistema).
  */
+/** Acima disto o tempo da troca de aba não vai ao app (a janela esteve escondida e a pintura só veio ao voltar). */
+const LIMITE_MS_CATEGORIA = 10_000;
+
 export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versaoApp: string): Promise<void> {
   let atual: RespostaConfig | null = null;
   let selecionada: IdDaCategoria = PADRAO;
@@ -52,9 +55,28 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   );
 
   function escolher(id: IdDaCategoria): void {
+    const inicio = performance.now();
+    const mudou = id !== selecionada;
     selecionada = id;
     erro.textContent = "";
     desenhar();
+    if (mudou) informarCategoria(inicio);
+  }
+
+  /**
+   * Telemetria (plano 048): diz ao app qual aba está à vista. Com `inicio` (só a troca de aba: clique até a pintura) manda também o tempo; sem ele (abertura ou volta às Configurações) só a página,
+   * porque aquela medida inclui a montagem e a ida e volta do `config.obter`, que não se compara à troca de categoria do WinForms. Acima de 10 s o tempo não vale (janela escondida entre o clique e a pintura): vai só a página.
+   * Falha da ponte não pode quebrar a página: some em silêncio.
+   */
+  function informarCategoria(inicio?: number): void {
+    try {
+      const pagina = selecionada;
+      if (inicio === undefined) { motor.configCategoria(pagina).catch(() => { /* telemetria */ }); return; }
+      requestAnimationFrame(() => {
+        const ms = Math.round(performance.now() - inicio);
+        try { (ms >= 0 && ms <= LIMITE_MS_CATEGORIA ? motor.configCategoria(pagina, ms) : motor.configCategoria(pagina)).catch(() => { /* telemetria */ }); } catch { /* telemetria */ }
+      });
+    } catch { /* telemetria */ }
   }
 
   function desenhar(): void {
@@ -180,7 +202,9 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
 
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.
   motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = r; desenhar(); });
-  motor.aoAbrirTela((tela) => { if (tela === "configuracoes") void recarregar(); });
+  // Ao voltar às Configurações o app esqueceu a aba (saiu da tela): a página diz de novo qual está à vista, sem tempo.
+  motor.aoAbrirTela((tela) => { if (tela === "configuracoes") { void recarregar().then(() => informarCategoria()); } });
   desenhar(); // a moldura já aparece enquanto o app responde
   await recarregar();
+  informarCategoria(); // a aba da abertura, sem tempo
 }

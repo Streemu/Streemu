@@ -51,6 +51,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
     },
     podeAbrirNoApp: () => true, // a página de prova mostra o botão como o do app; clicar não abre nada
     async configAbrirNoApp(): Promise<void> {},
+    async configCategoria(): Promise<void> {},
     async abrirTela(tela): Promise<void> {
       for (const aoAbrir of [...ouvintesTela]) aoAbrir(tela); // no navegador de prova o botão "Novidades" leva à tela, como no app
     },

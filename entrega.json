@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "85fa996ef797086188c3c082d4e2a0fb598771a7",
-    "notas":  "- Faz o passo do OnTick reprovar o codigo antigo e registra o monitor sem tamanho\n- Nao mostra o selo sem forma quando o monitor vem invalido\n- Mantem o quadro do selo quando o monitor vem com altura 0 (E3)\n- Evita ObjectDisposed ao fechar a live (E1)",
+    "privado":  "b32dc0630d0af1f352d25e90deb06f3e5cb004ce",
+    "notas":  "- Corrige a duplicata na entrada das Configuracoes e separa abertura de troca de aba\n- Envia config.categoria da pagina das Configuracoes com o tempo ate a pintura\n- Adiciona o comando config.categoria da ponte e a pagina web na telemetria",
     "obrigatoria":  false
 }

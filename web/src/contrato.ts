@@ -37,6 +37,8 @@ export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados"
 
 /** As categorias da 047, seção 4 (o `firewall` é o botão de Sistema, que na tela WinForms mora na página Conexão). */
 export type CategoriaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "firewall" | "diagnostico";
+/** As sete abas das Configurações (a `CategoriaDeConfig` sem o `firewall`, que é o botão de Sistema). */
+export type AbaDeConfig = Exclude<CategoriaDeConfig, "firewall">;
 
 /** As telas que o app deixa a página abrir (`tela.abrir`). */
 export type NomeDeTela = "novidades";
@@ -68,6 +70,8 @@ export interface Motor {
   podeAbrirNoApp(): boolean;
   /** PROPOSTA (F6a). Abre a categoria na tela WinForms de Configurações. */
   configAbrirNoApp(categoria: CategoriaDeConfig): Promise<void>;
+  /** PROPOSTA (plano 048). Avisa o app da aba que a página mostrou e, só na troca de aba, do tempo que levou (`ms`, clique até a pintura), para a telemetria. Quem chama ignora a falha: não pode quebrar a página. */
+  configCategoria(pagina: AbaDeConfig, ms?: number): Promise<void>;
   /** PROPOSTA (F6a). Leva a pessoa a outra tela da casca. */
   abrirTela(tela: NomeDeTela): Promise<void>;
   /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. */

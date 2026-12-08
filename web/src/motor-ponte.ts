@@ -72,6 +72,9 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     async configAbrirNoApp(categoria) {
       await ponte.chamar("config.abrirNoApp", { categoria });
     },
+    async configCategoria(pagina, ms) {
+      await ponte.chamar("config.categoria", ms === undefined ? { pagina } : { pagina, ms });
+    },
     async abrirTela(tela) {
       await ponte.chamar("tela.abrir", { tela });
     },

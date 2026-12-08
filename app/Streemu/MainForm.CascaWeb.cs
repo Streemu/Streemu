@@ -93,6 +93,7 @@ public sealed partial class MainForm
         string? agora = quer ? tela : null;
         bool entrou = agora != null && agora != _telaNaCasca && _cascaPaginaPronta;
         _telaNaCasca = agora;
+        if (agora != "configuracoes") _paginaNaCasca = ""; // a categoria da web só vale com as Configurações na casca; a página avisa de novo ao voltar
         if (quer && _cascaWeb == null && !_cascaIniciando && IsHandleCreated) IniciarCascaWeb();
         AtualizarOlharDaCasca(); // antes do aviso: o navegador tem de estar retomado quando a mensagem chegar
         if (entrou && agora is "novidades" or "configuracoes")
@@ -140,6 +141,7 @@ public sealed partial class MainForm
         _cascaWeb = null;
         _cascaPaginaPronta = false;
         _telaNaCasca = null;
+        _paginaNaCasca = "";
         _cascaHost.Visible = false;
         casca?.Dispose();
     }

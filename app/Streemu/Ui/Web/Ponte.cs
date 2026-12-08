@@ -9,7 +9,7 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// A ponte entre a página da casca e o app (spec 048, seção 5; docs/CONTRATO-INTERFACE.md, seções 1, 2 e 4): recebe o comando da página, valida e devolve a resposta; monta os eventos.
 /// Regra pura (sem WebView2): quem liga ao navegador é a <see cref="CascaWeb"/>, que entrega aqui o que o <c>WebMessageReceived</c> trouxe e posta o que sair daqui.
-/// <para>Lista fechada: o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c> e <c>tela.abrir</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
+/// <para>Lista fechada (a <c>config.categoria</c>, só telemetria, está em <c>Ponte.Config.cs</c>): o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c> e <c>tela.abrir</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
 /// <para>O que se descarta (sem resposta, só contado e registrado no log com o motivo, nunca o conteúdo): origem errada, mensagem de mais de 1 MiB, JSON inválido, mensagem sem <c>id</c> de texto.
 /// O que tem <c>id</c> e está errado recebe um erro com <c>frase</c> (versão maior, tipo fora da lista, campo inválido). Tudo o que sai passa por <see cref="TemDadoSensivel"/>: IP inteiro,
 /// <c>sa1.</c>/<c>st1.</c>, Bearer e JWT nunca vão à página (a página é conteúdo web: o contrato, seção 2, regra 3).</para>
@@ -53,7 +53,7 @@ internal sealed partial class Ponte
     static readonly HashSet<string> Comandos = new(StringComparer.Ordinal)
     {
         "app.iniciar", "novidades.obter", "novidades.vistas",
-        "config.obter", "config.definir", "config.abrirNoApp", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
+        "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
     };
     static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta };
 
@@ -164,6 +164,7 @@ internal sealed partial class Ponte
             "config.obter" => ConfigObter(id),
             "config.definir" => ConfigDefinir(id, dados),
             "config.abrirNoApp" => ConfigAbrirNoApp(id, dados),
+            "config.categoria" => ConfigCategoria(id, dados),
             "tela.abrir" => TelaAbrir(id, dados),
             _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
         };
@@ -221,9 +222,9 @@ internal sealed partial class Ponte
             : json;
     }
 
-    string Recusar(string re, string codigo, string frase)
+    string Recusar(string re, string codigo, string frase, bool contar = true)
     {
-        Contar(codigo);
+        if (contar) Contar(codigo);
         return new JsonObject
         {
             ["v"] = VersaoDoContrato, ["re"] = re, ["ok"] = false,

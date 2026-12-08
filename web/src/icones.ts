@@ -1,0 +1,95 @@
+// Ícones vetoriais (spec 048, seção 6): grade 24, traço 1,6, pontas e junções redondas. Portados de UiIcons (app/Streemu/Ui/Tema/UiResources.cs, UiIcons.Draw);
+// os arcos do GDI viraram arcos SVG ("A") com as mesmas pontas (ângulo em graus no sentido horário da tela, como no GDI). Nenhum innerHTML: os nós saem de createElementNS.
+
+type Atributos = Readonly<Record<string, string | number>>;
+type Parte = readonly [tag: "path" | "circle" | "ellipse" | "rect" | "g", atributos: Atributos, filhos?: readonly Parte[]];
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const linha = (d: string): Parte => ["path", { d }];
+/** Forma cheia (sem traço): o miolo do broadcast, o coração, as bolinhas do gamepad. */
+const cheio = (tag: "path" | "circle", atributos: Atributos): Parte => [tag, { ...atributos, fill: "currentColor", stroke: "none" }];
+const alto = "M4 18 C5 14 4 5 12 4 C20 5 19 14 20 18 Z";
+const caixaDoAlto = "M4 9 H8 L13 5 V19 L8 15 H4 Z";
+
+export const ICONES = {
+  inicio: [linha("M3 11 L12 3 L21 11"), linha("M5 10 V21 H10 V15 H14 V21 H19 V10")],
+  cinema: [
+    ["rect", { x: 3, y: 4, width: 18, height: 16 }], linha("M7 4 V20"), linha("M17 4 V20"),
+    linha("M3 8 H7 M17 8 H21 M3 12 H7 M17 12 H21 M3 16 H7 M17 16 H21"),
+  ],
+  transmitir: [
+    cheio("circle", { cx: 12, cy: 12, r: 2 }),
+    linha("M15.44 7.09 A6 6 0 0 1 15.44 16.91"), linha("M8.56 16.91 A6 6 0 0 1 8.56 7.09"),
+    linha("M17.74 3.81 A10 10 0 0 1 17.74 20.19"), linha("M6.26 20.19 A10 10 0 0 1 6.26 3.81"),
+  ],
+  ajustes: [
+    linha("M3 6 H12.5 M17.5 6 H21"), ["circle", { cx: 15, cy: 6, r: 2.5 }],
+    linha("M3 12 H5.5 M10.5 12 H21"), ["circle", { cx: 8, cy: 12, r: 2.5 }],
+    linha("M3 18 H10.5 M15.5 18 H21"), ["circle", { cx: 13, cy: 18, r: 2.5 }],
+  ],
+  cadeado: [["rect", { x: 5, y: 11, width: 14, height: 10 }], linha("M8 9 A4 5 0 0 1 16 9"), linha("M8 9 V11 M16 9 V11"), cheio("circle", { cx: 12, cy: 16, r: 1.5 })],
+  problema: [linha("M5 3 V22"), linha("M5 4 H20 L17 9 L20 14 H5")],
+  atualizar: [linha("M18.93 16 A8 8 0 1 1 18.93 8"), linha("M20.1 3.6 L18.9 8 L14.6 6.8")],
+  ok: [linha("M4 12 L10 18 L20 5")],
+  enviar: [linha("M12 16 V4"), linha("M7 9 L12 4 L17 9"), linha("M5 14 V20 H19 V14")],
+  pasta: [linha("M3 6 H9 L11 8.5 H21 V19 H3 Z"), linha("M12 11.5 V16"), linha("M9.5 14 L12 16.5 L14.5 14")],
+  grupos: [
+    ["circle", { cx: 7.5, cy: 8, r: 3.5 }], linha("M2 20 A5.5 6 0 0 1 13 20"),
+    ["circle", { cx: 17, cy: 8, r: 3 }], linha("M14.5 19 A4 4.5 0 0 1 22.5 19"),
+  ],
+  novidades: [linha("M10 5 L12 11 L18 13 L12 15 L10 21 L8 15 L2 13 L8 11 Z"), linha("M19 2.5 V7.5"), linha("M16.5 5 H21.5")],
+  coracao: [cheio("path", { d: "M12 20.5 C12 20.5 3 14.5 3 8.5 C3 5.5 5.4 3.5 8 3.5 C9.7 3.5 11.2 4.4 12 5.8 C12.8 4.4 14.3 3.5 16 3.5 C18.6 3.5 21 5.5 21 8.5 C21 14.5 12 20.5 12 20.5 Z" })],
+  linkExterno: [linha("M14 4 H20 V10"), linha("M20 4 L11 13"), linha("M10 6 H5 L4 7 V19 L5 20 H17 L18 19 V14")],
+  falha: [linha("M6 6 L18 18 M18 6 L6 18")],
+  pendente: [["circle", { cx: 12, cy: 12, r: 7 }]],
+  sino: [linha(alto), linha("M15 20 A3 2 0 0 1 9 20")],
+  sinoMudo: [linha(alto), linha("M15 20 A3 2 0 0 1 9 20"), linha("M3 3 L21 21")],
+  controle: [
+    ["rect", { x: 3, y: 7, width: 18, height: 11, rx: 5 }], linha("M7 12.5 H11 M9 10.5 V14.5"),
+    cheio("circle", { cx: 15.2, cy: 11.7, r: 1.2 }), cheio("circle", { cx: 18, cy: 14.2, r: 1.2 }),
+  ],
+  olho: [["ellipse", { cx: 12, cy: 12, rx: 9.5, ry: 5 }], cheio("circle", { cx: 12, cy: 12, r: 2.5 })],
+  escudo: [linha("M12 3 L20 6 V12 L12 21 L4 12 V6 Z"), linha("M8.5 12 L11 14.5 L15.5 9.5")],
+  som: [linha(caixaDoAlto), linha("M18 7.67 A4 5 0 0 1 18 16.33"), linha("M23.5 5.11 A7 9 0 0 1 23.5 18.89")],
+  semSom: [linha(caixaDoAlto), linha("M16 9 L21 15 M21 9 L16 15")],
+  aviso: [linha("M12 3 L22 20 H2 Z"), linha("M12 9 V14"), linha("M12 17 V17.5")],
+  mais: [cheio("circle", { cx: 5, cy: 12, r: 1.6 }), cheio("circle", { cx: 12, cy: 12, r: 1.6 }), cheio("circle", { cx: 19, cy: 12, r: 1.6 })],
+  somar: [linha("M12 5 V19 M5 12 H19")],
+  atividade: [linha("M2 12 H7 L10 5 L14 19 L17 12 H22")],
+  relogio: [["circle", { cx: 12, cy: 12, r: 8.5 }], linha("M12 7.5 V12 L15.5 14")],
+  voltar: [linha("M11 5 L4 12 L11 19"), linha("M4 12 H21")],
+  setaBaixo: [linha("M5 9 L12 16 L19 9")],
+  setaDireita: [linha("M9 5 L16 12 L9 19")],
+  setaEsquerda: [linha("M15 5 L8 12 L15 19")],
+  insignias: [["g", { transform: "rotate(-8 12 12)" }, [["rect", { x: 6, y: 3, width: 12, height: 18, rx: 3 }], ["circle", { cx: 12, cy: 10.5, r: 2.5 }]]]],
+  janela: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M3 8 H21")],
+  monitor: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M12 18 V21 M8 21 H16")],
+} as const satisfies Record<string, readonly Parte[]>;
+
+export type NomeDeIcone = keyof typeof ICONES;
+
+function montar(parte: Parte): SVGElement {
+  const [tag, atributos, filhos] = parte;
+  const no = document.createElementNS(SVG_NS, tag);
+  for (const [chave, valor] of Object.entries(atributos)) no.setAttribute(chave, String(valor));
+  if (filhos) no.append(...filhos.map(montar));
+  return no;
+}
+
+/** Ícone decorativo (aria-hidden): o rótulo vem do botão que o contém. Cor = `currentColor`; o tamanho vem do CSS (`.icone`) ou do argumento. */
+export function icone(nome: NomeDeIcone, lado?: number): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.classList.add("icone");
+  if (lado !== undefined) { svg.setAttribute("width", String(lado)); svg.setAttribute("height", String(lado)); }
+  svg.append(...(ICONES[nome] as readonly Parte[]).map(montar));
+  return svg;
+}

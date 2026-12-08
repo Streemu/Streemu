@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TETO_BYTES, VERSAO_CONTRATO } from "../src/envelope";
+import { criarMotorPonte } from "../src/motor-ponte";
 import { ErroDaPonte, criarPonte } from "../src/ponte";
 import type { Transporte } from "../src/ponte";
 
@@ -179,5 +180,15 @@ test("dados que o JSON.stringify não aceita viram promessa rejeitada, não exce
   const promessa = ponte.chamar("novidades.vistas", { chaves: circular as unknown as string[] });
   await assert.rejects(promessa,(e) => e instanceof ErroDaPonte && e.codigo === "dados_invalidos");
   assert.equal(t.enviadas.length, 0, "nada pode ter saído");
+  ponte.encerrar();
+});
+
+test("o motor da ponte recusa definirTema (a troca de tema pela ponte é da F5) e tema() devolve escuro", () => {
+  const ponte = criarPonte(transporteFalso());
+  const motor = criarMotorPonte(ponte);
+  assert.equal(motor.tema(), "escuro");
+  let erro: unknown = null;
+  try { motor.definirTema("claro"); } catch (e) { erro = e; }
+  assert.ok(erro instanceof Error && /F5/.test(erro.message), "definirTema tem de lançar e dizer que é da F5");
   ponte.encerrar();
 });

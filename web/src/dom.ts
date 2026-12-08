@@ -13,7 +13,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return no;
 }
 
-const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"] as const;
+/** Põe atributos (role, aria-*, type...) num nó já criado e o devolve. Valores são sempre texto, nunca HTML. */
+export function com<T extends Element>(no: T, atributos: Readonly<Record<string, string>>): T {
+  for (const [chave, valor] of Object.entries(atributos)) no.setAttribute(chave, valor);
+  return no;
+}
+
+const MESES =["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"] as const;
 
 /** "2026-12-01" → "1 de dezembro de 2026". Entrada fora do formato volta como veio. */
 export function dataPorExtenso(iso: string): string {

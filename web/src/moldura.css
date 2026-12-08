@@ -1,0 +1,123 @@
+/* Moldura (topo, navegação, conteúdo) e as faixas (spec 048, seções 6 e 13). Tudo em px CSS (= DIP): na web a unidade é uma só.
+
+   Faixas da 047, medidas no @container do #raiz (não na janela): XS < 760, S 760-1007, M 1008-1365, L 1366-1919, XL >= 1920; altura curta < 560.
+   Valores com ponto (759.98, 1007.98...) para o "menor que" não deixar vão com largura fracionária. O que a 047 manda em cada TELA fica para a fatia da tela; aqui só a moldura.
+
+   Arranjo de CELULAR (D10, opção a): a moldura e as medidas do app Android (docs da spec 002 do repositório do Android; MainActivity.Navegacao.cs, Tema.cs, Pecas.cs):
+     - largura < 600, qualquer ponteiro: abas embaixo;
+     - 600 até a faixa S (< 1008) com toque (pointer: coarse): trilho de 88 px à esquerda; com mouse, as faixas da 047 como estão;
+     - >= 1008: as faixas da 047.
+   NUNCA na casca do app do PC: a F5 vai marcar o raiz com data-casca="app" (hoje ninguém marca) e todo seletor de celular abaixo tem :not([data-casca="app"]).
+   Escolha por largura e ponteiro, nunca por user-agent. Nada depende de hover (só realce extra) nem de clique direito. */
+
+:root {
+  /* medidas do Android (px CSS); fonte no comentário de cima. Não saem do C# do PC, por isso ficam aqui e não em tokens.css */
+  --cel-margem: 16px; --cel-margem-larga: 24px; --cel-cartao-raio: 16px;
+  --cel-botao-altura: 52px; --cel-botao-raio: 14px; --cel-botao-texto: 16px;
+  --cel-titulo: 24px; --cel-secao: 14px; --cel-selo-fonte: 11px; --cel-selo-raio: 6px;
+  --cel-topo: 60px; --cel-avatar: 36px; --cel-abas: 72px; --cel-trilho: 88px;
+  --cel-pilula-largura: 60px; --cel-pilula-altura: 32px; --cel-pilula-raio: 16px; --cel-rotulo: 12px;
+  --alvo-toque: 48px;
+}
+
+.moldura {
+  --lateral: 64px; --topo: 40px; --margem: 16px; --conteudo-max: 800px;
+  display: grid; height: 100cqh; background: var(--surface); color: var(--text);
+  grid-template-columns: var(--lateral) minmax(0, 1fr); grid-template-rows: var(--topo) minmax(0, 1fr);
+  grid-template-areas: "topo topo" "nav conteudo";
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.moldura-topo { grid-area: topo; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 var(--margem); background: var(--title-bar); }
+.marca { font-family: var(--font-semibold); font-weight: 600; color: var(--accent-soft); font-size: var(--tipo-heading); }
+.moldura-topo-fim { display: flex; align-items: center; gap: 12px; }
+.avatar-botao { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.avatar-botao .avatar { width: var(--avatar-topo, var(--ui-avatar)); height: var(--avatar-topo, var(--ui-avatar)); }
+
+.moldura-nav { grid-area: nav; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px; background: var(--surface-raised); overflow-y: auto; }
+.nav-item { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: var(--ui-category-height); padding: 0 12px; border: 1px solid transparent; border-radius: var(--ui-small-radius); background: none; color: var(--text-muted); cursor: pointer; font-size: var(--tipo-body); }
+.nav-item:hover { background: var(--selection-soft); color: var(--text); }
+.nav-item[aria-current="page"] { background: var(--selection); color: var(--text); }
+.nav-pilula { display: grid; place-items: center; }
+.nav-item .icone { width: 22px; height: 22px; }
+/* trilho de 64: só o ícone; o rótulo continua para o leitor de tela */
+.nav-rotulo { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.moldura-conteudo { grid-area: conteudo; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--margem); scrollbar-width: thin; scrollbar-color: var(--accent) transparent; outline: none; }
+.moldura-conteudo > * { max-width: var(--conteudo-max); margin-inline: auto; }
+.moldura-conteudo > * + * { margin-top: 28px; }
+
+/* ---------- faixas da 047 (PC e web de mouse) ---------- */
+@container raiz (min-width: 760px) { .moldura { --margem: 24px; } }
+@container raiz (min-width: 1008px) {
+  .moldura { --lateral: var(--ui-sidebar-width); }
+  .nav-item { justify-content: flex-start; }
+  .nav-rotulo { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
+}
+@container raiz (min-width: 1366px) { .moldura { --conteudo-max: 1100px; } }
+@container raiz (min-width: 1920px) { .moldura { --conteudo-max: 1440px; } }
+@container raiz (max-height: 559.98px) { .moldura { --topo: 32px; --margem: 12px; } .moldura-conteudo > * + * { margin-top: 16px; } .nav-item { min-height: 36px; } }
+
+/* ---------- arranjo de celular 1: abas embaixo (< 600 px, qualquer ponteiro) ---------- */
+@container raiz (max-width: 599.98px) {
+  :root:not([data-casca="app"]) .moldura {
+    --topo: var(--cel-topo); --margem: var(--cel-margem);
+    --botao-altura: var(--cel-botao-altura); --botao-raio: var(--cel-botao-raio); --botao-texto: var(--cel-botao-texto);
+    --cartao-raio: var(--cel-cartao-raio); --titulo-tam: var(--cel-titulo); --secao-tam: var(--cel-secao);
+    --selo-fonte: var(--cel-selo-fonte); --selo-raio: var(--cel-selo-raio); --avatar-topo: var(--cel-avatar);
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--topo) minmax(0, 1fr) auto;
+    grid-template-areas: "topo" "conteudo" "nav";
+  }
+  :root:not([data-casca="app"]) .moldura-nav { flex-direction: row; justify-content: space-around; gap: 0; padding: 6px 4px; min-height: var(--cel-abas); }
+  :root:not([data-casca="app"]) .nav-item { flex: 1; flex-direction: column; justify-content: center; gap: 4px; min-width: var(--alvo-toque); min-height: var(--alvo-toque); padding: 0; border: 0; background: none; font-size: var(--cel-rotulo); font-weight: 700; }
+  :root:not([data-casca="app"]) .nav-item[aria-current="page"] { background: none; }
+  :root:not([data-casca="app"]) .nav-pilula { width: var(--cel-pilula-largura); height: var(--cel-pilula-altura); border-radius: var(--cel-pilula-raio); }
+  :root:not([data-casca="app"]) .nav-item[aria-current="page"] .nav-pilula { background: var(--selection); }
+  :root:not([data-casca="app"]) .nav-rotulo { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
+}
+
+/* ---------- arranjo de celular 2: trilho de 88 px (600 até < 1008, toque) ---------- */
+@media (pointer: coarse) {
+  @container raiz (min-width: 600px) and (max-width: 1007.98px) {
+    :root:not([data-casca="app"]) .moldura {
+      --lateral: var(--cel-trilho); --margem: var(--cel-margem-larga);
+      --botao-altura: var(--cel-botao-altura); --botao-raio: var(--cel-botao-raio); --botao-texto: var(--cel-botao-texto);
+      --cartao-raio: var(--cel-cartao-raio); --titulo-tam: var(--cel-titulo); --secao-tam: var(--cel-secao);
+      --selo-fonte: var(--cel-selo-fonte); --selo-raio: var(--cel-selo-raio);
+    }
+    :root:not([data-casca="app"]) .nav-item { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: var(--alvo-toque); padding: 8px 0; border: 0; background: none; font-size: var(--cel-rotulo); font-weight: 700; }
+    :root:not([data-casca="app"]) .nav-item[aria-current="page"] { background: none; }
+    :root:not([data-casca="app"]) .nav-pilula { width: var(--cel-pilula-largura); height: var(--cel-pilula-altura); border-radius: var(--cel-pilula-raio); }
+    :root:not([data-casca="app"]) .nav-item[aria-current="page"] .nav-pilula { background: var(--selection); }
+    :root:not([data-casca="app"]) .nav-rotulo { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
+  }
+}
+
+/* ---------- toque em qualquer largura (inclusive tablet >= 1008 com o layout do PC): alvo de 48 px ---------- */
+@media (pointer: coarse) {
+  :root:not([data-casca="app"]) :is(.botao, .segmento, .nav-item, .pilula, .avatar-botao, .indice-linha, .linha-pessoa, .campo) { min-height: var(--alvo-toque); }
+  :root:not([data-casca="app"]) :is(.botao, .segmento, .nav-item, .pilula, .avatar-botao) { min-width: var(--alvo-toque); }
+  /* o interruptor segue com 44x24 desenhado; a área de toque cresce para 48 px por um pseudo-elemento */
+  :root:not([data-casca="app"]) .interruptor::before { content: ""; position: absolute; inset: -12px -2px; }
+  :root:not([data-casca="app"]) .linha-opcao { min-height: var(--alvo-toque); }
+}
+
+/* Pressionado: no celular o realce é :active, nunca hover (o Android usa ripple em todo toque) */
+@media (pointer: coarse) {
+  .botao:active:not(:disabled), .nav-item:active, .segmento:active, .linha-pessoa:active { filter: brightness(1.15); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- indicador da faixa e do arranjo (só na vitrine): prova que cada regra casou ---------- */
+.diag-faixa::after { content: "XS"; }
+@container raiz (min-width: 760px) { .diag-faixa::after { content: "S"; } }
+@container raiz (min-width: 1008px) { .diag-faixa::after { content: "M"; } }
+@container raiz (min-width: 1366px) { .diag-faixa::after { content: "L"; } }
+@container raiz (min-width: 1920px) { .diag-faixa::after { content: "XL"; } }
+.diag-altura::after { content: ""; }
+@container raiz (max-height: 559.98px) { .diag-altura::after { content: " + altura curta"; } }
+.diag-ponteiro::after { content: " / ponteiro: mouse"; }
+@media (pointer: coarse) { .diag-ponteiro::after { content: " / ponteiro: toque"; } }
+.diag-arranjo::after { content: " / moldura: PC"; }
+@container raiz (max-width: 599.98px) { :root:not([data-casca="app"]) .diag-arranjo::after { content: " / moldura: abas embaixo"; } }
+@media (pointer: coarse) { @container raiz (min-width: 600px) and (max-width: 1007.98px) { :root:not([data-casca="app"]) .diag-arranjo::after { content: " / moldura: trilho de 88"; } } }
+:root[data-casca="app"] .diag-arranjo::after { content: " / moldura: PC (casca do app)"; }

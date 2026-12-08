@@ -24,8 +24,16 @@ export interface RespostaNovidades {
   readonly vistas: readonly string[] | null;
 }
 
+/** Tema da interface: "auto" segue o sistema (`prefers-color-scheme`), como o modo Automático do Android. O app do PC só usa "escuro" e "claro". */
+export type ModoDeTema = "escuro" | "claro" | "auto";
+
 /** Fronteira única entre a tela e o resto do produto. */
 export interface Motor {
   novidadesObter(): Promise<RespostaNovidades>;
   novidadesVistas(chaves: readonly string[]): Promise<void>;
+  /** Tema de agora. Na F4 só o motor falso o implementa de verdade; o evento `app.tema` existe desde a F3 (CONTRATO 3.1); ligá-lo à página é da F5. */
+  tema(): ModoDeTema;
+  definirTema(modo: ModoDeTema): void;
+  /** Chama `aoMudar` a cada troca de tema (sem recarregar a página); devolve a função que cancela. */
+  aoMudarTema(aoMudar: (modo: ModoDeTema) => void): () => void;
 }

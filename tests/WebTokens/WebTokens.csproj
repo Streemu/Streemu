@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <!-- Le os valores do app (ThemePalette, Theme, UiMetrics, UiTypography, CatalogoDeInsignias); nao cria nada em app/. Sem janela, rede nem estado salvo. -->
+  <ItemGroup><ProjectReference Include="../../app/Streemu/Streemu.csproj" /></ItemGroup>
+</Project>

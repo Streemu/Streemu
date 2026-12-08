@@ -16,6 +16,8 @@ public static class Gravidade
     {
         if (linha.Contains("[telemetria]") || linha.Contains("[ffmpeg") || linha.Contains("[ffplay") || linha.Contains("[sonda]") || linha.Contains("[sensor]")
             || linha.Contains("[teste-") || linha.Contains("[amigo]")) return false;
+        // erro de tarefa sem observador já vai como erro_ui (origem "tarefa", com teto) e no contador erros_tarefa: não pode virar "falha" nem envio urgente, nem em rajada no meio da live
+        if (linha.Contains("ERRO (tarefa)")) return false;
         return linha.Contains("ERRO (") || linha.Contains("[aviso]") || linha.Contains("TRAVOU") || linha.Contains(" caiu")
                || linha.Contains("Não consegui") || linha.Contains("falhou") || linha.Contains("caiu para a CPU") || linha.Contains("Reabrindo a captura");
     }

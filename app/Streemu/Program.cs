@@ -16,6 +16,24 @@ static class Program
         Log.Info($"Build: {Util.Updater.CurrentLabel}, canal {BuildInfo.Canal}, commit {(BuildInfo.Commit.Length >= 7 ? BuildInfo.Commit[..7] : "?")}.");
         Application.ThreadException += (_, e) => { Log.Info("ERRO (UI): " + e.Exception); Telemetria.UiSinais.ErroUi(e.Exception); }; // só tipo e 1o quadro da pilha vão para a telemetria; nunca lança
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Info("ERRO (fatal): " + e.ExceptionObject);
+        // tarefa que falhou sem ninguém observar: só tipo no log e na telemetria; marcar como observada evita qualquer efeito além disso. Nunca janela nem crash.
+        // log: tipo e classe.método do 1o quadro, sem mensagem; no máximo 20 linhas por sessão
+        int linhasTarefa = 0;
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            try
+            {
+                e.SetObserved();
+                var interna = Telemetria.UiSinais.ErroTarefa(e.Exception);
+                int n = Interlocked.Increment(ref linhasTarefa);
+                if (n > 21) return;
+                if (n == 21) { Log.Info("ERRO (tarefa): mais erros de tarefa omitidos."); return; }
+                var alvo = interna ?? e.Exception;
+                var (classe, metodo) = alvo == null ? ("", "") : Telemetria.UiSinais.PrimeiroQuadro(alvo);
+                Log.Info($"ERRO (tarefa): {alvo?.GetType().Name}" + (classe.Length + metodo.Length > 0 ? $" em {classe}.{metodo}" : ""));
+            }
+            catch { }
+        };
         // Guarda da atualização (spec 046): roda no exe ANTIGO, abre o novo e volta o antigo se o novo cair. Sem janela, antes de qualquer outro modo.
         if (args.Any(a => a.Equals("--guardar-atualizacao", StringComparison.OrdinalIgnoreCase)))
         {

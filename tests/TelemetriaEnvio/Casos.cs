@@ -1707,6 +1707,7 @@ static class Casos
         UiSinais.Emitir = (t, d) => { lock (ev) ev.Add((t, d)); };
         try
         {
+            UiSinais.Recursos(); // zera os contadores estáticos: abaixo as contas são exatas
             Exception ex;
             try { throw new ArgumentException("C:\\Users\\ana\\segredo.txt senha=123"); } catch (Exception e) { ex = e; } // "ana": o único perfil que a trava g do espelho público aceita
             UiSinais.ErroUi(ex);
@@ -1719,10 +1720,31 @@ static class Casos
                 Exigir(!json.Contains("ana\\") && !json.Contains("senha") && !json.Contains("segredo"), "a mensagem da exceção vazou: " + json);
             }
             Exigir(UiSinais.PrimeiroQuadro(new Exception("sem pilha")) == ("", ""), "exceção sem pilha devia dar vazio");
+            // exceção de tarefa solta (antes do teto: o contador dele é estático)
+            int antes; lock (ev) antes = ev.Count;
+            var interna = new InvalidOperationException("C:\\Users\\ana\\segredo.txt senha=123");
+            var devolvida = UiSinais.ErroTarefa(new AggregateException(interna));
+            Exigir(ReferenceEquals(devolvida, interna), "ErroTarefa devia devolver a interna");
+            lock (ev)
+            {
+                Exigir(ev.Count == antes + 1 && ev[^1].Item1 == "erro_ui", "ErroTarefa devia gravar um erro_ui");
+                var j = ev[^1].Item2.ToJsonString();
+                Exigir(ev[^1].Item2["tipo_excecao"]!.GetValue<string>() == "System.InvalidOperationException", "ErroTarefa devia gravar o tipo da interna: " + j);
+                Exigir(!j.Contains("senha") && !j.Contains("segredo") && !j.Contains("AggregateException"), "ErroTarefa vazou mensagem: " + j);
+                Exigir(ev[^1].Item2["origem"]?.GetValue<string>() == "tarefa", "ErroTarefa devia marcar origem tarefa: " + j);
+            }
+            var vazio = new AggregateException();
+            Exigir(ReferenceEquals(UiSinais.ErroTarefa(vazio), vazio), "sem interna devia devolver a própria");
+            Exigir(UiSinais.ErroTarefa(null) == null, "nulo devia devolver nulo sem lançar");
+            UiSinais.Emitir = null;
+            UiSinais.ErroTarefa(new AggregateException(interna)); // Emitir nulo: não lança
+            UiSinais.Emitir = (t, d) => { lock (ev) ev.Add((t, d)); };
             // teto por sessão: a exceção que repete a cada pintura não enche o envio
             for (int i = 0; i < 100; i++) UiSinais.ErroUi(ex);
-            lock (ev) Exigir(ev.Count(e => e.Item1 == "erro_ui") == UiSinais.TetoErrosUi, "o teto de erro_ui não valeu: " + ev.Count);
-            Exigir(UiSinais.Recursos()["erros_ui"]!.GetValue<int>() >= 101, "o contador de erros_ui devia contar todas, também as acima do teto");
+            lock (ev) Exigir(ev.Count(e => e.Item1 == "erro_ui" && e.Item2["origem"] == null) == UiSinais.TetoErrosUi, "o teto de erro_ui da tela não valeu: " + ev.Count);
+            var rec = UiSinais.Recursos();
+            Exigir(rec["erros_ui"]!.GetValue<int>() == 101, "o contador de erros_ui devia contar só as da tela, todas, também as acima do teto: " + rec["erros_ui"]);
+            Exigir(rec["erros_tarefa"]!.GetValue<int>() == 3, "o contador erros_tarefa devia contar só as de tarefa: " + rec["erros_tarefa"]);
         }
         finally { UiSinais.Emitir = null; }
     }
@@ -2605,6 +2627,7 @@ static class Casos
         Exigir(Gravidade.EhFalha("21:30:00.000 ERRO (UI) boom"), "ERRO devia ser falha");
         Exigir(Gravidade.EhFalha("21:30:00.000 Não consegui abrir o player"), "Não consegui devia ser falha");
         Exigir(!Gravidade.EhFalha("21:30:00.000 Conectado com Davi"), "linha comum contou como falha");
+        Exigir(!Gravidade.EhFalha("21:30:00.000 ERRO (tarefa): IOException em Streemu.Foo.Bar"), "ERRO (tarefa) não devia contar como falha (nem envio urgente)");
     }
 
     static void TextoBateComOWorker()

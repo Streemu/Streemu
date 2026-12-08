@@ -130,6 +130,40 @@ public static class UiSinais
         catch { }
     }
 
+    static int _errosTarefa;
+    static int _errosTarefaGravados;
+
+    /// <summary>Exceções de tarefa não observadas desde a última leitura (e zera). Vai no <c>telemetria_custo</c> como <c>erros_tarefa</c>, separado do <c>erros_ui</c>.</summary>
+    internal static int LerErrosTarefa() => Interlocked.Exchange(ref _errosTarefa, 0);
+
+    /// <summary>
+    /// Exceção de tarefa que ninguém observou (<c>TaskScheduler.UnobservedTaskException</c>): desempacota a primeira interna (sem interna, a própria),
+    /// grava <c>erro_ui</c> com <c>origem: "tarefa"</c> (o da <c>ThreadException</c> não leva <c>origem</c>) e devolve a desempacotada para o log.
+    /// Conta em <c>erros_tarefa</c>, nunca em <c>erros_ui</c>; o teto de 20 eventos por sessão é próprio (tarefa não gasta o da tela). Nunca lança, nem com nulo.
+    /// </summary>
+    public static Exception? ErroTarefa(AggregateException? e)
+    {
+        try
+        {
+            if (e == null) return null;
+            Exception alvo = e.InnerExceptions.Count > 0 ? e.InnerExceptions[0] : e;
+            Interlocked.Increment(ref _errosTarefa);
+            var emitir = Emitir;
+            if (emitir != null && Interlocked.Increment(ref _errosTarefaGravados) <= TetoErrosUi)
+            {
+                var (classe, metodo) = PrimeiroQuadro(alvo);
+                var v = _vista;
+                var o = new JsonObject { ["tipo_excecao"] = NomeDoTipo(alvo.GetType()), ["origem"] = "tarefa", ["tela"] = v.Tela };
+                if (classe.Length > 0) o["classe"] = classe;
+                if (metodo.Length > 0) o["metodo"] = metodo;
+                if (v.Pagina.Length > 0) o["pagina"] = v.Pagina;
+                emitir("erro_ui", o);
+            }
+            return alvo;
+        }
+        catch { return e; }
+    }
+
     /// <summary>Classe e método do primeiro quadro da pilha da exceção (onde ela nasceu). Vazio se a pilha não existe.</summary>
     public static (string Classe, string Metodo) PrimeiroQuadro(Exception e)
     {
@@ -166,6 +200,7 @@ public static class UiSinais
             o["user_max"] = Util.Native.GetGuiResources(h, Util.Native.GR_USEROBJECTS_PEAK);
             o["ws_mb"] = (int)(Environment.WorkingSet / 1048576);
             o["erros_ui"] = LerErrosUi();
+            o["erros_tarefa"] = LerErrosTarefa();
         }
         catch { }
         return o;

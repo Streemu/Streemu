@@ -51,7 +51,10 @@ public sealed partial class MainForm
                 ShowUpdate(u);
                 if (u != null) await UpdateWhenIdleAsync(_closing.Token);
             }
+            // handler async void: exceção que escapa daqui vai para o ThreadException. Proteção preventiva (não é a causa dos ERRO (UI) já vistos em campo).
+            // Só o app fechando cala; o timeout do HttpClient (TaskCanceledException) continua no log, como antes.
             catch (Exception e) when (!_closing.IsCancellationRequested) { Log.Info($"Atualização: não consegui verificar o canal {canal} agora ({e.Message}). Tento de novo em 10 min."); }
+            catch (Exception) { } // app fechando: nada a dizer, e nunca relança
         };
         return _canalAtualizacao;
     }
@@ -195,8 +198,18 @@ public sealed partial class MainForm
     /// <summary>Botão da barra lateral (pedido de 11/11): com versão nova, atualiza (como o "Atualizar agora" da faixa); sem, procura na hora.</summary>
     async Task AtualizarPelaBarraAsync()
     {
-        if (_update != null) await UpdateNowAsync();
-        else await CheckUpdateNowAsync();
+        // chamado com "_ =": exceção aqui ficaria solta na tarefa. App fechando: silêncio; senão só o tipo no log (a mensagem pode ter IP ou caminho, e cortá-la poderia partir a máscara).
+        try
+        {
+            if (_update != null) await UpdateNowAsync();
+            else await CheckUpdateNowAsync();
+        }
+        catch (Exception e)
+        {
+            if (_closing.IsCancellationRequested) return;
+            try { Log.Info($"Atualização: o botão da barra falhou ({e.GetType().Name})."); }
+            catch { }
+        }
     }
 
     /// <summary>Leva o estado da atualização para o botão da barra lateral (e da barra flutuante).</summary>

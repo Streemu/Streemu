@@ -45,6 +45,9 @@ public static class LiveViewersLayout
     public static int DarkPartWidthDp(ViewersStack stack) =>
         stack.Slots == 0 ? 0 : RosterLayout.WidthOf(stack.Slots, PhotoDp, StepDp) + 2 * InnerMarginDp;
 
+    /// <summary>Monitor com largura e altura maiores que 0; sem isso o selo não monta o quadro (PhotoPx lança de propósito).</summary>
+    public static bool MonitorValido(Rectangle monitor) => monitor.Width > 0 && monitor.Height > 0;
+
     /// <summary>
     /// Foto em pixels: o maior entre o tamanho em dp na escala do Windows e 1/45 da altura do monitor, para o selo não ficar minúsculo em 4K com escala
     /// baixa. <paramref name="size"/> é o P/M/G do selo (0, 1, 2).

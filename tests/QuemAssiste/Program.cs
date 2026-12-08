@@ -32,6 +32,18 @@ Caso("foto-por-monitor", () =>
     foreach (var (escala, altura, esperado) in casos)
         Exige(LiveViewersLayout.PhotoPx(escala, altura) == esperado, $"escala {escala} em {altura}p: esperado {esperado} px, veio {LiveViewersLayout.PhotoPx(escala, altura)}");
 });
+Caso("monitor-invalido", () =>
+{
+    foreach (int altura in new[] { 0, -1 })
+    {
+        bool lancou = false;
+        try { LiveViewersLayout.PhotoPx(1.0, altura); } catch (ArgumentOutOfRangeException) { lancou = true; }
+        Exige(lancou, $"PhotoPx com altura {altura} tem que lançar (contrato)");
+    }
+    Exige(!LiveViewersLayout.MonitorValido(new Rectangle(0, 0, 1920, 0)), "altura 0 não monta quadro");
+    Exige(!LiveViewersLayout.MonitorValido(new Rectangle(0, 0, 0, 1080)), "largura 0 não monta quadro");
+    Exige(LiveViewersLayout.MonitorValido(new Rectangle(0, 0, 1920, 1080)), "monitor normal monta quadro");
+});
 Caso("monitor-largo", () =>
 {
     Exige(!LiveViewersLayout.IsWide(new Rectangle(0, 0, 1920, 1080)), "16:9 não é largo");

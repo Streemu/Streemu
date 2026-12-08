@@ -76,7 +76,7 @@ public sealed class LiveBadge : Form
     readonly System.Windows.Forms.Timer _anim = new() { Interval = 16 };
     bool _wasSampling;
     DateTime _sampleUntil = DateTime.MinValue;
-    bool _tick, _enabled, _excluded, _warned, _exclusive;
+    bool _tick, _enabled, _excluded, _warned, _exclusive, _monitorLogged;
     int _coveredTicks;
     BadgeLook _look = new();
 
@@ -234,13 +234,14 @@ public sealed class LiveBadge : Form
         _state = !_excluded ? null : sampling ? _sample : _enabled ? _read() : null; // sem a marca de "fora da captura" os amigos veriam o selo: melhor não mostrar
         if (_state == null) { if (Visible) Hide(); UpdateClock(); return; }
         bool newLive = before == null || before.Since != _state.Since;
-        if (newLive) { _warned = false; _exclusive = false; _coveredTicks = 0; _loggedCover.Clear(); } // live nova: avisa e registra de novo
+        if (newLive) { _warned = false; _exclusive = false; _monitorLogged = false; _coveredTicks = 0; _loggedCover.Clear(); } // live nova: avisa e registra de novo
         if (newLive || sampling != _wasSampling) _timeline.Reset(); // lista nova de espectadores: ninguém "entra" só por já estar lá
         _wasSampling = sampling;
         var now = DateTime.UtcNow;
         _timeline.Update(_state.Viewers ?? Array.Empty<BadgeViewer>(), now);
         _tick = !_tick;
-        Relayout();
+        // Monitor inválido e selo ainda escondido: não mostra (apareceria sem forma em 0,0); se já estava visível, segue com o quadro anterior.
+        if (!Relayout() && !Visible) return;
         // piscar = alterna a opacidade a cada segundo. Nunca 1,0: com opacidade total o WinForms tira o estilo "layered" da janela e ela deixaria de ser transparente
         // ao clique (o jogo deixaria de receber o mouse nesse canto). Quando alguém entra ou sai, o selo fica bem visível por uns segundos (spec 040, 4.4).
         double baseOpacity = _look.ShowViewers && _timeline.RecentChange(now) ? 1.0 : _look.OpacityPercent / 100.0 * (_look.Blink && !_tick && !_state.Paused ? 0.55 : 1.0);
@@ -262,10 +263,19 @@ public sealed class LiveBadge : Form
         Invalidate();
     }
 
-    void Relayout()
+    /// <summary>Monta o quadro e a posição. Devolve false (sem mexer em nada) se o monitor veio inválido.</summary>
+    bool Relayout()
     {
+        // Campo: 1 vez o selo veio com altura de monitor 0 e PhotoPx lançou. Causa provável: MainForm.MinhaLive ignora o retorno de GetMonitorInfo. Aqui só mantém o quadro anterior e tenta no próximo tick.
+        if (!LiveViewersLayout.MonitorValido(_state!.Monitor))
+        {
+            if (!_monitorLogged) { _monitorLogged = true; Log.Info("[selo] monitor sem tamanho; o selo espera"); } // uma vez por live (zera na live nova e quando o monitor volta)
+            return false;
+        }
+        _monitorLogged = false;
         ApplyShape(Measure());
-        Location = Place(_state!.Monitor, Size);
+        Location = Place(_state.Monitor, Size);
+        return true;
     }
 
     bool Mirrored => _look.Corner is BadgeCorner.TopRight or BadgeCorner.BottomRight;

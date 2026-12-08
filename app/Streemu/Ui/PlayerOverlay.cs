@@ -89,7 +89,8 @@ public sealed class PlayerOverlay : Form
     public static PlayerOverlay ShowFor(Viewer viewer, Func<string> quality, Func<IReadOnlyList<RosterEntry>> people, IMiniPlayerStore? mini = null, Action<string>? notify = null, PlayerStage? stage = null, ReportHook? report = null, QualityFeed? feed = null)
     {
         var overlay = new PlayerOverlay(viewer, quality, people, mini, notify, stage, report, feed);
-        viewer.Exited += () => { if (overlay.IsHandleCreated) overlay.BeginInvoke(overlay.Close); };
+        // Defesa extra: o FormClosed já para o relógio; parar antes do Close, na thread da tela, só estreita a janela em que um tick roda sobre o overlay em descarte (a guarda do OnTick é a proteção de fato).
+        viewer.Exited += () => { if (overlay.IsHandleCreated && !overlay.IsDisposed) overlay.BeginInvoke(() => { overlay._tick.Stop(); overlay.Close(); }); };
         return overlay;
     }
 
@@ -335,6 +336,8 @@ public sealed class PlayerOverlay : Form
 
     void OnTick()
     {
+        // O Dp do cabeçalho e da pílula usa Screen.FromControl: com um deles descartado lança ObjectDisposedException (campo: ERRO (UI) ao fechar a live, 7 sessões).
+        if (IsDisposed || Disposing || !IsHandleCreated || _header.IsDisposed || _pill.IsDisposed) return;
         bool stageHidden = !_small && _stage is { HostHidden: true };
         if (stageHidden || !VideoRect(out var video) || _viewer.Window.IsMinimized || _viewer.Window.IsHidden) { HideBar(); _header.Place(null, false, IntPtr.Zero); _pill.Place(null, 0, IntPtr.Zero); return; }
         FollowOwner();

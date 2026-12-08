@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "1e1f559399b06f559b391e7ca9f4a0b48b26188c",
-    "notas":  "- Tira o ERRO (tarefa) da lista de falhas e firma as contas do teste\n- Separa o erro de tarefa do erro da tela e fecha as pontas da revisao\n- Silencia cancelamento e fechamento nos handlers de atualizacao\n- Registra excecao de tarefa solta como erro_ui so com o tipo\n- Usa a tela da casca para decidir a pagina vazia do evento tela e documenta\n- Deixa a pagina vazia no evento tela com as Configuracoes na casca web\n- Ajusta tres detalhes apontados na segunda revisao da F0\n- Ajusta os sinais de tela apos a revisao\n- Limita o evento tela a 30 por minuto\n- Mede o tempo de montar as Configuracoes e de abrir cada categoria\n- Grava a tela atual, os objetos GDI/USER e a origem do ERRO (UI) na telemetria\n- Faz a engrenagem da barra flutuante abrir a web e diz a proxima acao na opcao bloqueada\n- Descarta pedido de tela com a pagina fora da vista e simplifica a engrenagem\n- Aplica a revisao da F6: config.mudou completo, engrenagem, limite de pedidos e textos\n- Protege a tela de Configuracoes de leitura velha e usa a frase nova de falha (F6)",
+    "privado":  "85fa996ef797086188c3c082d4e2a0fb598771a7",
+    "notas":  "- Faz o passo do OnTick reprovar o codigo antigo e registra o monitor sem tamanho\n- Nao mostra o selo sem forma quando o monitor vem invalido\n- Mantem o quadro do selo quando o monitor vem com altura 0 (E3)\n- Evita ObjectDisposed ao fechar a live (E1)",
     "obrigatoria":  false
 }

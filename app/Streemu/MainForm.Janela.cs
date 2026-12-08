@@ -187,6 +187,8 @@ public sealed partial class MainForm : IStageHost
 
     public void StreamsChanged(int count)
     {
+        // O Exited do player chega por Post, depois do fechar: sem isso, Collapsed -> Dp -> Screen.FromControl lançava ObjectDisposedException (campo: ERRO (UI) ao fechar a live, 7 sessões).
+        if (IsDisposed || Disposing || !IsHandleCreated) return;
         bool first = count > 0 && _lastStreamCount == 0;
         if (count > _lastStreamCount && !_preparationView) { _stageView = true; _settingsView = false; } // quem acabou de abrir uma stream quer vê-la
         _lastStreamCount = count;

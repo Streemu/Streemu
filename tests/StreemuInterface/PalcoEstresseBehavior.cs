@@ -28,15 +28,45 @@ static class PalcoEstresseBehavior
         using var form = new MainForm(true) { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), ShowInTaskbar = false };
         var problems = new List<string>();
         Exception? failure = null;
+        PlayerStage? overlayStage = null;
+        PlayerOverlay? overlay = null;
         Application.ThreadException += (_, e) => problems.Add($"exceção na janela: {e.Exception.GetType().Name}: {e.Exception.Message} em {string.Join(" < ", (e.Exception.StackTrace ?? "").Split('\n').Take(6).Select(l => l.Trim()))}");
         form.Shown += async (_, _) =>
         {
             try { await RunAllAsync(form, problems, output); }
             catch (Exception ex) { failure = ex; }
-            finally { form.Close(); }
+            finally
+            {
+                // Barra com palco sobre o host, criada só aqui (o handle do host ainda vale) para nada extra rodar durante o estresse: usada depois de o host ser descartado.
+                // Os relógios do palco e da barra param já, e ela não chega a ser mostrada.
+                try
+                {
+                    overlayStage = new PlayerStage(form);
+                    UiProbe.Field<System.Windows.Forms.Timer>(overlayStage, "_tick").Stop();
+                    overlay = PlayerOverlay.ShowFor(new Viewer(), () => "720p", () => [], stage: overlayStage);
+                    _ = overlay.Handle;
+                    UiProbe.Field<System.Windows.Forms.Timer>(overlay, "_tick").Stop();
+                }
+                catch (Exception ex) { problems.Add($"criar a barra de prova falhou: {ex.GetType().Name}: {ex.Message}"); }
+                form.Close();
+            }
         };
         Application.Run(form);
         if (failure != null) throw failure;
+        // Ordem de produção (campo: ERRO (UI) ao fechar a live): o Exited do player chega por Post depois de a janela fechar e chama StreamsChanged no host já descartado.
+        try { form.StreamsChanged(0); form.StreamsChanged(1); }
+        catch (Exception ex) { problems.Add($"StreamsChanged depois de fechar a janela lançou {ex.GetType().Name}: {ex.Message}"); }
+        // Barra do player com o cabeçalho e a pílula já descartados e um tick pendente. Sem a guarda do OnTick, o palco montado sobre o host já descartado faz
+        // HostHidden lançar ObjectDisposedException (Handle de form descartado), então o passo reprova o código de antes da E1. Sem Show e sem player: só o handle da barra.
+        if (overlay != null)
+        try
+        {
+            UiProbe.Field<Control>(overlay, "_header").Dispose();
+            UiProbe.Field<Control>(overlay, "_pill").Dispose();
+            UiProbe.Call(overlay, "OnTick");
+        }
+        catch (Exception ex) { problems.Add($"OnTick da barra com cabeçalho e pílula descartados lançou {(ex is System.Reflection.TargetInvocationException { InnerException: { } i } ? i : ex).GetType().Name}: {ex.Message}"); }
+        finally { overlay.Close(); overlay.Dispose(); overlayStage?.Dispose(); }
         Report(problems, output);
     }
 

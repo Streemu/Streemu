@@ -45,6 +45,25 @@ public sealed partial class MainForm
     /// <summary>Quando o envio nem chegou a ligar (sem servidor, erro ao iniciar, teste): o que o indicador mostra no lugar da situação do envio.</summary>
     SituacaoEnvio? _teleNaoLigou;
 
+    /// <summary>
+    /// A tela (e, nas Configurações, a categoria) pode ter mudado: avisa a <see cref="UiSinais"/>, que só grava o evento <c>tela</c> quando muda de fato e guarda o
+    /// nome num campo para o Vigia ler. Só nomes de listas fechadas (SideView e as categorias das Configurações). Nunca lança.
+    /// </summary>
+    bool _telaAdiada;
+
+    void NotificarTela()
+    {
+        if (_telaAdiada) return; // ShowSettingsAt: um evento só, já com a categoria certa
+        try
+        {
+            // Com as Configurações na casca web (F6) a categoria é da página web, que ainda não avisa o app: a do WinForms estaria velha e enganaria. Fica sem página até a ponte avisar.
+            bool naWeb = _telaNaCasca == "configuracoes"; // gravado no SincronizarCascaWeb, que o ApplyView chama antes do NotificarTela; casca caída ou sem web/ = null, a página volta a ser registrada
+            string pagina = _settingsView && !naWeb && _settingsPage != null ? UiSinais.NomeDaPagina(_settingsPage.SelectedCategory) : "";
+            UiSinais.Mudou(VistaAtual().ToString().ToLowerInvariant(), pagina);
+        }
+        catch { }
+    }
+
     /// <summary>Chamado no Load. Em teste, sem STREEMU_TELEMETRIA_URL não há para onde enviar: nada é criado (e o indicador diz isso).</summary>
     void IniciarTelemetria()
     {
@@ -87,6 +106,10 @@ public sealed partial class MainForm
                 ["versao"] = Program.Version, ["canal"] = BuildInfo.Canal,
             });
             _vigia = new Vigia(_teleSessao, () => JsonNode.Parse(_teleLives));
+            var sessaoDaTela = _teleSessao;
+            UiSinais.Emitir = (tipo, dados) => sessaoDaTela.Evento(tipo, dados); // evento "tela", "abrir_pagina" e "erro_ui" (Telemetria/UiSinais.cs)
+            UiSinais.Anunciar();
+            UiSinais.AbriuPagina("montagem", _montagemAjustesMs);
             if (string.IsNullOrEmpty(_state.TelemetriaIdAnonimo)) { _state.TelemetriaIdAnonimo = Guid.NewGuid().ToString("N"); if (!Automated) _state.Save(); }
             _teleInicio = DateTime.Now;
             _tele = new Envio(url, _teleSessao, () => _teleQuem, _state.TelemetriaIdAnonimo) { Token = TokenDaConta, Bilhete = () => _conta?.Bilhete, Modo = modo, Aguardando = !Automated && !_state.TelemetriaAvisoVisto, AguardandoEssencial = !Automated && TextoDiagnostico.AvisoPendente(_state) }; // instalação nova: nada do diagnóstico sobe antes da faixa; a essencial espera a faixa desta versão do texto
@@ -546,6 +569,7 @@ public sealed partial class MainForm
     /// <summary>Ao sair pela bandeja: relatório final e último envio (no máximo 2 s, para não segurar o fechamento).</summary>
     void FecharTelemetria()
     {
+        UiSinais.Desligar(); // nenhum "tela" nem "erro_ui" depois do sessao_fim (a janela ainda pode trocar de tela até fechar de vez)
         _teleTimer.Stop();
         _serieSincronia?.Dispose(); _serieSincronia = null;
         _vigia?.Dispose(); _vigia = null;

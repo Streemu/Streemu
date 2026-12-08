@@ -11,9 +11,13 @@ public sealed partial class MainForm
     /// <summary>A linha "Como seus amigos veem:" do cartão do Perfil (cor e insígnia do nome); o RefreshSide a atualiza quando o visual próprio muda.</summary>
     PreviaDoNome? _previaDoNome;
 
+    /// <summary>Quanto levou montar as Configurações no construtor (o evento <c>abrir_pagina</c> "montagem" sai quando a telemetria liga).</summary>
+    double _montagemAjustesMs;
+
     /// <summary>Reutiliza os controles e seus eventos; apenas a categoria escolhida fica na área rolável.</summary>
     Control BuildSettingsPage(Control transmitDetails)
     {
+        var cronometro = System.Diagnostics.Stopwatch.StartNew();
         _settingsPage = new SettingsView();
         _chooseAvatar.Text = "Escolher imagem";
         var avatarLigado = BuildAvatarOptions(); // liga o avatar e seus eventos; o PerfilLayout remonta os mesmos controles no cartão novo
@@ -31,6 +35,9 @@ public sealed partial class MainForm
 
         // As tabelas antigas só serviram para montar os controles; os controles funcionais já foram transferidos.
         transmitDetails.Dispose();
+        _settingsPage.CategoryChanged += _ => NotificarTela(); // trocar de categoria dentro das Configurações também é troca de tela (MainForm.Telemetria.cs)
+        _settingsPage.CategoryOpened += (nome, ms) => Telemetria.UiSinais.AbriuPagina(Telemetria.UiSinais.NomeDaPagina(nome), ms); // só grava o que passa do limite (Telemetria/UiSinais.cs)
+        _montagemAjustesMs = cronometro.Elapsed.TotalMilliseconds;
         return _settingsPage;
     }
 
@@ -38,8 +45,14 @@ public sealed partial class MainForm
     void ShowSettingsAt(string section, bool noWinForms = false)
     {
         _ajustesNoWinForms = noWinForms || SecaoSoDoWinForms(section);
-        ShowSettings();
-        _settingsPage?.SelectCategory(section);
+        _telaAdiada = true; // a vista e a categoria mudam juntas: sai um "tela" só, com a seção certa (MainForm.Telemetria.cs)
+        try
+        {
+            ShowSettings();
+            _settingsPage?.SelectCategory(section);
+        }
+        finally { _telaAdiada = false; }
+        NotificarTela();
         TickTelemetria();
     }
 

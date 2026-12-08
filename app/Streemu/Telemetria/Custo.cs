@@ -69,6 +69,8 @@ public static class Custo
                 // trabalho da telemetria que gasta CPU e disco (gravar + montar/comprimir), em % do intervalo, para comparar com o limite de aceitação
                 ["ocupada_pct"] = Math.Round(ocupadoMs * 100.0 / periodoMs, 3),
                 ["app"] = new JsonObject { ["cpu_ms"] = Math.Round(cpuMs, 0), ["alocado_mb"] = Math.Round(alocMb, 1) },
+                ["ui"] = UiSinais.Recursos(), // objetos GDI/USER (agora e pico), memória residente e exceções da tela no intervalo
+
             };
         }
     }

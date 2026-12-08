@@ -23,6 +23,9 @@ internal static partial class Native
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice;
     }
 
+    /// <summary>Objetos GDI e USER do processo (telemetria: Telemetria/UiSinais.cs). Os "PEAK" são o pico desde que o processo abriu.</summary>
+    [DllImport("user32.dll")] public static extern int GetGuiResources(IntPtr process, int flags);
+    public const int GR_GDIOBJECTS = 0, GR_USEROBJECTS = 1, GR_GDIOBJECTS_PEAK = 2, GR_USEROBJECTS_PEAK = 4;
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool EnumThreadWindows(uint threadId, EnumWindowsProc proc, IntPtr lParam);
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();

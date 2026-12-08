@@ -339,7 +339,12 @@ public sealed partial class MainForm : IStageHost
         PerformLayout();
         RefreshSide();
         _playerStage?.Relayout();
+        NotificarTela(); // MainForm.Telemetria.cs: só grava quando a tela mudou de fato
     }
+
+    /// <summary>A vista que está à frente (a barra marca o item dela; a telemetria grava o nome).</summary>
+    SideView VistaAtual() => _preparationView ? SideView.Transmit : _settingsView ? SideView.Settings : _stageView ? SideView.Stage : _filmeView ? SideView.Filme
+        : _arquivosView ? SideView.Arquivos : _gruposView ? SideView.Grupos : _novidadesView ? SideView.Novidades : _mumuView ? SideView.Mumu : _ficharioView ? SideView.Insignias : _apoiarView ? SideView.Apoiar : SideView.Home;
 
     /// <summary>Quem está na sala, ao vivo ou online, para a barra lateral e o trilho.</summary>
     void RefreshSide()
@@ -352,8 +357,7 @@ public sealed partial class MainForm : IStageHost
             .ToList();
         friends.AddRange(AusentesParaBarra()); // por último, em ordem alfabética (MainForm.Apelidos.cs); a sala antiga não tem ausentes
         GuardarNomesReais();
-        var view = _preparationView ? SideView.Transmit : _settingsView ? SideView.Settings : _stageView ? SideView.Stage : _filmeView ? SideView.Filme
-            : _arquivosView ? SideView.Arquivos : _gruposView ? SideView.Grupos : _novidadesView ? SideView.Novidades : _mumuView ? SideView.Mumu : _ficharioView ? SideView.Insignias : _apoiarView ? SideView.Apoiar : SideView.Home;
+        var view = VistaAtual();
         var self = SelfForSide();
         _side.SetProfile(Nick, MyAvatarImage(), VisualProprio());
         _previaDoNome?.Atualizar();

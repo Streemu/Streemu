@@ -46,6 +46,9 @@ static class Casos
         Caso("vigia-ui-travada-avisa-ao-voltar-e-em-curso", VigiaTravada);
         Caso("vigia-interface-que-responde-nao-gera-aviso", VigiaSemTrava);
         Caso("vigia-suspensao-nao-vira-ui-travada", VigiaSuspensao);
+        Caso("ui-sinais-tela-so-grava-na-troca-e-vai-no-ui-travada", UiSinaisTela);
+        Caso("ui-sinais-erro-ui-so-tipo-e-primeiro-quadro-com-teto", UiSinaisErro);
+        Caso("ui-sinais-pagina-lenta-so-passa-do-limite", UiSinaisPaginaLenta);
         Caso("rede-por-ligacao-calcula-taxa-e-perda-do-intervalo", RedePorLigacao);
         Caso("rede-por-ligacao-so-amostra-conectada-e-esquece-quem-saiu", RedeSoConectada);
         Caso("rede-trocas-de-caminho-tempo-no-relay-e-perda-da-volta-do-transmissor", RedeCaminhoEVolta);
@@ -1550,6 +1553,8 @@ static class Casos
         double ocup = ev["ocupada_pct"]!.GetValue<double>();
         Exigir(ocup >= 0 && ocup < 50, $"ocupada_pct = {ocup}");
         Exigir(ev["app"]!["cpu_ms"]!.GetValue<double>() >= 0 && ev["app"]!["alocado_mb"]!.GetValue<double>() >= 0, "app sem cpu/alocado");
+        var ui = ev["ui"]!;
+        Exigir(ui["gdi"]!.GetValue<int>() >= 0 && ui["user"]!.GetValue<int>() >= 0 && ui["gdi_max"]!.GetValue<int>() >= ui["gdi"]!.GetValue<int>() && ui["ws_mb"]!.GetValue<int>() > 0, "ui sem GDI/USER/memória (o exe de teste é console: GDI pode ser 0): " + ui.ToJsonString());
         // só números: nada de texto que possa carregar caminho, nome ou conteúdo
         void SoNumeros(JsonNode? n, string onde)
         {
@@ -1638,6 +1643,105 @@ static class Casos
         var sus = ev.Where(o => o["tipo"]!.GetValue<string>() == "suspensao").ToList();
         Exigir(sus.Count == 2 && sus[0]["fase"]!.GetValue<string>() == "suspende" && sus[1]["fase"]!.GetValue<string>() == "volta" && sus[1]["duracao_s"]!.GetValue<double>() >= 0.8, "eventos de suspensão errados: " + string.Join(" | ", sus.Select(o => o.ToJsonString())));
         Exigir(Sessao_Urgentes(), "suspensao e ui_travada deviam ser urgentes");
+    }
+
+    // ---------- sinais da interface (plano das Configurações, F0) ----------
+
+    static void UiSinaisTela()
+    {
+        var ev = new List<(string, JsonObject)>();
+        var s = Sessao(0, 0);
+        UiSinais.Emitir = (t, d) => { lock (ev) ev.Add((t, d)); };
+        try
+        {
+            UiSinais.Mudou("home", ""); UiSinais.Mudou("home", ""); // repetida: não grava
+            UiSinais.Mudou("settings", "diagnostico");
+            UiSinais.Mudou("settings", "diagnostico");
+            UiSinais.Mudou("settings", UiSinais.NomeDaPagina("Aparência"));
+            UiSinais.Mudou("home", "");
+            lock (ev)
+            {
+                var telas = ev.Where(e => e.Item1 == "tela").Select(e => e.Item2["tela"] + "/" + e.Item2["pagina"]).ToList();
+                Exigir(string.Join(",", telas) == "home/,settings/diagnostico,settings/aparencia,home/", "eventos tela errados (só a troca de fato): " + string.Join(",", telas));
+            }
+            Exigir(UiSinais.NomeDaPagina("texto qualquer da pessoa") == "outra" && UiSinais.NomeDaPagina("Conexão") == "conexao", "a lista de páginas devia ser fechada");
+            // o Vigia lê o campo: a trava de dentro das Configurações sai com a tela
+            UiSinais.Mudou("settings", "perfil");
+            using var v = NovaVigia(s);
+            v.Batimento();
+            Thread.Sleep(1200);
+            Gravador.Descarregar(TimeSpan.FromSeconds(5));
+            var trav = LinhasEventos(s).Select(l => JsonNode.Parse(l)!).First(o => o["tipo"]!.GetValue<string>() == "ui_travada");
+            Exigir(trav["tela"]!.GetValue<string>() == "settings" && trav["pagina"]!.GetValue<string>() == "perfil", "ui_travada sem a tela: " + trav.ToJsonString());
+        }
+        finally { UiSinais.Emitir = null; UiSinais.Mudou("inicio", ""); }
+        // clique rápido não vira rajada: o campo segue certo, mas o evento tem teto por minuto
+        var rajada = new List<(string, JsonObject)>();
+        UiSinais.Emitir = (t, d) => { lock (rajada) rajada.Add((t, d)); };
+        try
+        {
+            for (int i = 0; i < 200; i++) UiSinais.Mudou(i % 2 == 0 ? "stage" : "home", "");
+            Exigir(UiSinais.TelaAtual == "home", "o campo da tela devia seguir a última troca");
+            lock (rajada)
+            {
+                Exigir(rajada.Count <= UiSinais.MaxTelasPorMinuto, "rajada de eventos tela: " + rajada.Count);
+                Exigir(!rajada.Any(e => e.Item2.ContainsKey("suprimidos")), "ainda não cortou: não devia ter suprimidos");
+            }
+            // depois do corte, o próximo evento que sair conta o que ficou sem evento (a janela de 1 min é reaberta pelo relógio; aqui forçamos pelo teto)
+            Exigir(UiSinais.SuprimidosPendentes > 0, "o corte devia contar suprimidos");
+            // fechando a telemetria nada mais sai (nenhum tela depois do sessao_fim)
+            int antes; lock (rajada) antes = rajada.Count;
+            UiSinais.Desligar();
+            UiSinais.Mudou("filme", "");
+            lock (rajada) Exigir(rajada.Count == antes, "gravou tela depois de desligar");
+            Exigir(UiSinais.TelaAtual == "filme", "o campo segue a troca mesmo desligado");
+            UiSinais.ErroUi(new Exception("x"));
+            lock (rajada) Exigir(rajada.Count == antes, "gravou erro_ui depois de desligar");
+        }
+        finally { UiSinais.Emitir = null; }
+    }
+
+    static void UiSinaisErro()
+    {
+        var ev = new List<(string, JsonObject)>();
+        UiSinais.Emitir = (t, d) => { lock (ev) ev.Add((t, d)); };
+        try
+        {
+            Exception ex;
+            try { throw new ArgumentException("C:\\Users\\ana\\segredo.txt senha=123"); } catch (Exception e) { ex = e; } // "ana": o único perfil que a trava g do espelho público aceita
+            UiSinais.ErroUi(ex);
+            lock (ev)
+            {
+                Exigir(ev.Count == 1 && ev[0].Item1 == "erro_ui", "devia sair um erro_ui: " + ev.Count);
+                var o = ev[0].Item2;
+                string json = o.ToJsonString();
+                Exigir(o["tipo_excecao"]!.GetValue<string>() == "System.ArgumentException" && o["metodo"]!.GetValue<string>() == "UiSinaisErro" && o["classe"]!.GetValue<string>().EndsWith("Casos"), "tipo/classe/metodo errados: " + json);
+                Exigir(!json.Contains("ana\\") && !json.Contains("senha") && !json.Contains("segredo"), "a mensagem da exceção vazou: " + json);
+            }
+            Exigir(UiSinais.PrimeiroQuadro(new Exception("sem pilha")) == ("", ""), "exceção sem pilha devia dar vazio");
+            // teto por sessão: a exceção que repete a cada pintura não enche o envio
+            for (int i = 0; i < 100; i++) UiSinais.ErroUi(ex);
+            lock (ev) Exigir(ev.Count(e => e.Item1 == "erro_ui") == UiSinais.TetoErrosUi, "o teto de erro_ui não valeu: " + ev.Count);
+            Exigir(UiSinais.Recursos()["erros_ui"]!.GetValue<int>() >= 101, "o contador de erros_ui devia contar todas, também as acima do teto");
+        }
+        finally { UiSinais.Emitir = null; }
+    }
+
+    static void UiSinaisPaginaLenta()
+    {
+        var ev = new List<(string, JsonObject)>();
+        UiSinais.Emitir = (t, d) => { lock (ev) ev.Add((t, d)); };
+        try
+        {
+            UiSinais.AbriuPagina("perfil", 12.4); // rápida: sem evento
+            UiSinais.AbriuPagina("aparencia", 380.6);
+            UiSinais.AbriuPagina("montagem", 3); // a montagem grava sempre (é uma por sessão)
+            lock (ev)
+            {
+                Exigir(ev.Count == 2 && ev[0].Item2["pagina"]!.GetValue<string>() == "aparencia" && ev[0].Item2["ms"]!.GetValue<int>() == 381 && ev[1].Item2["pagina"]!.GetValue<string>() == "montagem", "abrir_pagina errado: " + string.Join(" | ", ev.Select(e => e.Item2.ToJsonString())));
+            }
+        }
+        finally { UiSinais.Emitir = null; }
     }
 
     static bool Sessao_Urgentes() => SessaoLocal.EventoUrgente("suspensao") && SessaoLocal.EventoUrgente("ui_travada");

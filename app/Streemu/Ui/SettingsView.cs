@@ -47,6 +47,9 @@ public sealed class SettingsView : UserControl, IAparenciaDoTema
     /// <summary>A pessoa trocou de categoria (o nome da nova). Quem escuta usa para marcar como visto o que a categoria mostra.</summary>
     public event Action<string>? CategoryChanged;
 
+    /// <summary>Uma categoria acabou de abrir: o nome e quantos ms levou do clique até o layout pronto **mais os tratadores do <see cref="CategoryChanged"/>** (ex.: o <c>AtualizarHistorico</c> do Diagnóstico), porque é isso que a pessoa espera; a pintura vem depois. Só a telemetria escuta.</summary>
+    public event Action<string, double>? CategoryOpened;
+
     /// <summary>
     /// Põe ou tira o ponto de aviso ao lado do nome da categoria (ex.: envio novo em Diagnóstico). Só o botão da navegação lateral muda de texto:
     /// o nome da categoria, usado em <see cref="SelectCategory"/>, continua o mesmo.
@@ -92,6 +95,7 @@ public sealed class SettingsView : UserControl, IAparenciaDoTema
     {
         int index = _pages.FindIndex(p => p.Name == name);
         if (index < 0 || _selected == name) return;
+        long inicio = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_selected.Length > 0) _scroll[_selected] = -_body.AutoScrollPosition.Y;
         _body.SuspendLayout();
         foreach (var page in _pages)
@@ -106,6 +110,7 @@ public sealed class SettingsView : UserControl, IAparenciaDoTema
         LayoutPage();
         _body.AutoScrollPosition = new Point(0, _scroll.GetValueOrDefault(name));
         CategoryChanged?.Invoke(name);
+        CategoryOpened?.Invoke(name, System.Diagnostics.Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
     }
 
     protected override void OnLayout(LayoutEventArgs e)

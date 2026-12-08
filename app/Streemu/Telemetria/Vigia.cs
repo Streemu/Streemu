@@ -10,8 +10,9 @@ namespace Streemu.Telemetria;
 ///  - <c>monitor</c>: a quantidade e o tamanho das telas mudou (a captura da tela inteira muda de resolução no meio da live);
 ///  - <c>ui_travada</c>: a janela do Streemu ficou sem responder por mais que o limite (travamento da interface vira atraso de tudo o que depende dela).
 /// Custo: um carimbo de tempo por segundo na thread da interface (o <see cref="Batimento"/>, que já pega carona no timer da telemetria) e uma
-/// thread de prioridade baixa acordando a cada segundo para comparar. Sem WMI, sem disco fora do <see cref="Gravador"/>, sem nome de tela
-/// nem de aplicativo.
+/// thread de prioridade baixa acordando a cada segundo para comparar. Sem WMI, sem disco fora do <see cref="Gravador"/>, sem nome de aplicativo.
+/// O <c>ui_travada</c> leva a tela à vista (<see cref="UiSinais"/>: nome interno de uma lista fechada, nunca título de janela) para dizer se a trava
+/// aconteceu dentro das Configurações.
 /// </summary>
 public sealed class Vigia : IDisposable
 {
@@ -102,6 +103,10 @@ public sealed class Vigia : IDisposable
         Interlocked.Increment(ref _travadas);
         var o = new JsonObject { ["duracao_s"] = Math.Round(segundos, 1), ["em_curso"] = emCurso };
         try { o["lives"] = _contexto(); } catch { }
+        // a tela é um campo que a thread da interface escreve (UiSinais): aqui só se lê, nunca se toca em controle
+        var vista = UiSinais.Atual; // uma leitura só: tela e página sempre do mesmo instante
+        o["tela"] = vista.Tela;
+        if (vista.Pagina.Length > 0) o["pagina"] = vista.Pagina;
         _s.Evento("ui_travada", o);
     }
 

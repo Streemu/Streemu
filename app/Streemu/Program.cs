@@ -14,7 +14,7 @@ static class Program
         // o argumento pode ser um link de convite (streemu://grupo/<código>), que é a chave do grupo: só a máscara vai para o log (spec 018, D25)
         Log.Info($"Streemu {Version} iniciando. Args: {Telemetria.Higiene.SemCaminhos(Telemetria.Higiene.SemConvite(string.Join(' ', args)))}");
         Log.Info($"Build: {Util.Updater.CurrentLabel}, canal {BuildInfo.Canal}, commit {(BuildInfo.Commit.Length >= 7 ? BuildInfo.Commit[..7] : "?")}.");
-        Application.ThreadException += (_, e) => Log.Info("ERRO (UI): " + e.Exception);
+        Application.ThreadException += (_, e) => { Log.Info("ERRO (UI): " + e.Exception); Telemetria.UiSinais.ErroUi(e.Exception); }; // só tipo e 1o quadro da pilha vão para a telemetria; nunca lança
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Info("ERRO (fatal): " + e.ExceptionObject);
         // Guarda da atualização (spec 046): roda no exe ANTIGO, abre o novo e volta o antigo se o novo cair. Sem janela, antes de qualquer outro modo.
         if (args.Any(a => a.Equals("--guardar-atualizacao", StringComparison.OrdinalIgnoreCase)))

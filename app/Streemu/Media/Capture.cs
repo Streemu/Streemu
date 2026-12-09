@@ -81,7 +81,7 @@ public static class Capture
     /// ddagrab do monitor. dup_frames=0: só entrega quadro novo (o "-fps_mode cfr" do encoder completa os 60),
     /// assim o "N quadros novos/s" continua honesto. Nulo se o DXGI não achar a saída desse monitor.
     /// </summary>
-    public static CaptureSpec? Dda(IntPtr hmonitor, int fps, string label)
+    public static CaptureSpec? Dda(IntPtr hmonitor, int fps, string label, int fpsDaCaptura = 0)
     {
         var o = Display.OutputFor(hmonitor);
         if (o == null) return null;
@@ -93,10 +93,23 @@ public static class Capture
         // sem soltar quadro nenhum (e sem áudio, que espera o vídeo na mistura) e, ao a tela mexer de novo, despejava TODOS os quadros repetidos de uma vez:
         // 770 quadros a ~40 Mbps em 3 s, o "gargalar e pular frame" depois de pausar (medido em 2026-11-08). Repetindo no ddagrab a saída é contínua.
         // Em troca o ffmpeg não sabe mais quantos quadros são novos: quem conta é o FrameSensor, com o CountGraph (dup_frames=0).
-        string graph = $"ddagrab=output_idx={o.OutputIdx}:framerate={fps}:draw_mouse=1";
+        var (principal, contagem) = GraphDda(o.OutputIdx, fps, fpsDaCaptura);
         string hz = Display.RefreshHz(o.DeviceName) is int r ? $"; {o.DeviceName} {o.Rect.Width}x{o.Rect.Height} a {r} Hz" : "";
-        return new("ddagrab", $"{label}; saída {o.OutputIdx} da placa {o.Adapter} \"{o.AdapterName}\"{hz}" + (o.Hdr ? "; monitor em HDR" : ""), true,
-            graph + ":dup_frames=1", o.Adapter, o.Rect.Width & ~1, o.Rect.Height & ~1, graph + ":dup_frames=0");
+        return new("ddagrab", $"{label}; saída {o.OutputIdx} da placa {o.Adapter} \"{o.AdapterName}\"{hz}" + (o.Hdr ? "; monitor em HDR" : "") + (fpsDaCaptura > fps ? $"; captura em {fpsDaCaptura} quadros/s, saída em {fps}" : ""), true,
+            principal, o.Adapter, o.Rect.Width & ~1, o.Rect.Height & ~1, contagem);
+    }
+
+    /// <summary>
+    /// Os dois grafos do ddagrab (o que vai ao encoder e o que só conta quadros novos). Com <paramref name="fpsDaCaptura"/> acima de <paramref name="fps"/> (descida do FPS automático,
+    /// <see cref="FpsDaLive.FpsDaCaptura"/>) o ddagrab abre no framerate maior e um filtro <c>fps</c> logo depois reduz a saída: o batimento do relógio fixo do ddagrab com o jogo a
+    /// ~55 a 66 FPS derrubava a captura a 60 para ~31 quadros novos/s (LIV-418, 2026-12-09), e reduzir depois dele mantém o resto do filtro (escala, conversão) a <paramref name="fps"/>.
+    /// O grafo de contagem não leva o <c>fps</c>: o sensor conta o que a tela de fato produz.
+    /// </summary>
+    public static (string Principal, string Contagem) GraphDda(int outputIdx, int fps, int fpsDaCaptura = 0)
+    {
+        int aberto = Math.Max(fps, fpsDaCaptura);
+        string graph = $"ddagrab=output_idx={outputIdx}:framerate={aberto}:draw_mouse=1";
+        return (graph + ":dup_frames=1" + (aberto > fps ? $",fps={fps}" : ""), graph + ":dup_frames=0");
     }
 
     /// <summary>
@@ -107,13 +120,13 @@ public static class Capture
     /// enquanto o ddagrab do mesmo jogo, minutos depois, deu ~60/s. Com a cor avançada do Windows o <see cref="Dda"/> já devolve o gfxcapture.
     /// Janela comum: gfxcapture. STREEMU_CAPTURE=wgc|dda força um dos dois.
     /// </summary>
-    public static CaptureSpec For(CaptureSource src, int fps)
+    public static CaptureSpec For(CaptureSource src, int fps, int fpsDaCaptura = 0)
     {
         string? force = Environment.GetEnvironmentVariable("STREEMU_CAPTURE");
         if (WantsDda(force, src.IsWindow, PreferDda(src)))
         {
             var mon = src.IsWindow ? Display.MonitorOf(src.Handle) : src.Handle;
-            var dda = Dda(mon, fps, src.Label);
+            var dda = Dda(mon, fps, src.Label, fpsDaCaptura);
             if (dda != null) return dda;
             Log.Info("ddagrab: não achei a saída de vídeo desse monitor; usando a captura do Windows (gfxcapture).");
         }

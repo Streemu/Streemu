@@ -105,24 +105,30 @@ public sealed partial class MainForm
     // ------------------------------------------------------------------ quem assiste: diz a taxa do próprio monitor
 
     /// <summary>
-    /// A cada ~5 s (pelo tique de 1 s do grupo): para cada live que assisto, lê a taxa do monitor onde a janela do player está e a manda a quem transmite se mudou
-    /// ou se passaram 30 s (a mensagem pode se perder, e o transmissor esquece quem saiu). Não manda sem janela do player, sem taxa legível ou com a ligação fora do ar.
+    /// Para cada live que assisto, lê a taxa do monitor onde a janela do player está e a manda a quem transmite: a primeira vez no primeiro tique de 1 s com o player aberto
+    /// (sem esperar o de 5 s, LIV-418) e depois, a cada ~5 s, se mudou ou se passaram 30 s (a mensagem pode se perder, e o transmissor esquece quem saiu). Não manda sem janela do player, sem taxa legível ou com a ligação fora do ar.
     /// Em teste automático não manda: não há monitor de pessoa nenhum.
     /// </summary>
     void EnviarTaxaDoEspectador()
     {
         if (_taxaDosEspectadores.Count > 0) AtualizarLimiteDosEspectadores(); // quem parou de renovar vence
-        if (Automated || ++_taxaTique % 5 != 0) return;
+        if (Automated) return;
+        bool tiqueDeRenovar = ++_taxaTique % 5 == 0;
         foreach (var (sid, viewer) in _linkViewers.ToList())
         {
             // prévia da própria live e player fechado não assistem: não dizem taxa (o mesmo critério de GravarSincronia)
             if (!viewer.Running || viewer.IsPreview) continue;
             if (!_links.TryGetValue(sid, out var link) || link.IAmSender || !link.Connected) continue;
+            // a primeira taxa de cada ligação sai no primeiro tique em que o player tem janela e Hz legível (LIV-418); as renovações seguem a cada 5 s
+            bool jaEnviou = _taxaEnviada.TryGetValue(sid, out var ultima);
+            if (!TaxaDoEspectador.LerAgora(jaEnviou, tiqueDeRenovar)) continue;
             try
             {
                 var janela = viewer.Window.Handle;
                 if (janela == IntPtr.Zero || Display.RefreshHz(Display.MonitorOf(janela)) is not int hz) continue;
-                if (_taxaEnviada.TryGetValue(sid, out var ultima) && ultima.Hz == hz && (DateTime.Now - ultima.Quando).TotalSeconds < 30) continue;
+                if (!TaxaDoEspectador.Enviar(jaEnviou ? ultima.Hz : null, (DateTime.Now - ultima.Quando).TotalSeconds, hz)) continue;
+                // no log só o primeiro envio e a mudança de taxa (a renovação de 30 s não polui)
+                if (!jaEnviou || ultima.Hz != hz) Log.Info($"[qualidade] disse a {link.PeerNick} que o meu monitor tem {hz} Hz (para a live não passar disso).");
                 _taxaEnviada[sid] = (hz, DateTime.Now);
                 _ = _room?.SendTo(link.PeerId, TaxaDoEspectador.Montar(sid, hz));
             }

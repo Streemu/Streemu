@@ -137,7 +137,8 @@ public sealed class StreamSender : IDisposable
     volatile int _hzEspectadoresBruto;
     volatile bool _fpsSegueCaptura = true;
     int _alvoTentado;
-    string? _motivoFps;           // só o laço (AvaliarFps) escreve: "espectador", "espectador_saiu", "opcao_desligada"; o da captura vem do teto novo
+    volatile int _fpsDaCaptura;            // 0 = a captura abre no FPS da live; >0 = a descida do app manteve o ddagrab nesse framerate e só a saída caiu (FpsDaLive.FpsDaCaptura, LIV-418)
+    string? _motivoFps;          // só o laço (AvaliarFps) escreve: "espectador", "espectador_saiu", "opcao_desligada"; o da captura vem do teto novo
     readonly SeguidorDaCaptura _seguidor = new();
     readonly LimiteDoEspectador _limiteEsp = new();
     Preset? _requestedPreset;   // o preset escolhido pelo usuário, antes de FitBitrateToOutput reduzir o bitrate
@@ -183,7 +184,7 @@ public sealed class StreamSender : IDisposable
     Settings LimitFpsToMonitor(Settings s, bool interna = false)
     {
         // a escolha da pessoa (começar ou trocar a qualidade) vale como pedido novo e zera o teto da captura; a troca do app (<paramref name="interna"/>) mantém os dois
-        if (!interna) { _fpsRequested = s.Preset.Fps; _alvoTentado = 0; _motivoFps = null; lock (_observeGate) { Volatile.Write(ref _teto, null); _seguidor.Reiniciar(); } } // teto zerado sob o gate do sensor (SeguirACaptura): ele não republica um teto velho por cima da escolha
+        if (!interna) { _fpsRequested = s.Preset.Fps; _fpsDaCaptura = 0; _alvoTentado = 0; _motivoFps = null; lock (_observeGate) { Volatile.Write(ref _teto, null); _seguidor.Reiniciar(); } } // teto zerado sob o gate do sensor (SeguirACaptura): ele não republica um teto velho por cima da escolha
         var mon = s.Source.IsWindow ? Display.MonitorOf(s.Source.Handle) : s.Source.Handle;
         _monitorHz = Display.RefreshHz(mon);
         int? teto = Volatile.Read(ref _teto)?.Fps;
@@ -466,7 +467,7 @@ public sealed class StreamSender : IDisposable
                      "Se a janela também ficar ruim, o vigia troca de novo.");
             return (Capture.Window(src, s.Preset.Fps), true);
         }
-        return (Capture.For(src, s.Preset.Fps), false);
+        return (Capture.For(src, s.Preset.Fps, _fpsDaCaptura), false);
     }
 
     static string CaptureMemoryKey(CaptureSource src) => "captura|" + src.ProcessName.ToLowerInvariant();
@@ -1074,11 +1075,15 @@ public sealed class StreamSender : IDisposable
         Status?.Invoke("Trocando a qualidade/janela...");
         _audio?.Attach(null);
         KillCapture();
-        var oldCap = CaptureUsed; var oldChosen = Chosen; var oldSrc = SourceSize; var oldOut = OutSize;
+        var oldCap = CaptureUsed; var oldChosen = Chosen; var oldSrc = SourceSize; var oldOut = OutSize; int oldFpsCaptura = _fpsDaCaptura;
         try
         {
             if (!next.Source.StillExists()) throw new InvalidOperationException("a janela escolhida não existe mais");
             next = LimitFpsToMonitor(next, interna);
+            // troca por causa do monitor de quem assiste: o ddagrab segue no framerate de antes e só a saída cai (LIV-418; ver FpsDaLive.FpsDaCaptura). Descida por captura/gargalo e os outros casos abrem a captura no FPS da live, como sempre (a descida tem de aliviar a GPU)
+            _fpsDaCaptura = FpsDaLive.FpsDaCaptura(_fpsDaCaptura, before.Preset.Fps, next.Preset.Fps, interna && pedido.Motivo is "espectador" or "espectador_saiu");
+            // a regra da captura pode ter decidido um teto abaixo da base enquanto esta troca estava em fila: a captura não sustenta aquele framerate, então reabre no FPS novo
+            if (Volatile.Read(ref _teto) is { } tetoAgora && tetoAgora.Fps < _fpsDaCaptura) _fpsDaCaptura = 0;
             var (cap, rememberedWindow) = InitialCapture(next);
             SourceSize = (cap.Width, cap.Height);
             OutSize = next.Preset.OutputSize(cap.Width, cap.Height);
@@ -1104,11 +1109,12 @@ public sealed class StreamSender : IDisposable
             if (!interna || _session == null) _session = new FrameStats(next.Preset.Fps);
             else _session.MudarFps(next.Preset.Fps);
             Log.Info($"Captura: {cap}; pipeline {Chosen}, saída {OutSize.W}x{OutSize.H}@{next.Preset.Fps}, {next.Preset.Kbps} kbps");
+            if (cap.Dda && _fpsDaCaptura > next.Preset.Fps) Log.Info($"[qualidade] o ddagrab segue em {_fpsDaCaptura} quadros/s e só a saída cai para {next.Preset.Fps}: reabri-lo no framerate menor entregou metade dos quadros novos no campo (LIV-418).");
         }
         catch (Exception e)
         {
             Log.Info("Não deu para trocar (" + e.Message + "); a transmissão continua como estava.");
-            Current = before; CaptureUsed = oldCap; Chosen = oldChosen; SourceSize = oldSrc; OutSize = oldOut;
+            Current = before; CaptureUsed = oldCap; Chosen = oldChosen; SourceSize = oldSrc; OutSize = oldOut; _fpsDaCaptura = oldFpsCaptura;
         }
         int depois = Current!.Preset.Fps;
         FpsEfetivoMudou(before.Preset.Fps, depois); // a janela da regra da captura não mistura amostras do FPS anterior (troca da pessoa, da captura ou de quem assiste)
@@ -1231,7 +1237,7 @@ public sealed class StreamSender : IDisposable
     public void SeguirACaptura(int target, long unique, long encoded, string medida)
     {
         if (!_fpsSegueCaptura || _paused || _wantPause || _reconfigure != null || _restartPending != null) return;
-        if (_seguidor.Observar(target, (int)Math.Clamp(unique, -1, 100000), (int)Math.Clamp(encoded, 0, 100000), medida) is not int degrau || degrau >= target) return;
+        if (_seguidor.Observar(target, (int)Math.Clamp(unique, -1, 100000), (int)Math.Clamp(encoded, 0, 100000), medida, CaptureUsed?.Dda == true ? _fpsDaCaptura : 0) is not int degrau || degrau >= target) return;
         // teto e mediana vão juntos, num objeto só, para o laço (AvaliarFps) ler os dois da mesma decisão; teto igual ou mais baixo já decidido (a troca não saiu e o FPS continua alto) não é republicado
         if (Volatile.Read(ref _teto) is not { } atual || degrau < atual.Fps) Volatile.Write(ref _teto, new TetoDaCapturaDecidido(degrau, _seguidor.Mediana));
         _seguidor.Reiniciar();
@@ -1372,12 +1378,12 @@ public sealed class StreamSender : IDisposable
             if (interrompida) return;
             var cap = TrocaPorAcessoPerdido.ProximaCaptura(_preferDda, s.Source.IsWindow, s.Source.IsWindow && s.Source.StillExists(), gfxPorAcesso) switch
             {
-                MetodoDaCaptura.Ddagrab => Capture.Dda(mon, s.Preset.Fps, s.Source.ParaLog) ?? Capture.For(s.Source, s.Preset.Fps),
+                MetodoDaCaptura.Ddagrab => Capture.Dda(mon, s.Preset.Fps, s.Source.ParaLog, _fpsDaCaptura) ?? Capture.For(s.Source, s.Preset.Fps, _fpsDaCaptura),
                 MetodoDaCaptura.Janela => Capture.Window(s.Source, s.Preset.Fps),
                 // monitor (o monitor que a espera devolveu, já com o identificador novo se o Windows o recriou): o vigia viu o ddagrab quase sem
                 // quadros e o gfxcapture do mesmo monitor pegando bem mais, ou o Windows tirou o acesso do ddagrab várias vezes (887a0026)
                 MetodoDaCaptura.GfxcaptureMonitor => Capture.Monitor(mon, s.Preset.Fps, s.Source.ParaLog),
-                _ => Capture.For(s.Source, s.Preset.Fps)
+                _ => Capture.For(s.Source, s.Preset.Fps, _fpsDaCaptura)
             };
             bool eraDdagrab = CaptureUsed!.Dda;
             bool changed = (cap.Width, cap.Height) != SourceSize || cap.Dda != eraDdagrab;
@@ -1592,6 +1598,7 @@ public sealed class StreamSender : IDisposable
     {
         var s = Current!;
         var cap = CaptureUsed!;
+        int fpsCaptura = _fpsDaCaptura; // a sonda do ddagrab alternativo abre no mesmo framerate da captura em uso (LIV-418)
         int before = _lastUnique;
         // o outro método (monitor ↔ janela) é testado JUNTO com o atual, e não depois: quando o atual está ruim, a troca sai uns 4 s antes.
         // Janela → monitor só com a janela cobrindo o monitor inteiro (campo 2026-11-10, Spotify em janela num PC do grupo): uma janela parada entrega poucos
@@ -1604,14 +1611,14 @@ public sealed class StreamSender : IDisposable
         if (s.Source.IsWindow && s.Source.StillExists())
         {
             if (cap.CapturesMonitor) alt = Capture.Window(s.Source, fps);
-            else if (s.Source.CoversMonitorNow()) alt = Capture.Dda(Display.MonitorOf(s.Source.Handle), fps, s.Source.ParaLog);
+            else if (s.Source.CoversMonitorNow()) alt = Capture.Dda(Display.MonitorOf(s.Source.Handle), fps, s.Source.ParaLog, fpsCaptura);
             else note = " A janela não cobre o monitor inteiro: não troco para a captura do monitor (mostraria a área de trabalho).";
         }
         else if (!s.Source.IsWindow)
         {
             // Monitor escolhido na aba Telas: o outro método é a outra captura do MESMO monitor (a imagem é a mesma, então trocar nunca mostra outra coisa).
             // Antes não havia alternativa e o vigia concluía "o jogo manda pouco" com o RoR2 rodando liso (2026-11-12: gfxcapture do monitor a ~1/s).
-            alt = cap.Dda ? Capture.Monitor(s.Source.Handle, fps, s.Source.ParaLog) : Capture.Dda(s.Source.Handle, fps, s.Source.ParaLog);
+            alt = cap.Dda ? Capture.Monitor(s.Source.Handle, fps, s.Source.ParaLog) : Capture.Dda(s.Source.Handle, fps, s.Source.ParaLog, fpsCaptura);
             if (alt != null && alt.Name == cap.Name) alt = null; // cor avançada: o Dda devolve o próprio gfxcapture
             // o Windows já tirou a tela do ddagrab várias vezes (LIV-151) e a live está no gfxcapture por causa disso: o ddagrab só volta pela regra de
             // PodeVoltar (gfxcapture quase parado e ddagrab bem melhor, uma vez só); senão a live vai e volta e cada troca congela a imagem.

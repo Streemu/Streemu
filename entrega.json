@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "79c0fcceb479a7646e79e14f7a24d7619405b358",
-    "notas":  "- Fecha duas brechas do teto da captura no FPS automatico\n- Ajusta o FPS automatico pela segunda revisao\n- Corrige o FPS automatico pela revisao: gargalo, piso 60 e troca interna\n- Documenta o FPS automatico, taxa_espectador e fps_ajustado\n- Liga a opcao, a taxa do espectador e a telemetria do FPS automatico\n- Adiciona o FPS da live que segue a captura e o monitor de quem assiste",
+    "privado":  "bf0f93434dcb2405da392dca8859f26d0424d812",
+    "notas":  "- Aplica a 2a revisao: captura mantida so com ddagrab, teto zera a base, textos e mapa (LIV-418)\n- Limita a captura mantida ao motivo espectador e corrige a sonda e o seguidor (LIV-418)\n- Torna GraphDda publico para o teste do CaminhoMidia\n- Mantem o ddagrab na taxa de antes na descida do FPS automatico e manda a taxa do espectador logo (LIV-418)",
     "obrigatoria":  false
 }

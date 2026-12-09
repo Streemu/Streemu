@@ -620,6 +620,51 @@ Caso("fps-taxa-do-espectador-mensagem", () =>
     Exigir(Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":144,\"futuro\":{\"a\":1}}")!) == 144, "campo extra de versão futura é ignorado");
 });
 
+Caso("fps-taxa-do-espectador-momento-do-envio", () =>
+{
+    var T = Streemu.Media.TaxaDoEspectador.Enviar;
+    // LIV-418: a primeira taxa da ligação sai no primeiro tique, sem esperar o de 5 s; as renovações seguem a cada 5 s
+    Exigir(Streemu.Media.TaxaDoEspectador.LerAgora(jaEnviou: false, tiqueDeRenovar: false), "primeira vez lê já");
+    Exigir(!Streemu.Media.TaxaDoEspectador.LerAgora(true, false) && Streemu.Media.TaxaDoEspectador.LerAgora(true, true), "depois, só no tique de 5 s");
+    Exigir(T(null, 1e9, 60), "sem envio anterior manda");
+    Exigir(!T(60, 5, 60) && !T(60, 29.9, 60), "a mesma taxa não se repete em menos de 30 s");
+    Exigir(T(60, 30, 60), "renova com 30 s");
+    Exigir(T(60, 2, 144) && T(144, 2, 60), "mudou: manda na hora");
+});
+
+Caso("fps-captura-segue-na-descida", () =>
+{
+    var C = Streemu.Media.FpsDaLive.FpsDaCaptura;
+    // LIV-418: 120 -> 60 pelo app mantém o ddagrab em 120 (a 60 ele entregou ~31 novos/s com o jogo a ~55-66)
+    // o 4o argumento é "a troca é por causa do monitor de quem assiste"
+    Exigir(C(0, 120, 60, true) == 120, "descida por espectador mantém a captura no FPS de antes");
+    Exigir(C(120, 60, 60, true) == 120, "sem mudança de FPS não mexe");
+    Exigir(C(0, 120, 90, true) == 120 && C(120, 90, 60, true) == 120, "descidas seguidas por espectador mantêm a captura mais alta");
+    Exigir(C(0, 120, 60, false) == 0 && C(120, 90, 60, false) == 0, "descida por captura/gargalo ou outro motivo reabre no FPS novo e zera a base (a descida tem de aliviar a GPU)");
+    Exigir(C(120, 60, 90, true) == 120, "subida parcial por espectador ainda abaixo da base mantém a base");
+    Exigir(C(120, 60, 120, true) == 0 && C(120, 60, 144, true) == 0, "subida até ou acima da base: a captura volta a seguir o FPS");
+    Exigir(C(120, 60, 90, false) == 0, "subida por outro motivo: 0");
+    Exigir(C(120, 120, 60, false) == 0 && C(0, 60, 120, false) == 0, "troca da pessoa ou live nova: como sempre");
+    // o seguidor com a captura acima da saída: conta no máximo o FPS efetivo e o despejo vale contra o framerate da captura
+    var alta = new Streemu.Media.SeguidorDaCaptura();
+    int? dec = null;
+    for (int i = 0; i < 200 && dec == null; i++) dec = alta.Observar(90, 118, 88, "sensor", 120); // a captura a 120 entrega 118 novos/s: com a saída em 90 é "acompanha"
+    Exigir(dec == null && alta.Mediana == 90, $"captura a 120 com saída em 90: quadros novos limitados a 90 (mediana {alta.Mediana}) e sem descida");
+    var despejo2 = new Streemu.Media.SeguidorDaCaptura();
+    for (int i = 0; i < 100; i++) despejo2.Observar(90, 400, 0, "sensor", 120);
+    Exigir(despejo2.Mediana == 0, "despejo acima do framerate da captura continua descartado");
+    var normal = new Streemu.Media.SeguidorDaCaptura();
+    for (int i = 0; i < 100; i++) normal.Observar(90, 105, 88, "sensor");
+    Exigir(normal.Mediana == 0, "sem captura acima da saída o descarte de fpsEfetivo+10 segue como era");
+    // o grafo do ddagrab: só o de saída leva o fps; o de contagem (sensor) conta o que a tela produz
+    var (p, c) = Streemu.Media.Capture.GraphDda(1, 60, 120);
+    Exigir(p == "ddagrab=output_idx=1:framerate=120:draw_mouse=1:dup_frames=1,fps=60", "principal: ddagrab a 120 e fps=60 na saída: " + p);
+    Exigir(c == "ddagrab=output_idx=1:framerate=120:draw_mouse=1:dup_frames=0", "contagem sem o fps: " + c);
+    var (n, nc) = Streemu.Media.Capture.GraphDda(1, 60);
+    Exigir(n == "ddagrab=output_idx=1:framerate=60:draw_mouse=1:dup_frames=1" && nc.EndsWith("dup_frames=0"), "sem FPS de captura o grafo é o de sempre (60 normal não muda)");
+    Exigir(Streemu.Media.Capture.GraphDda(1, 60, 60).Principal == n && Streemu.Media.Capture.GraphDda(1, 90, 60).Principal.Contains("framerate=90:") , "captura menor que a saída não vale");
+});
+
 Caso("fps-opcao-segue-captura", () =>
 {
     // padrão ligado, inclusive em estado salvo antigo sem o campo

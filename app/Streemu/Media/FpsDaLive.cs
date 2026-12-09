@@ -33,6 +33,21 @@ public static class FpsDaLive
         return Math.Max(30, f);
     }
 
+    /// <summary>
+    /// A taxa em que a captura (ddagrab) deve seguir aberta depois de uma troca do FPS pelo app, ou 0 = a do próprio FPS da live. LIV-418 (2026-12-09): o app baixou a live de 120
+    /// para 60 e reabriu o ddagrab com framerate=60; com o jogo a ~55 a 66 FPS o ddagrab entregou ~31 quadros novos/s por ~22 s (batimento entre o relógio fixo dele e o do jogo),
+    /// enquanto a 120 a mesma cena dava ~66/s. Quando a troca é por causa do monitor de quem assiste (<paramref name="porEspectador"/>: a live baixa sem a GPU estar no limite) o ddagrab continua no framerate de antes
+    /// (<paramref name="baseAtual"/> ou, se ainda não havia, o FPS de antes) e só a saída cai (filtro fps logo depois do ddagrab, ver <see cref="Capture.Dda"/>); a captura ainda reabre, o que muda é o framerate dela.
+    /// Descida por captura/gargalo (ela precisa aliviar a GPU), troca da pessoa e live nova: 0. Subida parcial ainda abaixo da base mantém a base; até ou acima dela, 0.
+    /// </summary>
+    public static int FpsDaCaptura(int baseAtual, int antes, int depois, bool porEspectador)
+    {
+        if (!porEspectador) return 0;
+        if (depois == antes) return baseAtual;
+        if (depois < antes) return Math.Max(baseAtual, antes);
+        return baseAtual > depois ? baseAtual : 0; // subida parcial ainda abaixo da base mantém a base; até ou acima dela a captura volta a seguir o FPS
+    }
+
     /// <summary>Menor taxa válida entre as que os espectadores disseram (nulo se nenhum disse): é o que vale, porque o vídeo é um só para todos.</summary>
     public static int? MenorTaxa(IEnumerable<int> taxas)
     {
@@ -67,6 +82,18 @@ public static class TaxaDoEspectador
 
     public static System.Text.Json.Nodes.JsonObject Montar(string sessao, int hz) =>
         new() { ["tipo"] = Tipo, ["sessao"] = sessao, ["hz"] = hz };
+
+    /// <summary>Renovação, em segundos, da mesma taxa (o transmissor esquece quem some).</summary>
+    public const double RenovaACada = 30;
+
+    /// <summary>
+    /// Ler o monitor neste tique de 1 s? A primeira vez para a ligação, sim, sem esperar o tique de 5 s: LIV-418 (2026-12-09), a taxa chegou ao host ~14 s depois de o
+    /// espectador conectar e a live ficou todo esse tempo em 120 FPS para um monitor de 60 Hz. Depois, só a cada 5 s (<paramref name="tiqueDeRenovar"/>).
+    /// </summary>
+    public static bool LerAgora(bool jaEnviou, bool tiqueDeRenovar) => !jaEnviou || tiqueDeRenovar;
+
+    /// <summary>Mandar esta taxa? Sim se for a primeira, se mudou ou se passaram <see cref="RenovaACada"/> s; a mesma taxa dentro disso não se repete.</summary>
+    public static bool Enviar(int? ultimoHz, double segundosDesdeAUltima, int hz) => ultimoHz != hz || segundosDesdeAUltima >= RenovaACada;
 
     /// <summary>A taxa dita pela mensagem, ou nulo se não veio, não é número inteiro ou está fora da faixa de monitor (<see cref="FpsDaLive.HzMinimoValido"/> a <see cref="FpsDaLive.HzMaximoValido"/>).</summary>
     public static int? Ler(System.Text.Json.Nodes.JsonObject? msg)
@@ -131,13 +158,15 @@ public sealed class SeguidorDaCaptura
     /// conteúdo, e ficaria até o fim da live). Exige também sinal de GARGALO na janela: pelo menos <see cref="SegundosDeSaidaRuim"/> segundos com o encoder saindo abaixo de
     /// <see cref="FracaoDaSaidaRuim"/> do FPS (campo 2026-12-08: ~40 de 187 s com saída 0 a 57), uma reabertura do vigia por "encoder aos trancos" (<see cref="Reabertura"/>) ou duas por 887a0026 (<see cref="AcessoPerdido"/>).
     /// </summary>
-    public int? Observar(int fpsEfetivo, int quadrosNovos, int saida, string medida)
+    public int? Observar(int fpsEfetivo, int quadrosNovos, int saida, string medida, int fpsDaCaptura = 0)
     {
         if (fpsEfetivo <= FpsDaLive.PisoDaCaptura) { Reiniciar(); return null; }
         _segundos++;
         if (medida != "sensor") return null;
         if (++_vistos <= SegundosDeAbertura) return null;
-        if (quadrosNovos < 0 || quadrosNovos > fpsEfetivo + 10) return null; // despejo do contador depois de um engasgo, não o ritmo do jogo
+        // com a captura aberta ACIMA da saída (FpsDaCaptura) o sensor pode contar até o framerate dela: o despejo vale em relação a ele e os quadros novos entram limitados ao FPS efetivo
+        if (quadrosNovos < 0 || quadrosNovos > Math.Max(fpsEfetivo, fpsDaCaptura) + 10) return null; // despejo do contador depois de um engasgo, não o ritmo do jogo
+        if (fpsDaCaptura > fpsEfetivo) quadrosNovos = Math.Min(quadrosNovos, fpsEfetivo);
         _janela.Enqueue((quadrosNovos, Math.Max(0, saida)));
         while (_janela.Count > Janela) _janela.Dequeue();
         while (_reaberturas.Count > 0 && _segundos - _reaberturas.Peek() > SegundosDeValidadeDaReabertura) _reaberturas.Dequeue();

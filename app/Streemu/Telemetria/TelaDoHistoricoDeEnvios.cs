@@ -32,7 +32,8 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         Action<string> Notify,
         Func<bool> Automated,
         Func<bool> Encerrado,
-        Form Dono);
+        Form Dono,
+        Action? AoMudarOInterruptor = null);
 
     readonly Ligacoes _ligar = ligar;
     readonly FlowLayoutPanel _histLista = new() { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = Padding.Empty };
@@ -58,12 +59,28 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         _teleSoMarcar.CheckedChanged += (_, _) =>
         {
             if (_histMudando) return;
-            _ligar.Estado.TelemetriaSoQuandoMarcar = _teleSoMarcar.Checked;
-            if (!_ligar.Automated()) _ligar.Estado.Save();
-            Log.Info(_teleSoMarcar.Checked ? "A série da live só sobe quando a pessoa marca o problema." : "A série da live volta a subir também nas falhas graves, nos problemas que duram e nos pedidos de amigos.");
+            GravarSoQuandoMarcar(_teleSoMarcar.Checked);
         };
         if (_ligar.Ajustes() is { } ajustes) ajustes.CategoryChanged += nome => { if (nome == "Diagnóstico") { AtualizarHistorico(marcarVistos: true); _ligar.Ajustes()?.SetBadge("Diagnóstico", false); } };
         AtualizarHistorico(marcarVistos: false);
+    }
+
+    /// <summary>O mesmo que mexer no interruptor "Só enviar a série da live quando eu marcar": a página web (<c>config.definir</c>, F9) chama aqui e o interruptor do WinForms acompanha, sem disparar o próprio caminho duas vezes. Devolve o valor que ficou.</summary>
+    public bool AplicarSoQuandoMarcar(bool valor)
+    {
+        if (_ligar.Estado.TelemetriaSoQuandoMarcar == valor) return valor; // já está assim: nada a gravar, registrar nem avisar
+        _histMudando = true;
+        try { _teleSoMarcar.Checked = valor; } finally { _histMudando = false; }
+        GravarSoQuandoMarcar(valor);
+        return _ligar.Estado.TelemetriaSoQuandoMarcar;
+    }
+
+    void GravarSoQuandoMarcar(bool valor)
+    {
+        _ligar.Estado.TelemetriaSoQuandoMarcar = valor;
+        if (!_ligar.Automated()) _ligar.Estado.Save();
+        Log.Info(valor ? "A série da live só sobe quando a pessoa marca o problema." : "A série da live volta a subir também nas falhas graves, nos problemas que duram e nos pedidos de amigos.");
+        _ligar.AoMudarOInterruptor?.Invoke(); // a página web (config.mudou e diag.mudou) acompanha
     }
 
     /// <summary>Roda a cada segundo com os Ajustes à vista: a cada 3 s atualiza o ponto do botão (ou a lista, se a pessoa já está na página).</summary>
@@ -75,6 +92,18 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     }
 
     static string Tamanho(long bytes) => bytes >= 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024.0:0.#} KB" : $"{bytes} B";
+
+    /// <summary>
+    /// O motivo do envio na lista fechada da ponte (F9, <c>DiagnosticoDaPonte.Motivos</c>): o histórico antigo pode ter motivo vazio ou de uma versão que o app não conhece, que vira <c>outro</c>.
+    /// </summary>
+    public static string MotivoParaAPagina(string motivo) => motivo switch
+    {
+        nameof(Disparo.Marcacao) => "marcou",
+        nameof(Disparo.FalhaGrave) => "falhaGrave",
+        nameof(Disparo.ResumoComProblema) => "problemaNaLive",
+        nameof(Disparo.Pedido) => "pedidoDeAmigo",
+        _ => "outro",
+    };
 
     static string MotivoDoEnvio(string motivo) => motivo switch
     {
@@ -138,7 +167,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     }
 
     /// <summary>"Ver o que é enviado": o que sobe no próximo envio e o que fica só no PC, nos três estados.</summary>
-    void MostrarPrevia()
+    public void MostrarPrevia()
     {
         var t = new StringBuilder();
         var modo = _ligar.Tele()?.Modo ?? Envio.ModoDosAjustes(_ligar.Estado);
@@ -318,5 +347,6 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
             "Série da live", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (r == DialogResult.Yes) { _ligar.Estado.TelemetriaSoQuandoMarcar = true; _histMudando = true; _teleSoMarcar.Checked = true; _histMudando = false; }
         if (!_ligar.Automated()) _ligar.Estado.Save();
+        if (r == DialogResult.Yes) _ligar.AoMudarOInterruptor?.Invoke();
     }
 }

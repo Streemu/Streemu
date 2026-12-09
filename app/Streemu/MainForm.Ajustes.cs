@@ -41,10 +41,12 @@ public sealed partial class MainForm
         return _settingsPage;
     }
 
-    /// <param name="noWinForms">A casca web pediu a tela WinForms (<c>config.abrirNoApp</c>, MainForm.ConfigWeb.cs). Perfil e Diagnóstico vão sempre à de sempre enquanto a web só tem a frase de que eles chegam nas fatias F7 e F9.</param>
+    /// <param name="noWinForms">A casca web pediu a tela WinForms (<c>config.abrirNoApp</c>, MainForm.ConfigWeb.cs). O Perfil vai sempre à de sempre enquanto a web só tem a frase de que ele chega na fatia F7; o Diagnóstico (sinal da barra) abre a web na aba dele.</param>
     void ShowSettingsAt(string section, bool noWinForms = false)
     {
         _ajustesNoWinForms = noWinForms || SecaoSoDoWinForms(section);
+        _categoriaPedidaNaWeb = _ajustesNoWinForms ? null : AbaDaWebDaSecao(section); // a página lê no config.obter (irPara)
+        bool jaNaWeb = _telaNaCasca == "configuracoes"; // com as Configurações já à vista na casca não há "entrada": a página precisa de um aviso para ler o pedido
         _telaAdiada = true; // a vista e a categoria mudam juntas: sai um "tela" só, com a seção certa (MainForm.Telemetria.cs)
         try
         {
@@ -52,6 +54,8 @@ public sealed partial class MainForm
             _settingsPage?.SelectCategory(section);
         }
         finally { _telaAdiada = false; }
+        if (!_settingsView) _categoriaPedidaNaWeb = null; // o ShowSettings saiu cedo (ex.: preparando uma live): o pedido não pode ficar para uma abertura futura
+        if (jaNaWeb && _categoriaPedidaNaWeb != null && _telaNaCasca == "configuracoes" && _cascaPaginaPronta) _cascaWeb?.EmitirTelaAberta("configuracoes");
         NotificarTela();
         TickTelemetria();
     }

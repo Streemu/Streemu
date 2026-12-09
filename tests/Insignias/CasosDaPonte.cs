@@ -54,6 +54,27 @@ static class CasosDaPonte
         public void AbrirTela(string tela) => Telas.Add(tela);
     }
 
+/// <summary>A fonte do Diagnóstico dos casos (F9): devolve o estado que o caso montou e guarda o que a ponte mandou mudar e abrir, sem estado de verdade.</summary>
+    sealed class FonteDeDiagnosticoDoCaso
+    {
+        public DiagnosticoParaAPagina Estado = new("ligado", "ok", new DateTime(2026, 12, 8, 13, 5, 0, DateTimeKind.Utc), false, "Ctrl+Alt+B",
+            [new EnvioParaAPagina("a1b2c3d4e5f6", new DateTime(2026, 12, 8, 1, 40, 0, DateTimeKind.Utc), "marcou", true, 3, 842)]);
+        public readonly List<string> Modos = [];
+        public readonly List<string> Acoes = [];
+        public DiagnosticoParaAPagina Obter() => Estado;
+        public string DefinirModo(string modo) { Modos.Add(modo); Estado = Estado with { Modo = modo }; return modo; }
+        public bool Falha; // a fonte diz que não fez (copiar falhou ou o pedido foi descartado)
+        public bool Acao(string acao) { Acoes.Add(acao); return !Falha; }
+    }
+
+    static (Ponte Ponte, FonteDeDiagnosticoDoCaso Fonte) ComDiag(DiagnosticoParaAPagina? estado = null, Func<string?>? tela = null)
+    {
+        var f = new FonteDeDiagnosticoDoCaso();
+        if (estado != null) f.Estado = estado;
+        var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = tela ?? (() => "configuracoes"), Diagnostico = new FonteDeDiagnostico(f.Obter, f.DefinirModo, f.Acao) };
+        return (ponte, f);
+    }
+
     public static void Registrar(Action<string, Action> caso)
     {
         caso("web-ponte-app-iniciar", () =>
@@ -146,9 +167,9 @@ static class CasosDaPonte
             var ponte = Nova();
             ExigeErro(ponte.Receber(Origem + "/", Cmd(v: 2)), Ponte.Motivo.VersaoNaoSuportada);
             ExigeErro(ponte.Receber(Origem + "/", Cmd(tipo: "coisa.desconhecida", v: 9)), Ponte.Motivo.VersaoNaoSuportada); // a versão vem antes do tipo
-            foreach (var fora in new[] { "coisa.desconhecida", "conta.estado", "novidades.apagar", "live.transmitir", "app.tema", "App.Iniciar", "app.iniciar ", "config.definir" })
+            foreach (var fora in new[] { "coisa.desconhecida", "conta.estado", "novidades.apagar", "live.transmitir", "app.tema", "App.Iniciar", "app.iniciar ", "config.definir", "diag.obter", "diag.definirModo", "diag.acao" })
                 ExigeErro(ponte.Receber(Origem + "/", Cmd(tipo: fora)), Ponte.Motivo.ComandoDesconhecido);
-            Exige(ponte.Contagem(Ponte.Motivo.ComandoDesconhecido) == 8 && ponte.Contagem(Ponte.Motivo.VersaoNaoSuportada) == 2, "as recusas estão contadas por motivo");
+            Exige(ponte.Contagem(Ponte.Motivo.ComandoDesconhecido) == 11 && ponte.Contagem(Ponte.Motivo.VersaoNaoSuportada) == 2, "as recusas estão contadas por motivo");
             Exige(Resp(ponte.Receber(Origem + "/", Cmd(v: 1)))["ok"]!.GetValue<bool>(), "e o comando da lista passa");
         });
 
@@ -266,9 +287,9 @@ static class CasosDaPonte
             Exige(bloqueadas.Count == 1 && ((string)bloqueadas["animacoesLeves"]!).Contains("liberação"), $"bloqueadas só com chave da lista e com o motivo: {bloqueadas.ToJsonString()}");
             Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
             // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
-            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows"]),
+            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie"]),
                 "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
-            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "na F6b só três chaves editam, e as três estão na lista de leitura");
+            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso", "soQuandoMarcarSerie"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "só quatro chaves editam (as três da F6b e a da série da live, F9), e as quatro estão na lista de leitura");
         });
 
         caso("web-ponte-config-definir", () =>
@@ -393,7 +414,7 @@ static class CasosDaPonte
         {
             // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos, como os das Novidades
             var sem = Nova();
-            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir" })
+            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "diag.obter", "diag.definirModo", "diag.acao" })
                 ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
             Exige(sem.EventoDeConfig() == null, "sem fonte não há evento config.mudou");
             // outro config.* continua desconhecido mesmo com a fonte
@@ -429,6 +450,162 @@ static class CasosDaPonte
             Exige(!((JsonObject)Resp(comTela.Receber(Origem + "/", Cmd()))["dados"]!).ContainsKey("tela"), "sem tela à vista o campo não existe");
             Exige(!((JsonObject)Resp(Nova().Receber(Origem + "/", Cmd()))["dados"]!).ContainsKey("tela"), "sem fonte de tela o campo não existe");
             Exige(fonte.Definidas.Count == 0, "nenhum evento ou leitura grava");
+        });
+
+// ---- o Diagnóstico (F9): diag.obter, diag.definirModo, diag.acao e o evento diag.mudou, com a fonte injetada (nenhuma janela, nenhum navegador)
+
+        caso("web-ponte-diag-obter", () =>
+        {
+            var (ponte, _) = ComDiag();
+            string? saida = ponte.Receber(Origem + "/", Cmd("diag.obter", dados: "{}"));
+            var r = Resp(saida);
+            Exige((bool)r["ok"]! && (string)r["re"]! == "c1", $"diag.obter deveria responder ok: {saida}");
+            var d = (JsonObject)r["dados"]!;
+            Exige(d.Select(kv => kv.Key).OrderBy(k => k).SequenceEqual(["atalho", "estado", "historico", "modo", "soQuandoMarcar", "ultimoOkUtc"]), $"só estes campos saem: {d.ToJsonString()}");
+            Exige((string)d["modo"]! == "ligado" && (string)d["estado"]! == "ok" && (string)d["ultimoOkUtc"]! == "2026-12-08T13:05:00Z" && !(bool)d["soQuandoMarcar"]! && (string)d["atalho"]! == "Ctrl+Alt+B", $"valores: {d.ToJsonString()}");
+            var h = (JsonArray)d["historico"]!;
+            var e = (JsonObject)h[0]!;
+            Exige(h.Count == 1 && e.Select(kv => kv.Key).OrderBy(k => k).SequenceEqual(["anonimo", "arquivos", "id", "kb", "motivo", "quandoUtc"]), $"o envio tem só os seis campos: {e.ToJsonString()}");
+            Exige((string)e["id"]! == "a1b2c3d4e5f6" && (string)e["quandoUtc"]! == "2026-12-08T01:40:00Z" && (string)e["motivo"]! == "marcou" && (bool)e["anonimo"]! && (int)e["arquivos"]! == 3 && (int)e["kb"]! == 842, $"envio: {e.ToJsonString()}");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"diag.obter\"}"))["ok"]!, "sem dados também responde");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("diag.obter", dados: "{}")))["ok"]!, "diag.obter vale mesmo com as Configurações fora da vista, por ser só leitura"); // a leitura não é gateada (config.obter também não)
+            // as listas fechadas valem na saída: o que o app errar vira o valor mais seguro, nunca texto livre
+            var sujo = new DiagnosticoParaAPagina("qualquer", "pior", null, true, "C:\\Users\\ana\\x.exe",
+                [
+                    new EnvioParaAPagina("a1b2", DateTime.UtcNow, "texto livre com o nome da Ana", false, -4, -1),
+                    new EnvioParaAPagina("C:\\Users\\ana\\sessao", DateTime.UtcNow, "marcou", false, 1, 1),   // id que parece caminho: o envio não sai
+                    new EnvioParaAPagina("10.1.2.3", DateTime.UtcNow, "marcou", false, 1, 1),                          // nem um que parece IP
+                ]);
+            var (limpa, _) = ComDiag(sujo);
+            string? s2 = limpa.Receber(Origem + "/", Cmd("diag.obter", dados: "{}"));
+            var d2 = (JsonObject)Resp(s2)["dados"]!;
+            Exige((string)d2["modo"]! == "desligado" && (string)d2["estado"]! == "preparando" && d2["ultimoOkUtc"] == null && !d2.ContainsKey("atalho"), $"modo e estado fora da lista viram o mais seguro e o atalho que não é tecla não sai: {d2.ToJsonString()}");
+            var h2 = (JsonArray)d2["historico"]!;
+            Exige(h2.Count == 1 && (string)h2[0]!["motivo"]! == "outro" && (int)h2[0]!["arquivos"]! == 0 && (int)h2[0]!["kb"]! == 0, $"motivo fora da lista vira outro, número não fica negativo e id suspeito derruba o envio: {d2.ToJsonString()}");
+            Exige(!s2!.Contains("nome da Ana") && !s2.Contains("\\ana\\") && !s2.Contains("\\\\ana\\\\") && !s2.Contains("Users") && !s2.Contains("10.1.2.3"), "nenhum nome, caminho ou endereço sai");
+            // o teto de 30 envios
+            var muitos = new DiagnosticoParaAPagina("ligado", "ok", null, false, null, Enumerable.Range(0, 80).Select(i => new EnvioParaAPagina($"id{i}", DateTime.UtcNow.AddMinutes(-i), "marcou", false, 1, 1)).ToList());
+            var (cheia, _) = ComDiag(muitos);
+            var h3 = (JsonArray)Resp(cheia.Receber(Origem + "/", Cmd("diag.obter", dados: "{}")))["dados"]!["historico"]!;
+            Exige(h3.Count == DiagnosticoDaPonte.TetoDoHistorico && DiagnosticoDaPonte.TetoDoHistorico == 30 && (string)h3[0]!["id"]! == "id0", $"no máximo 30, os mais novos primeiro: {h3.Count}");
+            // as listas fechadas
+            Exige(DiagnosticoDaPonte.Modos.SequenceEqual(["ligado", "anonimo", "desligado"]) && DiagnosticoDaPonte.Estados.SequenceEqual(["preparando", "ok", "erro", "desligado"]), "modos e estados");
+            Exige(DiagnosticoDaPonte.Motivos.SequenceEqual(["marcou", "falhaGrave", "problemaNaLive", "pedidoDeAmigo", "outro"]) && DiagnosticoDaPonte.Acoes.SequenceEqual(["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]), "motivos e ações");
+            Exige(TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Marcacao)) == "marcou" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.FalhaGrave)) == "falhaGrave"
+                && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.ResumoComProblema)) == "problemaNaLive" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Pedido)) == "pedidoDeAmigo"
+                && TelaDoHistoricoDeEnvios.MotivoParaAPagina("") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina("Texto antigo") == "outro" && Enum.GetValues<Disparo>().Length == 4,
+                "os quatro disparos de hoje têm motivo próprio; o resto é outro (se o Disparo ganhar valor, a lista fechada precisa de um motivo novo)");
+        });
+
+        caso("web-ponte-diag-definir-modo", () =>
+        {
+            var (ponte, fonte) = ComDiag();
+            foreach (var modo in DiagnosticoDaPonte.Modos)
+            {
+                var r = Resp(ponte.Receber(Origem + "/", Cmd("diag.definirModo", dados: $"{{\"modo\":\"{modo}\"}}")));
+                Exige((bool)r["ok"]! && (string)r["dados"]!["modo"]! == modo && ((JsonObject)r["dados"]!).Count == 1, $"o modo {modo} é aceito e responde {{ modo }}: {r.ToJsonString()}");
+            }
+            Exige(fonte.Modos.SequenceEqual(["ligado", "anonimo", "desligado"]), "a fonte recebeu os três, na ordem");
+            // fora da lista, ou que não é texto: valor_invalido e nada muda
+            string longo = new string('x', 5000);
+            foreach (var ruim in new[] { "\"Ligado\"", "\"completo\"", "\"Anonimo\"", "\"\"", "\" ligado\"", "\"192.168.0.10\"", $"\"{longo}\"", "null", "7", "true", "{}", "[]" })
+            {
+                string? saida = ponte.Receber(Origem + "/", Cmd("diag.definirModo", dados: $"{{\"modo\":{ruim}}}"));
+                ExigeErro(saida, Ponte.Motivo.ValorInvalido);
+                Exige(!saida!.Contains("xxxx") && !saida.Contains("192.168") && saida.Length < 400, $"a recusa não repete o texto recebido: {saida}");
+            }
+            // sem o campo, sem dados, ou dados que não é objeto: requisicao_invalida
+            foreach (var ruim in new[] { "{}", "{\"outro\":\"ligado\"}", "[]" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("diag.definirModo", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"diag.definirModo\"}"), Ponte.Motivo.RequisicaoInvalida);
+            Exige(fonte.Modos.Count == 3, "nenhum pedido inválido chegou à fonte");
+            // fora das Configurações (outra tela da casca, ou nenhuma): recusado e sem efeito, e sem contar (a corrida normal ao trocar de tela)
+            foreach (Func<string?> onde in new Func<string?>[] { () => null, () => "novidades", () => "" })
+            {
+                var (fora, f2) = ComDiag(tela: onde);
+                ExigeErro(fora.Receber(Origem + "/", Cmd("diag.definirModo", dados: "{\"modo\":\"desligado\"}")), Ponte.Motivo.RequisicaoInvalida);
+                Exige(f2.Modos.Count == 0 && fora.Contadores.Count == 0, "fora das Configurações nada muda e a recusa não conta");
+            }
+        });
+
+        caso("web-ponte-diag-acao", () =>
+        {
+            var (ponte, fonte) = ComDiag();
+            foreach (var acao in DiagnosticoDaPonte.Acoes)
+            {
+                var r = Resp(ponte.Receber(Origem + "/", Cmd("diag.acao", dados: $"{{\"acao\":\"{acao}\"}}")));
+                Exige((bool)r["ok"]! && r["dados"]!.ToJsonString() == "{}", $"a ação {acao} é aceita e responde {{}}: {r.ToJsonString()}");
+            }
+            Exige(fonte.Acoes.SequenceEqual(["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]), "a fonte recebeu as cinco, na ordem");
+            foreach (var ruim in new[] { "{}", "{\"acao\":\"apagar\"}", "{\"acao\":\"Marcar\"}", "{\"acao\":\"abrirPasta\"}", "{\"acao\":\"\"}", "{\"acao\":null}", "{\"acao\":3}", "{\"acao\":\"../x\"}", "{\"acao\":\"marcar \"}", "[]" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("diag.acao", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"diag.acao\"}"), Ponte.Motivo.RequisicaoInvalida);
+            Exige(fonte.Acoes.Count == 5, "ação fora da lista não chega à fonte");
+            // a fonte diz que não fez: a resposta é recusa com frase de motivo e próxima ação, nunca ok (a página não pode dizer "copiado")
+            var recusasAntes = ponte.Contagem(Ponte.Motivo.RequisicaoInvalida);
+            fonte.Falha = true;
+            foreach (var acao in new[] { "copiarRelatorio", "marcar" })
+            {
+                var r = Resp(ponte.Receber(Origem + "/", Cmd("diag.acao", dados: $"{{\"acao\":\"{acao}\"}}")));
+                Exige(!(bool)r["ok"]! && (string)r["erro"]!["codigo"]! == Ponte.Motivo.RequisicaoInvalida, $"a ação {acao} que a fonte não fez é recusada: {r.ToJsonString()}");
+                var frase = (string)r["erro"]!["frase"]!;
+                Exige(frase.Length > 20 && frase.EndsWith('.') && (acao != "copiarRelatorio" || frase.Contains("área de transferência")), $"a recusa diz o motivo e o que fazer: {frase}");
+            }
+            Exige(ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) == recusasAntes, "a ação que não deu certo não conta como mensagem ruim da página");
+            fonte.Falha = false;
+            foreach (Func<string?> onde in new Func<string?>[] { () => null, () => "novidades", () => "" })
+            {
+                var (fora, f2) = ComDiag(tela: onde);
+                ExigeErro(fora.Receber(Origem + "/", Cmd("diag.acao", dados: "{\"acao\":\"marcar\"}")), Ponte.Motivo.RequisicaoInvalida);
+                Exige(f2.Acoes.Count == 0 && fora.Contadores.Count == 0, "fora das Configurações nenhuma janela abre e a recusa não conta");
+            }
+        });
+
+        caso("web-ponte-diag-evento-e-fonte", () =>
+        {
+            var (ponte, fonte) = ComDiag();
+            var e = Resp(ponte.EventoDeDiagnostico());
+            Exige((int)e["v"]! == 1 && (string)e["tipo"]! == "diag.mudou" && !e.ContainsKey("re") && !e.ContainsKey("id"), $"evento diag.mudou: {e.ToJsonString()}");
+            var obter = Resp(ponte.Receber(Origem + "/", Cmd("diag.obter", dados: "{}")));
+            Exige(e["dados"]!.ToJsonString() == obter["dados"]!.ToJsonString(), "os dados do diag.mudou são os do diag.obter (a página se refaz com eles)");
+            Exige(fonte.Modos.Count == 0 && fonte.Acoes.Count == 0, "nenhum evento ou leitura grava");
+            // sem a fonte (a categoria não está ligada) os comandos continuam desconhecidos e não há evento; com só a das Configurações também
+            var sem = Nova();
+            foreach (var tipo in new[] { "diag.obter", "diag.definirModo", "diag.acao" })
+                ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            Exige(sem.EventoDeDiagnostico() == null, "sem fonte não há evento diag.mudou");
+            var (soConfig, _) = ComConfig();
+            ExigeErro(soConfig.Receber(Origem + "/", Cmd("diag.obter", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            // outro diag.* continua desconhecido mesmo com a fonte
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("diag.apagar", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("diag.enviarAgora", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+        });
+
+        caso("web-ponte-config-serie-e-ir-para", () =>
+        {
+            // "Só enviar a série da live quando eu marcar" é a quarta chave editável (F9), pelo mesmo gravador comum
+            var (ponte, fonte) = ComConfig(new Dictionary<string, object> { ["soQuandoMarcarSerie"] = true, ["dicasDeUso"] = true });
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"soQuandoMarcarSerie\",\"valor\":true}")));
+            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("soQuandoMarcarSerie", true)]), $"soQuandoMarcarSerie edita: {r.ToJsonString()}");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"soQuandoMarcarSerie\",\"valor\":\"sim\"}")), Ponte.Motivo.ValorInvalido);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"telemetriaModo\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida); // o modo vai por diag.definirModo, não por aqui
+            var valores = (JsonObject)Resp(ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!["valores"]!;
+            Exige((bool)valores["soQuandoMarcarSerie"]!, "config.obter devolve a chave nova");
+            // irPara: a aba que o app pede, uma vez só, só no config.obter e só se for uma das abas da web
+            string? pedida = "diagnostico";
+            var f = new FonteDeConfigDoCaso();
+            var p2 = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela, f.Categoria, () => { var a = pedida; pedida = null; return a; }));
+            var d1 = (JsonObject)Resp(p2.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!;
+            Exige(d1.ContainsKey("irPara") && (string)d1["irPara"]! == "diagnostico", $"a primeira leitura traz o irPara: {d1.ToJsonString()}");
+            var d2 = (JsonObject)Resp(p2.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!;
+            Exige(!d2.ContainsKey("irPara"), "a segunda leitura não repete o pedido");
+            pedida = "diagnostico";
+            Exige(!((JsonObject)Resp(p2.EventoDeConfig())["dados"]!).ContainsKey("irPara") && pedida == "diagnostico", "o config.mudou nunca leva o irPara nem gasta o pedido");
+            foreach (var fora in new[] { "firewall", "Diagnostico", "../x", "", "perfil " })
+            {
+                pedida = fora;
+                Exige(!((JsonObject)Resp(p2.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!).ContainsKey("irPara"), $"aba fora da lista não sai: \"{fora}\"");
+            }
         });
 
         caso("web-ponte-log-sem-conteudo", () =>

@@ -2,7 +2,7 @@
 // Uma mensagem por vez, em JSON, com no máximo 1 MiB. O app valida de novo tudo o que recebe (CONTRATO, seção 2, regra 7):
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
-import type { AbaDeConfig, CategoriaDeConfig, ChaveEditavel, NomeDeTela, RespostaConfig, RespostaNovidades } from "./contrato";
+import type { AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, ModoDoDiagnostico, NomeDeTela, RespostaConfig, RespostaDiagnostico, RespostaNovidades } from "./contrato";
 
 /** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
 export const VERSAO_CONTRATO = 1;
@@ -73,6 +73,10 @@ export interface Comandos {
   "config.categoria": { entrada: { readonly pagina: AbaDeConfig; readonly ms?: number }; saida: Record<string, never> };
   /** PROPOSTA (F6a): leva a pessoa a outra tela da casca (hoje só `novidades`). */
   "tela.abrir": { entrada: { readonly tela: NomeDeTela }; saida: Record<string, never> };
+  /** F9 (`Ui/Web/Ponte.Diagnostico.cs`, CONTRATO 3.8): o Diagnóstico das Configurações. Tudo em lista fechada ou número. */
+  "diag.obter": { entrada: Record<string, never>; saida: RespostaDiagnostico };
+  "diag.definirModo": { entrada: { readonly modo: ModoDoDiagnostico }; saida: { readonly modo: ModoDoDiagnostico } };
+  "diag.acao": { entrada: { readonly acao: AcaoDoDiagnostico }; saida: Record<string, never> };
 }
 
 /** Os eventos que existem, com os dados de cada um. */
@@ -84,4 +88,6 @@ export interface Eventos {
   "config.mudou": RespostaConfig;
   /** F6 (PROPOSTA): a pessoa entrou numa tela da casca; a página mostra a tela certa. O `novidades.aberta` segue valendo (compatibilidade da F5). */
   "tela.aberta": { readonly tela: string };
+  /** F9 (PROPOSTA): o modo, o resumo, o interruptor da série ou o histórico do diagnóstico mudaram; os dados são os do `diag.obter`. */
+  "diag.mudou": RespostaDiagnostico;
 }

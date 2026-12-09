@@ -187,13 +187,60 @@ static class PonteBehavior
         form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]); // sai das Configurações
         form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
         await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "depois de sair das Configurações a engrenagem deveria trazer a web de volta");
-        // Perfil e Diagnóstico ainda não existem na web: chegar por eles vai à tela de sempre
+        // o Perfil ainda não existe na web (o Diagnóstico chegou na F9): chegar por ele vai à tela de sempre
         form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Perfil", false]);
         Check(hostWinForms.Visible && !host.Visible, "o Perfil ainda é só do WinForms: a casca se esconde");
         // quem entrou pelo avatar (Perfil no WinForms) e clica na engrenagem (o evento SettingsClicked da barra, não o método) volta à web, na mesma ida
         ((Delegate?)side.GetType().GetField("SettingsClicked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(side))?.DynamicInvoke();
         await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "a engrenagem, depois de entrar pelo Perfil do WinForms, deveria abrir as Configurações da web");
-        Console.WriteLine("  config.abrirNoApp abre a categoria no WinForms; Perfil e Diagnóstico seguem no WinForms; a engrenagem (mesmo depois do Perfil) traz a web de volta.");
+        Console.WriteLine("  config.abrirNoApp abre a categoria no WinForms; o Perfil segue no WinForms; a engrenagem (mesmo depois do Perfil) traz a web de volta.");
+
+        // Diagnóstico (F9): o sinal da barra abre a web direto na aba; a escolha do modo passa pelos interruptores do WinForms (e vice-versa); o interruptor da série vai por config.definir; ação fora da lista é recusada
+        var enviarWinForms = Campo<CheckBox>(form, "_teleEnviar");
+        var anonimoWinForms = Campo<CheckBox>(form, "_teleAnonimo");
+        var modoAntes = Streemu.Telemetria.Envio.ModoDosAjustes(estado);
+        bool soMarcarAntes = estado.TelemetriaSoQuandoMarcar;
+        try
+        {
+            form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Diagnóstico", false]); // o que o sinal do diagnóstico faz
+            await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "o sinal do diagnóstico deveria abrir as Configurações da web");
+            string Modo(string m) => "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"modo-" + m + "\"]')";
+            await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .config-categoria.selecionada')?.textContent === 'Diagnóstico' && " + Modo("ligado") + " !== null", "o sinal do diagnóstico deveria abrir a web direto na aba Diagnóstico (irPara)");
+            await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "diagnostico", 5_000, "a aba Diagnóstico não foi avisada à telemetria (config.categoria)");
+            // ponto de partida: Ligado nos dois lados
+            Streemu.Telemetria.Envio.GravarModo(estado, Streemu.Telemetria.ModoEnvio.Completo);
+            enviarWinForms.Checked = true;
+            await EsperaJs(Modo("ligado") + ".getAttribute('aria-checked') === 'true' && " + Modo("desligado") + ".getAttribute('aria-checked') === 'false'", "a página deveria mostrar o Ligado");
+            await Js(Modo("desligado") + ".click(); 'ok'");
+            await Ate(() => Streemu.Telemetria.Envio.ModoDosAjustes(estado) == Streemu.Telemetria.ModoEnvio.Desligado && !enviarWinForms.Checked && !anonimoWinForms.Checked, 5_000, "escolher Desligado na página deveria gravar o modo e o interruptor do WinForms acompanhar");
+            await EsperaJs(Modo("desligado") + ".getAttribute('aria-checked') === 'true'", "a página não refletiu o Desligado");
+            await Js(Modo("anonimo") + ".click(); 'ok'");
+            await Ate(() => Streemu.Telemetria.Envio.ModoDosAjustes(estado) == Streemu.Telemetria.ModoEnvio.Anonimo && anonimoWinForms.Checked && !enviarWinForms.Checked, 5_000, "escolher Anônimo na página deveria gravar o modo e o interruptor do WinForms acompanhar");
+            // pelo WinForms (o interruptor "Enviar diagnóstico"): a página acompanha (diag.mudou)
+            enviarWinForms.Checked = true;
+            await Ate(() => Streemu.Telemetria.Envio.ModoDosAjustes(estado) == Streemu.Telemetria.ModoEnvio.Completo, 5_000, "o interruptor do WinForms deveria gravar o Ligado");
+            await EsperaJs(Modo("ligado") + ".getAttribute('aria-checked') === 'true'", "o diag.mudou do WinForms não chegou à página");
+            // o texto da 018 está na página e o histórico (só leitura) não traz caminho
+            await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .diag-tela')?.textContent.includes('Anônimo não é anonimato completo') && document.querySelector('.config-pagina:not([hidden]) .diag-tela').textContent.includes('sem IP ou senhas')", "os textos obrigatórios da spec 018 deveriam estar na página");
+            // o interruptor da série vai por config.definir, pelo mesmo caminho do interruptor do WinForms
+            const string SoMarcar = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"so-marcar\"]')";
+            await Js(SoMarcar + ".click(); 'ok'");
+            await Ate(() => estado.TelemetriaSoQuandoMarcar == !soMarcarAntes, 5_000, "clicar em 'só enviar a série quando eu marcar' deveria gravar o AppState");
+            await EsperaJs(SoMarcar + ".getAttribute('aria-checked') === '" + (estado.TelemetriaSoQuandoMarcar ? "true" : "false") + "'", "a página não refletiu o interruptor da série");
+            // pedido fora da lista: recusado, e nada muda
+            int recusasDiag = casca.Ponte.Contagem(Ponte.Motivo.RequisicaoInvalida), valoresDiag = casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido);
+            var modoAgora = Streemu.Telemetria.Envio.ModoDosAjustes(estado);
+            await Js("chrome.webview.postMessage({v:1,id:'g1',tipo:'diag.acao',dados:{acao:'apagarTudo'}});chrome.webview.postMessage({v:1,id:'g2',tipo:'diag.definirModo',dados:{modo:'completo'}});'ok'");
+            await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) == recusasDiag + 1 && casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido) == valoresDiag + 1, 5_000, "diag.acao fora da lista e diag.definirModo fora da lista deveriam ser recusados");
+            Check(Streemu.Telemetria.Envio.ModoDosAjustes(estado) == modoAgora, "a recusa não pode mudar o modo");
+            Console.WriteLine("  Diagnóstico: o sinal abre a aba (irPara); o modo muda pela página e pelos interruptores do WinForms, e a página acompanha (diag.mudou); o interruptor da série e a recusa fora da lista passam.");
+        }
+        finally
+        {
+            Streemu.Telemetria.Envio.GravarModo(estado, modoAntes);
+            enviarWinForms.Checked = modoAntes == Streemu.Telemetria.ModoEnvio.Completo; anonimoWinForms.Checked = modoAntes == Streemu.Telemetria.ModoEnvio.Anonimo; // restaura (nada de teste é salvo)
+            estado.TelemetriaSoQuandoMarcar = soMarcarAntes;
+        }
 
         // Animações leves ponta a ponta: a chave das insígnias liga, a opção aparece na página, a página muda pelo mesmo AplicarAnimacoesLeves do WinForms; a chave desliga e a opção some (e a ponte recusa a chave)
         var animacoesWinForms = Campo<CheckBox>(form, "_animacoesLeves");

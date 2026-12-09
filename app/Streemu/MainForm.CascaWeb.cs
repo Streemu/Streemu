@@ -41,7 +41,7 @@ public sealed partial class MainForm
     bool NovidadesNaCasca => _novidadesView && !_stageView && !_settingsView && !_filmeView && !_preparationView;
 
     /// <summary>
-    /// A tela de Configurações é a vista de agora e a pessoa não pediu a de sempre (<c>config.abrirNoApp</c>, ou Perfil e Diagnóstico, que a web ainda não tem: veja <c>MainForm.ConfigWeb.cs</c>).
+    /// A tela de Configurações é a vista de agora e a pessoa não pediu a de sempre (<c>config.abrirNoApp</c>, ou Perfil, que a web ainda não tem: veja <c>MainForm.ConfigWeb.cs</c>).
     /// A mesma condição do <c>_settingsHost.Visible</c> em <c>ApplyView</c>.
     /// </summary>
     bool ConfiguracoesNaCasca => _settingsView && !_preparationView && !_ajustesNoWinForms;
@@ -66,7 +66,7 @@ public sealed partial class MainForm
     /// <summary>Chamado a cada <see cref="ApplyView"/> e quando a chave muda: mostra o host só se a tela atual é migrada e a casca pode abrir; cria a casca ao precisar e a descarta com a chave desligada.</summary>
     void SincronizarCascaWeb()
     {
-        if (!_settingsView) _ajustesNoWinForms = false; // o pedido de "a tela de sempre" vale só até sair das Configurações (MainForm.ConfigWeb.cs)
+        if (!_settingsView) { _ajustesNoWinForms = false; _categoriaPedidaNaWeb = null; } // o pedido de "a tela de sempre" e o de uma aba valem só até sair das Configurações (MainForm.ConfigWeb.cs)
         if (!ChaveInterfaceWeb.Ligada)
         {
             if (_cascaWeb != null || _cascaNoLugar) { DescartarCascaWeb(); _novidadesHost.Visible = NovidadesNaCasca; _settingsHost.Visible = _settingsView; } // a chave desligou com a tela aberta: volta a de sempre
@@ -105,7 +105,7 @@ public sealed partial class MainForm
 
     void IniciarCascaWeb()
     {
-        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), Theme.Surface, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca);
+        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), Theme.Surface, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca, FonteDeDiagnosticoDaCasca());
         // o mesmo guard do ScaleKeyFilter: a tecla só vale com a janela principal ativa
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };
         casca.AoEscalaPadrao = () => { if (Form.ActiveForm == this) ApplyUserScale(1, save: true); };

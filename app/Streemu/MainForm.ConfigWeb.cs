@@ -15,13 +15,26 @@ namespace Streemu;
 public sealed partial class MainForm
 {
     /// <summary>
-    /// A pessoa pediu a tela WinForms de Configurações (<c>config.abrirNoApp</c>), ou entrou por Perfil ou Diagnóstico, que a web ainda não tem: a casca fica escondida até sair das Configurações
+    /// A pessoa pediu a tela WinForms de Configurações (<c>config.abrirNoApp</c>), ou entrou pelo Perfil, que a web ainda não tem: a casca fica escondida até sair das Configurações
     /// (<c>SincronizarCascaWeb</c> zera ao sair). Sem a chave da interface web nada disso muda: a tela de sempre é a única.
     /// </summary>
     bool _ajustesNoWinForms;
 
-    /// <summary>Perfil e Diagnóstico só têm a frase "chega na próxima fatia" na web (F7 e F9): quem chega por eles vai direto à tela de sempre, que tem tudo.</summary>
-    static bool SecaoSoDoWinForms(string section) => section is "Perfil" or "Diagnóstico";
+    /// <summary>Só o Perfil ainda tem a frase "chega na próxima fatia" na web (F7): quem chega por ele vai direto à tela de sempre, que tem tudo. O Diagnóstico chegou à web na F9 (MainForm.DiagnosticoWeb.cs).</summary>
+    static bool SecaoSoDoWinForms(string section) => section is "Perfil";
+
+    /// <summary>A aba da web que o app pede à página ao abrir as Configurações por um atalho (o sinal do diagnóstico), uma vez: a página a lê no <c>config.obter</c> (<c>irPara</c>). Nulo = a página fica onde estava.</summary>
+    string? _categoriaPedidaNaWeb;
+
+    string? TomarCategoriaPedidaNaWeb()
+    {
+        var aba = _categoriaPedidaNaWeb;
+        _categoriaPedidaNaWeb = null;
+        return aba;
+    }
+
+    /// <summary>A seção da tela WinForms que tem aba própria na web e que um atalho do app (não a engrenagem) abre direto nela. Hoje só o Diagnóstico.</summary>
+    static string? AbaDaWebDaSecao(string section) => section == "Diagnóstico" ? "diagnostico" : null;
 
     /// <summary>A categoria da web (047, seção 4) no nome da página que a tela WinForms de hoje tem. Live ainda mora em Aparência e o Firewall, em Conexão.</summary>
     static string NomeDaCategoriaNoWinForms(string categoria) => categoria switch
@@ -35,7 +48,7 @@ public sealed partial class MainForm
         _ => "Sistema",
     };
 
-    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb);
+    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb, TomarCategoriaPedidaNaWeb);
 
     /// <summary>
     /// A categoria das Configurações que a página web mostra, no vocabulário da telemetria (<c>UiSinais.NomeDaPaginaWeb</c>); vazio fora das Configurações na casca. Só a thread da interface mexe.
@@ -53,6 +66,7 @@ public sealed partial class MainForm
         {
             string pagina = UiSinais.NomeDaPaginaWeb(aba);
             _paginaNaCasca = pagina;
+            if (aba == "diagnostico" && _telaNaCasca == "configuracoes") MarcarHistoricoVistoNaWeb(); // MainForm.DiagnosticoWeb.cs
             NotificarTela();
             if (ms is { } tempo && Visible && WindowState != FormWindowState.Minimized && _cascaHost.Visible)
                 UiSinais.AbriuPagina(pagina, tempo, web: true);
@@ -74,6 +88,7 @@ public sealed partial class MainForm
         ["decodificarNaPlaca"] = _hwDecode.Checked,
         ["canalAtualizacao"] = Updater.NormalizarCanal(_state.CanalAtualizacao), // "nightly" ou "stable", como a tela WinForms lê
         ["iniciarComWindows"] = _startWithWindows.Checked,
+        ["soQuandoMarcarSerie"] = _state.TelemetriaSoQuandoMarcar, // F9: o interruptor "Só enviar a série da live quando eu marcar" (Diagnóstico)
     };
 
     /// <summary>"Animações leves" só existe para quem a chave por conta das insígnias liberou (a tela WinForms esconde o cartão); a página também não o mostra.</summary>
@@ -89,6 +104,7 @@ public sealed partial class MainForm
             case "dicasDeUso": AplicarDicasDeUso(valor); return _state.DicasDeUso;
             case "animacoesLeves": AplicarAnimacoesLeves(valor); return _state.AnimacoesLeves;
             case "avisosDesligados": AplicarAvisosDesligados(valor); return _state.AvisosDesligados;
+            case "soQuandoMarcarSerie": return TelaDeEnvios.AplicarSoQuandoMarcar(valor); // MainForm.HistoricoDiagnostico.cs: o mesmo caminho do interruptor do WinForms (que também avisa a página)
             default: throw new ArgumentOutOfRangeException(nameof(chave)); // a ponte só chama com as chaves de ConfigDaPonte.Editaveis
         }
     }
@@ -114,7 +130,7 @@ public sealed partial class MainForm
         BeginInvoke(() => { _pedidoDeTelaPendente = false; if (!IsDisposed) MostrarNovidades(); });
     }
 
-    /// <summary>Há um <c>config.abrirNoApp</c> ou <c>tela.abrir</c> já na fila da janela (o pedido que chega com um pendente, ou com a página fora da vista, é descartado; não há contagem por tempo).</summary>
+    /// <summary>Há um <c>config.abrirNoApp</c>, <c>tela.abrir</c> ou <c>diag.acao</c> já na fila da janela (o pedido que chega com um pendente, ou com a página fora da vista, é descartado; não há contagem por tempo).</summary>
     bool _pedidoDeTelaPendente;
 
     /// <summary>O estado das opções mudou (pela página, pela tela WinForms ou por outra parte do app): a página acompanha. Sem casca de pé e com a página ainda carregando não manda nada (ela lê ao abrir).</summary>

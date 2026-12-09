@@ -1,4 +1,4 @@
-import type { ChaveEditavel, ModoDeTema, Motor, RespostaConfig, RespostaNovidades, VersaoNovidades } from "./contrato";
+import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, RespostaConfig, RespostaDiagnostico, RespostaNovidades, VersaoNovidades } from "./contrato";
 import gerado from "./novidades.gerado.json";
 
 // Motor de mentira da prova T7: lê o NOVIDADES.md real (convertido por gerar-novidades.mjs) e guarda as vistas, o tema e as Configurações em memória.
@@ -10,9 +10,19 @@ export const CONFIG_PADRAO: RespostaConfig = {
   valores: {
     dicasDeUso: true, animacoesLeves: false, avisosDesligados: false,
     liveBadgeHidden: false, openMyLiveOnStart: false, somNaLiveDesligado: false, ofertaFpsSobreOJogoDesligada: false, fpsSegueCapturaDesligado: false,
-    decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false,
+    decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false, soQuandoMarcarSerie: false,
   },
   bloqueadas: {},
+};
+
+/** O Diagnóstico de um PC de teste (dados fictícios, só para as fotos e os testes no navegador): em dia, identificado e com três envios no histórico. */
+export const DIAGNOSTICO_PADRAO: RespostaDiagnostico = {
+  modo: "ligado", estado: "ok", ultimoOkUtc: "2026-12-08T13:05:00Z", soQuandoMarcar: false, atalho: "Ctrl+Alt+B",
+  historico: [
+    { id: "a1b2c3d4e5f6", quandoUtc: "2026-12-08T01:40:00Z", motivo: "marcou", anonimo: false, arquivos: 3, kb: 842 },
+    { id: "b2c3d4e5f6a1", quandoUtc: "2026-12-06T23:10:00Z", motivo: "problemaNaLive", anonimo: false, arquivos: 2, kb: 1536 },
+    { id: "c3d4e5f6a1b2", quandoUtc: "2026-12-02T20:30:00Z", motivo: "pedidoDeAmigo", anonimo: true, arquivos: 2, kb: 96 },
+  ],
 };
 
 function vistasDe(modo: string | null): readonly string[] | null {
@@ -21,13 +31,16 @@ function vistasDe(modo: string | null): readonly string[] | null {
   return VERSOES.flatMap((v) => v.itens.map((i) => i.chave)).filter((_, n) => n % 2 === 0);
 }
 
-export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTema = "escuro", configInicial: RespostaConfig = CONFIG_PADRAO): Motor {
+export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTema = "escuro", configInicial: RespostaConfig = CONFIG_PADRAO, diagInicial: RespostaDiagnostico = DIAGNOSTICO_PADRAO): Motor {
   let vistas = vistasDe(modoVistas);
   let tema = temaInicial;
   let config = configInicial;
+  let diag = diagInicial;
   const ouvintes = new Set<(modo: ModoDeTema) => void>();
   const ouvintesConfig = new Set<(r: RespostaConfig) => void>();
   const ouvintesTela = new Set<(tela: string) => void>();
+  const ouvintesDiag = new Set<(r: RespostaDiagnostico) => void>();
+  const avisarDiag = (): void => { for (const aoMudar of [...ouvintesDiag]) aoMudar(diag); };
   return {
     async novidadesObter(): Promise<RespostaNovidades> {
       return { versaoInstalada: VERSAO_INSTALADA, versoes: VERSOES, vistas };
@@ -43,6 +56,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
     async configDefinir(chave: ChaveEditavel, valor: boolean): Promise<boolean> {
       config = { ...config, valores: { ...config.valores, [chave]: valor } };
       for (const aoMudar of [...ouvintesConfig]) aoMudar(config);
+      if (chave === "soQuandoMarcarSerie") { diag = { ...diag, soQuandoMarcar: valor }; avisarDiag(); } // o app tem uma fonte só: a opção e o Diagnóstico andam juntos
       return valor;
     },
     aoMudarConfig(aoMudar): () => void {
@@ -54,6 +68,21 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
     async configCategoria(): Promise<void> {},
     async abrirTela(tela): Promise<void> {
       for (const aoAbrir of [...ouvintesTela]) aoAbrir(tela); // no navegador de prova o botão "Novidades" leva à tela, como no app
+    },
+    async diagObter(): Promise<RespostaDiagnostico> {
+      return diag;
+    },
+    async diagDefinirModo(modo: ModoDoDiagnostico): Promise<ModoDoDiagnostico> {
+      if (modo !== diag.modo) {
+        diag = { ...diag, modo, estado: modo === "desligado" ? "desligado" : "preparando" }; // como o app: o modo novo só tem confirmação do servidor depois
+        avisarDiag();
+      }
+      return modo;
+    },
+    async diagAcao(_acao: AcaoDoDiagnostico): Promise<void> {}, // a página de prova mostra os botões como os do app; clicar não abre nada
+    aoMudarDiag(aoMudar): () => void {
+      ouvintesDiag.add(aoMudar);
+      return () => { ouvintesDiag.delete(aoMudar); };
     },
     aoAbrirTela(aoAbrir): () => void {
       ouvintesTela.add(aoAbrir);

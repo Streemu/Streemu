@@ -3,6 +3,7 @@ import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-mod
 import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
+import { criarTelaDeDiagnostico } from "./diag-tela";
 import { ErroDaPonte } from "./ponte";
 
 const TITULO = "Configurações";
@@ -37,6 +38,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   const combo = com(el("select", "campo config-combo"), { "aria-label": "Categoria das configurações" });
   const nav = com(el("nav", "config-categorias"), { "aria-label": "Categorias das configurações" });
   const botoesDaNav = new Map<IdDaCategoria, HTMLButtonElement>();
+  const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
 
   for (const c of CATEGORIAS) {
     const opcao = el("option", "", c.rotulo);
@@ -61,6 +63,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     erro.textContent = "";
     desenhar();
     if (mudou) informarCategoria(inicio);
+    if (mudou && id === "diagnostico") void diagnostico.recarregar(); // o app só avisa mudança do Diagnóstico com a aba à vista
   }
 
   /**
@@ -98,6 +101,11 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     const filhos: Node[] = [titulo];
     if (atual === null) { filhos.push(el("p", "t-apoio", "Lendo as configurações do app...")); return filhos; }
     const r = atual;
+    if (categoria.telaPropria === "diagnostico") {
+      filhos.push(diagnostico.elemento);
+      diagnostico.mostrar();
+      return filhos;
+    }
     if (categoria.aindaNaoChegou) {
       filhos.push(faixaDeFrase(categoria.aindaNaoChegou, categoria.abrirNoApp));
       return filhos;
@@ -192,6 +200,11 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     try {
       const lida = await motor.configObter();
       if (minha >= aplicada) { aplicada = minha; atual = lida; }
+      // F9: o app pode pedir uma aba (o sinal do diagnóstico abre direto no Diagnóstico); vem uma vez só, então vale mesmo se esta leitura perdeu a corrida
+      if (lida.irPara !== undefined && categoriaPorId(lida.irPara) !== undefined && lida.irPara !== selecionada) {
+        selecionada = lida.irPara;
+        if (selecionada === "diagnostico") void diagnostico.recarregar();
+      }
       erro.textContent = "";
     } catch (e) {
       // Já há um desenho bom: a falha de uma releitura não o apaga nem o cobre de erro.

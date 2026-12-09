@@ -272,6 +272,7 @@ public sealed partial class MainForm
             if (_teleUltimoEstado != null) Log.Info($"[telemetria] indicador: {s.Titulo}. {s.Detalhe}");
             _teleUltimoEstado = s.Estado;
         }
+        TickDiagnosticoWeb(); // MainForm.DiagnosticoWeb.cs: com o Diagnóstico à vista na casca web o _settingsHost está escondido e o retorno abaixo passaria direto
         if (!_settingsHost.Visible) return;
         _diagnosisSummary.SetStatus(estado, s.Titulo, s.Estado == EstadoEnvio.Ok ? "Envio confirmado pelo servidor" : s.Detalhe);
         string sufixo = _tele != null ? $" (PC {_tele.PcParaLog}, sessão {_teleSessao?.Id})" : "";
@@ -322,6 +323,7 @@ public sealed partial class MainForm
         if (novo == antes) return;
         if (_tele != null) _tele.Modo = novo;
         if (_teleSessao != null && !_teleSessao.E.NaoEnviar) { _teleSessao.E.NaoEnviar = true; _teleSessao.Salvar(); }
+        NotificarDiagnosticoWeb(); // a escolha também pode ter vindo da página web (MainForm.DiagnosticoWeb.cs): o interruptor do WinForms e a página acompanham o mesmo estado
     }
 
     /// <summary>O interruptor do anônimo e a explicação dele aparecem e somem juntos; ao sumir, o anônimo apaga sem disparar o próprio caminho.</summary>

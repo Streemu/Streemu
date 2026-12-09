@@ -13,13 +13,15 @@ namespace Streemu.Ui.Web;
 /// <param name="AbrirNoApp">Abre a categoria (<see cref="ConfigDaPonte.Categorias"/>) na tela WinForms de Configurações. Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="AbrirTela">Leva a pessoa a outra tela da casca (<see cref="ConfigDaPonte.Telas"/>). Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="Categoria">A página mostrou a aba (<c>UiSinais.PaginasWeb</c>, já validada) e, se veio, em <c>ms</c> ms (0 a 60000, inteiro; nulo = a página só disse a aba, sem tempo): vai à telemetria. Fonte nula = ninguém escuta.</param>
+/// <param name="TomarCategoriaPedida">A aba que o app quer à vista agora (ex.: o sinal do diagnóstico na barra pede <c>diagnostico</c>), uma vez só: devolve e esquece. Entra no <c>config.obter</c> como <c>irPara</c>. Nulo = ninguém pede.</param>
 internal sealed record FonteDeConfig(
     Func<IReadOnlyDictionary<string, object>> Valores,
     Func<IReadOnlyDictionary<string, string>> Bloqueadas,
     Func<string, bool, bool> Definir,
     Action<string> AbrirNoApp,
     Action<string> AbrirTela,
-    Action<string, int?>? Categoria = null);
+    Action<string, int?>? Categoria = null,
+    Func<string?>? TomarCategoriaPedida = null);
 
 /// <summary>As listas fechadas das Configurações na ponte (docs/CONTRATO-INTERFACE.md, 3.8): nenhuma chave do <c>AppState</c> sai ou entra fora delas.</summary>
 internal static class ConfigDaPonte
@@ -30,10 +32,11 @@ internal static class ConfigDaPonte
         "dicasDeUso", "animacoesLeves", "avisosDesligados",
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
+        "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
     ];
 
-    /// <summary>O que <c>config.definir</c> aceita na F6b: três opções sem efeito em LIVE. O resto é só leitura até a fatia que o liberar.</summary>
-    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados"];
+    /// <summary>O que <c>config.definir</c> aceita: três opções sem efeito em LIVE (F6b) e, na F9, o interruptor da série da live do Diagnóstico. O resto é só leitura até a fatia que o liberar.</summary>
+    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie"];
 
     /// <summary>As categorias da 047, seção 4 (o <c>firewall</c> é o botão de Sistema, que na tela WinForms mora na página Conexão).</summary>
     public static readonly IReadOnlyList<string> Categorias = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"];
@@ -75,8 +78,16 @@ internal sealed partial class Ponte
     /// <summary>O evento <c>tela.aberta</c> com o nome da tela.</summary>
     public string? EventoDeTela(string tela) => Evento(EventoTelaAberta, new JsonObject { ["tela"] = tela });
 
-    /// <summary>CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas }</c>.</summary>
-    string ConfigObter(string id) => Ok(id, MontarConfig());
+    /// <summary>
+    /// CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas, irPara? }</c>. <c>irPara</c> (F9, só aqui, nunca no <c>config.mudou</c>) é a aba que o app quer à vista, dita uma vez só
+    /// (o sinal do diagnóstico na barra abre a web direto no Diagnóstico); só de <see cref="Streemu.Telemetria.UiSinais.PaginasWeb"/>.
+    /// </summary>
+    string ConfigObter(string id)
+    {
+        var dados = MontarConfig();
+        if (_config!.TomarCategoriaPedida?.Invoke() is { } aba && Streemu.Telemetria.UiSinais.PaginasWeb.Contains(aba)) dados["irPara"] = aba;
+        return Ok(id, dados);
+    }
 
     /// <summary>
     /// CONTRATO 3.8, <c>config.definir</c>: <c>{ chave, valor }</c> → <c>{ valor }</c>. Na F6b só <see cref="ConfigDaPonte.Editaveis"/> e só booleano. Chave fora da lista, só de leitura ou bloqueada nesta conta

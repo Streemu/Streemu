@@ -47,21 +47,24 @@ test("as categorias são as sete da 047, na ordem, sem Conexão, e cada id de op
   assert.equal(categoriaPorId("conexao"), undefined);
 });
 
-test("Firewall e Novidades moram em Sistema; Perfil e Diagnóstico só têm a frase e o botão para o app", () => {
+test("Firewall e Novidades moram em Sistema; só o Perfil tem a frase e o botão para o app (o Diagnóstico chegou na F9, com tela própria)", () => {
   const sistema = categoriaPorId("sistema")!;
   assert.ok(sistema.opcoes.some((o) => o.id === "firewall"), "Firewall em Sistema");
   assert.ok(sistema.opcoes.some((o) => o.id === "novidades" && o.controle.tipo === "botao" && "tela" in o.controle.acao && o.controle.acao.tela === "novidades"), "o botão das Novidades leva à tela Novidades");
-  for (const id of ["perfil", "diagnostico"] as const) {
-    const c = categoriaPorId(id)!;
-    assert.equal(c.opcoes.length, 0);
-    assert.ok(c.aindaNaoChegou && c.aindaNaoChegou.length > 20, `${id} sem a frase de que ainda não chegou`);
-  }
+  const perfil = categoriaPorId("perfil")!;
+  assert.equal(perfil.opcoes.length, 0);
+  assert.ok(perfil.aindaNaoChegou && perfil.aindaNaoChegou.length > 20, "perfil sem a frase de que ainda não chegou");
+  const diag = categoriaPorId("diagnostico")!;
+  assert.equal(diag.opcoes.length, 0, "o Diagnóstico não usa a lista de opções");
+  assert.equal(diag.aindaNaoChegou, undefined);
+  assert.equal(diag.telaPropria, "diagnostico");
 });
 
-test("só as três opções da F6b são editáveis; o resto é só leitura", () => {
-  assert.deepEqual([...EDITAVEIS].sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso"]);
+test("só as três opções da F6b e o interruptor da série da live (F9) são editáveis; o resto é só leitura", () => {
+  assert.deepEqual([...EDITAVEIS].sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "soQuandoMarcarSerie"]);
   const editaveis = CATEGORIAS.flatMap((c) => c.opcoes).filter(opcaoEditavel).map((o) => (o.controle.tipo === "interruptor" ? o.controle.chave : ""));
   assert.deepEqual(editaveis.sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso"]);
+  assert.equal(ehEditavel("soQuandoMarcarSerie"), true);
   assert.equal(ehEditavel("liveBadgeHidden"), false);
   assert.equal(ehEditavel("canalAtualizacao"), false);
 });
@@ -116,6 +119,16 @@ test("configObter pede config.obter com {} e devolve o que o app respondeu", asy
   assert.deepEqual(t.enviadas[0]!["dados"], {});
   t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: RESPOSTA });
   assert.deepEqual(await promessa, RESPOSTA);
+  ponte.encerrar();
+});
+
+test("configObter traz o irPara que o app pediu (o sinal do diagnóstico abre direto no Diagnóstico)", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  const promessa = motor.configObter();
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { ...RESPOSTA, irPara: "diagnostico" } });
+  assert.equal((await promessa).irPara, "diagnostico");
   ponte.encerrar();
 });
 

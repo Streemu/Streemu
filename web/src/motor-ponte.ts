@@ -79,6 +79,15 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       await ponte.chamar("tela.abrir", { tela });
     },
     aoAbrirTela: (aoAbrir) => ponte.aoEvento("tela.aberta", (dados) => { if (typeof dados.tela === "string") aoAbrir(dados.tela); }),
+    // F9 (PROPOSTA ao dono do Motor): Diagnóstico
+    diagObter: () => ponte.chamar("diag.obter", {}),
+    async diagDefinirModo(modo) {
+      return (await ponte.chamar("diag.definirModo", { modo })).modo;
+    },
+    async diagAcao(acao) {
+      await ponte.chamar("diag.acao", { acao });
+    },
+    aoMudarDiag: (aoMudar) => ponte.aoEvento("diag.mudou", (dados) => aoMudar(dados)),
   };
   return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); } };
 }

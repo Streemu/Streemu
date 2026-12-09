@@ -24,7 +24,8 @@ public sealed partial class MainForm
         Notify: Notify,
         Automated: () => Automated,
         Encerrado: () => IsDisposed,
-        Dono: this));
+        Dono: this,
+        AoMudarOInterruptor: () => { NotificarConfigWeb(); NotificarDiagnosticoWeb(); })); // MainForm.ConfigWeb.cs e MainForm.DiagnosticoWeb.cs
 
     /// <summary>O cartão da página Diagnóstico com o histórico do que o gravador enviou.</summary>
     Control CartaoHistoricoEnvios() => TelaDeEnvios.CartaoHistoricoEnvios();

@@ -30,10 +30,11 @@ export interface RespostaNovidades {
 export type ChaveDeConfig =
   | "dicasDeUso" | "animacoesLeves" | "avisosDesligados"
   | "liveBadgeHidden" | "openMyLiveOnStart" | "somNaLiveDesligado" | "ofertaFpsSobreOJogoDesligada" | "fpsSegueCapturaDesligado"
-  | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows";
+  | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows"
+  | "soQuandoMarcarSerie";
 
-/** As que a página já edita (F6b). O resto é só leitura até a fatia que o liberar. */
-export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados";
+/** As que a página já edita (F6b, e o interruptor da série da live do Diagnóstico na F9). O resto é só leitura até a fatia que o liberar. */
+export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados" | "soQuandoMarcarSerie";
 
 /** As categorias da 047, seção 4 (o `firewall` é o botão de Sistema, que na tela WinForms mora na página Conexão). */
 export type CategoriaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "firewall" | "diagnostico";
@@ -47,6 +48,43 @@ export interface RespostaConfig {
   readonly valores: Readonly<Partial<Record<ChaveDeConfig, boolean | string>>>;
   /** Chave que não vale para esta conta agora, com o motivo (ex.: `animacoesLeves` sem a liberação das insígnias). */
   readonly bloqueadas: Readonly<Partial<Record<ChaveDeConfig, string>>>;
+  /** F9: a aba que o app quer à vista (o sinal do diagnóstico na barra abre direto no Diagnóstico). Vem só no `config.obter`, uma vez; nunca no `config.mudou`. */
+  readonly irPara?: AbaDeConfig;
+}
+
+// ---- Diagnóstico (F9; docs/CONTRATO-INTERFACE.md, 3.8). PROPOSTA ao dono do Motor (spec 045 D7): tudo em lista fechada ou número, nunca texto livre, caminho, nome ou endereço.
+
+/** Os três estados da spec 018. */
+export type ModoDoDiagnostico = "ligado" | "anonimo" | "desligado";
+/** O resumo: ainda sem confirmação do servidor (ou esperando a faixa, a conta ou a próxima abertura), em dia, falhando, ou desligado. */
+export type EstadoDoDiagnostico = "preparando" | "ok" | "erro" | "desligado";
+/** Por que a série da live subiu; o que o app não reconhece vira `outro`. */
+export type MotivoDoEnvio = "marcou" | "falhaGrave" | "problemaNaLive" | "pedidoDeAmigo" | "outro";
+/** Os botões do Diagnóstico que abrem janela ou agem no PC. */
+export type AcaoDoDiagnostico = "marcar" | "verEnviado" | "sobre" | "copiarRelatorio" | "abrirPastaLogs";
+
+export interface EnvioDoHistorico {
+  /** Opaco: serve só para distinguir um envio de outro. */
+  readonly id: string;
+  /** ISO em UTC (`2026-12-08T13:05:00Z`); a página mostra no fuso da pessoa. */
+  readonly quandoUtc: string;
+  readonly motivo: MotivoDoEnvio;
+  readonly anonimo: boolean;
+  readonly arquivos: number;
+  readonly kb: number;
+}
+
+export interface RespostaDiagnostico {
+  readonly modo: ModoDoDiagnostico;
+  readonly estado: EstadoDoDiagnostico;
+  /** O último contato em que o servidor confirmou o envio (ISO em UTC), ou nulo. */
+  readonly ultimoOkUtc: string | null;
+  /** "Só enviar a série da live quando eu marcar". */
+  readonly soQuandoMarcar: boolean;
+  /** O atalho de "Marcar problema" (ex.: `Ctrl+Alt+B`), quando o app o diz. */
+  readonly atalho?: string;
+  /** Os últimos envios da série da live (30 dias; no máximo 30), o mais novo primeiro. */
+  readonly historico: readonly EnvioDoHistorico[];
 }
 
 /** Tema da interface: "auto" segue o sistema (`prefers-color-scheme`), como o modo Automático do Android. O app do PC só usa "escuro" e "claro". */
@@ -74,6 +112,14 @@ export interface Motor {
   configCategoria(pagina: AbaDeConfig, ms?: number): Promise<void>;
   /** PROPOSTA (F6a). Leva a pessoa a outra tela da casca. */
   abrirTela(tela: NomeDeTela): Promise<void>;
+  /** PROPOSTA (F9). O estado do Diagnóstico: modo, resumo, interruptor da série e histórico. */
+  diagObter(): Promise<RespostaDiagnostico>;
+  /** PROPOSTA (F9). Muda o modo pelo mesmo caminho dos interruptores do app e devolve o modo que ficou. Rejeita com `ErroDaPonte` (`valor_invalido`) se o app recusar. */
+  diagDefinirModo(modo: ModoDoDiagnostico): Promise<ModoDoDiagnostico>;
+  /** PROPOSTA (F9). Abre a mesma janela do botão do app (ou faz a ação: copiar o relatório, abrir a pasta de logs). */
+  diagAcao(acao: AcaoDoDiagnostico): Promise<void>;
+  /** PROPOSTA (F9). Chama `aoMudar` quando o modo, o resumo, o interruptor da série ou o histórico mudam; devolve a função que cancela. */
+  aoMudarDiag(aoMudar: (r: RespostaDiagnostico) => void): () => void;
   /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. */
   aoAbrirTela(aoAbrir: (tela: string) => void): () => void;
   /** Tema de agora. O motor falso o guarda; o motor da ponte o segue pelo evento `app.tema` (F5), sempre `claro` ou `escuro` (o app resolve o `auto`). */

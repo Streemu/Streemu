@@ -1,0 +1,30 @@
+/* O Diagnóstico das Configurações (spec 048, F9). Só tokens de tokens.css; os cartões, o interruptor e o botão são os de config.css e componentes.css. */
+
+.diag-tela { display: flex; flex-direction: column; gap: 12px; }
+.diag-corpo { display: flex; flex-direction: column; gap: 16px; }
+.diag-grupo { display: flex; flex-direction: column; gap: 8px; }
+.diag-grupo > p { margin: 0; }
+.diag-legenda { margin: 0; }
+.diag-status:empty { display: none; }
+.diag-status { margin: 0; }
+
+/* O resumo: o ponto de cor (verde, vermelho ou cinza) e o texto, sem depender só da cor (o título já diz o estado) */
+.diag-resumo { justify-content: flex-start; }
+.diag-resumo[hidden] { display: none; } /* o cartão é um nó fixo (região viva): some enquanto o app não respondeu */
+.diag-resumo-textos { display: flex; flex-direction: column; min-width: 0; }
+.diag-ponto { flex: none; width: 12px; height: 12px; border-radius: 999px; background: var(--text-muted); }
+.diag-ponto-ok { background: var(--ok); }
+.diag-ponto-erro { background: var(--error); }
+
+/* As três escolhas de envio: um grupo de rádio, cada uma um botão do tamanho do conteúdo, a marcada com o realce de seleção */
+.diag-modos { display: flex; flex-wrap: wrap; gap: 8px; }
+.diag-modo { min-height: 40px; padding: 0 16px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); color: var(--text);
+  font-size: var(--tipo-body); cursor: pointer; }
+.diag-modo:hover { background: var(--selection-soft); }
+.diag-modo[aria-checked="true"] { background: var(--card-selected); border-color: var(--card-selected-border); font-weight: 600; }
+
+.diag-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* O histórico: só leitura, uma linha por envio */
+.diag-historico { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.diag-envio { padding: 8px 16px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); overflow-wrap: anywhere; }

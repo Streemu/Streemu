@@ -8,7 +8,7 @@ import type { NomeDeIcone } from "./icones";
 export type IdDaCategoria = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "diagnostico";
 
 /** As chaves que o app deixa a página mudar (F6b). Tem de ser a mesma lista do app (`ConfigDaPonte.Editaveis`); o teste confere o que a tela faz com cada uma. */
-export const EDITAVEIS: readonly ChaveEditavel[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados"];
+export const EDITAVEIS: readonly ChaveEditavel[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie"];
 
 export function ehEditavel(chave: ChaveDeConfig): chave is ChaveEditavel {
   return (EDITAVEIS as readonly string[]).includes(chave);
@@ -36,8 +36,10 @@ export interface CategoriaDaTela {
   readonly rotulo: string;
   readonly icone: NomeDeIcone;
   readonly opcoes: readonly OpcaoDeConfig[];
-  /** A categoria que a web ainda não tem (Perfil e Diagnóstico): só a frase e o botão para a tela do app. */
+  /** A categoria que a web ainda não tem (hoje só o Perfil): só a frase e o botão para a tela do app. */
   readonly aindaNaoChegou?: string;
+  /** A categoria tem tela própria (F9: o Diagnóstico, em `diag-tela.ts`) em vez da lista de opções. */
+  readonly telaPropria?: "diagnostico";
   /** O que o botão "Abrir no app" da categoria abre. */
   readonly abrirNoApp: CategoriaDeConfig;
 }
@@ -125,8 +127,7 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
     ],
   },
   {
-    id: "diagnostico", rotulo: "Diagnóstico", icone: "atividade", opcoes: [], abrirNoApp: "diagnostico",
-    aindaNaoChegou: "O Diagnóstico ainda não está nesta tela. Abra pela tela do app por enquanto.",
+    id: "diagnostico", rotulo: "Diagnóstico", icone: "atividade", opcoes: [], abrirNoApp: "diagnostico", telaPropria: "diagnostico",
   },
 ];
 

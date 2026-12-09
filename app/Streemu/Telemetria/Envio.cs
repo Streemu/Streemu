@@ -21,7 +21,8 @@ public enum EstadoEnvio { Neutro, Ok, Falha }
 public enum ModoEnvio { Completo, Anonimo, Desligado }
 
 /// <summary>Situação do diagnóstico para a tela: o estado, uma frase curta e o detalhe (dica ao passar o mouse e Ajustes).</summary>
-public sealed record SituacaoEnvio(EstadoEnvio Estado, string Titulo, string Detalhe);
+/// <param name="EmDia">O servidor confirmou tudo o que este PC gravou, mesmo quando o <paramref name="Estado"/> é neutro (o anônimo em dia não pinta de verde): é o que a interface web chama de "ok" (F9).</param>
+public sealed record SituacaoEnvio(EstadoEnvio Estado, string Titulo, string Detalhe, bool EmDia = false);
 
 /// <summary>
 /// Envia ao Worker do grupo, por posição no arquivo, o que as sessões gravaram (spec 009, seção 6). Regras que evitam perder ou duplicar:
@@ -180,7 +181,7 @@ public sealed class Envio : IDisposable
         if (agora - _emDiaEm > prazo)
             return new(EstadoEnvio.Falha, "Diagnóstico atrasado", $"O servidor não confirma o que mando desde {_emDiaEm.ToLocalTime():HH:mm:ss}. Fica guardado no PC e tento de novo sozinho.");
         string contato = UltimoOk is DateTime ok ? $" Último contato com o servidor: {ok:HH:mm:ss}." : "";
-        if (Reduzido) return new(EstadoEnvio.Neutro, "Diagnóstico anônimo", "Você escolheu o diagnóstico anônimo: o app manda log e dados do PC para consertar bugs, mas sem o seu nome, o seu Discord nem o nome dos amigos que ele conhece (trocados por pessoa-N). Anônimo não é anonimato completo: cruzando os dados, dá para chegar em você. Para mandar identificado: Ajustes > Diagnóstico > \"Enviar diagnóstico\".");
+        if (Reduzido) return new(EstadoEnvio.Neutro, "Diagnóstico anônimo", "Você escolheu o diagnóstico anônimo: o app manda log e dados do PC para consertar bugs, mas sem o seu nome, o seu Discord nem o nome dos amigos que ele conhece (trocados por pessoa-N). Anônimo não é anonimato completo: cruzando os dados, dá para chegar em você. Para mandar identificado: Ajustes > Diagnóstico > \"Enviar diagnóstico\".", EmDia: true);
         return new(EstadoEnvio.Ok, "Diagnóstico em dia", $"O servidor está no ar e confirmou tudo o que este PC gravou ({_emDiaEm.ToLocalTime():HH:mm:ss}).{contato} Viu um bug? Marque o problema.");
     }
 

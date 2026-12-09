@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "b5be608863ff2731efdb541f184318425571bec1",
-    "notas":  "- Trava o player-N antes do primeiro byte e ajusta os detalhes da revisao final\n- Corrige a rodada 5 da revisao: unidade do resumo, sem espelho do host, opcao pegajosa\n- Faz o player-N subir pelo envio normal e libera a serie por descartes altos\n- Corrige a rodada 3 da revisao do player-N.ndjson\n- Fecha a rodada 2 do player-N.ndjson: serie do gravador, carencia e descartes\n- Adiciona o player-N.ndjson e corrige os descartes do resumo da live",
+    "privado":  "3292e248b2d3658206c3c8a068584474e5012188",
+    "notas":  "- Corrige o teto de quadros mostrados com Hz desconhecido\n- Adiciona vf_fps, fps_container e quadros_mostrados_s ao PlaybackSnapshot do Viewer\n- Corrige os achados da revisão da vigia do player (4ª rodada)\n- Ajusta a vigia do player na 3a rodada de correcoes\n- Corrige a revisao da vigia do player: ressincronizacao, desistencia, causas e janela\n- Move o glifo do monitor para UiGlyphs e aceita o barateamento do projeto novo no mapa\n- Liga a vigia ao Viewer: ressincroniza pelo IPC do mpv, reabre e registra telemetria\n- Adiciona a causa Aparelho vinda da vigia do player ao aviso de qualidade\n- Adiciona a vigia do player de quem assiste (regra pura) e seus testes",
     "obrigatoria":  false
 }

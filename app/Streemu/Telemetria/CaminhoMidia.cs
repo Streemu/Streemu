@@ -23,6 +23,9 @@ public enum MotivoMidia
     // mpv teve "No room to store" ou "SEQUENCE DISCREPANCY" E o mpv estava com atraso grande ou descartando quadros (o player não deu conta do que
     // chegava); ConexaoCaiu: qualquer outra queda (internet ou PC de quem transmite, ou de quem assiste), que daqui não dá para separar
     SrtEstourou, ConexaoCaiu,
+    // reprodução, etapa renderizacao, lado viewer: o player abriu e a rede está limpa, mas o mpv descarta quadros demais na exibição por 10 s ou mais (a VigiaDoPlayer
+    // mediu); o app ressincroniza ou reabre sozinho. Não interrompe a live: o par é o midia_recuperada da própria vigia (Tentativa.Recuperou)
+    ImagemTravada,
     Outro,
 }
 
@@ -361,7 +364,7 @@ public static class CaminhoMidia
         public int Numero { get; }
         public GatilhoMidia Gatilho { get; }
         readonly long _criada = Stopwatch.GetTimestamp();
-        long _comecou, _video;
+        long _comecou, _video, _falhou;
         int _videoOk;
         /// <summary>O caminho montado (só a thread da fila escreve e lê).</summary>
         JsonObject? _caminho;
@@ -440,6 +443,7 @@ public static class CaminhoMidia
             long video = Volatile.Read(ref _video);
             long? util = video > 0 ? (long)Stopwatch.GetElapsedTime(video, agora).TotalMilliseconds : null;
             if (!teste) _dono.Falhou(this, interrompe, fatal);
+            if (!teste) Interlocked.CompareExchange(ref _falhou, agora, 0); // a primeira falha pendente é a que a recuperação mede
             Enfileirar(TipoFalha, () =>
             {
                 var o = Base(comVersoes: true);
@@ -450,6 +454,26 @@ public static class CaminhoMidia
                 o["duracao_util_ms"] = util;
                 try { if (CargaRecente.Do(Lado)?.Resumo() is { } carga) o["carga"] = carga; } catch { } // sem leitura = sem o campo, nunca 0%
                 Juntar(o, caminho != null ? caminho() : _caminho);
+                Juntar(o, medidas?.Invoke());
+                return o;
+            });
+        }
+
+        /// <summary>
+        /// A falha desta tentativa passou sem trocar de pipeline (a imagem travada voltou ao normal, ver <c>ImagemTravada</c>): registra <c>midia_recuperada</c> com o tempo desde a
+        /// falha e o <c>tentativa_falha</c> deste mesmo id. Só uma vez por falha (sem falha pendente, não faz nada).
+        /// </summary>
+        public void Recuperou(Func<JsonObject?>? medidas = null)
+        {
+            long falhou = Interlocked.Exchange(ref _falhou, 0);
+            if (falhou == 0) return;
+            long ms = (long)Stopwatch.GetElapsedTime(falhou, Stopwatch.GetTimestamp()).TotalMilliseconds;
+            Enfileirar(TipoRecuperada, () =>
+            {
+                var o = Base();
+                o["ms"] = ms;
+                o["tentativa_falha"] = Id;
+                Resumo(o);
                 Juntar(o, medidas?.Invoke());
                 return o;
             });

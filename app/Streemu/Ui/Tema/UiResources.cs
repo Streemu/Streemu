@@ -63,6 +63,8 @@ public static class UiGlyphs
     public const string Play = "", ChromeClose = "";
     /// <summary>Mostrar ou esconder a barra lateral (o antigo botão "Barra" da barra do vídeo; OpenPane do Segoe MDL2).</summary>
     public const string Sidebar = "";
+    /// <summary>Monitor (TVMonitor do Segoe MDL2): a pílula de qualidade usa quando a causa é o aparelho (a imagem travou no PC de quem assiste, não a rede).</summary>
+    public const string Device = "";
 }
 
 /// <summary>Fontes do componente, recriadas só quando a fonte muda; nenhuma fonte global descartável.</summary>

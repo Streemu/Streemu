@@ -17,10 +17,16 @@ public static class PlayerPorFps
     /// Vulkan, 682 sem), e a imagem fica picotada mesmo com a rede limpa; o mpv no Direct3D 11 não descartou nenhum. Até 60 FPS o ffplay dá conta,
     /// então nada muda. Sem a qualidade, vazia ou sem número de FPS, devolve falso (o caminho de sempre).
     /// </summary>
-    public static bool AbrePeloDirect3D(string? qualidade)
+    public static bool AbrePeloDirect3D(string? qualidade) => FpsDaQualidade(qualidade) > 60;
+
+    /// <summary>
+    /// Os quadros por segundo que a qualidade anunciada diz ("1440p 120 FPS" → 120); 0 se não diz. É o plano B da <see cref="VigiaDoPlayer"/> quando o player não
+    /// mede o fps do fluxo (o mpv da live já chegou a dar 0 no container-fps com SRT/mpegts).
+    /// </summary>
+    public static int FpsDaQualidade(string? qualidade)
     {
-        if (string.IsNullOrWhiteSpace(qualidade)) return false;
+        if (string.IsNullOrWhiteSpace(qualidade)) return 0;
         var m = Fps.Match(qualidade);
-        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int fps) && fps > 60;
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out int fps) ? fps : 0;
     }
 }

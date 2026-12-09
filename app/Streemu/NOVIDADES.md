@@ -17,6 +17,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
 
 ### Melhorias
+- **Imagem travada se recupera sozinha:** se a imagem da live travar no seu PC com a rede boa, o Streemu percebe, tenta ajustar e reabre o player sozinho. A bolinha avisa o que está fazendo.
 - **Atualização que se desfaz sozinha:** se uma versão nova não abrir no seu PC, o Streemu volta para a anterior sozinho e avisa, sem precisar reinstalar.
 - **Cores certas em PC com placa Intel:** quem transmitia de um PC só com placa Intel aparecia para os amigos com vermelho e azul trocados. Agora as cores saem certas.
 - **Sem travar ao trocar de conta:** em alguns PCs, sair de uma conta e entrar em outra podia deixar a janela sem responder. Isso não acontece mais.

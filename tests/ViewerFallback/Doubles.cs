@@ -42,6 +42,15 @@ namespace Streemu.Media
     public sealed class PlayerWindow
     {
         public PlayerWindow(Func<int?> pid) { }
+        /// <summary>Onde a janela "está" para a vigia reabrir no mesmo lugar (nulo = sem janela).</summary>
+        public static System.Drawing.Rectangle? Fake;
+        /// <summary>O estado da janela "do outro processo" para a vigia: com handle, visível e fora da barra por padrão.</summary>
+        public static IntPtr FakeHandle = new(1);
+        public static bool FakeMinimizada, FakeEscondida;
+        public IntPtr Handle => FakeHandle;
+        public bool IsMinimized => FakeMinimizada;
+        public bool IsHidden => FakeEscondida;
+        public bool TryGetBounds(out System.Drawing.Rectangle bounds) { bounds = Fake ?? System.Drawing.Rectangle.Empty; return Fake != null; }
     }
     public sealed class PlayerAudio
     {

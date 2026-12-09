@@ -428,6 +428,85 @@ Caso("log: sem IP nem nome de pessoa", () =>
     return log.Count >= 2 ? null : "sem linhas";
 });
 
+// ---------------------------------------------------------------- a vigia do player (PlayerTravado / PlayerDesistiu): causa Aparelho mesmo com somenteRede
+
+Caso("player travado: Ruim/Aparelho com a frase de recuperar, mesmo com somenteRede (e sem rede ruim)", () =>
+{
+    var a = Pronto(somenteRede: true);
+    var r = a.Avaliar(Boa() with { PlayerTravado = true });
+    if (r.Nivel != NivelDaQualidade.Ruim || r.Causa != CausaDaQualidade.Aparelho || r.Estado != EstadoDoAviso.Ruim) return $"veio {r.Nivel}/{r.Causa}/{r.Estado}";
+    return r.Frase == "A imagem travou no seu PC; recuperando…" ? null : "frase: " + r.Frase;
+});
+Caso("player travado: a vigia que desistiu muda a frase para fechar e abrir a live", () =>
+{
+    var a = Pronto(somenteRede: true);
+    a.Avaliar(Boa() with { PlayerTravado = true });
+    var r = a.Avaliar(Boa() with { PlayerDesistiu = true });
+    return r.Causa == CausaDaQualidade.Aparelho && r.Frase == "A imagem travou no seu PC. Feche e abra a live de novo." ? null : $"veio {r.Causa}: {r.Frase}";
+});
+Caso("player travado: rede ruim continua sendo Rede (a causa mais antiga na ordem)", () =>
+{
+    var a = Pronto(somenteRede: true);
+    var r = a.Avaliar(redeRuim with { PlayerTravado = true });
+    return r.Causa == CausaDaQualidade.Rede ? null : "veio " + r.Causa;
+});
+Caso("player travado: voltou ao normal, volta a Bom e fecha o episodio", () =>
+{
+    var a = Pronto(somenteRede: true);
+    for (int i = 0; i < 4; i++) a.Avaliar(Boa() with { PlayerTravado = true });
+    ResultadoDaQualidade r = default;
+    for (int i = 0; i < 4; i++) r = a.Avaliar(Boa());
+    return r.Nivel == NivelDaQualidade.Bom && r.Causa == CausaDaQualidade.Nenhuma ? null : $"veio {r.Nivel}/{r.Causa}";
+});
+Caso("player travado: sem a entrada o Windows (somenteRede) continua sem causa de aparelho", () =>
+{
+    var a = Pronto(somenteRede: true);
+    var r = a.Avaliar(aparelho);
+    return r.Nivel == NivelDaQualidade.Bom ? null : $"veio {r.Nivel}/{r.Causa}";
+});
+Caso("player travado: o Aparelho do Android mantem a frase do celular", () =>
+{
+    var a = Pronto();
+    a.Avaliar(aparelho);
+    var r = a.Avaliar(aparelho);   // Alerta pede 2 amostras seguidas
+    return r.Causa == CausaDaQualidade.Aparelho && r.Frase == "O celular não está dando conta (decodificação/temperatura)" ? null : $"veio {r.Causa}: {r.Frase}";
+});
+Caso("player travado: nos primeiros 4 s depois do primeiro quadro nao avisa", () =>
+{
+    var a = new AvaliadorDeQualidade(somenteRede: true);
+    var r = a.Avaliar(Boa() with { PlayerTravado = true });
+    return r.Nivel == NivelDaQualidade.Bom ? null : "avisou dentro dos 4 s";
+});
+Caso("player travado: nao recolhe enquanto a vigia esta travada ou desistida (mesmo depois de 30 s), e a troca de frase mantem o aviso", () =>
+{
+    var a = Pronto(somenteRede: true);
+    ResultadoDaQualidade r = default;
+    for (int i = 0; i < 20; i++) r = a.Avaliar(Boa() with { PlayerTravado = true });   // 40 s recuperando
+    if (r.Estado != EstadoDoAviso.Ruim) return "recolheu recuperando: " + r.Estado;
+    for (int i = 0; i < 20; i++) r = a.Avaliar(Boa() with { PlayerDesistiu = true });   // mais 40 s com a frase de fechar e abrir
+    return r.Estado == EstadoDoAviso.Ruim && r.Frase.Contains("Feche e abra") ? null : $"{r.Estado}: {r.Frase}";
+});
+Caso("player travado: sem a vigia, o mesmo estado ainda recolhe aos 30 s (caso do Android intacto)", () =>
+{
+    var a = Pronto(somenteRede: true);
+    ResultadoDaQualidade r = default;
+    for (int i = 0; i < 20; i++) r = a.Avaliar(redeRuim);
+    return r.Estado == EstadoDoAviso.Recolhido ? null : "veio " + r.Estado;
+});
+Caso("amostra: a vigia (leitura PlayerTravado) leva a Ruim/Aparelho, loga uma vez por frase e a volta ao normal limpa", () =>
+{
+    var (q, log, m) = NovaQ(); var l = new Live(); Aquece(q, l);
+    l.PlayerTravado = true; q.Passo(l.Boa(), 2);
+    if (q.Atual.Estado != EstadoDoAviso.Ruim || q.Atual.Causa != CausaDaQualidade.Aparelho) return $"veio {q.Atual.Estado}/{q.Atual.Causa}";
+    q.Passo(l.Boa(), 2);   // o mesmo estado: nada novo no log
+    if (log.Count != 1 || !log[0].StartsWith("Aviso de qualidade: Ruim (Aparelho): A imagem travou no seu PC; recuperando…")) return $"{log.Count} linha(s): {string.Join(" | ", log)}";
+    l.PlayerTravado = false; l.PlayerDesistiu = true; q.Passo(l.Boa(), 2);   // a vigia desistiu: outra frase, mesma causa
+    if (log.Count != 2 || !log[1].Contains("Feche e abra a live de novo") || m.Count != 2) return $"desistiu: {log.Count} linha(s): {string.Join(" | ", log)}";
+    l.PlayerDesistiu = false;
+    for (int i = 0; i < 4; i++) q.Passo(l.Boa(), 2);
+    return q.Atual.Estado is EstadoDoAviso.Bom or EstadoDoAviso.Normalizado ? null : "ficou " + q.Atual.Estado;
+});
+
 linhas.ForEach(Console.WriteLine);
 Console.WriteLine(falhas == 0 ? "Todos passaram." : $"{falhas} falha(s).");
 return falhas == 0 ? 0 : 1;
@@ -436,9 +515,9 @@ return falhas == 0 ? 0 : 1;
 sealed class Live
 {
     public long Bytes, Recebidos, Perdidos, Descartados;
-    public bool Conectado = true, PlayerAtivo = true, Video = true;
+    public bool Conectado = true, PlayerAtivo = true, Video = true, PlayerTravado, PlayerDesistiu;
     public double Rtt = 40;
     public LeituraDeQualidade Boa() { Bytes += 1_000_000; Recebidos += 1000; return Ler(); }
     public LeituraDeQualidade Com(long perdidos = 0, long descartados = 0) { Bytes += 1_000_000; Recebidos += 1000; Perdidos += perdidos; Descartados += descartados; return Ler(); }
-    public LeituraDeQualidade Ler() => new(new LeituraDeRede(Conectado, Bytes, Recebidos, Perdidos, Rtt), PlayerAtivo, Video, Descartados);
+    public LeituraDeQualidade Ler() => new(new LeituraDeRede(Conectado, Bytes, Recebidos, Perdidos, Rtt), PlayerAtivo, Video, Descartados, PlayerTravado, PlayerDesistiu);
 }

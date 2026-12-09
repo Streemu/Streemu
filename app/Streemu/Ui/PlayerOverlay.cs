@@ -102,6 +102,7 @@ public sealed class PlayerOverlay : Form
         _notify = notify;
         _stage = stage;
         _viewer = viewer;
+        viewer.HzDoMonitor = hwnd => Display.RefreshHz(Display.MonitorOf(hwnd)); // a vigia do player compara os descartes com o que este monitor consegue mostrar
         _input = new PlayerInput(viewer.Audio, () => Cursor.Position, () => viewer.Window.TryGetBounds(out var b) ? b : null,
                                  p => _popup.Visible && _popup.Bounds.Contains(p), // sobre a lista de pessoas a roda é dela
                                  () => [viewer.Window.Handle, IsHandleCreated ? Handle : IntPtr.Zero, _header.Handle, _pill.Handle]);
@@ -138,6 +139,8 @@ public sealed class PlayerOverlay : Form
             AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Alerta, CausaDaQualidade.Rede, EstadoDoAviso.Alerta),
             AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Rede, EstadoDoAviso.Ruim),
             AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Reconectando, EstadoDoAviso.Ruim),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Aparelho, EstadoDoAviso.Ruim, playerTravado: 1),
+            AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Ruim, CausaDaQualidade.Aparelho, EstadoDoAviso.Ruim, playerTravado: 2),
             AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, EstadoDoAviso.Normalizado),
             AvaliadorDeQualidade.Exemplo(NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, EstadoDoAviso.Bom) ];
         int i = Interlocked.Increment(ref _showcaseCount) - 1, passo = 0;
@@ -158,7 +161,9 @@ public sealed class PlayerOverlay : Form
         long now = Environment.TickCount64;
         double seconds = Math.Clamp((now - _qualityAtMs) / 1000.0, 0.5, 10);
         _qualityAtMs = now;
-        _qualidade.Passo(new LeituraDeQualidade(_feed.Read(), _viewer.Running && !_viewer.Reopening, _viewer.VideoSeen, _viewer.SrtDiscarded), seconds);
+        _viewer.FpsAnunciado = PlayerPorFps.FpsDaQualidade(_quality()); // plano B da vigia do player quando o mpv não mede o fps do fluxo
+        _qualidade.Passo(new LeituraDeQualidade(_feed.Read(), _viewer.Running && !_viewer.Reopening, _viewer.VideoSeen, _viewer.SrtDiscarded,
+            _viewer.PlayerTravado, _viewer.PlayerDesistiu), seconds);
     }
 
     protected override bool ShowWithoutActivation => true;

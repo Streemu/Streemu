@@ -45,7 +45,10 @@ public sealed class Viewer
     internal static readonly TimeSpan StatusLogEvery = TimeSpan.FromSeconds(10);
     static readonly TimeSpan Direct3DPlaybackTimeout = TimeSpan.FromSeconds(8);
     Process? _player;
-    volatile bool _stopRequested, _reopening;
+    volatile bool _stopRequested;
+    // Reopen também é chamado por threads de fundo (a vigia do player) além da UI: a guarda tem que ser atômica, senão dois pedidos juntos abrem dois mpv
+    int _reopeningFlag;
+    bool _reopening => Volatile.Read(ref _reopeningFlag) != 0;
     // a segunda tentativa do Direct3D 11 depois do reset do driver vale uma vez por recuperação
     int _retryDirect3DAfterReset;
     long _deviceLostAtMs;
@@ -54,10 +57,21 @@ public sealed class Viewer
     // ou falhar, a volta é o ffplay com Vulkan (o que a live usaria hoje), não a CPU. Vale uma vez: depois da volta, o caminho de recuperação é o normal.
     bool _direct3DOnlyPreferred;
     sealed record PlayerFailure(string Reason, Telemetria.MotivoMidia Motivo);
-    /// <summary>A última linha de estado do mpv (<c>--term-status-msg</c>): áudio menos vídeo, descartes e os FPS que o mpv lê do fluxo (nulo se não disse).</summary>
-    internal sealed record Direct3DSample(int? AudioVideoMs, int RenderDrops, int DecoderDrops, int? Fps = null);
+    /// <summary>A última linha de estado do mpv (<c>--term-status-msg</c>): áudio menos vídeo, descartes e os FPS que o mpv lê do fluxo (nulo se não disse).
+    /// <paramref name="VfFps"/>: o fps que o mpv MEDE na saída do decodificador (<c>estimated-vf-fps</c>); é o que a <see cref="VigiaDoPlayer"/> usa, porque o <c>container-fps</c> (<paramref name="Fps"/>) veio 0 a live inteira no campo.</summary>
+    internal sealed record Direct3DSample(int? AudioVideoMs, int RenderDrops, int DecoderDrops, int? Fps = null, int? VfFps = null);
     volatile Direct3DSample? _direct3DSample;
+    // descartes/s na exibição (janela de ~1 s, só a thread de stdout escreve; double de 64 bits é atômico em x64); NaN sem medida
+    double _dropRatePerS = double.NaN;
     volatile bool _videoSeen;
+    readonly VigiaDoPlayer _vigia = new();
+    // pipe do --input-ipc-server do mpv da live atual (nulo no ffplay); a vigia só manda "drop-buffers" por ele
+    volatile string? _ipc;
+    // a tentativa em que a vigia viu a imagem travar: é a ela que a recuperação (ou a desistência) pertence, mesmo depois de reabrir o player
+    Telemetria.CaminhoMidia.Tentativa? _tentativaDaTrava;
+    volatile int _fpsAnunciado, _ffplayFps;
+    int _hz = VigiaDoPlayer.HzPadrao;
+    long _hzLidoEm, _vigiaFfplayEm;
     long _srtDiscarded;
 
     /// <summary>
@@ -65,6 +79,21 @@ public sealed class Viewer
     /// da live (<c>QualidadeDaLive</c>) só começa a medir depois disto: antes não há imagem para ficar borrada.
     /// </summary>
     public bool VideoSeen => _videoSeen;
+
+    /// <summary>A vigia viu a imagem travar neste PC com a rede limpa e o app está recuperando (a bolinha de qualidade diz isso).</summary>
+    public bool PlayerTravado => _vigia.Travado;
+    /// <summary>A vigia esgotou as tentativas de recuperar: só fechar e abrir a live de novo resolve (a bolinha diz isso).</summary>
+    public bool PlayerDesistiu => _vigia.Desistiu;
+    /// <summary>
+    /// Os quadros por segundo que a qualidade anunciada pelo transmissor diz (0 = não sabe): o plano B da vigia quando o player não mede o fps do fluxo. Quem mostra a
+    /// qualidade (<c>PlayerOverlay</c>) atualiza a cada amostra.
+    /// </summary>
+    public int FpsAnunciado { get => _fpsAnunciado; set => _fpsAnunciado = Math.Clamp(value, 0, 1000); }
+    /// <summary>
+    /// Lê a taxa de atualização (Hz) do monitor onde a janela <c>hwnd</c> está; nulo = não sabe (vale 60). Ligado pelo <c>PlayerOverlay</c> (o Viewer compila
+    /// sem a tela, nos testes).
+    /// </summary>
+    public Func<IntPtr, int?>? HzDoMonitor { get; set; }
 
     /// <summary>
     /// Pacotes que o SRT do player desistiu de esperar desde que o Viewer existe (total; quem mede faz a diferença). Vem das linhas <c>RCV-DROPPED N packet(s)</c>
@@ -120,7 +149,7 @@ public sealed class Viewer
         public readonly Stopwatch Playing = new();
         public volatile bool SrtFull, SrtSequence;
         public volatile string? ExitReason;
-        public long LastStatusLogMs;
+        public long LastStatusLogMs, LastVigiaMs;
         // descartes (exibição + decodificador) vistos há 10 a 20 s e agora, para saber se vinham subindo quando o mpv saiu
         long _checkpointMs;
         int _checkpointDrops, _previousCheckpointDrops, _lastDrops;
@@ -140,6 +169,18 @@ public sealed class Viewer
         /// <summary>Quadros descartados desde a medida de 10 a 20 s atrás.</summary>
         public int DropsGrowth => _lastDrops - _previousCheckpointDrops;
 
+        // taxa de descarte na exibição (quadros/s) numa janela de ~1 s, para o "quadros_mostrados_s" do snapshot; NaN até a primeira janela fechar
+        long _rateMs; int _rateDrops;
+        public double DropRatePerS { get; private set; } = double.NaN;
+
+        public void TrackRate(Direct3DSample sample, long nowMs)
+        {
+            if (_rateMs == 0 || sample.RenderDrops < _rateDrops) { _rateMs = nowMs; _rateDrops = sample.RenderDrops; return; }   // contador voltou: recomeça
+            if (nowMs - _rateMs < 1000) return;
+            DropRatePerS = (sample.RenderDrops - _rateDrops) * 1000.0 / (nowMs - _rateMs);
+            _rateMs = nowMs; _rateDrops = sample.RenderDrops;
+        }
+
         public void Observe(string line)
         {
             if (line.Contains("No room to store", StringComparison.OrdinalIgnoreCase)) SrtFull = true;
@@ -157,20 +198,22 @@ public sealed class Viewer
     }
 
     /// <summary>
-    /// A linha <c>STREEMU_MPV_STATUS av descartes_exibicao descartes_decodificador [fps]</c> (ver <see cref="Direct3DArgs"/>); "nan" no áudio-vídeo
-    /// (ainda sem áudio) vira sem medida. Aceita a linha de 4 campos de antes (sem os FPS). Nulo se não é essa linha.
+    /// A linha <c>STREEMU_MPV_STATUS av descartes_exibicao descartes_decodificador [fps [fps_medido]]</c> (ver <see cref="Direct3DArgs"/>); "nan" no áudio-vídeo
+    /// (ainda sem áudio) vira sem medida. Aceita as linhas de 4 e 5 campos de antes (sem o FPS medido, sem os FPS). Nulo se não é essa linha.
     /// </summary>
     internal static Direct3DSample? ParseMpvStatus(string line)
     {
         var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (fields.Length is not (4 or 5) || fields[0] != "STREEMU_MPV_STATUS"
+        if (fields.Length is not (4 or 5 or 6) || fields[0] != "STREEMU_MPV_STATUS"
             || !int.TryParse(fields[2], out int renderDrops) || !int.TryParse(fields[3], out int decoderDrops))
             return null;
         int? avMs = double.TryParse(fields[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double av) && double.IsFinite(av)
             ? (int)Math.Clamp(Math.Round(av * 1000), int.MinValue, int.MaxValue) : null;
-        int? fps = fields.Length == 5 && double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double f) && f is > 0 and < 1000
+        int? fps = fields.Length >= 5 && double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out double f) && f is > 0 and < 1000
             ? (int)Math.Round(f) : null;
-        return new Direct3DSample(avMs, renderDrops, decoderDrops, fps);
+        int? vfFps = fields.Length == 6 && double.TryParse(fields[5], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && v is > 0 and < 1000
+            ? (int)Math.Round(v) : null;
+        return new Direct3DSample(avMs, renderDrops, decoderDrops, fps, vfFps);
     }
 
     /// <summary>A linha que vai para o log, de tempos em tempos, com a última sincronia do mpv (a live de 120 FPS do LIV-178 chegou com 0 descartes e o vídeo na metade da velocidade).</summary>
@@ -217,7 +260,7 @@ public sealed class Viewer
     {
         if (!_direct3DActive) return Sync.Snapshot();
         var sample = _direct3DSample;
-        return new JsonObject
+        var o = new JsonObject
         {
             ["medida"] = sample == null ? "sem_medida_recente" : "relogios_do_player",
             ["decodificador"] = Decoder,
@@ -225,6 +268,25 @@ public sealed class Viewer
             ["quadros_descartados_exibicao"] = sample?.RenderDrops,
             ["quadros_descartados_decodificador"] = sample?.DecoderDrops,
         };
+        AcrescentarMedidasDeFps(o, sample, _dropRatePerS, _hz);
+        return o;
+    }
+
+    /// <summary>
+    /// Acrescenta ao snapshot as medidas de fps (só as que existem; nunca 0 no lugar de "sem medida"): <c>vf_fps</c> (<c>estimated-vf-fps</c>, o que o mpv mede na saída do
+    /// decodificador; substitui o container-fps, que vem 0 em live SRT/MPEG-TS), <c>fps_container</c> (<c>container-fps</c>) e <c>quadros_mostrados_s</c>. Esta última
+    /// é DERIVADA, não lida do mpv: vf_fps menos a taxa de descarte na exibição (<c>frame-drop-count</c>, já lido na linha de estado) numa janela de ~1 s, limitada a [0, Hz].
+    /// Não há contador direto barato (<c>estimated-display-fps</c> seria uma propriedade nova por segundo), então reaproveita o que a linha de estado já traz.
+    /// </summary>
+    internal static void AcrescentarMedidasDeFps(JsonObject o, Direct3DSample? sample, double dropRatePerS, int hz)
+    {
+        if (sample == null) return;
+        if (sample.Fps is { } fc and > 0) o["fps_container"] = (double)fc;
+        if (sample.VfFps is not { } vf) return;   // sem o fps medido não há o que derivar
+        o["vf_fps"] = (double)vf;
+        if (double.IsFinite(dropRatePerS))
+            // Hz desconhecido (0) não pode virar teto de 1 quadro/s: aí só o piso 0 vale
+            o["quadros_mostrados_s"] = Math.Round(hz > 0 ? Math.Clamp(vf - dropRatePerS, 0, hz) : Math.Max(vf - dropRatePerS, 0), 1);
     }
     int _relayPort, _latencyMs;
     /// <summary>Latência do SRT deste player (ms). Ler dá a que está em uso; trocar vale na PRÓXIMA abertura (<see cref="LiveUrl"/> lê a cada <c>Launch</c>), sem reabrir.</summary>
@@ -334,6 +396,8 @@ public sealed class Viewer
         _midia.NovaLive();
         _midia.Preparar(Telemetria.GatilhoMidia.Inicio);
         _direct3DOnlyPreferred = false;
+        _vigia.Reiniciar();
+        _tentativaDaTrava = null;
         if (UseHardware && (AvoidVulkan || PreferDirect3D) && PrepareDirect3D != null)
         {
             _direct3DOnlyPreferred = !AvoidVulkan;
@@ -393,6 +457,13 @@ public sealed class Viewer
         return (new Size(w, h), aspect);
     }
 
+    /// <summary>Os quadros por segundo da mesma linha de <see cref="ParseVideoLine"/> (<c>..., 60 fps, 60 tbr, ...</c>); nulo se a linha não diz ou diz algo fora de 1 a 999.</summary>
+    internal static int? ParseVideoFps(string line)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(line, @", (\d{1,3}(?:\.\d+)?) fps");
+        return m.Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double f) && f is >= 1 and < 1000 ? (int)Math.Round(f) : null;
+    }
+
     /// <summary>
     /// Lê o tamanho na linha "[verbose]" que o ffplay escreve ao (re)montar os filtros do vídeo, na abertura e quando o tamanho muda no meio, ex.:
     /// <c>[ffplay_buffer @ 0x..] [verbose] w:1888 h:848 pixfmt:yuv420p tb:1/90000 fr:60/1 sar:1/1 ...</c>. Nulo se a linha não é essa.
@@ -415,7 +486,7 @@ public sealed class Viewer
         if (line.Contains(" aq=")) return null; // linha de estado do ffplay (~30 por segundo): não é erro nem o tamanho
         // "[verbose]" só serve para o tamanho: nunca é erro ("failed to ..." de filtro opcional contaria como "outros")
         if (line.Contains("[verbose] ")) { if (ParseFilterInputLine(line) is { } resized) TakeVideoSize(resized); return null; }
-        if (ParseVideoLine(line) is { } video) { TakeVideoSize(video); return null; }
+        if (ParseVideoLine(line) is { } video) { TakeVideoSize(video); if (ParseVideoFps(line) is { } vfps) _ffplayFps = vfps; return null; }
         var kind = Classify(line);
         if (kind == null) return null;
         lock (_errors) _errors[kind] = _errors.GetValueOrDefault(kind) + 1;
@@ -449,6 +520,10 @@ public sealed class Viewer
         _direct3DActive = false;
         _videoSeen = false;
         Sync.Reset();
+        _ipc = null;
+        _ffplayFps = 0;
+        _vigia.RessincronizarDisponivel = false; // o ffplay não tem IPC: a recuperação é reabrir
+        _vigia.PlayerAberto(Environment.TickCount64);
         Tools.PassphraseHint = _passphrase;
         var args = new List<string>
         {
@@ -512,6 +587,7 @@ public sealed class Viewer
         p = Tools.Start(Tools.Ffplay, args, "ffplay", redirectStdin: _localTap != null, hideWindow: true, onStderr: l =>
         {
             CountSrtDrops(l);
+            if (_localTap == null && l.Contains(" aq=", StringComparison.Ordinal)) FeedVigiaFfplay();
             // vídeo confirmado no ffplay: a descrição do vídeo e depois a linha de estado com vídeo (A-V/M-V), que só vem com o laço de exibição rodando
             if (!tentativa.TemVideo && !_stopRequested)
             {
@@ -586,6 +662,165 @@ public sealed class Viewer
         });
     }
 
+    // ------------------------------------------------------------------ vigia do player (imagem travada neste PC)
+
+    /// <summary>Os Hz do monitor onde a janela do player está, relidos no máximo a cada 5 s (a janela pode mudar de monitor). 60 se não deu para ler.</summary>
+    int LerHz(long agora)
+    {
+        if (agora - _hzLidoEm < 5000) return _hz;
+        _hzLidoEm = agora;
+        try { if (Window.Handle is var h && h != IntPtr.Zero && HzDoMonitor?.Invoke(h) is int hz and > 0) _hz = hz; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException) { }
+        return _hz;
+    }
+
+    /// <summary>
+    /// Entrega à <see cref="VigiaDoPlayer"/> uma amostra do mpv por segundo (a linha de estado chega ~20 vezes por segundo): o contador de quadros descartados na
+    /// exibição, o fps que o mpv mede (ou o que a qualidade anunciada diz) e os Hz do monitor. Só depois do vídeo visto.
+    /// </summary>
+    void FeedVigiaMpv(Direct3DSample s, Direct3DRun run)
+    {
+        long agora = Environment.TickCount64;
+        if (!_videoSeen || IsPreview || agora - run.LastVigiaMs < 1000) return;
+        run.LastVigiaMs = agora;
+        if (!JanelaVisivelParaVigia(agora)) return;
+        ObservarVigia(new AmostraDaVigia(agora, s.RenderDrops, s.VfFps ?? 0, LerHz(agora), s.AudioVideoMs,
+            DescartesDecodificador: s.DecoderDrops, SrtDescartados: SrtDiscarded, FpsAnunciado: _fpsAnunciado));
+    }
+
+    /// <summary>O mesmo para o ffplay: os quadros que ele descarta (<c>fd=</c>, via <see cref="ViewerSync.Descartes"/>) e o fps da descrição do vídeo.</summary>
+    void FeedVigiaFfplay()
+    {
+        long agora = Environment.TickCount64;
+        if (!_videoSeen || agora - _vigiaFfplayEm < 1000) return;
+        _vigiaFfplayEm = agora;
+        if (!JanelaVisivelParaVigia(agora)) return;
+        ObservarVigia(new AmostraDaVigia(agora, Sync.Descartes, _ffplayFps, LerHz(agora), SrtDescartados: SrtDiscarded, FpsAnunciado: _fpsAnunciado));
+    }
+
+    /// <summary>Entrega a amostra à vigia, age sobre a decisão e registra (uma linha por episódio) quando a imagem parecia travada mas a rede ou o decodificador explicam.</summary>
+    void ObservarVigia(in AmostraDaVigia a)
+    {
+        OnVigia(_vigia.Observar(a));
+        if (_vigia.TomarBloqueio() is not { } b) return;
+        Log.Info(b.Causa == "rede"
+            ? $"Player: a imagem parecia travada ({b.TaxaPorS:0.#} descartes/s na exibição, {b.Fps} FPS em {b.Hz} Hz), mas a rede descartou {b.Quantidade} pacotes na janela de 10 s; não agi."
+            : $"Player: a imagem parecia travada ({b.TaxaPorS:0.#} descartes/s na exibição, {b.Fps} FPS em {b.Hz} Hz), mas o decodificador descartou {b.Quantidade} quadros na janela de 10 s; não agi.");
+    }
+
+    bool _vigiaEsperandoJanela;
+
+    /// <summary>
+    /// Janela minimizada ou escondida (o app minimizado esconde o player): o mpv descarta quadros de propósito e reabrir traria o player por cima do jogo. Não alimenta a vigia
+    /// nem age; quando a janela volta a ficar visível, a vigia refaz a base e dá a graça (<see cref="VigiaDoPlayer.JanelaVoltou"/>).
+    /// </summary>
+    bool JanelaVisivelParaVigia(long agora)
+    {
+        // Win32 puro sobre a janela do outro processo (IsIconic/IsWindowVisible/EnumWindows, sem Control.Handle): vale da thread do stdout do player. Sem janela (Handle zero,
+        // ainda abrindo ou já fechada) conta como fora: não alimenta a vigia nem age
+        bool fora = Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden;
+        if (fora) { _vigiaEsperandoJanela = true; return false; }
+        if (_vigiaEsperandoJanela) { _vigiaEsperandoJanela = false; _vigia.JanelaVoltou(agora); return false; }
+        return true;
+    }
+
+    /// <summary>
+    /// Age sobre o que a vigia decidiu: uma linha de log por decisão (nunca por amostra), um evento de telemetria na detecção e outro na recuperação ou desistência, e a
+    /// ação (ressincronizar o mpv pelo IPC, ou reabrir o player no mesmo lugar). Nunca lança: um erro aqui não pode derrubar a leitura do player.
+    /// </summary>
+    void OnVigia(DecisaoDaVigia d)
+    {
+        if (d.Acao == AcaoDaVigia.Nada || _stopRequested) return;
+        try
+        {
+            string medidas = $"descartes {d.TaxaPorS:0.#}/s na exibição, esperado {d.EsperadoPorS:0.#}/s, limite {d.LimiarPorS:0.#}/s, {d.Fps} FPS em {d.Hz} Hz{(d.AvMs is { } av ? $", áudio menos vídeo {av} ms" : "")}";
+            string causa = d.Motivo == "sem_avanco" ? "o relógio do player parou por 10 s" : medidas;
+            switch (d.Acao)
+            {
+                case AcaoDaVigia.Ressincronizar or AcaoDaVigia.Reabrir:
+                    Log.Info(d.Deteccao
+                        ? $"[aviso] Player: a imagem travou neste PC ({causa}); {(d.Acao == AcaoDaVigia.Ressincronizar ? "ressincronizando o mpv" : "reabrindo o player")}."
+                        : d.NovaTentativa
+                            ? $"[aviso] Player: a imagem segue travada {d.DesdeDeteccaoMs / 1000} s depois ({medidas}); nova tentativa: reabrindo o player."
+                            : $"[aviso] Player: a imagem continua travada {d.DesdeDeteccaoMs / 1000} s depois ({medidas}); reabrindo o player ({d.ReaberturasNoEpisodio} de {VigiaDoPlayer.MaxReaberturasPorEpisodio}).");
+                    if (d.Deteccao) RegistrarTrava(d, "detectado");
+                    if (d.Acao == AcaoDaVigia.Ressincronizar) _ = RessincronizarAsync(_ipc);
+                    else ReabrirPelaVigia();
+                    break;
+                case AcaoDaVigia.Recuperou:
+                    Log.Info($"Player: a imagem voltou ao normal {d.AteRecuperarMs / 1000} s depois de travar ({d.Resolveu switch { "ressincronizar" => "ressincronizando o mpv", "reabrir" => "reabrindo o player", _ => "sem ajuda do app" }}; descartes {d.TaxaPorS:0.#}/s).");
+                    var t = Interlocked.Exchange(ref _tentativaDaTrava, null);
+                    t?.Recuperou(() => MedidasDaVigia(d, "recuperado"));
+                    break;
+                case AcaoDaVigia.Desistiu:
+                    Log.Info($"[aviso] Player: a imagem continua travada {d.DesdeDeteccaoMs / 1000} s depois, mesmo depois de {d.ReaberturasNoEpisodio} reabertura(s) ({medidas}); por ora desisti; tento de novo mais tarde. Fechar e abrir a live de novo costuma resolver.");
+                    // sem novo midia_falha: um episódio, uma falha; a desistência vai como `desistencias` no midia_recuperada (e falha sem recuperada = não voltou)
+                    if (d.Deteccao) RegistrarTrava(d, "detectado");
+                    break;
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Info($"[aviso] Player: a vigia do player falhou ({e.GetType().Name}); o player segue como está.");
+        }
+    }
+
+    /// <summary>Falha de renderização "imagem travada" na tentativa atual; não interrompe (o vídeo segue aberto) e a recuperação vem da própria vigia.</summary>
+    void RegistrarTrava(DecisaoDaVigia d, string resultado)
+    {
+        var t = _midia.Atual;
+        _tentativaDaTrava = t;
+        t?.Falhou(Telemetria.EtapaMidia.Renderizacao, Telemetria.MotivoMidia.ImagemTravada, interrompe: false, medidas: () => MedidasDaVigia(d, resultado));
+    }
+
+    /// <summary>Só números e códigos (nada de IP, nome ou caminho): vira os campos do <c>midia_falha</c> e do <c>midia_recuperada</c> da imagem travada.</summary>
+    internal static JsonObject MedidasDaVigia(DecisaoDaVigia d, string resultado)
+    {
+        var o = new JsonObject
+        {
+            ["resultado"] = resultado,
+            ["acao"] = d.Acao switch { AcaoDaVigia.Ressincronizar => "ressincronizar", AcaoDaVigia.Reabrir => "reabrir", AcaoDaVigia.Recuperou => "recuperou", AcaoDaVigia.Desistiu => "desistiu", _ => "nada" },
+            ["motivo_trava"] = d.Motivo,
+            ["taxa_descartes_s"] = d.TaxaPorS, ["esperado_s"] = d.EsperadoPorS, ["limiar_s"] = d.LimiarPorS,
+            ["fps"] = d.Fps, ["monitor_hz"] = d.Hz, ["av_ms"] = d.AvMs,
+            ["desde_deteccao_ms"] = d.DesdeDeteccaoMs, ["reaberturas"] = d.ReaberturasNoEpisodio, ["desistencias"] = d.DesistenciasNoEpisodio, ["desistencias_acumuladas"] = d.Desistencias,
+        };
+        if (d.AteRecuperarMs is { } ate) o["ate_recuperar_ms"] = ate;
+        if (d.Resolveu != null) o["resolveu"] = d.Resolveu;
+        return o;
+    }
+
+    async Task RessincronizarAsync(string? ipc)
+    {
+        bool ok = ipc != null && await MpvIpc.EnviarAsync(ipc, "{\"command\":[\"drop-buffers\"]}", TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        if (ok) { Log.Info("Player: pedi ao mpv para descartar os buffers e ressincronizar (drop-buffers)."); return; }
+        if (_stopRequested) return;
+        Log.Info("[aviso] Player: não consegui falar com o mpv para ressincronizar; vou reabrir o player.");
+        // chega da continuação do IPC (até 2 s depois): a janela pode ter sido minimizada nesse meio tempo; o ReabrirPelaVigia confere
+        OnVigia(_vigia.RessincronizacaoFalhou(Environment.TickCount64));
+    }
+
+    /// <summary>Reabre o player onde a janela está agora (mesma posição e tamanho; a tela cheia do palco o palco refaz). O <see cref="Restarting"/> avisa o transmissor, que manda quadro-chave novo.</summary>
+    /// <summary>
+    /// Todos os caminhos da vigia que reabrem passam por aqui, então a checagem da janela também (a ressincronização que falha chega até 2 s depois, e a pessoa pode ter
+    /// minimizado ou voltado ao jogo nesse intervalo). Janela minimizada, escondida ou sem handle: não reabre (traria o player por cima do jogo), devolve a reabertura à vigia
+    /// (que mede de novo desde a volta da janela) e registra uma vez. Devolve se pediu a reabertura.
+    /// </summary>
+    internal bool ReabrirPelaVigia()
+    {
+        if (Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden)
+        {
+            _vigia.ReaberturaAdiada(Environment.TickCount64);
+            _vigiaEsperandoJanela = true;
+            Log.Info("Player: a imagem travou, mas a janela do player está minimizada ou escondida; não agi (reabro quando ela voltar, se ainda estiver travada).");
+            return false;
+        }
+        Rectangle? onde = OpenAt;
+        if (!Window.IsMinimized && Window.TryGetBounds(out var b) && b.Width >= 160 && b.Height >= 90) onde = b;
+        Reopen(onde, Telemetria.GatilhoMidia.Recuperacao); // o gatilho da tentativa nova é a recuperação, não a troca de tamanho da janela
+        return true;
+    }
+
     string LiveUrl() => $"srt://127.0.0.1:{_relayPort}?mode=caller&latency={_latencyMs * 1000L}&passphrase={_passphrase}&pbkeylen=16&transtype=live&connect_timeout=10000";
 
     async Task TryDirect3DAsync(string? vulkanFailure, bool restartSender)
@@ -634,9 +869,13 @@ public sealed class Viewer
         _direct3DActive = true;
         _videoSeen = false;
         _direct3DSample = null;
+        _dropRatePerS = double.NaN;
         UsingHardware = false;
         StartedAt = DateTime.Now;
         Sync.Reset();
+        _ipc = IsPreview ? null : MpvIpc.NovoNome();
+        _vigia.RessincronizarDisponivel = _ipc != null;
+        _vigia.PlayerAberto(Environment.TickCount64);
 
         Process player;
         int result = 0; // 0: aguardando vídeo; 1: D3D11 confirmado; 2: sem decodificação por hardware.
@@ -657,6 +896,9 @@ public sealed class Viewer
                         {
                             _direct3DSample = sample;
                             run.Track(sample, Environment.TickCount64);
+                            run.TrackRate(sample, Environment.TickCount64);
+                            _dropRatePerS = run.DropRatePerS;
+                            FeedVigiaMpv(sample, run);
                             // sem o áudio ainda (avsync "nan") a linha não diz nada: a primeira amostra com medida abre a conta dos 10 s
                             if (sample.AudioVideoMs != null && StatusLogDue(ref run.LastStatusLogMs, Environment.TickCount64, StatusLogEvery)) Log.Info(StatusLogText(sample));
                         }
@@ -802,8 +1044,8 @@ public sealed class Viewer
     string[] Direct3DArgs()
     {
         var size = OpenAt?.Size ?? new Size(1280, 720);
-        return new[]
-        {
+        return
+        [
             "--no-config", "--load-scripts=no", "--load-auto-profiles=no", "--ytdl=no",
             "--access-references=no", "--autoload-files=no", "--sid=no", "--no-osc", "--drag-and-drop=no",
             "--profile=low-latency", "--video-sync=audio",
@@ -825,11 +1067,13 @@ public sealed class Viewer
             "--demuxer-lavf-o=protocol_whitelist=srt,format_whitelist=mpegts,codec_whitelist=%17%h264,opus,libopus",
             $"--title={_title}", $"--geometry={size.Width}x{size.Height}", Borderless ? "--no-border" : "--border",
             "--msg-color=no", "--term-osd=force",
+            // pipe local para a VigiaDoPlayer mandar "drop-buffers" (ressincronizar) sem reabrir; nome único por processo, sem nada da pessoa
+            .. (_ipc is { } ipc ? new[] { MpvIpc.Argumento(ipc) } : Array.Empty<string>()),
             "--term-playing-msg=STREEMU_D3D11 ${hwdec-current} ${width} ${height} ${video-params/aspect}",
             // os ":" são o valor de quando a propriedade ainda não existe (sem áudio o avsync fica vazio): sem eles a linha perde um campo e os outros deslizam
-            "--term-status-msg=STREEMU_MPV_STATUS ${=avsync:nan} ${=frame-drop-count:0} ${=decoder-frame-drop-count:0} ${=container-fps:0}",
+            "--term-status-msg=STREEMU_MPV_STATUS ${=avsync:nan} ${=frame-drop-count:0} ${=decoder-frame-drop-count:0} ${=container-fps:0} ${=estimated-vf-fps:0}",
             "--", LiveUrl(),
-        };
+        ];
     }
 
     static string[] WindowArgs(Rectangle? at) => at is { } r
@@ -842,11 +1086,11 @@ public sealed class Viewer
     /// <see cref="Exited"/>. A imagem some por alguns segundos, até o próximo quadro-chave. Nulo = tamanho normal.
     /// Uso: <c>viewer.Reopen(new Rectangle(1400, 780, 480, 270));</c>
     /// </summary>
-    public void Reopen(Rectangle? at)
+    public void Reopen(Rectangle? at, Telemetria.GatilhoMidia gatilho = Telemetria.GatilhoMidia.ReaberturaJanela)
     {
         var old = _player;
-        if (old is not { HasExited: false } || _reopening) return;
-        _reopening = true;
+        if (old is not { HasExited: false }) return;
+        if (Interlocked.CompareExchange(ref _reopeningFlag, 1, 0) != 0) return;
         _videoSeen = false; // a imagem some até o próximo quadro-chave: o aviso de qualidade recomeça quando ela voltar
         OpenAt = at;
         Task.Run(() =>
@@ -857,15 +1101,15 @@ public sealed class Viewer
                 Tools.KillQuietly(old);
                 Thread.Sleep(1200); // dá tempo do envio novo ficar pronto
                 _player = null;
-                _reopening = false;
+                Volatile.Write(ref _reopeningFlag, 0);
                 if (!_stopRequested)
                 {
-                    _midia.Preparar(Telemetria.GatilhoMidia.ReaberturaJanela);
+                    _midia.Preparar(gatilho);
                     if (_direct3DActive) LaunchDirect3D();
                     else Launch(UsingHardware);
                 }
             }
-            finally { _reopening = false; }
+            finally { Volatile.Write(ref _reopeningFlag, 0); }
         });
     }
 

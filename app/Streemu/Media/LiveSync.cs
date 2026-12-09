@@ -104,6 +104,9 @@ public sealed partial class ViewerSync
     [GeneratedRegex(@"(?<clock>[-+\d.]+)\s+A-V:\s*(?<delta>[-+\d.]+).*?fd=\s*(?<drop>\d+).*?aq=\s*(?<aq>\d+)KB.*?vq=\s*(?<vq>\d+)KB", RegexOptions.CultureInvariant, 25)]
     private static partial Regex StatusRx();
 
+    /// <summary>Quadros que o ffplay descartou (<c>fd=</c>, total desde que abriu; recomeça em 0 a cada <see cref="Reset"/>). A <see cref="VigiaDoPlayer"/> lê daqui.</summary>
+    public int Descartes { get { lock (_gate) return _drops; } }
+
     public void Reset()
     {
         lock (_gate)

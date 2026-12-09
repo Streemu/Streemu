@@ -142,6 +142,10 @@ static class Program
         if (args.Count(a => a == "--video-latency-hacks=no") != 1 || args.Any(a => a.StartsWith("--video-latency-hacks=", StringComparison.Ordinal) && a != "--video-latency-hacks=no")
             || Array.IndexOf(args, "--video-latency-hacks=no") < Array.IndexOf(args, "--profile=low-latency"))
             return 2;
+        // a vigia do player (imagem travada) ressincroniza o mpv por um pipe nomeado único por processo, e a linha de estado leva o fps que o mpv mede
+        if (args.Count(a => a.StartsWith(@"--input-ipc-server=\\.\pipe\streemu-live-", StringComparison.Ordinal)) != 1
+            || !args.Any(a => a.StartsWith("--term-status-msg=", StringComparison.Ordinal) && a.EndsWith("${=estimated-vf-fps:0}", StringComparison.Ordinal)))
+            return 2;
         File.AppendAllText(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!, "d3d11\n");
         string name = Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE")!;
         if (QuedaD3D(name))
@@ -544,6 +548,55 @@ static class Program
         // a linha de 5 campos de agora, a de 4 de antes (sem os FPS) e a que ainda não tem áudio
         var cheia = Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.250 3 1 119.880000");
         Require(cheia is { AudioVideoMs: -250, RenderDrops: 3, DecoderDrops: 1, Fps: 120 }, "Linha de estado de 5 campos mal lida.");
+        // a de 6 campos: o fps que o mpv mede na saída do decodificador (a vigia usa este; o container-fps vem 0 em mpegts por SRT)
+        Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.025 40 0 0 89.987654") is { RenderDrops: 40, Fps: null, VfFps: 90 }
+            && Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.025 40 0 120.000000 89.99") is { Fps: 120, VfFps: 90 }
+            && Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.025 40 0 0 0") is { VfFps: null }
+            && Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.025 40 0 0 90 7") == null, "Linha de estado de 6 campos mal lida.");
+        // as medidas de fps do snapshot: presentes com valor; fps_container omitido com 0/ausente; quadros mostrados = vf_fps - descarte/s, em [0, Hz]
+        var o1 = new System.Text.Json.Nodes.JsonObject();
+        Viewer.AcrescentarMedidasDeFps(o1, new Viewer.Direct3DSample(0, 40, 0, 120, 90), 10.0, 60);
+        Require(o1["vf_fps"]?.GetValue<double>() == 90 && o1["fps_container"]?.GetValue<double>() == 120 && o1["quadros_mostrados_s"]?.GetValue<double>() == 60,
+            "Medidas de fps do snapshot mal montadas (limite em Hz).");
+        var o2 = new System.Text.Json.Nodes.JsonObject();
+        Viewer.AcrescentarMedidasDeFps(o2, new Viewer.Direct3DSample(0, 40, 0, null, 90), 25.5, 120);
+        Require(o2["vf_fps"]?.GetValue<double>() == 90 && !o2.ContainsKey("fps_container") && o2["quadros_mostrados_s"]?.GetValue<double>() == 64.5,
+            "fps_container ausente tem que ficar de fora, não 0.");
+        var o3 = new System.Text.Json.Nodes.JsonObject();
+        Viewer.AcrescentarMedidasDeFps(o3, new Viewer.Direct3DSample(0, 40, 0, null, 30), 99, 60);
+        Viewer.AcrescentarMedidasDeFps(o3, null, 0, 60);
+        Require(o3["quadros_mostrados_s"]?.GetValue<double>() == 0, "Quadros mostrados por segundo tem que ficar em 0 no mínimo.");
+        var o5 = new System.Text.Json.Nodes.JsonObject();
+        Viewer.AcrescentarMedidasDeFps(o5, new Viewer.Direct3DSample(0, 40, 0, null, 90), 30, 0);
+        Require(o5["quadros_mostrados_s"]?.GetValue<double>() == 60, "Hz desconhecido (0) não pode limitar os quadros mostrados a 1/s.");
+        var o4 = new System.Text.Json.Nodes.JsonObject();
+        Viewer.AcrescentarMedidasDeFps(o4, new Viewer.Direct3DSample(0, 0, 0, 0, null), double.NaN, 60);
+        Require(o4.Count == 0, "Sem vf_fps nem fps do container, o snapshot não ganha chave nenhuma.");
+        Require(Viewer.ParseVideoFps("Stream #0:0[0x100]: Video: h264 (Main), yuv420p, 1920x1080 [SAR 1:1 DAR 16:9], 60 fps, 60 tbr, 90k tbn") == 60
+            && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 2560x1440, 29.97 fps, 30 tbr") == 30 && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 1920x1080, 90k tbn") == null
+            && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 1920x1080, 0 fps") == null, "FPS da linha do vídeo do ffplay mal lido.");
+        // só números e códigos nas medidas da telemetria da vigia
+        var medidas = Viewer.MedidasDaVigia(new DecisaoDaVigia(AcaoDaVigia.Ressincronizar, true, 0, null, 80.7, 30, 69, 90, 60, 24, "descartes", null, 0, 2, false, 1), "detectado");
+        Require(medidas["resultado"]!.GetValue<string>() == "detectado" && medidas["acao"]!.GetValue<string>() == "ressincronizar" && medidas["taxa_descartes_s"]!.GetValue<double>() == 80.7
+            && medidas["monitor_hz"]!.GetValue<int>() == 60 && medidas["fps"]!.GetValue<int>() == 90 && medidas["av_ms"]!.GetValue<int>() == 24 && medidas["desistencias"]!.GetValue<int>() == 1 && medidas["desistencias_acumuladas"]!.GetValue<int>() == 2 && medidas["ate_recuperar_ms"] == null,
+            "Medidas da vigia na telemetria (desistencias do episodio e acumuladas em campos separados).");
+        // a vigia nunca reabre com a janela minimizada, escondida ou sem handle (nem pela ressincronizacao que falha depois); com a janela visivel, pede a reabertura
+        {
+            var v = new Viewer();
+            try
+            {
+                Streemu.Media.PlayerWindow.FakeHandle = IntPtr.Zero;
+                bool semHandle = v.ReabrirPelaVigia();
+                Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = true;
+                bool minimizada = v.ReabrirPelaVigia();
+                Streemu.Media.PlayerWindow.FakeMinimizada = false; Streemu.Media.PlayerWindow.FakeEscondida = true;
+                bool escondida = v.ReabrirPelaVigia();
+                Streemu.Media.PlayerWindow.FakeEscondida = false;
+                Require(!semHandle && !minimizada && !escondida, "A vigia reabriu o player com a janela minimizada, escondida ou sem handle.");
+                Require(v.ReabrirPelaVigia(), "A vigia não pediu a reabertura com a janela visível.");
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.012 9 2") is { AudioVideoMs: -12, RenderDrops: 9, DecoderDrops: 2, Fps: null }, "Linha de estado de 4 campos mal lida.");
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS nan 0 0 0") is { AudioVideoMs: null, Fps: null }, "O avsync ainda sem medida não pode virar zero.");
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS  0 0") == null && Viewer.ParseMpvStatus("VO: [gpu-next] 1280x720") == null

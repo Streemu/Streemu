@@ -60,7 +60,7 @@ Caso("codigos-fechados", () =>
     string etapas = "captura escala encoder envio decodificacao renderizacao recepcao";
     string motivos = "encoder_indisponivel driver_incompativel sem_memoria parametro_recusado textura_recusada dispositivo_removido captura_nao_abriu " +
                      "demorou saiu_com_erro nenhum_encoder processo_saiu caiu_repetidas captura_travada poucos_quadros saida_aos_trancos audio_video_afastados " +
-                     "envio_nao_abre vulkan_falhou janela_nao_abriu saiu_cedo d3d11_indisponivel d3d11_nao_abriu d3d11_sem_hardware d3d11_nao_manteve srt_estourou conexao_caiu outro";
+                     "envio_nao_abre vulkan_falhou janela_nao_abriu saiu_cedo d3d11_indisponivel d3d11_nao_abriu d3d11_sem_hardware d3d11_nao_manteve srt_estourou conexao_caiu imagem_travada outro";
     string gatilhos = "inicio troca_config reabertura recuperacao reabertura_janela outro";
     Exigir(string.Join(" ", Enum.GetValues<EtapaMidia>().Select(CaminhoMidia.Codigo)) == etapas, "etapas fora da lista documentada");
     Exigir(string.Join(" ", Enum.GetValues<MotivoMidia>().Select(CaminhoMidia.Codigo)) == motivos, "motivos fora da lista documentada");
@@ -198,6 +198,33 @@ Caso("fatal-envio-e-fim-nao-viram-recuperacao", () =>
     midia.Preparar(GatilhoMidia.TrocaConfig);
     var p2 = midia.Preparar(GatilhoMidia.Reabertura);
     Exigir(p2.Numero == 2, "duas preparadas seguidas pularam número");
+});
+
+Caso("imagem-travada-recupera-no-lugar", () =>
+{
+    // a VigiaDoPlayer: a falha não interrompe (a próxima tentativa, depois de reabrir, não pode virar "recuperada" só porque o vídeo voltou) e a recuperação
+    // é a da própria vigia, no id da tentativa que travou
+    var l = Coletar();
+    var midia = new CaminhoMidia.Tentativas(CaminhoMidia.Viewer);
+    midia.NovaLive();
+    var a = midia.Comecar(GatilhoMidia.Inicio, () => new JsonObject { ["decodificador"] = "d3d11va", ["renderizador"] = "d3d11" });
+    a.VideoOk(() => null);
+    a.Recuperou(); // sem falha pendente: nada
+    a.Falhou(EtapaMidia.Renderizacao, MotivoMidia.ImagemTravada, interrompe: false, medidas: () => new JsonObject { ["resultado"] = "detectado", ["taxa_descartes_s"] = 80.7 });
+    midia.Preparar(GatilhoMidia.ReaberturaJanela);
+    midia.Comecar(GatilhoMidia.Outro, () => new JsonObject()).VideoOk(); // o player reaberto mostra vídeo: não é "recuperada" da vigia
+    Thread.Sleep(20);
+    a.Recuperou(() => new JsonObject { ["resultado"] = "recuperado", ["resolveu"] = "reabrir" });
+    a.Recuperou(); // só uma vez
+    var ev = Esvaziar(l);
+    string seq = string.Join(" ", ev.Select(e => e.Tipo));
+    Exigir(seq == "midia_tentativa midia_video_ok midia_falha midia_tentativa midia_video_ok midia_recuperada", "sequência: " + seq);
+    var falha = ev[2].Dados;
+    Exigir(S(falha, "etapa") == "renderizacao" && S(falha, "motivo") == "imagem_travada" && falha["fatal"]!.GetValue<bool>() == false
+        && S(falha, "resultado") == "detectado" && falha["taxa_descartes_s"]!.GetValue<double>() > 80, "campos da falha: " + falha);
+    var volta = ev[5].Dados;
+    Exigir(S(volta, "tentativa_falha") == a.Id && S(volta, "tentativa") == a.Id && volta["ms"]!.GetValue<long>() >= 15 && S(volta, "resolveu") == "reabrir"
+        && S(volta, "decodificador") == "d3d11va", "campos da recuperação: " + volta);
 });
 
 Caso("teto-por-abertura", () =>

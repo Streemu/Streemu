@@ -1,7 +1,9 @@
 // Espelha app/Player/AvaliadorDeQualidade.cs do repositório Android (namespace Streemu.Proto.Player): a histerese, os limites e as frases têm que ser
 // iguais nos dois apps, para o mesmo problema de rede dar o mesmo aviso. Mudou um limite lá? Mude aqui (e o contrário) e rode tests/QualidadeLive.
-// Diferenças do original: o namespace e o parâmetro somenteRede. No Windows só valem as causas Rede e Reconectando: num monitor de 60 Hz uma live de
-// 120 FPS descarta ~60 quadros por segundo de propósito e não há medida confiável de quadros entregues, então "aparelho" e "quem transmite" dariam falso alarme.
+// Diferenças do original: o namespace, o parâmetro somenteRede e as entradas PlayerTravado/PlayerDesistiu. No Windows, com somenteRede, só valem Rede e Reconectando
+// pelas medidas de rede: num monitor de 60 Hz uma live de 120 FPS descarta ~60 quadros por segundo de propósito e o descarte BRUTO não é medida confiável, então
+// "aparelho" e "quem transmite" por ele dariam falso alarme. A causa Aparelho só entra no Windows por PlayerTravado, que vem da VigiaDoPlayer (descarte medido contra o
+// que o monitor consegue mostrar, por 10 s seguidos). Sem essas entradas o comportamento é o do Android, caso a caso.
 namespace Streemu.Media;
 
 public enum NivelDaQualidade { Bom, Alerta, Ruim }
@@ -13,7 +15,8 @@ public readonly record struct AmostraDeQualidade(
     bool Conectado, bool SrtAberto, bool PrimeiroVideoVisto, long BytesNoIntervalo,
     long SrtRecebidos, long SrtPerdidos, long SrtDescartados, long BuracosNoIntervalo, double RttMs,
     double EntreguesPorS, double MostradosPorS, double FpsDaLive,
-    long RcvbufErrosNoIntervalo, bool FilaCheiaAumentou, string Termico, double Segundos = 2);
+    long RcvbufErrosNoIntervalo, bool FilaCheiaAumentou, string Termico, double Segundos = 2,
+    bool PlayerTravado = false, bool PlayerDesistiu = false);
 
 /// <summary>O que a tela mostra: nada (Bom), Alerta, Ruim, nada porque o problema virou o normal (Recolhido) ou o verde "Tudo certo de novo" (Normalizado).</summary>
 public enum EstadoDoAviso { Bom, Alerta, Ruim, Recolhido, Normalizado }
@@ -46,10 +49,11 @@ public sealed class AvaliadorDeQualidade
     double _duracaoDoEpisodio, _foraDoEpisodio, _noVerde;
     NivelDaQualidade _refNivel;   // o último nível visto enquanto recolhido: só piorar em relação a ele reaparece
     CausaDaQualidade _refCausa;
+    int _playerTravado;   // 0 nada, 1 travado e recuperando, 2 a vigia desistiu: decide a frase da causa Aparelho
 
     public AvaliadorDeQualidade(bool somenteRede = false) => _somenteRede = somenteRede;
 
-    public ResultadoDaQualidade Atual => Montar(_nivel, _causa, Estado());
+    public ResultadoDaQualidade Atual => Montar(_nivel, _causa, Estado(), _causa == CausaDaQualidade.Aparelho ? _playerTravado : 0);
 
     /// <summary>Segundos do episódio atual (ou do último, depois de normalizado): tempo com problema, exibido ou recolhido.</summary>
     public double DuracaoDoEpisodioS => _duracaoDoEpisodio;
@@ -62,7 +66,7 @@ public sealed class AvaliadorDeQualidade
     public void Reiniciar()
     {
         _entregues.Clear();
-        (_nivel, _causa, _desdeOPrimeiroQuadro) = (NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, 0);
+        (_nivel, _causa, _desdeOPrimeiroQuadro, _playerTravado) = (NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma, 0, 0);
         (_boas, _ruinsSeguidas, _noEstado) = (0, 0, 0);
         EncerrarEpisodio();
         _verde = false;
@@ -76,6 +80,7 @@ public sealed class AvaliadorDeQualidade
         _desdeOPrimeiroQuadro += a.Segundos;
         if (_desdeOPrimeiroQuadro <= SegundosIgnorados) { Guardar(a.EntreguesPorS); return Atual; }
         var (nivel, causa) = Instantaneo(a);
+        _playerTravado = a.PlayerDesistiu ? 2 : a.PlayerTravado ? 1 : 0;
         Guardar(a.EntreguesPorS);
         return Suavizar(nivel, causa, a.Segundos);
     }
@@ -101,6 +106,8 @@ public sealed class AvaliadorDeQualidade
         // rede
         double rec = a.SrtRecebidos;
         if ((rec > 0 && a.SrtDescartados > rec * 0.005) || a.BuracosNoIntervalo >= 3) return (NivelDaQualidade.Ruim, CausaDaQualidade.Rede);
+        // o player não deu conta da imagem com a rede boa (a VigiaDoPlayer mediu): é o aparelho, e vale mesmo com somenteRede
+        if (a.PlayerTravado || a.PlayerDesistiu) return (NivelDaQualidade.Ruim, CausaDaQualidade.Aparelho);
         if ((rec > 0 && a.SrtPerdidos > rec * 0.02) || a.BuracosNoIntervalo >= 1 || a.RttMs > 250) return (NivelDaQualidade.Alerta, CausaDaQualidade.Rede);
         if (_somenteRede) return (NivelDaQualidade.Bom, CausaDaQualidade.Nenhuma);
         // aparelho
@@ -154,7 +161,8 @@ public sealed class AvaliadorDeQualidade
         else if (nivel > _nivel) Definir(nivel, causa);   // sobe na hora
         else if ((nivel < _nivel || causa != _causa) && podeTrocar) Definir(nivel, causa);
         // o mesmo estado por 30 s vira o normal: recolhe
-        if (!_recolhido && _nivel != NivelDaQualidade.Bom && _noEstado >= SegundosParaRecolher) (_recolhido, _refNivel, _refCausa) = (true, _nivel, _causa);
+        // (a vigia do player travada ou desistida não vira o normal: a pessoa precisa ver "recuperando" ou "feche e abra" até o fim)
+        if (!_recolhido && _nivel != NivelDaQualidade.Bom && _noEstado >= SegundosParaRecolher && !(_causa == CausaDaQualidade.Aparelho && _playerTravado != 0)) (_recolhido, _refNivel, _refCausa) = (true, _nivel, _causa);
         return Atual;
     }
 
@@ -177,13 +185,19 @@ public sealed class AvaliadorDeQualidade
     }
 
     /// <summary>O resultado que a tela mostraria nesse estado, com a frase certa (só para a vitrine de teste <c>STREEMU_TEST_AVISO_QUALIDADE</c>).</summary>
-    public static ResultadoDaQualidade Exemplo(NivelDaQualidade nivel, CausaDaQualidade causa, EstadoDoAviso estado) => Montar(nivel, causa, estado);
+    public static ResultadoDaQualidade Exemplo(NivelDaQualidade nivel, CausaDaQualidade causa, EstadoDoAviso estado, int playerTravado = 0) => Montar(nivel, causa, estado, playerTravado);
 
-    static ResultadoDaQualidade Montar(NivelDaQualidade nivel, CausaDaQualidade causa, EstadoDoAviso estado) => new(nivel, causa, estado == EstadoDoAviso.Normalizado ? "Tudo certo de novo" : nivel == NivelDaQualidade.Bom ? "Qualidade boa" : causa switch
+    /// <summary><paramref name="playerTravado"/>: 1 = a imagem travou e o app está recuperando; 2 = a vigia desistiu (só vale com a causa Aparelho; 0 = a frase do Android).</summary>
+    static ResultadoDaQualidade Montar(NivelDaQualidade nivel, CausaDaQualidade causa, EstadoDoAviso estado, int playerTravado = 0) => new(nivel, causa, estado == EstadoDoAviso.Normalizado ? "Tudo certo de novo" : nivel == NivelDaQualidade.Bom ? "Qualidade boa" : causa switch
     {
         CausaDaQualidade.Reconectando => "Reconectando com quem transmite…",
         CausaDaQualidade.Rede => nivel == NivelDaQualidade.Ruim ? "Rede instável: partes da imagem chegam atrasadas" : "Rede oscilando",
-        CausaDaQualidade.Aparelho => "O celular não está dando conta (decodificação/temperatura)",
+        CausaDaQualidade.Aparelho => playerTravado switch
+        {
+            1 => "A imagem travou no seu PC; recuperando…",
+            2 => "A imagem travou no seu PC. Feche e abra a live de novo.",
+            _ => "O celular não está dando conta (decodificação/temperatura)",
+        },
         CausaDaQualidade.Transmissor => "Quem transmite está enviando poucos quadros",
         _ => "Qualidade boa",
     }, estado);

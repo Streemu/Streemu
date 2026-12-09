@@ -16,6 +16,9 @@
     <Compile Include="../../app/Streemu/Media/PlayerPorFps.cs" Link="PlayerPorFps.cs" />
     <!-- O Viewer conta os RCV-DROPPED do SRT para o aviso de qualidade da live. -->
     <Compile Include="../../app/Streemu/Media/SrtDescartes.cs" Link="SrtDescartes.cs" />
+    <!-- A vigia do player (regra pura) e o comando avulso ao mpv pelo pipe: o Viewer chama os dois. -->
+    <Compile Include="../../app/Streemu/Media/VigiaDoPlayer.cs" Link="VigiaDoPlayer.cs" />
+    <Compile Include="../../app/Streemu/Media/MpvIpc.cs" Link="MpvIpc.cs" />
     <!-- Preset.Short é o texto da qualidade que o transmissor anuncia e que PlayerPorFps lê. -->
     <Compile Include="../../app/Streemu/Media/Presets.cs" Link="Presets.cs" />
     <!-- Só o núcleo da telemetria do caminho de mídia (sem o app): o teste confere os eventos de tentativa, falha e recuperação do player. -->

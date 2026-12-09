@@ -5,12 +5,15 @@ namespace Streemu.Media;
 /// <summary>O que o túnel da ligação diz agora: totais desde que ele abriu (a conta da janela de 2 s é a diferença entre duas leituras).</summary>
 public readonly record struct LeituraDeRede(bool Conectado, long BytesRecebidos, long PacotesRecebidos, long PacotesPerdidos, double RttMs);
 
-/// <summary>A leitura de rede mais o que o player de quem assiste diz: rodando, já mostrou vídeo e quantos pacotes o SRT desistiu de esperar (total).</summary>
-public readonly record struct LeituraDeQualidade(LeituraDeRede Rede, bool PlayerAtivo, bool VideoVisto, long Descartados);
+/// <summary>
+/// A leitura de rede mais o que o player de quem assiste diz: rodando, já mostrou vídeo e quantos pacotes o SRT desistiu de esperar (total).
+/// <paramref name="PlayerTravado"/>/<paramref name="PlayerDesistiu"/>: o que a <see cref="VigiaDoPlayer"/> concluiu (a imagem travou no PC com a rede limpa; recuperando / desistiu).
+/// </summary>
+public readonly record struct LeituraDeQualidade(LeituraDeRede Rede, bool PlayerAtivo, bool VideoVisto, long Descartados, bool PlayerTravado = false, bool PlayerDesistiu = false);
 
 /// <summary>
 /// O aviso de qualidade de UMA live vista por este app (rede ruim ou ligação reconectando): monta a amostra de 2 s a partir de duas leituras dos totais,
-/// entrega ao <see cref="AvaliadorDeQualidade"/> (o mesmo do app Android, só com as causas Rede e Reconectando) e avisa quando o que a tela mostra muda.
+/// entrega ao <see cref="AvaliadorDeQualidade"/> (o mesmo do app Android; aqui só valem Rede, Reconectando e, vindo da <see cref="VigiaDoPlayer"/>, Aparelho) e avisa quando o que a tela mostra muda.
 /// Cada live tem o seu: nunca divida um com outra ligação. Só informa; não mexe na transmissão. Não conhece janela nem relógio: quem chama
 /// (<c>PlayerOverlay</c>) lê as fontes a cada ~2 s e chama <see cref="Passo"/>.
 /// Uso: <c>q.Mudou += r =&gt; pilula.Present(r); q.Passo(leitura, 2.0);</c>
@@ -22,7 +25,7 @@ public sealed class QualidadeDaLive
     readonly Action<string> _log;
     readonly string _rotulo;
     LeituraDeQualidade? _anterior;
-    (EstadoDoAviso Estado, CausaDaQualidade Causa) _exibido = (EstadoDoAviso.Bom, CausaDaQualidade.Nenhuma);
+    (EstadoDoAviso Estado, CausaDaQualidade Causa, string Frase) _exibido = (EstadoDoAviso.Bom, CausaDaQualidade.Nenhuma, "");
     double _perdaPct;
     long _descartadosNaJanela;
 
@@ -57,7 +60,8 @@ public sealed class QualidadeDaLive
         _avaliador.Avaliar(new AmostraDeQualidade(
             Conectado: leitura.Rede.Conectado, SrtAberto: true, PrimeiroVideoVisto: true, BytesNoIntervalo: bytes,
             SrtRecebidos: recebidos, SrtPerdidos: perdidos, SrtDescartados: descartados, BuracosNoIntervalo: 0, RttMs: Math.Max(0, leitura.Rede.RttMs),
-            EntreguesPorS: 0, MostradosPorS: 0, FpsDaLive: 0, RcvbufErrosNoIntervalo: 0, FilaCheiaAumentou: false, Termico: "", Segundos: segundos));
+            EntreguesPorS: 0, MostradosPorS: 0, FpsDaLive: 0, RcvbufErrosNoIntervalo: 0, FilaCheiaAumentou: false, Termico: "", Segundos: segundos,
+            PlayerTravado: leitura.PlayerTravado, PlayerDesistiu: leitura.PlayerDesistiu));
         Publicar();
     }
 
@@ -67,7 +71,8 @@ public sealed class QualidadeDaLive
     {
         var r = _avaliador.Atual;
         // a causa só conta enquanto o aviso está à vista: recolhido e Bom são "nada na tela" e não mudam por causa do diagnóstico guardado
-        var chave = (r.Estado, Visivel(r.Estado) ? r.Causa : CausaDaQualidade.Nenhuma);
+        // a frase entra na chave: "recuperando" e "feche e abra de novo" são a mesma causa (Aparelho) com textos diferentes
+        var chave = (r.Estado, Visivel(r.Estado) ? r.Causa : CausaDaQualidade.Nenhuma, Visivel(r.Estado) ? r.Frase : "");
         if (chave == _exibido) return;
         _exibido = chave;
         _log(Linha(r));
@@ -87,5 +92,5 @@ public sealed class QualidadeDaLive
         };
     }
 
-    static string NomeDaCausa(CausaDaQualidade c) => c switch { CausaDaQualidade.Rede => "Rede", CausaDaQualidade.Reconectando => "Reconectando", _ => "?" };
+    static string NomeDaCausa(CausaDaQualidade c) => c switch { CausaDaQualidade.Rede => "Rede", CausaDaQualidade.Reconectando => "Reconectando", CausaDaQualidade.Aparelho => "Aparelho", _ => "?" };
 }

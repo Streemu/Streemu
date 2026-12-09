@@ -181,7 +181,7 @@ internal sealed class QualityPillOverlay : Form
         int dot = Dp(10), dotX = _dotOnly ? zoneX + (zone - dot) / 2 : zoneX + Dp(10);
         using (var brush = new SolidBrush(color)) g.FillEllipse(brush, new Rectangle(dotX, (Height - dot) / 2, dot, dot));
         if (_dotOnly) return;
-        string glyph = _result.Estado == EstadoDoAviso.Normalizado ? GlyphOk : _result.Causa == CausaDaQualidade.Reconectando ? GlyphReconnect : GlyphWifi;
+        string glyph = _result.Estado == EstadoDoAviso.Normalizado ? GlyphOk : _result.Causa == CausaDaQualidade.Reconectando ? GlyphReconnect : _result.Causa == CausaDaQualidade.Aparelho ? UiGlyphs.Device : GlyphWifi;
         using var symbols = UiTypography.CreateSymbols((float)(10 * UiScale.User));
         var icon = new Rectangle(zoneX + Dp(26), 0, Dp(16), Height);
         TextRenderer.DrawText(g, glyph, symbols, icon, Theme.OnMedia, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);

@@ -120,11 +120,15 @@ public sealed class PlayerWindow
 
     // Se o player cair para a CPU o Viewer abre outro ffplay (outro PID e outra janela): por isso a janela é
     // reencontrada sempre que a antiga some, e não guardada para sempre.
+    // Chamado também da thread do stdout/stderr do player (a vigia): só Win32 sobre a janela de outro processo, sem Control. O cache é um IntPtr (escrita atômica) e a corrida
+    // entre duas threads só faz as duas acharem a mesma janela; por isso lê uma vez numa local.
     IntPtr Resolve()
     {
-        if (_hwnd != IntPtr.Zero && Native.IsWindow(_hwnd) && OwnerIs(_hwnd, _processId())) return _hwnd;
-        _hwnd = _processId() is int pid ? FindVisibleWindowOf(pid) : IntPtr.Zero;
-        return _hwnd;
+        var atual = _hwnd;
+        if (atual != IntPtr.Zero && Native.IsWindow(atual) && OwnerIs(atual, _processId())) return atual;
+        var achada = _processId() is int pid ? FindVisibleWindowOf(pid) : IntPtr.Zero;
+        _hwnd = achada;
+        return achada;
     }
 
     static bool OwnerIs(IntPtr hwnd, int? pid)

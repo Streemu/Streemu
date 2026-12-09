@@ -111,7 +111,7 @@ public sealed partial class MainForm
         Control[] sinal = [_badgeOn, Row("Estilo:", _badgeStyle), Row("Tamanho:", _badgeSize), opacity, Row("Lugar:", _badgeCorner), Row("", _badgeBlink), Row("", _badgeViewersOn), Row("Mostrar:", _badgeViewersMode), wide, test,
             Streemu.Ui.AjusteBlocos.Nota("O sinal é só para você: ele não vai para a transmissão. Com o jogo em tela cheia exclusiva o Windows não deixa nada por cima dele, então ele só aparece sobre jogo em janela ou sem bordas. A barra lateral e a bandeja mostram que você está ao vivo de qualquer jeito. A prévia da sua live usa o vídeo que já está sendo enviado (não abre outra conexão); ela só custa decodificar esse vídeo.", alinhadaAoInterruptor: false)];
         Control[] live = [_openMyLive, _somNaLiveOn, Streemu.Ui.AjusteBlocos.Nota("O som toca no Streemu de quem assiste (quem acabou de entrar não o ouve) e o sino de silenciar dele o cala. Quem está numa versão antiga não ouve.")];
-        Control[] avancados = [_ofertaNoJogoOn, Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso aparece só na janela do Streemu.")];
+        Control[] avancados = [_ofertaNoJogoOn, Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso aparece só na janela do Streemu."), _fpsSegueCapturaOn, Streemu.Ui.AjusteBlocos.Nota(NotaFpsSegueCaptura)];
         return (sinal, live, avancados);
     }
 

@@ -29,7 +29,7 @@ export interface RespostaNovidades {
 /** As chaves que `config.obter` devolve. Booleanas, menos `canalAtualizacao` ("nightly" ou "stable"). */
 export type ChaveDeConfig =
   | "dicasDeUso" | "animacoesLeves" | "avisosDesligados"
-  | "liveBadgeHidden" | "openMyLiveOnStart" | "somNaLiveDesligado" | "ofertaFpsSobreOJogoDesligada"
+  | "liveBadgeHidden" | "openMyLiveOnStart" | "somNaLiveDesligado" | "ofertaFpsSobreOJogoDesligada" | "fpsSegueCapturaDesligado"
   | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows";
 
 /** As que a página já edita (F6b). O resto é só leitura até a fatia que o liberar. */

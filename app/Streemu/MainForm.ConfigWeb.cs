@@ -70,6 +70,7 @@ public sealed partial class MainForm
         ["openMyLiveOnStart"] = _state.OpenMyLiveOnStart,
         ["somNaLiveDesligado"] = _state.SomNaLiveDesligado,
         ["ofertaFpsSobreOJogoDesligada"] = _state.OfertaFpsSobreOJogoDesligada,
+        ["fpsSegueCapturaDesligado"] = _state.FpsSegueCapturaDesligado,
         ["decodificarNaPlaca"] = _hwDecode.Checked,
         ["canalAtualizacao"] = Updater.NormalizarCanal(_state.CanalAtualizacao), // "nightly" ou "stable", como a tela WinForms lê
         ["iniciarComWindows"] = _startWithWindows.Checked,

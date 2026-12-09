@@ -28,7 +28,7 @@ internal static class ConfigDaPonte
     public static readonly IReadOnlyList<string> Chaves =
     [
         "dicasDeUso", "animacoesLeves", "avisosDesligados",
-        "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada",
+        "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
     ];
 

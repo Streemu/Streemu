@@ -142,7 +142,7 @@ static class PonteBehavior
         await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido) == 1, 5_000, $"valor de tipo errado deveria ser recusado: {Descreve(casca)}");
         Check(estado.LiveBadgeHidden == sinalAntes && estado.DicasDeUso, "as recusas não podem ter mudado nada");
         await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Live').click(); 'ok'");
-        await EsperaJs("[...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].length === 4 && [...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].every(b => b.disabled)", "as opções de Live deviam aparecer só leitura");
+        await EsperaJs("[...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].length === 5 && [...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].every(b => b.disabled)", "as opções de Live deviam aparecer só leitura");
         Console.WriteLine("  chave só de leitura e valor de tipo errado recusados pelo app; Live aparece desabilitada.");
 
         // config.mudou de uma chave que a web ainda não edita: o interruptor do WinForms muda e a página (categoria Live, aberta) acompanha. Só _openMyLive: ele só grava o estado

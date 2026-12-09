@@ -93,12 +93,14 @@ public sealed partial class MainForm
         }
         InitThumbnails();
         LigarSugestao30Fps();
-        _sender.Reconfigured += () => Ui(() =>
+        LigarFpsDaLive(); // MainForm.FpsDaLive.cs
+        _sender.Reconfigured += interna => Ui(() =>
         {
             if (_sender.Current is { } c)
             {
                 _liveGame = GameName.Of(c.Source);
-                var match = _preset.Items.Cast<Preset>().FirstOrDefault(p => p.Name == c.Preset.Name);
+                // troca do app (FPS automático): a escolha da pessoa em _preset não muda, senão a próxima live começaria no FPS reduzido (MainForm.cs, ToggleTransmitAsync)
+                var match = interna ? null : _preset.Items.Cast<Preset>().FirstOrDefault(p => p.Name == c.Preset.Name);
                 if (match != null) _preset.SelectedItem = match;
             }
             UpdateLive(force: true);
@@ -372,6 +374,9 @@ public sealed partial class MainForm
                 Log.Info($"{nick} vai reabrir o player; refazendo o envio para ele.");
                 _sender.ViewerLeft(sid);
                 break;
+            case TaxaDoEspectador.Tipo when link is { IAmSender: true }:
+                OnTaxaDoEspectador(sid, link, msg); // MainForm.FpsDaLive.cs: aditiva, app antigo ignora
+                break;
             case var f when f.StartsWith("filme_"):
                 OnFilmeSala(from, nick, msg); // MainForm.Filme.cs
                 break;
@@ -389,6 +394,7 @@ public sealed partial class MainForm
     {
         string sid = msg?["sessao"]?.GetValue<string>() ?? "", tipo = msg?["tipo"]?.GetValue<string>() ?? "";
         if (!_links.TryGetValue(sid, out var link)) return;
+        if (tipo == TaxaDoEspectador.Tipo) return; // repete a cada 30 s: o amigo fora da sala por um instante não vira linha de log nem fim de ligação
         // mesma regra de EndLinksOfPeersGoneFromRoom: amigo fora da sala por um instante com o túnel de pé não fechou o app.
         // "reabrir_player" é a exceção: sem o transmissor refazer o envio, o player novo pode ficar sem imagem.
         if (link.Connected && tipo != "reabrir_player")
@@ -718,6 +724,7 @@ public sealed partial class MainForm
         // o player, e o "fim-assistir" de todo mundo saía vazio (telemetria de 10/11, live de um amigo no Hookshot).
         TelemetriaLigacao(link, comecou: false);
         _links.Remove(sid);
+        EsquecerTaxaDoEspectador(sid); // MainForm.FpsDaLive.cs: quem sai deixa de limitar o FPS da live
         _linkLastGood.Remove(sid);
         _linkPeerAway.Remove(sid);
         // "saiu" só para quem chegou a entrar (tocou o "entrou"); quem desistiu antes de conectar não faz som
@@ -985,6 +992,7 @@ public sealed partial class MainForm
         }
         EndLinksOfPeersGoneFromRoom();
         EnviarSonsPendentes(); // MainForm.SomNaLive.cs
+        EnviarTaxaDoEspectador(); // MainForm.FpsDaLive.cs
         if (_pendingWatch != null) TryPendingWatch();
         UpdateLive();
         TiqueDosPacotesDeInsignias(); // MainForm.PacotesDeInsignias.cs

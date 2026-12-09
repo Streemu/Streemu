@@ -81,6 +81,10 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
         id: "fps", rotulo: "Aviso de FPS baixo por cima do jogo", controle: { tipo: "interruptor", chave: "ofertaFpsSobreOJogoDesligada", invertido: true },
         dica: "Avisa por cima do jogo quando a live fica abaixo de 60 FPS.",
       },
+      {
+        id: "fps-segue", rotulo: "Baixar o FPS se o PC não acompanha", controle: { tipo: "interruptor", chave: "fpsSegueCapturaDesligado", invertido: true },
+        dica: "Se, por cerca de um minuto, a captura entrega bem menos quadros novos que o FPS da live e o encoder também falha, a live desce um degrau (90 para 60, 120 para 90). Quem assiste vê alguns segundos parado uma vez. Jogo parado ou cutscene não contam. Nunca fica abaixo de 60 sozinho. Para mudar, use Transmitir > Avançados.",
+      },
     ],
   },
   {

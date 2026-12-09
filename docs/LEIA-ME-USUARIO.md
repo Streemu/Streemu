@@ -131,6 +131,14 @@ TRANSMITIR
   a live para 30 FPS. Vale só para essa live; a próxima volta ao que você escolheu. Para não ver mais o
   aviso sobre o jogo: "Não mostrar no jogo" no próprio aviso, ou em Configurações > Aparência > Avançados
   (o card dentro da janela do Streemu continua).
+- **FPS que acompanha o PC e quem assiste:** em 90 ou 120 FPS, se por cerca de um minuto a captura entrega
+  bem menos quadros novos que isso E o encoder também falha (jogo pesado, placa no limite), a live desce
+  um degrau sozinha (90 para 60, 120 para 90), uma vez, e quem assiste fica uns segundos parado. Cutscene,
+  menu ou jogo parado a 30 quadros não contam, porque aí o PC está em dia. Nunca fica abaixo de 60 sozinha e não sobe
+  de volta na mesma live. Para desligar: Transmitir > Avançados > "Baixar o FPS sozinho quando o PC não
+  acompanha" (também em Configurações > Aparência > Avançados). Além disso, a live não manda mais quadros
+  do que o monitor de quem assiste mostra (um amigo em 60 Hz faz a live de 90 ir a 60) e volta quando ele sai.
+  Esse limite nunca leva a live abaixo de 60 FPS e não age numa live de 60 ou menos.
 - No seu perfil do Discord aparece "Transmitindo <jogo>", a qualidade, quantos assistem e o
   botão "Assistir" (só os outros veem o botão). Precisa do Discord aberto no PC e de
   "Compartilhar minha atividade" ligado.

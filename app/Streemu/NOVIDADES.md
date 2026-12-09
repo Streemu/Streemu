@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **A live baixa o FPS sozinha quando precisa:** se o PC não entrega os 90 ou 120 FPS, ela desce um degrau uma vez, em vez de engasgar. Quem assiste em monitor de 60 Hz também limita a live. Desligar: Transmitir > Avançados.
 - **Diagnóstico do player de quem assiste:** o diagnóstico registra como o player de quem assiste vai (quadros perdidos). Sobe com o diagnóstico normal, e imagem travando forte também envia a série da live. Aparece em "Ver o que é enviado".
 - **Quem está assistindo no sinal de ao vivo:** o sinal sobre a tela mostra a foto de quem assiste e avisa "Bia entrou". Dá para desligar ou deixar só quando alguém entra ou sai, em Ajustes > Aparência.
 - **Aviso de rede na live:** quando a rede oscila e a imagem borra, aparece uma bolinha no canto do vídeo: amarela, vermelha ou verde quando volta ao normal. Clique para ler a frase.

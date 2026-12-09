@@ -70,6 +70,9 @@ public sealed class AppState
     public bool AnimacoesLeves { get; set; }
     /// <summary>Ajustes > Aparência > Avançados: não avisar por cima do jogo que a live está abaixo de 60 FPS; o card na janela do Streemu continua. Falso = aviso ligado (padrão).</summary>
     public bool OfertaFpsSobreOJogoDesligada { get; set; }
+    /// <summary>Transmitir > Avançados (e Ajustes > Aparência > Avançados): NÃO baixar o FPS da live sozinho quando a captura não acompanha (<c>Media/FpsDaLive.cs</c>). Falso = ligado (padrão), inclusive em estado salvo
+    /// antigo, que não tem o campo. Só vale para a regra da captura; o limite pela taxa do monitor de quem assiste fica sempre ativo.</summary>
+    public bool FpsSegueCapturaDesligado { get; set; }
     /// <summary>Usa o avatar do Discord (quando não há imagem escolhida no PC). Ligado por padrão (spec 005).</summary>
     public bool UsarAvatarDiscord { get; set; } = true;
     /// <summary>Onde a janela pequena do player ficou (largura 0 = nunca foi usada).</summary>

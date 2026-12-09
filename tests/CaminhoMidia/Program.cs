@@ -441,6 +441,203 @@ Caso("lives-que-lanca-nao-derruba-o-evento", () =>
     Exigir(ev.Count == 2 && ev.All(e => e.Dados["lives"] == null), "o evento devia sair, sem lives, quando o provedor lança");
 });
 
+// ---- o FPS da live segue a captura e quem assiste (Media/FpsDaLive.cs; campo 2026-12-08: 90 FPS, GPU 94%, captura a ~69 quadros novos/s)
+
+Caso("fps-efetivo-regras", () =>
+{
+    var E = (Func<int, int?, int?, int?, int>)Streemu.Media.FpsDaLive.Efetivo;
+    Exigir(E(90, 300, null, null) == 90 && E(90, 60, null, null) == 60, "só o monitor do host: como era");
+    Exigir(E(90, 300, 60, null) == 60 && E(120, 300, 90, null) == 90 && E(60, 300, 90, null) == 60, "o teto da captura só baixa, nunca sobe o pedido");
+    Exigir(E(90, 300, null, 60) == 60 && E(90, 300, null, 59) == 60 && E(120, 300, null, 100) == 90 && E(90, 300, null, 144) == 90, "o monitor de quem assiste, com a folga de 1 Hz");
+    Exigir(E(120, 300, 90, 60) == 60 && E(90, 60, 90, 144) == 60, "vale o menor dos freios");
+    Exigir(E(60, 20, null, null) == 30 && E(30, 300, null, 10) == 30, "nunca abaixo de 30 (monitor do host)");
+    Exigir(E(90, 300, null, 24) == 60 && E(90, 300, null, 30) == 60 && E(120, 300, null, 50) == 60, "quem assiste a 24, 30 ou 50 Hz não derruba a live abaixo de 60");
+    Exigir(E(60, 300, null, 30) == 60 && E(60, 300, null, 50) == 60 && E(60, 300, null, 24) == 60, "a taxa de quem assiste só limita live acima de 60");
+    Exigir(E(90, null, null, null) == 90, "sem a taxa de ninguém, não limita");
+    Exigir(Streemu.Media.FpsDaLive.MenorTaxa(new[] { 144, 60, 75 }) == 60 && Streemu.Media.FpsDaLive.MenorTaxa(new[] { 5, 5000, 0 }) == null
+        && Streemu.Media.FpsDaLive.MenorTaxa(Array.Empty<int>()) == null, "menor taxa válida; fora da faixa é ignorada");
+});
+
+Caso("fps-degrau-da-captura", () =>
+{
+    var D = (Func<int, int, int?>)Streemu.Media.FpsDaLive.DegrauParaCaptura;
+    Exigir(D(90, 69) == 60, "o caso do campo: 90 com ~69 novos/s desce para 60");
+    Exigir(D(120, 100) == 90 && D(120, 70) == 60 && D(120, 40) == 60, "120 desce ao degrau que a captura sustenta, no mínimo 60");
+    Exigir(D(90, 40) == 60, "mesmo sem sustentar 60, não desce sozinho de 60 para 30");
+    Exigir(D(60, 20) == null && D(30, 10) == null, "60 e 30 não descem sozinhos");
+});
+
+Caso("fps-seguidor-da-captura", () =>
+{
+    // a série do campo: 90 pedidos, mediana ~69; só decide depois dos 15 s de abertura + 45 s válidos
+    var s = new Streemu.Media.SeguidorDaCaptura();
+    var rng = new Random(7);
+    int? decidiu = null; int segundo = 0;
+    // saída do encoder como no campo: ~21% dos segundos abaixo de 50% (0 a 57)
+    for (; segundo < 200 && decidiu == null; segundo++) decidiu = s.Observar(90, 62 + rng.Next(0, 14), segundo % 5 == 2 ? rng.Next(0, 58) : 88, "sensor");
+    Exigir(decidiu == 60, $"devia decidir 60, veio {decidiu}");
+    Exigir(segundo == 15 + 45, $"decidiu cedo ou tarde demais: no segundo {segundo}");
+    // captura que acompanha: nunca decide
+    var bom = new Streemu.Media.SeguidorDaCaptura();
+    Exigir(Enumerable.Range(0, 600).All(_ => bom.Observar(90, 86 + rng.Next(0, 5), 88, "sensor") == null), "captura que acompanha não muda nada");
+    // 75% dos 90 (acima de 72 = 80%): não é "bem abaixo"
+    var quase = new Streemu.Media.SeguidorDaCaptura();
+    Exigir(Enumerable.Range(0, 600).All(_ => quase.Observar(90, 75, 10, "sensor") == null), "75 novos/s com 90 pedidos ainda não desce");
+    // um carregamento curto (20 s ruins no meio de bons) não conta; "mudo", "pausa" e "sem_medida" não contam como medida
+    var carga = new Streemu.Media.SeguidorDaCaptura();
+    bool nunca = true;
+    for (int i = 0; i < 300; i++) nunca &= carga.Observar(90, (i % 100) is >= 30 and < 50 ? 20 : 88, (i % 100) is >= 30 and < 50 ? 10 : 88, "sensor") == null;
+    Exigir(nunca, "um carregamento de 20 s não derruba o FPS");
+    var outras = new Streemu.Media.SeguidorDaCaptura();
+    Exigir(Enumerable.Range(0, 300).All(_ => outras.Observar(90, 0, 0, "mudo") == null && outras.Observar(90, 0, 0, "pausa") == null && outras.Observar(90, -1, 0, "sem_medida") == null), "só 'sensor' é medida");
+    // despejo do contador depois de um engasgo (muito acima do FPS) é ignorado
+    var despejo = new Streemu.Media.SeguidorDaCaptura();
+    for (int i = 0; i < 200; i++) despejo.Observar(90, 400, 0, "sensor");
+    Exigir(despejo.Mediana == 0, "valor absurdo entrou na janela");
+    // reabertura do vigia: a janela fica, só a abertura é ignorada de novo (senão, reabrindo a cada ~67 s, nunca decidiria)
+    var reab = new Streemu.Media.SeguidorDaCaptura();
+    int? r = null;
+    for (int ciclo = 0; ciclo < 4 && r == null; ciclo++) { reab.Reabriu(); for (int i = 0; i < 40 && r == null; i++) r = reab.Observar(90, 66, 88, "sensor"); }
+    Exigir(r == null, "sem gargalo (encoder saindo 88), a reabertura de nada não decide");
+    // reabertura do vigia por encoder aos trancos / 887a0026 dentro da janela É o sinal de gargalo, mesmo com a saída "média" boa
+    var reab2 = new Streemu.Media.SeguidorDaCaptura();
+    int? r2 = null;
+    for (int ciclo = 0; ciclo < 4 && r2 == null; ciclo++) { reab2.Reabriu(); reab2.Reabertura(); for (int i = 0; i < 40 && r2 == null; i++) r2 = reab2.Observar(90, 66, 88, "sensor"); }
+    Exigir(r2 == 60, "a janela e a reabertura devem sobreviver à reabertura");
+    // cutscene de 60 s a 30 quadros novos/s com o encoder saindo os 90 de sempre: conteúdo, não gargalo; não desce
+    var cut = new Streemu.Media.SeguidorDaCaptura();
+    Exigir(Enumerable.Range(0, 600).All(_ => cut.Observar(90, 30, 90, "sensor") == null), "cutscene/menu/loading em 30 quadros novos com o encoder em dia não pode derrubar o FPS");
+    // 4 segundos ruins de saída não bastam (5 pedem), 5 bastam
+    var quatro = new Streemu.Media.SeguidorDaCaptura();
+    int? q = null; for (int i = 0; i < 120 && q == null; i++) q = quatro.Observar(90, 60, i is >= 30 and < 34 ? 10 : 88, "sensor");
+    Exigir(q == null, "4 segundos de saída ruim não são gargalo");
+    var cinco = new Streemu.Media.SeguidorDaCaptura();
+    int? c5 = null; for (int i = 0; i < 120 && c5 == null; i++) c5 = cinco.Observar(90, 60, i is >= 30 and < 35 ? 10 : 88, "sensor");
+    Exigir(c5 == 60, "5 segundos de saída ruim com quadros novos baixos são gargalo");
+    // já em 60 ou menos: não faz nada e limpa
+    var em60 = new Streemu.Media.SeguidorDaCaptura();
+    Exigir(Enumerable.Range(0, 300).All(_ => em60.Observar(60, 20, 0, "sensor") == null), "60 não desce sozinho");
+});
+
+Caso("fps-seguidor-887a0026-so-com-dois", () =>
+{
+    // um 887a0026 isolado (troca de modo, tela cheia exclusiva, UAC) com conteúdo lento e o encoder em dia NÃO é gargalo: não desce
+    var um = new Streemu.Media.SeguidorDaCaptura();
+    int? r1 = null;
+    for (int i = 0; i < 300 && r1 == null; i++) { if (i == 5) { um.Reabriu(); um.AcessoPerdido(); } r1 = um.Observar(90, 30, 88, "sensor"); }
+    Exigir(r1 == null, "um 887a0026 isolado com conteúdo lento não pode descer o FPS");
+    // dois na validade (campo: 4 em 4,5 min) com quadros novos baixos: desce
+    var dois = new Streemu.Media.SeguidorDaCaptura();
+    int? r2 = null;
+    for (int i = 0; i < 300 && r2 == null; i++) { if (i is 5 or 40) { dois.Reabriu(); dois.AcessoPerdido(); } r2 = dois.Observar(90, 66, 88, "sensor"); }
+    Exigir(r2 == 60, $"dois 887a0026 na validade com quadros novos baixos devem descer para 60, veio {r2}");
+    // dois, mas o primeiro já venceu (fora da validade): conta como um só
+    var vencido = new Streemu.Media.SeguidorDaCaptura();
+    int? r3 = null;
+    int fim = Streemu.Media.SeguidorDaCaptura.SegundosDeValidadeDaReabertura + 30;
+    for (int i = 0; i < fim + 120 && r3 == null; i++) { if (i == 2 || i == fim) { vencido.Reabriu(); vencido.AcessoPerdido(); } r3 = vencido.Observar(90, 30, 88, "sensor"); }
+    Exigir(r3 == null, "887a0026 vencido não soma com o novo");
+    // quadros novos bons com dois 887a0026: não desce (a captura acompanha)
+    var bom = new Streemu.Media.SeguidorDaCaptura();
+    bool nunca = true;
+    for (int i = 0; i < 200; i++) { if (i is 5 or 40) { bom.Reabriu(); bom.AcessoPerdido(); } nunca &= bom.Observar(90, 88, 88, "sensor") == null; }
+    Exigir(nunca, "dois 887a0026 com a captura em dia não descem");
+    // "encoder aos trancos" continua valendo com UMA reabertura
+    var trancos = new Streemu.Media.SeguidorDaCaptura();
+    int? r4 = null;
+    for (int i = 0; i < 300 && r4 == null; i++) { if (i == 5) { trancos.Reabriu(); trancos.Reabertura(); } r4 = trancos.Observar(90, 66, 88, "sensor"); }
+    Exigir(r4 == 60, "uma reabertura por encoder aos trancos segue valendo como gargalo");
+    // Reiniciar esquece os dois tipos
+    var zera = new Streemu.Media.SeguidorDaCaptura();
+    zera.AcessoPerdido(); zera.AcessoPerdido(); zera.Reiniciar();
+    int? r5 = null; for (int i = 0; i < 200 && r5 == null; i++) r5 = zera.Observar(90, 66, 88, "sensor");
+    Exigir(r5 == null, "Reiniciar devia esquecer os 887a0026");
+});
+
+Caso("fps-evento-so-com-mudanca-efetiva", () =>
+{
+    // o evento "a live desceu" sai no fim da troca, com o FPS de depois: troca que falhou (live continua em 90) não avisa nada
+    Exigir(Streemu.Media.StreamSender.AjusteDoApp(90, 90, "captura", 66, null) == null, "troca que não mudou o FPS não gera evento");
+    Exigir(Streemu.Media.StreamSender.AjusteDoApp(90, 60, null, null, null) == null, "troca da pessoa (sem motivo) não é do app");
+    var ok = Streemu.Media.StreamSender.AjusteDoApp(90, 60, "captura", 66, 144);
+    Exigir(ok is { Antes: 90, Depois: 60, Motivo: "captura", QuadrosNovosMediana: 66, HzEspectador: 144 }, "troca efetiva leva antes, depois, motivo, mediana e hz do pedido");
+    // o FPS de depois é o que a live ficou (pode ser outro que o alvo pedido): quem monta recebe o real
+    var real = Streemu.Media.StreamSender.AjusteDoApp(120, 90, "espectador", null, 60);
+    Exigir(real is { Antes: 120, Depois: 90, Motivo: "espectador", QuadrosNovosMediana: null }, "descida por espectador 120 para 90");
+});
+
+Caso("fps-janela-recomeca-quando-o-fps-muda", () =>
+{
+    using var s = new Streemu.Media.StreamSender();
+    // 15 s de abertura + 20 s de segundos válidos entram na janela
+    for (int i = 0; i < 35; i++) s.SeguirACaptura(120, 100, 118, "sensor");
+    Exigir(s.MedianaDaJanela == 100, $"janela devia ter amostras, mediana {s.MedianaDaJanela}");
+    s.FpsEfetivoMudou(90, 90);
+    Exigir(s.MedianaDaJanela == 100, "FPS igual não mexe na janela");
+    s.FpsEfetivoMudou(120, 90); // por exemplo, espectador de 60 Hz saiu da sala
+    Exigir(s.MedianaDaJanela == 0, "FPS mudou: a janela não pode misturar amostras do FPS anterior");
+    // a sessão de quadros guarda o FPS de cada trecho, e o resumo diz qual era (a rajada se mede contra o FPS do trecho)
+    var fs = new Streemu.Media.FrameStats(90);
+    Exigir(fs.Summary()["fps_por_trecho"] == null, "sem troca não há trechos no resumo");
+    fs.MudarFps(90);
+    Exigir(fs.Summary()["fps_por_trecho"] == null, "mesmo FPS não abre trecho");
+    fs.MudarFps(60);
+    var tr = fs.Summary()["fps_por_trecho"] as JsonArray;
+    Exigir(tr is { Count: 2 } && tr[0]!["fps"]!.GetValue<int>() == 90 && tr[1]!["fps"]!.GetValue<int>() == 60, "dois trechos, 90 e 60");
+});
+
+Caso("fps-limite-do-espectador-debounce", () =>
+{
+    var l = new Streemu.Media.LimiteDoEspectador();
+    Exigir(!l.Atualizar(0, null) && l.Vigente == null, "ninguém disse nada");
+    Exigir(!l.Atualizar(1, 60) && l.Vigente == null, "descer espera estabilidade");
+    Exigir(!l.Atualizar(5, 60) && l.Atualizar(6.5, 60) && l.Vigente == 60, "60 Hz vale depois de 5 s estáveis");
+    Exigir(!l.Atualizar(10, 144) && !l.Atualizar(30, 144) && l.Vigente == 60, "voltar espera mais (30 s)");
+    Exigir(l.Atualizar(41, 144) && l.Vigente == 144, "voltou depois de 30 s estáveis");
+    // quem reconecta some e volta em segundos: não faz o FPS subir e descer
+    var m = new Streemu.Media.LimiteDoEspectador();
+    m.Atualizar(0, 60); m.Atualizar(6, 60);
+    Exigir(m.Vigente == 60, "preparo");
+    m.Atualizar(10, null); m.Atualizar(20, null); // sumiu por 10 s
+    m.Atualizar(21, 60);                          // voltou com a mesma taxa
+    Exigir(m.Vigente == 60 && !m.Atualizar(60, 60), "reconexão curta não muda o limite");
+    // mais restritivo ainda: desce de novo rápido
+    Exigir(!m.Atualizar(100, 30) && m.Atualizar(105.5, 30) && m.Vigente == 30, "um segundo monitor mais lento desce em 5 s");
+    m.Zerar();
+    Exigir(m.Vigente == null, "live nova zera");
+});
+
+Caso("fps-taxa-do-espectador-mensagem", () =>
+{
+    var nova = Streemu.Media.TaxaDoEspectador.Montar("abc123", 60);
+    Exigir(S(nova, "tipo") == "taxa_espectador" && S(nova, "sessao") == "abc123" && nova["hz"]?.GetValue<int>() == 60, "montagem");
+    var ida = (JsonObject)JsonNode.Parse(nova.ToJsonString())!;
+    Exigir(Streemu.Media.TaxaDoEspectador.Ler(ida) == 60, "ida e volta");
+    Exigir(Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"tipo\":\"taxa_espectador\",\"sessao\":\"x\"}")!) == null, "mensagem sem o campo (app antigo) não limita");
+    Exigir(Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":\"60\"}")!) == null && Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":59.94}")!) == null
+        && Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":0}")!) == null && Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":99999}")!) == null
+        && Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":-60}")!) == null && Streemu.Media.TaxaDoEspectador.Ler(null) == null, "valores inválidos são ignorados");
+    Exigir(Streemu.Media.TaxaDoEspectador.Ler((JsonObject)JsonNode.Parse("{\"hz\":144,\"futuro\":{\"a\":1}}")!) == 144, "campo extra de versão futura é ignorado");
+});
+
+Caso("fps-opcao-segue-captura", () =>
+{
+    // padrão ligado, inclusive em estado salvo antigo sem o campo
+    Exigir(!new Streemu.Util.AppState().FpsSegueCapturaDesligado, "padrão devia ser ligado");
+    var antigo = System.Text.Json.JsonSerializer.Deserialize<Streemu.Util.AppState>("{\"OpenMyLiveOnStart\":true}")!;
+    Exigir(!antigo.FpsSegueCapturaDesligado, "estado antigo sem o campo devia virar ligado");
+    var desligado = System.Text.Json.JsonSerializer.Deserialize<Streemu.Util.AppState>("{\"FpsSegueCapturaDesligado\":true}")!;
+    Exigir(desligado.FpsSegueCapturaDesligado, "o campo desligado devia ser lido");
+    // ligada, a captura fraca fixa o teto; desligada, o FPS não muda sozinho
+    using var ligado = new Streemu.Media.StreamSender();
+    Exigir(ligado.FpsSegueCaptura && ligado.TetoDaCaptura == null, "padrão do sender: ligado, sem teto");
+    for (int i = 0; i < 120; i++) ligado.SeguirACaptura(90, 66, i % 5 == 2 ? 20 : 88, "sensor");
+    Exigir(ligado.TetoDaCaptura == 60, $"ligada devia fixar o teto em 60, veio {ligado.TetoDaCaptura}");
+    using var parado = new Streemu.Media.StreamSender { FpsSegueCaptura = false };
+    for (int i = 0; i < 600; i++) parado.SeguirACaptura(90, 66, i % 5 == 2 ? 20 : 88, "sensor");
+    Exigir(parado.TetoDaCaptura == null, "desligada não devia mudar o FPS");
+});
+
 try { Directory.Delete(tmp, true); } catch { }
 Console.WriteLine(falhas == 0 ? "caminho-midia: tudo OK" : $"caminho-midia: {falhas} falha(s)");
 return falhas == 0 ? 0 : 1;

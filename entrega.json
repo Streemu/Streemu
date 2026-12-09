@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "3292e248b2d3658206c3c8a068584474e5012188",
-    "notas":  "- Corrige o teto de quadros mostrados com Hz desconhecido\n- Adiciona vf_fps, fps_container e quadros_mostrados_s ao PlaybackSnapshot do Viewer\n- Corrige os achados da revisão da vigia do player (4ª rodada)\n- Ajusta a vigia do player na 3a rodada de correcoes\n- Corrige a revisao da vigia do player: ressincronizacao, desistencia, causas e janela\n- Move o glifo do monitor para UiGlyphs e aceita o barateamento do projeto novo no mapa\n- Liga a vigia ao Viewer: ressincroniza pelo IPC do mpv, reabre e registra telemetria\n- Adiciona a causa Aparelho vinda da vigia do player ao aviso de qualidade\n- Adiciona a vigia do player de quem assiste (regra pura) e seus testes",
+    "privado":  "79c0fcceb479a7646e79e14f7a24d7619405b358",
+    "notas":  "- Fecha duas brechas do teto da captura no FPS automatico\n- Ajusta o FPS automatico pela segunda revisao\n- Corrige o FPS automatico pela revisao: gargalo, piso 60 e troca interna\n- Documenta o FPS automatico, taxa_espectador e fps_ajustado\n- Liga a opcao, a taxa do espectador e a telemetria do FPS automatico\n- Adiciona o FPS da live que segue a captura e o monitor de quem assiste",
     "obrigatoria":  false
 }

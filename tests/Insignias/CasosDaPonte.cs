@@ -266,7 +266,7 @@ static class CasosDaPonte
             Exige(bloqueadas.Count == 1 && ((string)bloqueadas["animacoesLeves"]!).Contains("liberação"), $"bloqueadas só com chave da lista e com o motivo: {bloqueadas.ToJsonString()}");
             Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
             // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
-            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows"]),
+            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows"]),
                 "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
             Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "na F6b só três chaves editam, e as três estão na lista de leitura");
         });

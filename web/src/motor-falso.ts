@@ -9,7 +9,7 @@ const VERSAO_INSTALADA = "0.6.0";
 export const CONFIG_PADRAO: RespostaConfig = {
   valores: {
     dicasDeUso: true, animacoesLeves: false, avisosDesligados: false,
-    liveBadgeHidden: false, openMyLiveOnStart: false, somNaLiveDesligado: false, ofertaFpsSobreOJogoDesligada: false,
+    liveBadgeHidden: false, openMyLiveOnStart: false, somNaLiveDesligado: false, ofertaFpsSobreOJogoDesligada: false, fpsSegueCapturaDesligado: false,
     decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false,
   },
   bloqueadas: {},

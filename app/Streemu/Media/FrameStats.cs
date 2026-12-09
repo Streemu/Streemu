@@ -13,7 +13,9 @@ namespace Streemu.Media;
 /// </summary>
 public sealed partial class FrameStats
 {
-    readonly int _fps;
+    int _fps;
+    // o FPS de cada trecho da sessão (só a troca do app, FPS automático, mantém a sessão e muda o FPS no meio): o limiar de rajada e a leitura do resumo dependem dele
+    readonly List<(int Fps, double DesdeS)> _trechos = new();
     readonly Stopwatch _clock = Stopwatch.StartNew();
     readonly object _gate = new();
     readonly List<double> _newPerSec = new(), _outPerSec = new();
@@ -23,7 +25,18 @@ public sealed partial class FrameStats
     int _bursts, _stalledSeconds, _dupWarnings;
     double? _sensorNew;   // quadros novos/s medidos pelo FrameSensor (nulo = vale o dup= do ffmpeg)
 
-    public FrameStats(int fps) => _fps = fps;
+    public FrameStats(int fps) { _fps = fps; _trechos.Add((fps, 0)); }
+
+    /// <summary>O FPS da live mudou sem recomeçar a sessão (troca do app): as rajadas daqui em diante se medem contra o novo FPS, e o resumo diz o FPS de cada trecho.</summary>
+    public void MudarFps(int fps)
+    {
+        lock (_gate)
+        {
+            if (fps == _fps) return;
+            _fps = fps;
+            _trechos.Add((fps, _clock.Elapsed.TotalSeconds));
+        }
+    }
 
     public TimeSpan Elapsed => _clock.Elapsed;
 
@@ -123,6 +136,9 @@ public sealed partial class FrameStats
                 ["quadros_duplicados"] = _totalDups,
                 ["avisos_frames_duplicated"] = _dupWarnings,
             };
+            // só quando o FPS mudou no meio da sessão: sem isto, mediana e rajadas misturariam dois FPS sem dizer
+            if (_trechos.Count > 1)
+                o["fps_por_trecho"] = new JsonArray(_trechos.Select(t => (JsonNode)new JsonObject { ["fps"] = t.Fps, ["desde_s"] = Math.Round(t.DesdeS, 1) }).ToArray());
             // tempo de mídia andando mais devagar que o relógio = o ffmpeg está atrasando (fila crescendo)
             double wall = _lastMediaAt - _firstMediaAt;
             if (_firstMedia >= 0 && wall > 2) o["tempo_midia_por_relogio"] = Math.Round((_lastMedia - _firstMedia) / wall, 2);

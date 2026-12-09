@@ -75,7 +75,8 @@ public sealed partial class MainForm
         var current = changing ? _sender.Current : null;
         var view = new GoLiveView(current?.Source, _state.GoLiveProcess, current?.Preset.IsSource == true ? 0 : current?.Preset.Height ?? _state.GoLiveHeight,
             current != null ? _sender.RequestedFps : _state.GoLiveFps, current != null ? (int)current.Audio : _state.GoLiveAudio, changing, _room?.Friends.ToList() ?? [], null,
-            [NovoInterruptorDaOfertaNaTransmissao(), Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso de 30 FPS aparece só na janela do Streemu.")]);
+            [NovoInterruptorDaOfertaNaTransmissao(), Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso de 30 FPS aparece só na janela do Streemu."),
+                NovoInterruptorDoFpsSegueCaptura(), Streemu.Ui.AjusteBlocos.Nota(NotaFpsSegueCaptura)]);
         _preparation = view;
         view.BackRequested += ReturnFromPreparation;
         view.SubmitRequested += async () => await SubmitPreparationAsync(view);
@@ -122,9 +123,10 @@ public sealed partial class MainForm
     async Task<bool> ApplyPreparationChangeAsync(StreamSender.Settings next)
     {
         var finished = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Changed() => finished.TrySetResult(_sender.Running && _sender.Current is { } actual
+        // a troca do app (FPS automático) que termina no meio da espera não é a troca da pessoa: ignora e espera a dela
+        void Changed(bool interna) { if (!interna) finished.TrySetResult(_sender.Running && _sender.Current is { } actual
             && actual.Source.Handle == next.Source.Handle && actual.Source.IsWindow == next.Source.IsWindow
-            && _sender.RequestedFps == next.Preset.Fps && actual.Preset.Height == next.Preset.Height && actual.Audio == next.Audio);
+            && _sender.RequestedFps == next.Preset.Fps && actual.Preset.Height == next.Preset.Height && actual.Audio == next.Audio); }
         void Stopped() => finished.TrySetResult(false);
         _sender.Reconfigured += Changed; _sender.Stopped += Stopped;
         try { _sender.Reconfigure(next); return await finished.Task.WaitAsync(_closing.Token); }

@@ -69,7 +69,14 @@ public sealed class StreamSender : IDisposable
     long _syncCheckedAt;
     /// <summary>O som do Streemu (player dos amigos) está fora da captura de áudio desta live (MainForm.AvisoSom.cs usa para avisar só quando vaza).</summary>
     public bool AppAudioRemoved => _audio?.RemovesAppAudio == true;
-    volatile Settings? _reconfigure;
+    /// <summary>
+    /// Uma troca de qualidade/janela em fila. <paramref name="Interna"/>: pedida pelo app (FPS que segue a captura e quem assiste), não pela pessoa; o sinal viaja no próprio pedido para nunca valer para o pedido de outro.
+    /// <paramref name="Motivo"/>, <paramref name="Mediana"/> e <paramref name="HzEspectador"/> (só na interna) vão para o <see cref="FpsAjustado"/> que <see cref="ApplyReconfigure"/> emite SE o FPS mudou de fato.
+    /// </summary>
+    sealed record PedidoDeTroca(Settings S, bool Interna, string? Motivo = null, int? Mediana = null, int? HzEspectador = null);
+    /// <summary>O degrau decidido pela regra da captura e a mediana de quadros novos que o motivou, publicados juntos (um objeto imutável) para a thread do sensor e a do laço nunca lerem pela metade.</summary>
+    sealed record TetoDaCapturaDecidido(int Fps, int Mediana);
+    volatile PedidoDeTroca? _reconfigure;
     long _lowCaptureSeconds;
     bool _lowCaptureWarned;
     FrameStats? _session;
@@ -124,6 +131,15 @@ public sealed class StreamSender : IDisposable
     public Settings? Current { get; private set; }
     int _fpsRequested;          // o FPS que o usuário escolheu; o efetivo (Current.Preset.Fps) pode ser menor, limitado pela taxa do monitor
     int? _monitorHz;            // taxa do monitor da fonte quando a live (re)começou; nulo = não deu para ler
+    // FPS que segue a captura e quem assiste (Media/FpsDaLive.cs). _teto: degrau além do qual a captura não acompanhou nesta live (nulo = sem teto; só desce, e a escolha
+    // da pessoa o zera; gravado pelo sensor, lido pelo laço: sempre por Volatile, uma leitura por avaliação); _hzEspectadoresBruto: menor taxa de monitor dos espectadores que disseram a deles (0 = ninguém)
+    TetoDaCapturaDecidido? _teto, _tetoTratado;   // _tetoTratado: o último teto que já virou pedido de troca (só o laço); o teto novo tem motivo "captura"
+    volatile int _hzEspectadoresBruto;
+    volatile bool _fpsSegueCaptura = true;
+    int _alvoTentado;
+    string? _motivoFps;           // só o laço (AvaliarFps) escreve: "espectador", "espectador_saiu", "opcao_desligada"; o da captura vem do teto novo
+    readonly SeguidorDaCaptura _seguidor = new();
+    readonly LimiteDoEspectador _limiteEsp = new();
     Preset? _requestedPreset;   // o preset escolhido pelo usuário, antes de FitBitrateToOutput reduzir o bitrate
     public Pipeline? Chosen { get; private set; }
     public CaptureSpec? CaptureUsed { get; private set; }
@@ -151,7 +167,8 @@ public sealed class StreamSender : IDisposable
     public event Action<string>? Status;
     public event Action? Stopped;
     /// <summary>A troca de qualidade/janela durante a transmissão terminou (com sucesso ou não); a tela atualiza o que mostra.</summary>
-    public event Action? Reconfigured;
+    /// <summary>O argumento diz se a troca foi do app (FPS automático) e não da pessoa: a tela não deve tratar essa como "a minha troca terminou" nem mudar a escolha de qualidade dela.</summary>
+    public event Action<bool>? Reconfigured;
 
     /// <summary>O FPS escolhido pelo usuário (a tela mostra este), mesmo que a live saia com menos por causa do monitor.</summary>
     public int RequestedFps => _fpsRequested > 0 ? _fpsRequested : Current?.Preset.Fps ?? 0;
@@ -163,14 +180,105 @@ public sealed class StreamSender : IDisposable
     /// Ponto único do limite pela taxa do monitor: pedir 120 quadros a um monitor de 60 Hz só gasta encoder e banda, a captura nunca tem quadros novos
     /// para isso. Usa o maior FPS do seletor que cabe (mínimo 30) e registra pedido e efetivo no log. Sem a taxa, não limita. Chamado ao começar e a cada troca.
     /// </summary>
-    Settings LimitFpsToMonitor(Settings s)
+    Settings LimitFpsToMonitor(Settings s, bool interna = false)
     {
-        _fpsRequested = s.Preset.Fps;
+        // a escolha da pessoa (começar ou trocar a qualidade) vale como pedido novo e zera o teto da captura; a troca do app (<paramref name="interna"/>) mantém os dois
+        if (!interna) { _fpsRequested = s.Preset.Fps; _alvoTentado = 0; _motivoFps = null; lock (_observeGate) { Volatile.Write(ref _teto, null); _seguidor.Reiniciar(); } } // teto zerado sob o gate do sensor (SeguirACaptura): ele não republica um teto velho por cima da escolha
         var mon = s.Source.IsWindow ? Display.MonitorOf(s.Source.Handle) : s.Source.Handle;
         _monitorHz = Display.RefreshHz(mon);
-        int effective = Preset.FpsForRefresh(s.Preset.Fps, _monitorHz);
-        Log.Info($"FPS: pedido {s.Preset.Fps}, monitor {(_monitorHz is { } hz ? hz + " Hz" : "taxa desconhecida")}, efetivo {effective}" + (effective != s.Preset.Fps ? " (limitado pela taxa do monitor)." : "."));
+        int? teto = Volatile.Read(ref _teto)?.Fps;
+        int effective = FpsDaLive.Efetivo(_fpsRequested, _monitorHz, teto, _limiteEsp.Vigente);
+        var porque = new List<string>();
+        int f0 = Preset.FpsForRefresh(_fpsRequested, _monitorHz), f1 = Math.Min(f0, teto ?? f0);
+        if (f0 < _fpsRequested) porque.Add("pela taxa do monitor");
+        if (f1 < f0) porque.Add("porque a captura não acompanha");
+        if (effective < f1) porque.Add($"pelo monitor de {_limiteEsp.Vigente} Hz de quem assiste");
+        Log.Info($"FPS: pedido {_fpsRequested}, monitor {(_monitorHz is { } hz ? hz + " Hz" : "taxa desconhecida")}, efetivo {effective}" + (effective != _fpsRequested ? $" (limitado {string.Join(" e ", porque)})." : "."));
         return effective == s.Preset.Fps ? s : s with { Preset = s.Preset.WithFps(effective) };
+    }
+
+    /// <summary>A live em andamento muda o FPS sozinha por causa da captura ou de quem assiste: antes, depois, o porquê e o que o motivou (a interface leva à telemetria).</summary>
+    public sealed record FpsAjustado(int Antes, int Depois, string Motivo, int? QuadrosNovosMediana, int? HzEspectador);
+    public event Action<FpsAjustado>? FpsMudouSozinho;
+
+    /// <summary>
+    /// "Baixar o FPS sozinho quando o PC não acompanha" (Transmitir > Avançados). Ligado por padrão. Desligado, a captura nunca muda o FPS (só o aviso do log e a oferta de 30 FPS);
+    /// um teto já aplicado nesta live sai e o FPS volta ao pedido (a pessoa disse que não quer o ajuste). O limite pela taxa de quem assiste não depende disto.
+    /// </summary>
+    public bool FpsSegueCaptura
+    {
+        get => _fpsSegueCaptura;
+        set
+        {
+            if (_fpsSegueCaptura == value) return;
+            _fpsSegueCaptura = value;
+            lock (_observeGate) _seguidor.Reiniciar(); // religar não herda os segundos de antes de desligar
+        }
+    }
+
+    /// <summary>Menor taxa de monitor (Hz) entre os espectadores que informaram a deles; nulo = nenhum informou (app antigo ou ninguém assistindo). Vale depois de alguns segundos estáveis.</summary>
+    public void DefinirTaxaDosEspectadores(int? hz) => _hzEspectadoresBruto = hz is int h ? h : 0;
+
+    /// <summary>Teto de FPS aplicado pela captura nesta live (nulo = sem teto) e limite vigente de quem assiste (nulo = nenhum): para o diagnóstico e a telemetria.</summary>
+    public int? TetoDaCaptura => Volatile.Read(ref _teto)?.Fps;
+    /// <summary>Mediana de quadros novos/s da janela da regra da captura (0 sem medida): o teste confere que a mudança de FPS esvazia a janela.</summary>
+    public int MedianaDaJanela { get { lock (_observeGate) return _seguidor.Mediana; } }
+
+    /// <summary>
+    /// O FPS efetivo da live mudou (troca da pessoa, da captura ou de quem assiste): a janela da regra da captura não pode misturar amostras do FPS anterior (o limiar de 80% e
+    /// a saída "ruim" são relativos ao FPS), então recomeça. Sem mudança, não faz nada.
+    /// </summary>
+    public void FpsEfetivoMudou(int antes, int depois)
+    {
+        if (antes == depois) return;
+        lock (_observeGate) _seguidor.Reiniciar();
+    }
+
+    /// <summary>
+    /// O evento do FPS que o app trocou sozinho, ou nulo se o FPS não mudou de fato (a troca falhou e a live ficou como estava) ou não houve motivo (troca da pessoa).
+    /// Só quem sabe o FPS de depois da troca (<see cref="ApplyReconfigure"/>) o monta: avisar "a live desceu" antes disso mentia quando a troca não saía.
+    /// </summary>
+    public static FpsAjustado? AjusteDoApp(int antes, int depois, string? motivo, int? mediana, int? hzEspectador) =>
+        motivo == null || antes == depois ? null : new FpsAjustado(antes, depois, motivo, mediana, hzEspectador);
+    public int? LimiteDosEspectadores => _limiteEsp.Vigente;
+
+    /// <summary>
+    /// Confere, a cada 250 ms, se o FPS que a live deveria ter (<see cref="FpsDaLive.Efetivo"/>) é o que ela tem, e se não for pede a troca pelo MESMO caminho da troca de qualidade
+    /// (<see cref="ApplyReconfigure"/>: só a captura reabre, os envios e os players ficam, quem assiste vê ~2 a 5 s parado, como numa reabertura do vigia). Nunca com outra troca em fila,
+    /// em pausa ou com o vigia reabrindo; uma troca que falhou não é repetida até o alvo mudar.
+    /// </summary>
+    void AvaliarFps()
+    {
+        if (Current is not { } cur || _paused || _wantPause || _reconfigure != null || _restartPending != null || _diagnosing) return;
+        double agora = Environment.TickCount64 / 1000.0;
+        int bruto = _hzEspectadoresBruto;
+        bool limiteMudou = _limiteEsp.Atualizar(agora, bruto == 0 ? null : bruto);
+        var teto = Volatile.Read(ref _teto); // uma leitura por avaliação: teto e mediana vêm do mesmo objeto
+        if (!_fpsSegueCaptura && teto != null) { Interlocked.CompareExchange(ref _teto, null, teto); teto = null; _motivoFps = "opcao_desligada"; }
+        int alvo = FpsDaLive.Efetivo(_fpsRequested, _monitorHz, teto?.Fps, _limiteEsp.Vigente);
+        if (limiteMudou && alvo != cur.Preset.Fps) _motivoFps ??= alvo < cur.Preset.Fps ? "espectador" : "espectador_saiu"; // guardado: se a troca ficar para depois, o motivo não se perde
+        if (alvo == cur.Preset.Fps) { _alvoTentado = 0; _motivoFps = null; _tetoTratado = teto ?? _tetoTratado; return; } // teto já refletido no FPS atual: não é decisão nova, não rotula uma troca futura de "captura" // nada a trocar: o que sobrou da troca anterior (alvo que falhou, motivo) não vale para a próxima
+        if (alvo == _alvoTentado) return; // já tentou e não deu: só tenta de novo quando o alvo mudar
+        // só entra se nada está em fila: uma troca da pessoa que chegou agora sempre vale (Reconfigure sobrescreve), e esta fica para a próxima conferência
+#pragma warning disable CS0420 // CompareExchange sobre campo volátil: é o que se quer
+        // teto que ainda não virou pedido = decisão nova da regra da captura (o motivo vem do próprio teto, não de um campo escrito pelo sensor); o evento sai no fim da troca
+        bool porCaptura = teto != null && !ReferenceEquals(teto, _tetoTratado) && alvo < cur.Preset.Fps
+            && alvo < FpsDaLive.Efetivo(_fpsRequested, _monitorHz, null, _limiteEsp.Vigente); // o teto é o que de fato baixa o alvo (não só o monitor de quem assiste)
+        string motivo = porCaptura ? "captura" : _motivoFps ?? "outro";
+        int? mediana = porCaptura ? teto!.Mediana : null;
+        if (Interlocked.CompareExchange(ref _reconfigure, new PedidoDeTroca(cur with { Preset = cur.Preset.WithFps(alvo) }, true, motivo, mediana, _limiteEsp.Vigente), null) != null) return;
+#pragma warning restore CS0420
+        _motivoFps = null;
+        if (teto != null) _tetoTratado = teto; // entrou nesta troca (como motivo ou não): não rotula a próxima
+        Log.Info(motivo switch
+        {
+            "captura" => $"[qualidade] a captura entrega só ~{mediana} quadros novos/s com a live em {cur.Preset.Fps} FPS e o encoder não acompanha: baixando para {alvo} FPS (a captura reabre; quem assiste vê ~2 a 5 s parado). Para desligar: Transmitir > Avançados.",
+            "opcao_desligada" => $"[qualidade] ajuste automático do FPS desligado: a live volta a {alvo} FPS.",
+            "espectador" => $"[qualidade] o monitor de quem assiste tem {_limiteEsp.Vigente} Hz: baixando a live de {cur.Preset.Fps} para {alvo} FPS (mais quadros que isso ele não mostra).",
+            "espectador_saiu" => $"[qualidade] ninguém limita mais o FPS pela taxa de quem assiste: a live volta de {cur.Preset.Fps} para {alvo} FPS.",
+            _ => $"[qualidade] FPS da live: {cur.Preset.Fps} → {alvo}.",
+        });
+        _alvoTentado = alvo;
     }
     /// <summary>
     /// Um segundo medido (quadros novos da captura, quadros que o encoder soltou). A telemetria guarda a série com a hora:
@@ -263,6 +371,7 @@ public sealed class StreamSender : IDisposable
         }
         // a janela pode minimizar de novo entre a restauração e a captura (o Discord faz isso): sem ela visível o tamanho da captura sairia errado
         await ExigirJanelaVisivelAsync(s);
+        _limiteEsp.Zerar(); _hzEspectadoresBruto = 0; _alvoTentado = 0; _motivoFps = null; // live nova: ninguém limita até alguém dizer a taxa do monitor
         s = LimitFpsToMonitor(s);
         var (cap, rememberedWindow) = await Task.Run(() => InitialCapture(s));
         CaptureUsed = cap;
@@ -384,10 +493,11 @@ public sealed class StreamSender : IDisposable
         catch (Exception e) { Log.Info("[captura] não consegui guardar o método da captura: " + e.Message); }
     }
 
-    Pipeline ChooseAndRemember(Settings s, CaptureSpec cap, bool fatal)
+    Pipeline ChooseAndRemember(Settings s, CaptureSpec cap, bool fatal, Pipeline? emUso = null)
     {
         string memoryKey = MemoryKey(s, cap);
-        var remembered = ParsePipeline(_memory?.Recall(memoryKey));
+        // a chave da memória leva o FPS: sem lembrança neste FPS, a troca do app parte do encoder em uso (ver ApplyReconfigure)
+        var remembered = ParsePipeline(_memory?.Recall(memoryKey)) ?? emUso;
         var (src, dst) = (SourceSize, OutSize);
         var p = ChoosePipeline(s.Encoder, s.Preset, cap, src, dst, remembered, (cand, linha, demorou) => FalhaNoTeste(s, cap, src, dst, cand, linha, demorou, fatal));
         _lembrado = remembered != null && p == remembered;
@@ -476,6 +586,7 @@ public sealed class StreamSender : IDisposable
         if (o == null) return null;
         o["reinicios_da_captura"] = _restarts;
         o["fps_pedido"] = RequestedFps; o["fps_efetivo"] = Current?.Preset.Fps; o["monitor_hz"] = _monitorHz; o["beta"] = Preset.IsBeta(RequestedFps);
+        o["fps_teto_captura"] = TetoDaCaptura; o["limite_espectador_hz"] = _limiteEsp.Vigente; // Media/FpsDaLive.cs: o que baixou o FPS efetivo além do monitor do host
         lock (_diagnoses) o["diagnosticos"] = new System.Text.Json.Nodes.JsonArray(_diagnoses.Select(d => (System.Text.Json.Nodes.JsonNode)d!).ToArray());
         o["pacotes_descartados_para_nao_atrasar"] = Interlocked.Read(ref _droppedByRemovedPipes) + Outputs().Sum(x => x.Pipe?.DroppedPackets ?? 0);
         o["espectadores"] = OutputCount;
@@ -495,7 +606,8 @@ public sealed class StreamSender : IDisposable
     /// </summary>
     public void Reconfigure(Settings s)
     {
-        if (_running) _reconfigure = s;
+        if (!_running) return;
+        _reconfigure = new PedidoDeTroca(s, false); // a escolha da pessoa sempre vale, mesmo sobre uma troca do app em fila; vale como pedido novo (ver LimitFpsToMonitor)
     }
 
     /// <summary>O amigo avisou que fechou o player: refaz o envio já, para ele poder abrir de novo sem esperar o SRT.</summary>
@@ -833,6 +945,7 @@ public sealed class StreamSender : IDisposable
             {
                 if (modeCheck.ElapsedMilliseconds >= 1000) { modeCheck.Restart(); CheckGameMode(); }
                 Heartbeat();
+                AvaliarFps();
                 // o jogo fechou (ou travou e sumiu): encerra com o motivo em vez de tentar reabrir uma janela que não existe
                 // (campo 18:49: o vigia tentou reabrir a captura do Bloodborne já fechado e todos os encoders falharam)
                 if (Current is { Source.IsWindow: true } cur && !cur.Source.StillExists())
@@ -843,7 +956,10 @@ public sealed class StreamSender : IDisposable
                     break;
                 }
                 if (_wantPause != _paused) { ApplyPause(_wantPause); continue; }
-                if (_reconfigure is Settings next) { _reconfigure = null; ApplyReconfigure(next); continue; }
+                // atômico: uma escolha da pessoa gravada entre a leitura e a limpeza não se perde
+#pragma warning disable CS0420 // Exchange sobre campo volátil: é o que se quer
+                if (Interlocked.Exchange(ref _reconfigure, null) is { } pedido) { ApplyReconfigure(pedido); continue; }
+#pragma warning restore CS0420
                 CheckSync();
                 if (_restartPending is string why) { _restartPending = null; if (!_paused) RestartCapture(why); continue; }
                 // a captura anterior reaberta durou: a tela voltou, e a próxima piscada ganha de novo os 10 s sem contar queda
@@ -950,8 +1066,9 @@ public sealed class StreamSender : IDisposable
     }
 
     /// <summary>Aplica a troca pedida em <see cref="Reconfigure"/> (thread do loop). Se o encoder não aceitar, volta ao que estava.</summary>
-    void ApplyReconfigure(Settings next)
+    void ApplyReconfigure(PedidoDeTroca pedido)
     {
+        var next = pedido.S; bool interna = pedido.Interna;
         var before = Current!;
         Log.Info($"Trocando a transmissão para {next.Source.ParaLog} em {next.Preset.Name} (quem assiste vê alguns segundos parado).");
         Status?.Invoke("Trocando a qualidade/janela...");
@@ -961,14 +1078,15 @@ public sealed class StreamSender : IDisposable
         try
         {
             if (!next.Source.StillExists()) throw new InvalidOperationException("a janela escolhida não existe mais");
-            next = LimitFpsToMonitor(next);
+            next = LimitFpsToMonitor(next, interna);
             var (cap, rememberedWindow) = InitialCapture(next);
             SourceSize = (cap.Width, cap.Height);
             OutSize = next.Preset.OutputSize(cap.Width, cap.Height);
             _requestedPreset = next.Preset;
             next = FitBitrateToOutput(next);
             _midia.Preparar(Telemetria.GatilhoMidia.TrocaConfig);
-            Chosen = ChooseAndRemember(next, cap, fatal: false);
+            // troca do app (FPS automático): com a GPU no limite, o teste de encoders pode cair noutro encoder ou na CPU; o que já está em uso, que funciona, é o primeiro a ser tentado
+            Chosen = ChooseAndRemember(next, cap, fatal: false, interna ? oldChosen : null);
             CaptureUsed = cap;
             bool audioChanged = next.Audio != before.Audio || next.Source.ProcessId != before.Source.ProcessId || next.Source.IsWindow != before.Source.IsWindow;
             if (audioChanged)
@@ -982,7 +1100,9 @@ public sealed class StreamSender : IDisposable
                 Log.Info("[captura] a fonte mudou: a regra de trocar o ddagrab pelo gfxcapture por 887a0026 recomeça nesta fonte.");
             _preferDda = rememberedWindow ? false : null;
             _staleConfirmed = false;
-            _session = new FrameStats(next.Preset.Fps);
+            // a troca do app (FPS automático) mantém a sessão: o resumo do fim da live segue cobrindo antes e depois da descida, com o FPS de cada trecho; só a troca da pessoa recomeça a contagem
+            if (!interna || _session == null) _session = new FrameStats(next.Preset.Fps);
+            else _session.MudarFps(next.Preset.Fps);
             Log.Info($"Captura: {cap}; pipeline {Chosen}, saída {OutSize.W}x{OutSize.H}@{next.Preset.Fps}, {next.Preset.Kbps} kbps");
         }
         catch (Exception e)
@@ -990,9 +1110,16 @@ public sealed class StreamSender : IDisposable
             Log.Info("Não deu para trocar (" + e.Message + "); a transmissão continua como estava.");
             Current = before; CaptureUsed = oldCap; Chosen = oldChosen; SourceSize = oldSrc; OutSize = oldOut;
         }
+        int depois = Current!.Preset.Fps;
+        FpsEfetivoMudou(before.Preset.Fps, depois); // a janela da regra da captura não mistura amostras do FPS anterior (troca da pessoa, da captura ou de quem assiste)
         if (_paused) StartPause(); else StartCapture();
         Status?.Invoke("Transmitindo.");
-        Reconfigured?.Invoke();
+        Reconfigured?.Invoke(interna);
+        // só agora se sabe o FPS que a live realmente tem: troca que falhou (teste do encoder reprovou, janela sumiu) não avisa que "a live desceu"
+        if (interna && AjusteDoApp(before.Preset.Fps, depois, pedido.Motivo, pedido.Mediana, pedido.HzEspectador) is { } ajuste)
+            try { FpsMudouSozinho?.Invoke(ajuste); } catch { }
+        else if (interna && depois == before.Preset.Fps)
+            Log.Info($"[qualidade] a troca do FPS para {pedido.S.Preset.Fps} não saiu; a live continua em {depois} FPS e o app não tenta de novo até o alvo mudar.");
     }
 
     void KillCapture()
@@ -1097,6 +1224,19 @@ public sealed class StreamSender : IDisposable
         && last.Count(x => x.New >= fps * 0.75 && x.Out < fps * 0.3) >= 3
         && last.Any(x => x.Out > fps * 1.5);
 
+    /// <summary>
+    /// Regra A (<see cref="SeguidorDaCaptura"/>): um segundo medido com a live em <paramref name="target"/> FPS. Se a captura não acompanha por tempo suficiente, fixa o teto
+    /// no degrau abaixo e <see cref="AvaliarFps"/> faz a troca na thread do laço. Com a opção desligada (<see cref="FpsSegueCaptura"/>) não mede nem muda nada. Chamado com o <c>_observeGate</c>.
+    /// </summary>
+    public void SeguirACaptura(int target, long unique, long encoded, string medida)
+    {
+        if (!_fpsSegueCaptura || _paused || _wantPause || _reconfigure != null || _restartPending != null) return;
+        if (_seguidor.Observar(target, (int)Math.Clamp(unique, -1, 100000), (int)Math.Clamp(encoded, 0, 100000), medida) is not int degrau || degrau >= target) return;
+        // teto e mediana vão juntos, num objeto só, para o laço (AvaliarFps) ler os dois da mesma decisão; teto igual ou mais baixo já decidido (a troca não saiu e o FPS continua alto) não é republicado
+        if (Volatile.Read(ref _teto) is not { } atual || degrau < atual.Fps) Volatile.Write(ref _teto, new TetoDaCapturaDecidido(degrau, _seguidor.Mediana));
+        _seguidor.Reiniciar();
+    }
+
     void ObserveLocked(long unique, long encoded, string medida)
     {
         var now = DateTime.Now;
@@ -1122,6 +1262,8 @@ public sealed class StreamSender : IDisposable
                 _restartPending = "encoder aos trancos";
             }
         }
+        // a captura não acompanha o FPS da live (Media/FpsDaLive.cs): desce um degrau; AvaliarFps faz a troca na thread do laço
+        SeguirACaptura(target, unique, encoded, medida);
         // teste: finge que a captura travou N s depois de abrir (exercita o vigia sem precisar de um jogo dando load)
         if (TestStuckAfter >= 0 && !_testStuckDone && (DateTime.Now - _captureStartedAt).TotalSeconds >= TestStuckAfter) unique = 1;
         Watchdog((int)unique, target);
@@ -1160,7 +1302,7 @@ public sealed class StreamSender : IDisposable
         _captureStartedAt = DateTime.Now;
         _stuckSeconds = 0; _lowSeconds = 0; _healthySeconds = 0; _lowCaptureSeconds = 0; _lastUnique = -1;
         _lastSecondAt = _captureStartedAt; _silentStreak = 0;
-        lock (_observeGate) _outRing.Clear();
+        lock (_observeGate) { _outRing.Clear(); _seguidor.Reabriu(); }
         lock (_recent) _recent.Clear();
         _session?.NewProcess();
         _ffmpeg = p;
@@ -1200,6 +1342,10 @@ public sealed class StreamSender : IDisposable
     void RestartCapture(string reason)
     {
         _restarts++;
+        // gargalo do PC (não do jogo) é o sinal que a regra do FPS automático exige junto com os quadros novos baixos (Media/FpsDaLive.cs): "encoder aos trancos" vale com uma reabertura;
+        // 887a0026 só com duas na validade (o Windows também o gera na troca de modo de vídeo, na tela cheia exclusiva e no UAC, com o host saudável)
+        if (reason.StartsWith("encoder aos trancos", StringComparison.Ordinal)) lock (_observeGate) _seguidor.Reabertura();
+        else if (_acessoPerdido) lock (_observeGate) _seguidor.AcessoPerdido();
         if (TestStuckAfter >= 0) _testStuckCount++;
         // campo 2026-11-25 (LIV-161): 53 reaberturas deixaram quem assistia parado de 2,4 a 5,5 s (mediana 3,8 s)
         Log.Info($"Reabrindo a captura ({reason}). O amigo vê ~2–5 s parado; o player dele não fecha.");

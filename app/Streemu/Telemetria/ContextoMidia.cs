@@ -128,9 +128,12 @@ public static class ContextoMidia
     public static Func<JsonObject?> Player(string decodificador, string renderizador, bool previa, Rectangle? onde) => () =>
     {
         JsonObject? ad = null;
+        int? hz = null;
         try
         {
             var tela = onde is { } r ? Screen.FromRectangle(r) : Screen.PrimaryScreen;
+            // a taxa do monitor de quem assiste: com 60 Hz, uma live de 90 FPS descarta 30 quadros/s na exibição (campo 2026-12-08) e o app manda a taxa ao host (Media/FpsDaLive.cs)
+            if (tela != null) hz = Display.RefreshHz(tela.DeviceName);
             var dona = tela == null ? null : Display.Outputs().FirstOrDefault(o => string.Equals(o.DeviceName, tela.DeviceName, StringComparison.OrdinalIgnoreCase));
             if (dona != null) ad = Adaptador(dona.AdapterName, dona.VendorId, SystemInfo.GpusLidas);
         }
@@ -140,6 +143,7 @@ public static class ContextoMidia
             ["decodificador"] = CaminhoMidia.DaLista(decodificador, CaminhoMidia.Decodificadores),
             ["renderizador"] = CaminhoMidia.DaLista(renderizador, CaminhoMidia.Renderizadores),
             ["codec"] = "h264", ["previa"] = previa, ["adaptador"] = ad,
+            ["monitor_hz"] = hz is { } h ? Math.Clamp(h, 0, 1000) : null,
         };
     };
 }

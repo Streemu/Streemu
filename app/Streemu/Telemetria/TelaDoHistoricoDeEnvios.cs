@@ -45,9 +45,9 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     /// <summary>O cartão da página Diagnóstico com o histórico do que o gravador enviou.</summary>
     public Control CartaoHistoricoEnvios() => B.Cartao(
         B.Legenda("Séries da live enviadas"),
-        B.Nota("A série segundo a segundo da live (quadros, sincronia) fica 7 dias só no seu PC. Ela só sobe se você marcar um problema, se o app tiver uma falha grave, se a live tiver um problema que dura vários minutos ou se um amigo da mesma live marcar um problema. O que subiu aparece aqui por 30 dias; você pode ver o que foi e apagar do servidor.", alinhadaAoInterruptor: false),
+        B.Nota("A série segundo a segundo da live (quadros, sincronia) fica 7 dias só no seu PC. Ela só sobe se você marcar um problema, se o app tiver uma falha grave, se a live tiver um problema que dura vários minutos (inclusive imagem travando forte) ou se um amigo da mesma live marcar um problema. A série do player de quem assiste sobe junto com o diagnóstico normal. O que subiu aparece aqui por 30 dias; você pode ver o que foi e apagar do servidor.", alinhadaAoInterruptor: false),
         _histVazio, _histLista, _teleSoMarcar,
-        B.Nota("Com isto ligado, só a sua marcação sobe a série da live. O diagnóstico em si não desliga."));
+        B.Nota("Com isto ligado, só a sua marcação sobe a série da live (a do player também espera). O diagnóstico em si não desliga."));
 
     public void IniciarHistoricoEnvios()
     {
@@ -183,6 +183,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         SessaoLocal.Eventos => "os eventos desta abertura (lives, falhas e a sua marcação)",
         _ when arquivo.StartsWith("quadros", StringComparison.Ordinal) => "a série por segundo da sua transmissão (quadros, espectadores e uso da placa)",
         _ when arquivo.StartsWith("sincronia", StringComparison.Ordinal) => "a série por segundo da live (atraso e sincronia de áudio e vídeo)",
+        _ when arquivo.StartsWith("player", StringComparison.Ordinal) => "a série por segundo do player de quem assiste (quadros descartados e taxa do monitor)",
         _ => arquivo,
     };
 

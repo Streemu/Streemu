@@ -11,7 +11,7 @@ namespace Streemu.Telemetria;
 public sealed class ResumoLive
 {
     public const int MaxMinutos = 180;
-    public const string QuadrosNovos = "quadros_novos_s", Espectadores = "espectadores", Descartes = "descartes", AvMs = "av_ms";
+    public const string QuadrosNovos = "quadros_novos_s", Espectadores = "espectadores", Descartes = "descartes", AvMs = "av_ms", ZerouContador = "zerou_contador";
 
     public static readonly ResumoLive Host = new(CaminhoMidia.Host), Viewer = new(CaminhoMidia.Viewer);
     public static ResumoLive? Do(string lado) => lado == CaminhoMidia.Host ? Host : lado == CaminhoMidia.Viewer ? Viewer : null;
@@ -106,7 +106,9 @@ public sealed class ResumoLive
                 {
                     case QuadrosNovos: o["quadros_novos_min"] = v.Min(); o["quadros_novos_mediana"] = Mediana(v); break;
                     case Espectadores: o["espectadores_max"] = v.Max(); break;
-                    case Descartes: o["descartes"] = v.Max(); break;
+                    // o que se registra é o delta de cada amostra (DescartesDoPlayer): a soma é o que o player descartou no minuto. Antes era o máximo do ACUMULADO, que não é do minuto e zera com o player
+                    case Descartes: o["descartes"] = (int)Math.Min(int.MaxValue, v.Sum(x => (long)x)); break;
+                    case ZerouContador: o["zerou_contador"] = (int)Math.Min(int.MaxValue, v.Sum(x => (long)x)); break; // quedas do contador de descartes no minuto (só existe se houve)
                     case AvMs: o["av_pior_ms"] = v.Select(Math.Abs).Max(); break;
                     default: metricas[nome] = new JsonObject { ["mediana"] = Mediana(v), ["max"] = v.Max() }; break;
                 }

@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "b32dc0630d0af1f352d25e90deb06f3e5cb004ce",
-    "notas":  "- Corrige a duplicata na entrada das Configuracoes e separa abertura de troca de aba\n- Envia config.categoria da pagina das Configuracoes com o tempo ate a pintura\n- Adiciona o comando config.categoria da ponte e a pagina web na telemetria",
+    "privado":  "b5be608863ff2731efdb541f184318425571bec1",
+    "notas":  "- Trava o player-N antes do primeiro byte e ajusta os detalhes da revisao final\n- Corrige a rodada 5 da revisao: unidade do resumo, sem espelho do host, opcao pegajosa\n- Faz o player-N subir pelo envio normal e libera a serie por descartes altos\n- Corrige a rodada 3 da revisao do player-N.ndjson\n- Fecha a rodada 2 do player-N.ndjson: serie do gravador, carencia e descartes\n- Adiciona o player-N.ndjson e corrige os descartes do resumo da live",
     "obrigatoria":  false
 }

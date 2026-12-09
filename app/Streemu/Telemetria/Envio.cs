@@ -538,7 +538,7 @@ public sealed class Envio : IDisposable
             foreach (var (nome, caminho) in s.Arquivos())
             {
                 if (soIsto != null) { if (!soIsto.Contains(nome)) continue; }
-                else if (SessaoLocal.Serie(nome) != gravador) continue; // a série sobe no passe do gravador (RodadaDoGravador); o resto, no normal
+                else if (s.SerieAgora(nome) != gravador) continue; // a série sobe no passe do gravador (RodadaDoGravador); o resto, no normal
                 if (total >= PacoteMax) { mais = true; break; }
                 if (EmEspera(s, nome)) continue;
                 long cur = s.Cursor(nome), tam;
@@ -898,11 +898,11 @@ public sealed class Envio : IDisposable
             {
                 long tam; try { tam = new FileInfo(caminho).Length; } catch { continue; }
                 long cur = s.Cursor(nome);
-                if (SessaoLocal.Serie(nome))
+                if (s.SerieAgora(nome))
                 {
                     long sobe = Math.Max(0, s.Limite(nome, tam) - cur), fica = Math.Max(0, tam - Math.Max(cur, s.Limite(nome, tam)));
-                    if (elegivel && sobe > 0) itens.Add(new(s.Id, nome, sobe, true, "série liberada por um disparo (marcação, falha grave, problema na live ou pedido de um amigo)"));
-                    if (fica > 0) itens.Add(new(s.Id, nome, fica, false, elegivel ? "série da live: fica no PC por 7 dias e só sobe se algo disparar" : foraDoEnvio));
+                    if (elegivel && sobe > 0) itens.Add(new(s.Id, nome, sobe, true, "série liberada por um disparo (marcação, falha grave, problema na live, descartes altos ou pedido de um amigo)"));
+                    if (fica > 0) itens.Add(new(s.Id, nome, fica, false, elegivel ? (SessaoLocal.EhPlayer(nome) ? "player de quem assiste, segurado por \"só enviar a série quando eu marcar\": só sobe com um disparo (a sua marcação, com a opção ligada)" : "série da live: fica no PC por 7 dias e só sobe se algo disparar") : foraDoEnvio));
                     continue;
                 }
                 long falta = Math.Max(0, tam - cur);

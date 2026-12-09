@@ -83,7 +83,7 @@ public sealed class GravadorLocal
             case "marcacao": Disparar(Disparo.Marcacao); break;
             case "ui_travada": Disparar(Disparo.FalhaGrave); break;
             case "falha" when o["tipo_falha"]?.GetValue<string>() is string t && t != "outra": Disparar(Disparo.FalhaGrave); break;
-            case "live_resumo" when ResumoComProblema(o): Disparar(Disparo.ResumoComProblema); break;
+            case "live_resumo" when ResumoComProblema(o) || DescartesAltos(o): Disparar(Disparo.ResumoComProblema); break;
         }
     }
 
@@ -183,6 +183,41 @@ public sealed class GravadorLocal
         return false;
     }
 
+    /// <summary>
+    /// Quem assiste: descartes do player a partir de quantos por segundo medido contam como minuto ruim. Referência da calibragem (live de 2026-12-08): o mpv a ~9 fps
+    /// descartava ~81 quadros/s por 17 min com a rede limpa, ou seja, 16 vezes isto; 5/s (300 por minuto) já é travamento visível e fica longe de um descarte avulso.
+    /// CALIBRAGEM FINA FICA PARA O PLANO 018 P8 (números do painel). Ligado por padrão, sem variável de ambiente: o disparo 3 de áudio e vídeo continua desligado.
+    /// </summary>
+    public const int DescartesPorSegundo = 5;
+    /// <summary>Quantos minutos seguidos acima de <see cref="DescartesPorSegundo"/> fazem o disparo (um minuto só pode ser a abertura do player ou uma troca de qualidade).</summary>
+    public const int MinutosDeDescartes = 2;
+    /// <summary>Segundos que cada amostra do resumo do viewer representa (<c>MainForm.GravarSincronia</c>: no mínimo 2000 ms entre amostras).</summary>
+    public const int SegundosPorAmostraViewer = 2;
+
+    /// <summary>
+    /// O <c>live_resumo</c> de quem assiste tem <see cref="MinutosDeDescartes"/> minutos seguidos da mesma ligação com <c>descartes</c> (soma dos deltas do minuto) de pelo menos
+    /// <see cref="DescartesPorSegundo"/> por segundo medido, com ao menos <see cref="SegundosMinimos"/> s de amostra e fora da pausa. A taxa por segundo medido (e não 300 fixo) mantém
+    /// o limite justo num minuto cortado; num minuto inteiro de 60 s dá os 300. Resumo de host nunca dispara. Dispara no fim de assistir, que é quando o resumo sai.
+    /// ATENÇÃO À UNIDADE: o <c>s</c> do resumo do viewer não é segundo, é amostra de ~<see cref="SegundosPorAmostraViewer"/> s (<c>GravarSincronia</c> só roda a cada ≥ 2 s), então um minuto cheio
+    /// tem s = 29 ou 30. Por isso o mínimo é <see cref="SegundosMinimos"/>/2 amostras e o limite é <c>5 × 2 × s</c> (300 com s = 30).
+    /// </summary>
+    public static bool DescartesAltos(JsonObject resumo)
+    {
+        if (resumo["lado"]?.GetValue<string>() != CaminhoMidia.Viewer || resumo["minutos"] is not JsonArray minutos) return false;
+        int seguidos = 0, ultimo = -2;
+        foreach (var n in minutos)
+        {
+            if (n is not JsonObject m || ResumoLive.Inteiro(m["m"]) is not int idx) continue;
+            if (idx != ultimo + 1) seguidos = 0;
+            ultimo = idx;
+            int amostras = ResumoLive.Inteiro(m["s"]) ?? 0, pausa = ResumoLive.Inteiro(m["pausa_s"]) ?? 0, seg = amostras * SegundosPorAmostraViewer; // seg = segundos que as amostras cobrem; pausa_s vem na unidade de s (amostras), por isso é comparada com elas
+            bool ruim = seg >= SegundosMinimos && pausa * 2 < amostras && ResumoLive.Inteiro(m["descartes"]) is int d && d >= (long)DescartesPorSegundo * seg;
+            seguidos = ruim ? seguidos + 1 : 0;
+            if (seguidos >= MinutosDeDescartes) return true;
+        }
+        return false;
+    }
+
     // ---------------------------------------------------------------- marcação com o diagnóstico desligado (spec 018, seção 6)
 
     /// <summary>
@@ -208,8 +243,8 @@ public sealed class GravadorLocal
         lock (_g)
         {
             // um pacote para o log e os eventos da abertura (o servidor guarda o do primeiro envio de cada arquivo) e um para a série da live
-            _s.Pacotear(nomes.Where(n => !SessaoLocal.Serie(n)), nameof(Disparo.Marcacao));
-            var serie = nomes.Where(SessaoLocal.Serie).ToList();
+            _s.Pacotear(nomes.Where(n => !SessaoLocal.Serie(n) && !SessaoLocal.EhPlayer(n)), nameof(Disparo.Marcacao));
+            var serie = nomes.Where(n => SessaoLocal.Serie(n) || SessaoLocal.EhPlayer(n)).ToList();
             if (serie.Count > 0) _s.Pacotear(serie, nameof(Disparo.Marcacao));
         }
         return _envio.EnviarSoIsto(nomes);
@@ -223,7 +258,8 @@ public sealed class GravadorLocal
         {
             foreach (var f in Directory.EnumerateFiles(dir))
             {
-                if (!SessaoLocal.Serie(Path.GetFileName(f).ToLowerInvariant())) continue;
+                string n = Path.GetFileName(f).ToLowerInvariant();
+                if (!SessaoLocal.Serie(n) && !SessaoLocal.EhPlayer(n)) continue; // o player-N também sai aos 7 dias se a sessão ficou (ele fica com a série quando é segurado)
                 try { long tam = new FileInfo(f).Length; File.Delete(f); apagados += tam; } catch { }
             }
         }

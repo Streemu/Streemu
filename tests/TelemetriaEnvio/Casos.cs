@@ -52,6 +52,24 @@ static class Casos
         Caso("rede-por-ligacao-calcula-taxa-e-perda-do-intervalo", RedePorLigacao);
         Caso("rede-por-ligacao-so-amostra-conectada-e-esquece-quem-saiu", RedeSoConectada);
         Caso("rede-trocas-de-caminho-tempo-no-relay-e-perda-da-volta-do-transmissor", RedeCaminhoEVolta);
+        Caso("player-descartes-delta-trata-queda-do-acumulado-como-reinicio", DescartesRegraPura);
+        Caso("player-resumo-soma-os-descartes-do-minuto-e-nao-o-maximo-do-acumulado", ResumoSomaDescartesDoMinuto);
+        Caso("player-ndjson-assiste-delta-reinicio-sem-medida-e-erro-contido", PlayerNdjsonDeQuemAssiste);
+        Caso("player-ndjson-flush-e-fila-limitada-sem-espelho-do-host", PlayerNdjsonFlushEFilaLimitada);
+        Caso("player-ndjson-reabertura-dentro-da-carencia-continua-o-total", PlayerReaberturaDentroDaCarencia);
+        Caso("player-ndjson-ffplay-usa-quadros_descartados", PlayerFfplay);
+        Caso("player-ndjson-hz-sem-handle-nao-fixa-o-cache", PlayerHzSemHandle);
+        Caso("player-ndjson-dispose-espera-o-timer-e-descarrega", PlayerDisposeEspera);
+        Caso("player-ndjson-sobe-pelo-envio-normal-sem-disparo", PlayerNdjsonSobeSemDisparo);
+        Caso("player-ndjson-desligado-fica-so-no-pc", PlayerNdjsonDesligadoFicaNoPc);
+        Caso("player-ndjson-trava-grava-antes-do-primeiro-byte-e-sobrevive-a-reabertura", PlayerNdjsonTravaAntesDoEnvio);
+        Caso("player-ndjson-so-quando-eu-marcar-fica-segurado-ate-a-marcacao", PlayerNdjsonSoQuandoMarcarFicaSegurado);
+        Caso("gravador-descartes-altos-criterio-e-minutos-seguidos", GravadorDescartesAltosCriterio);
+        Caso("gravador-descartes-altos-dispara-e-respeita-desligado-e-so-marcar", GravadorDescartesAltosDisparaERespeitaOEstado);
+        Caso("player-resumo-do-viewer-leva-hz-e-zerou-contador", PlayerResumoHzEZerou);
+        Caso("player-ndjson-queda-conjunta-conta-uma-e-a-volta-rele-o-hz", PlayerQuedaConjuntaEHzNaVolta);
+        Caso("player-ndjson-vf-fps-e-quadros-mostrados-sao-tolerantes", PlayerVfFpsTolerante);
+        Caso("player-ndjson-dispose-com-amostra-lenta-nao-derruba-o-processo", PlayerDisposeLento);
         Caso("latencia-srt-calculo-por-ida-e-volta-piso-do-relay-e-teto", LatenciaCalculo);
         Caso("latencia-srt-escalada-so-com-perda-sustentada-e-no-maximo-4-vezes", LatenciaEscalada);
         Caso("vigia-para-de-reabrir-captura-quando-reabrir-nao-ganha-quadros", ReaberturaInutilReplay);
@@ -2030,6 +2048,373 @@ static class Casos
         Exigir(r.Amostrar(1000, () => Uma("L1", Leit("Connected", 0, 0, 0, 0))) == 0, "amostrou antes do intervalo");
         Exigir(r.Amostrar(5000, () => Uma("L1", Leit("Connected", 100, 100, 10, 0))) == 1, "devia amostrar");
         Exigir(r.Amostrar(10_000, () => Array.Empty<(string, string, string, string, LeituraRede)>()) == 0 && r.Ligacoes == 0, "ligação que acabou ficou na memória");
+    }
+
+    // ---------- player-N.ndjson (telemetria do player de quem assiste e espelho do host) ----------
+
+    static void DescartesRegraPura()
+    {
+        var d = new DescartesDoPlayer();
+        Exigir(d.Delta(null) == null, "sem amostra devia ser nulo");
+        Exigir(d.Delta(100) == 0, "a primeira leitura só fixa a base");
+        Exigir(d.Delta(150) == 50, "delta normal");
+        Exigir(d.Delta(null) == null && d.Zerou == 0, "nulo não muda o estado");
+        Exigir(d.Delta(20) == 20 && d.Zerou == 1, "queda do acumulado é reinício: delta = valor novo");
+        Exigir(d.Delta(25) == 5, "depois do reinício volta ao delta normal");
+        Exigir(d.Delta(25) == 0, "parado");
+        Exigir(d.Delta(0) == 0 && d.Zerou == 2, "zerou sem descartar nada desde o zero");
+        Exigir(d.Total == 50 + 20 + 5, $"total atravessa reinícios: {d.Total}");
+    }
+
+    static void ResumoSomaDescartesDoMinuto()
+    {
+        long agora = 0;
+        var r = new ResumoLive(CaminhoMidia.Viewer, () => agora, () => new DateTime(2026, 12, 8, 22, 0, 0, DateTimeKind.Utc));
+        r.Iniciar("L1");
+        var d = new DescartesDoPlayer();
+        foreach (long? acum in new long?[] { 100, 300, 40, null, 90 }) { agora += 2000; r.Marcar("L1"); r.Registrar(ResumoLive.Descartes, (int?)d.Delta(acum), "L1"); }
+        var m = r.Fechar("L1")!["minutos"]![0]!;
+        Exigir(m["descartes"]!.GetValue<int>() == 0 + 200 + 40 + 50, "descartes do minuto: " + m.ToJsonString()); // 300->40 é reinício (40), 40->90 cobre o buraco sem amostra (50)
+    }
+
+    sealed class PlayerFalso
+    {
+        public long? Exibicao, Decodificador; public int? Av; public bool Ativo = true; public bool Quebra; public int ChamadasHz; public int? Hz = 60; public double? VfFps, Mostrados;
+        public FontePlayer Fonte(string id = "L1") => new(id, "amigo-1", "LIV-1", () => Ativo, () =>
+        {
+            if (Quebra) throw new InvalidOperationException("player sumiu");
+            var o = new JsonObject { ["medida"] = "relogios_do_player", ["audio_menos_video_ms"] = Av, ["quadros_descartados_exibicao"] = Exibicao, ["quadros_descartados_decodificador"] = Decodificador };
+            if (VfFps != null) o["vf_fps"] = VfFps; if (Mostrados != null) o["quadros_mostrados_s"] = Mostrados; // chaves do PR #585: ausentes nos builds sem elas e no ffplay
+            return o;
+        }, () => { ChamadasHz++; return Hz; });
+    }
+
+    static JsonNode[] LinhasPlayer(SessaoLocal s)
+    {
+        Gravador.Descarregar(TimeSpan.FromSeconds(5));
+        string arq = Path.Combine(s.Dir, s.ArquivoPlayer);
+        return File.Exists(arq) ? File.ReadAllLines(arq).Where(l => l.Length > 2).Select(l => JsonNode.Parse(l)!).ToArray() : Array.Empty<JsonNode>();
+    }
+
+    static void PlayerNdjsonDeQuemAssiste()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 1000, Decodificador = 5, Av = -3 };
+        p.Fontes(new[] { v.Fonte() }, null);
+        p.Amostrar(); // base
+        agora += 1000; v.Exibicao = 1081; p.Amostrar();           // 81 descartes no segundo
+        agora += 1000; v.Exibicao = 10; v.Av = null; p.Amostrar();  // zerou SEM reabrir: delta = 10
+        agora += 1000; v.Quebra = true; p.Amostrar();             // erro do player: contado, não propaga
+        agora += 1000; v.Quebra = false; v.Exibicao = null; p.Amostrar(); // sem medida: campos ausentes
+        Exigir(p.Descartadas == 1, "o erro do player devia ser contado: " + p.Descartadas);
+        Exigir(v.ChamadasHz == 1, "o Hz tem cache de 30 s: " + v.ChamadasHz);
+        p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l.Length == 4, "linhas: " + l.Length);
+        Exigir(l[0]["papel"]!.GetValue<string>() == "assiste" && l[0]["player"]!.GetValue<string>() == "mpv" && l[0]["ligacao"]!.GetValue<string>() == "L1" && l[0]["amigo"]!.GetValue<string>() == "amigo-1", "identificação: " + l[0]);
+        Exigir(l[0]["descartes_s"]!.GetValue<long>() == 0 && l[0]["hz_monitor"]!.GetValue<int>() == 60 && l[0]["av_ms"]!.GetValue<int>() == -3, "base: " + l[0]);
+        Exigir(l[1]["descartes_s"]!.GetValue<long>() == 81 && l[1]["descartes_total"]!.GetValue<long>() == 81 && l[1]["zerou_contador"] == null, "81/s: " + l[1]);
+        Exigir(l[2]["descartes_s"]!.GetValue<long>() == 10 && l[2]["descartes_total"]!.GetValue<long>() == 91 && l[2]["zerou_contador"]!.GetValue<int>() == 1 && l[2]["av_ms"] == null, "reinício: " + l[2]);
+        Exigir(l[3]["descartes_s"] == null && l[3]["descartes_total"] == null && l[3]["fps_container"] == null && l[3]["gpu_3d_pct"] == null, "sem medida é ausente: " + l[3]);
+        Exigir(!SessaoLocal.Serie(s.ArquivoPlayer) && SessaoLocal.EhPlayer(s.ArquivoPlayer) && s.ArquivosDaLive().Contains(s.ArquivoPlayer), "player-N sobe pelo envio normal (não é série do gravador) e a marcação do Desligado o leva");
+        Exigir(p.HzDe("L1") == 60 && p.HzDe("outra") == null && l[0]["hora_utc"]!.GetValue<string>().EndsWith("Z"), "Hz em cache para a tela ler: " + p.HzDe("L1"));
+        Console.WriteLine($"  [info] linha típica do player: {l[1].ToJsonString().Length} bytes");
+        // o player parou: o estado dele sai e a próxima volta (reaberto com o contador em 0) recomeça a base
+        v.Ativo = false; agora += 1000; p.Amostrar();
+        Exigir(LinhasPlayer(s).Length == 4, "player parado não grava");
+    }
+
+    static void PlayerNdjsonFlushEFilaLimitada()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 1 };
+        p.Fontes(new[] { v.Fonte() }, null);
+        p.Amostrar();
+        p.Descarregar(forcar: false);
+        Exigir(LinhasPlayer(s).Length == 0, "antes do flush as linhas ficam na memória");
+        agora += 3000; p.Descarregar(forcar: false);
+        var l = LinhasPlayer(s);
+        Exigir(l.Length == 1 && l[0]["papel"]!.GetValue<string>() == "assiste", "só existe linha de quem assiste (o host não tem espelho aqui): " + string.Join(" | ", l.Select(x => x.ToJsonString())));
+        for (int i = 0; i < SeriePlayer.MaxPendentes + 50; i++) p.Amostrar(); // o relógio parado: nenhum flush no meio
+        Exigir(p.Descartadas == 50, "a fila é limitada e conta o que descartou: " + p.Descartadas);
+    }
+
+    static void PlayerReaberturaDentroDaCarencia()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 500 };
+        p.Fontes(new[] { v.Fonte() }, null);
+        p.Amostrar();
+        agora += 1000; v.Exibicao = 560; p.Amostrar(); // 60
+        v.Ativo = false; // Viewer.Reopen: Running falso por alguns segundos
+        for (int i = 0; i < 3; i++) { agora += 1500; p.Amostrar(); }
+        v.Ativo = true; v.Exibicao = 7; // contador do mpv recomeçou do zero
+        agora += 1500; p.Amostrar();
+        agora += 1000; v.Exibicao = 20; p.Amostrar(); p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l.Length == 4, "linhas: " + l.Length);
+        Exigir(l[2]["descartes_s"]!.GetValue<long>() == 7 && l[2]["zerou_contador"]!.GetValue<int>() == 1 && l[2]["descartes_total"]!.GetValue<long>() == 67, "a volta conta como reinício e o total continua: " + l[2]);
+        Exigir(l[3]["descartes_total"]!.GetValue<long>() == 80 && p.HzDe("L1") == 60, "depois da volta: " + l[3]);
+        // ausente por mais que a carência: o estado some e a volta é uma série nova (base de novo, sem zerou)
+        v.Ativo = false; agora += 1000; p.Amostrar();
+        agora += (long)SeriePlayer.Carencia.TotalMilliseconds; p.Amostrar();
+        Exigir(p.HzDe("L1") == null, "passou da carência: o Hz em cache sai junto");
+        v.Ativo = true; v.Exibicao = 3; agora += 1000; p.Amostrar();
+        p.Descarregar();
+        var m = LinhasPlayer(s).Last();
+        Exigir(m["descartes_s"]!.GetValue<long>() == 0 && m["descartes_total"]!.GetValue<long>() == 0 && m["zerou_contador"] == null, "série nova depois da carência: " + m);
+    }
+
+    static void PlayerFfplay()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        long dropped = 10;
+        var f = new FontePlayer("F1", "amigo-2", "LIV-2", () => true, () => new JsonObject { ["medida"] = "ffplay", ["quadros_descartados"] = dropped }, () => 60);
+        p.Fontes(new[] { f }, null);
+        p.Amostrar();
+        agora += 1000; dropped = 14; p.Amostrar(); p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l.Length == 2 && l[1]["player"]!.GetValue<string>() == "ffplay" && l[1]["descartes_s"]!.GetValue<long>() == 4 && l[1]["descartes_dec_s"] == null && l[1]["papel"]!.GetValue<string>() == "assiste", "ffplay: " + string.Join(" | ", l.Select(x => x.ToJsonString())));
+    }
+
+    static void PlayerHzSemHandle()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 1, Hz = null }; // janela ainda sem handle
+        p.Fontes(new[] { v.Fonte() }, null);
+        for (int i = 0; i < 3; i++) { agora += 1000; p.Amostrar(); }
+        Exigir(v.ChamadasHz == 3 && p.HzDe("L1") == null, "sem handle não fixa o cache e tenta no próximo segundo: " + v.ChamadasHz);
+        v.Hz = 144; agora += 1000; p.Amostrar();
+        for (int i = 0; i < 5; i++) { agora += 1000; p.Amostrar(); }
+        Exigir(v.ChamadasHz == 4 && p.HzDe("L1") == 144, "com leitura o cache de 30 s vale: " + v.ChamadasHz);
+        p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l.Take(3).All(x => x["hz_monitor"] == null) && l[3]["hz_monitor"]!.GetValue<int>() == 144, "o Hz só aparece depois de lido");
+    }
+
+    static void PlayerVfFpsTolerante()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 10 };
+        p.Fontes(new[] { v.Fonte() }, null);
+        p.Amostrar();                                                    // sem as chaves (build sem o #585 ou ffplay)
+        agora += 1000; v.VfFps = 59.94; v.Mostrados = 53.6; p.Amostrar(); // com as chaves, em double
+        agora += 1000; v.VfFps = null; v.Mostrados = null; p.Amostrar();  // sem medida de novo
+        p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l.Length == 3, "linhas: " + l.Length);
+        Exigir(l[0]["vf_fps"] == null && l[0]["quadros_mostrados_s"] == null, "sem as chaves o campo some: " + l[0]);
+        Exigir(l[1]["vf_fps"]!.GetValue<int>() == 60 && l[1]["quadros_mostrados_s"]!.GetValue<int>() == 54, "double vira inteiro arredondado: " + l[1]);
+        Exigir(l[2]["vf_fps"] == null && l[2]["quadros_mostrados_s"] == null, "sem medida some de novo: " + l[2]);
+    }
+
+    static void PlayerQuedaConjuntaEHzNaVolta()
+    {
+        var s = Sessao(0, 0);
+        long agora = 0;
+        using var p = new SeriePlayer(s, comTimer: false, agoraMs: () => agora);
+        var v = new PlayerFalso { Exibicao = 500, Decodificador = 40 };
+        p.Fontes(new[] { v.Fonte() }, null);
+        p.Amostrar();
+        agora += 1000; v.Exibicao = 3; v.Decodificador = 1; p.Amostrar(); // reabertura: os dois contadores caem na mesma amostra
+        Exigir(v.ChamadasHz == 1, "Hz em cache dentro dos 30 s");
+        v.Ativo = false; agora += 1500; p.Amostrar();
+        v.Ativo = true; v.Hz = 144; agora += 1500; p.Amostrar(); // voltou dentro da carência: relê o monitor
+        Exigir(v.ChamadasHz == 2 && p.HzDe("L1") == 144, "a volta da reabertura relê o Hz: " + v.ChamadasHz);
+        p.Descarregar();
+        var l = LinhasPlayer(s);
+        Exigir(l[1]["zerou_contador"]!.GetValue<int>() == 1, "uma queda por amostra, mesmo com exibição e decodificador juntos: " + l[1]);
+    }
+
+    static void PlayerDisposeLento()
+    {
+        var s = Sessao(0, 0);
+        using var dentro = new ManualResetEvent(false);
+        var p = new SeriePlayer(s);
+        var f = new FontePlayer("T2", "amigo-1", null, () => true, () =>
+        {
+            dentro.Set(); Thread.Sleep(1200); // mais que o teto de 500 ms do Dispose
+            return new JsonObject { ["medida"] = "relogios_do_player", ["quadros_descartados_exibicao"] = 1 };
+        }, () => 60);
+        p.Fontes(new[] { f }, null);
+        Exigir(dentro.WaitOne(5000), "o timer não amostrou");
+        p.Dispose(); // estoura o teto: o timer não pode sinalizar um evento já fechado (exceção no ThreadPool derruba o processo)
+        Thread.Sleep(1500); // o callback termina depois do Dispose; se algo lançasse, o processo da bateria cairia aqui
+        Exigir(p.Descartadas == 0, "nada devia ter sido descartado: " + p.Descartadas);
+    }
+
+    static void PlayerDisposeEspera()
+    {
+        var s = Sessao(0, 0);
+        using var dentro = new ManualResetEvent(false);
+        var p = new SeriePlayer(s); // com o timer de verdade
+        var f = new FontePlayer("T1", "amigo-1", null, () => true, () =>
+        {
+            dentro.Set(); Thread.Sleep(300);
+            return new JsonObject { ["medida"] = "relogios_do_player", ["quadros_descartados_exibicao"] = 5 };
+        }, () => 60);
+        p.Fontes(new[] { f }, null);
+        Exigir(dentro.WaitOne(5000), "o timer não amostrou");
+        var t0 = DateTime.UtcNow;
+        p.Dispose(); // a amostra de 300 ms está no meio: Dispose espera, a linha dela entra e o resto vai para o disco
+        Exigir(DateTime.UtcNow - t0 >= TimeSpan.FromMilliseconds(100), "o Dispose não esperou a amostra em andamento");
+        var antes = LinhasPlayer(s);
+        Exigir(antes.Length == 1, "a linha da amostra em andamento devia estar no disco depois do Dispose: " + antes.Length);
+        p.Amostrar(); p.Descarregar();
+        Exigir(LinhasPlayer(s).Length == 1, "depois do Dispose nada mais entra");
+    }
+
+    /// <summary>Cria o player-N com uma linha de quem assiste e devolve o nome e o tamanho no disco.</summary>
+    static (string Nome, long Tam) GravarPlayer(SessaoLocal s)
+    {
+        using (var p = new SeriePlayer(s, comTimer: false)) { p.Fontes(new[] { new PlayerFalso { Exibicao = 3 }.Fonte() }, null); p.Amostrar(); p.Descarregar(); }
+        Gravador.Descarregar(TimeSpan.FromSeconds(10));
+        long tam = Tam(Path.Combine(s.Dir, s.ArquivoPlayer));
+        Exigir(tam > 0, "o player-N devia estar no disco");
+        return (s.ArquivoPlayer, tam);
+    }
+
+    static void PlayerNdjsonSobeSemDisparo()
+    {
+        using var srv = new ServidorFalso();
+        var (s, envio, _) = SessaoComSerie(srv);
+        using var _e = envio;
+        Exigir(!SessaoLocal.Serie(s.ArquivoPlayer) && SessaoLocal.EhPlayer(s.ArquivoPlayer) && s.ArquivosDaLive().Contains(s.ArquivoPlayer), "player-N não é série do gravador, mas a marcação do Desligado o leva");
+        var (player, tam) = GravarPlayer(s);
+        envio.Agora();
+        Exigir(Esperar(() => s.Cursor(player) == tam, 20_000), "o player-N devia subir pelo envio normal, sem disparo: " + Estado(s));
+        Exigir(s.Cursor(Q1) == 0 && srv.Tamanho(ChaveQuadros(s)) == 0, "a série de quadros continua só no PC sem disparo");
+        envio.Fechar(TimeSpan.FromSeconds(1));
+    }
+
+    static void PlayerNdjsonDesligadoFicaNoPc()
+    {
+        using var srv = new ServidorFalso();
+        var s = Sessao(3, 1); s.E.NaoEnviar = true; s.Salvar();
+        using var envio = EnvioEssencial(srv, s, ModoEnvio.Desligado);
+        var (player, _) = GravarPlayer(s);
+        envio.Agora(); Thread.Sleep(1500);
+        Exigir(s.Cursor(player) == 0 && srv.PecasAceitas().All(x => x.Arq != player), "no Desligado o player-N não sobe");
+        Exigir(envio.Previa().Where(i => i.Arquivo == player).All(i => !i.Sobe), "a prévia do Desligado não promete subir o player-N");
+    }
+
+    static void PlayerNdjsonTravaAntesDoEnvio()
+    {
+        using var srv = new ServidorFalso();
+        var (s, envio, _) = SessaoComSerie(srv);
+        using var _e = envio;
+        s.SegurarPlayer = () => true; // opção ligada; nenhum Montar/Previa avalia o player-N (envio parado, sem credencial...)
+        var (player, tam) = GravarPlayer(s);
+        Exigir(s.E.SeguraPlayer, "o Descarregar devia gravar a trava antes do primeiro byte");
+        var reaberta = SessaoLocal.Abrir(s.Dir)!; // abertura seguinte: SegurarPlayer nulo
+        Exigir(reaberta.SegurarPlayer == null && reaberta.E.SeguraPlayer && reaberta.SerieAgora(player), "a trava devia estar no sessao.json");
+        Exigir(reaberta.Limite(player, tam) == 0, "sem disparo nada do player-N pode subir depois da reabertura");
+        envio.Fechar(TimeSpan.FromSeconds(1));
+    }
+
+    static void PlayerNdjsonSoQuandoMarcarFicaSegurado()
+    {
+        using var srv = new ServidorFalso();
+        var (s, envio, _) = SessaoComSerie(srv);
+        using var _e = envio;
+        bool opcao = true; s.SegurarPlayer = () => opcao; // "só enviar a série da live quando eu marcar"
+        try
+        {
+            var (player, tam) = GravarPlayer(s);
+            Thread.Sleep(1500); envio.Agora(); Thread.Sleep(1500);
+            Exigir(s.Cursor(player) == 0 && srv.PecasAceitas().All(x => x.Arq != player) && s.E.SeguraPlayer, "com 'só quando eu marcar' o player-N fica segurado como as outras séries");
+            opcao = false; // a pessoa desliga a opção: o que foi segurado não solta sozinho
+            envio.Agora(); Thread.Sleep(2000); envio.Agora(); Thread.Sleep(1500);
+            Exigir(s.Cursor(player) == 0 && srv.PecasAceitas().All(x => x.Arq != player) && s.E.SeguraPlayer, "desligar a opção não pode soltar o player-N segurado: " + Estado(s));
+            s.Evento("marcacao");
+            Exigir(Esperar(() => s.Cursor(player) == tam, 20_000), "a marcação devia liberar o player-N: " + Estado(s));
+            Exigir(s.Pacote(player) == s.Pacote(Q1) && s.Pacote(player) != null, "o player-N divide o pacote da live marcada");
+        }
+        finally { s.SegurarPlayer = null; }
+        envio.Fechar(TimeSpan.FromSeconds(1));
+    }
+
+    static JsonObject ResumoDescartes(string lado, params (int M, int S, int Pausa, int Descartes)[] minutos)
+    {
+        var arr = new JsonArray();
+        foreach (var x in minutos) arr.Add(new JsonObject { ["m"] = x.M, ["s"] = x.S, ["pausa_s"] = x.Pausa, ["descartes"] = x.Descartes });
+        return new JsonObject { ["lado"] = lado, ["minutos"] = arr };
+    }
+
+    static void GravadorDescartesAltosCriterio()
+    {
+        const string V = CaminhoMidia.Viewer;
+        // o s do resumo do viewer é AMOSTRA de ~2 s: um minuto cheio tem 29 ou 30 (nunca 60)
+        Exigir(GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 300), (1, 30, 0, 300))), "2 minutos cheios (s = 30) com 300 descartes devia disparar");
+        Exigir(GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 29, 0, 4698), (1, 29, 0, 4698))), "o caso de 2026-12-08 (81 por segundo, s = 29) devia disparar");
+        Exigir(GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 4860), (1, 30, 0, 4860))), "o caso de 2026-12-08 com s = 30 também");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 29, 0, 232), (1, 29, 0, 232))), "~4 por segundo (s = 29) não dispara");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 240), (1, 30, 0, 240))), "~4 por segundo (s = 30) não dispara");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 4860))), "um minuto isolado não dispara");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 299), (1, 30, 0, 299), (2, 30, 0, 299))), "299 por minuto não dispara");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 300), (1, 30, 0, 10), (2, 30, 0, 300))), "minutos separados por um bom não somam");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 0, 300), (2, 30, 0, 300))), "minuto sem amostra no meio recomeça a conta");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 10, 0, 900), (1, 10, 0, 900))), "minuto com menos de 15 amostras (30 s) não prova nada");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 30, 20, 900), (1, 30, 20, 900))), "minuto quase todo em pausa (20 de 30 amostras) não conta");
+        Exigir(!GravadorLocal.DescartesAltos(ResumoDescartes(CaminhoMidia.Host, (0, 30, 0, 900), (1, 30, 0, 900))), "o resumo de quem transmite nunca dispara por descartes");
+        Exigir(GravadorLocal.DescartesAltos(ResumoDescartes(V, (0, 20, 0, 200), (1, 20, 0, 200))), "minuto cortado: o limite vale por segundo coberto (5 x 40)");
+    }
+
+    static void GravadorDescartesAltosDisparaERespeitaOEstado()
+    {
+        using var srv = new ServidorFalso();
+        var s = Sessao(3, 1);
+        using var envio = Criar(srv, s);
+        var g = new GravadorLocal(envio);
+        g.LiveComecou("L1");
+        s.Evento("live_resumo", ResumoDescartes(CaminhoMidia.Viewer, (0, 30, 0, 300)));
+        Exigir(!s.E.TetoPendente, "um minuto só não libera a série");
+        s.Evento("live_resumo", ResumoDescartes(CaminhoMidia.Viewer, (0, 30, 0, 300), (1, 30, 0, 300)));
+        Exigir(s.E.TetoPendente && s.Motivo(Q1) == nameof(Disparo.ResumoComProblema) && s.Pacote(Q1) != null, "2 minutos de descartes altos devia liberar a série da live (sem variável de ambiente): " + s.Motivo(Q1));
+        // Desligado: nada
+        var d0 = Sessao(3, 1); d0.E.NaoEnviar = true; d0.Salvar();
+        using var ed = EnvioEssencial(srv, d0, ModoEnvio.Desligado);
+        var gd = new GravadorLocal(ed); gd.LiveComecou("L1");
+        d0.Evento("live_resumo", ResumoDescartes(CaminhoMidia.Viewer, (0, 30, 0, 900), (1, 30, 0, 900)));
+        Exigir(!d0.E.TetoPendente && d0.E.Pacotes.Count == 0, "no Desligado os descartes altos não liberam nada");
+        // só quando eu marcar: só a marcação vale
+        var m = Sessao(3, 1);
+        using var em = Criar(srv, m);
+        var gm = new GravadorLocal(em) { SoQuandoMarcar = () => true }; gm.LiveComecou("L1");
+        m.Evento("live_resumo", ResumoDescartes(CaminhoMidia.Viewer, (0, 30, 0, 900), (1, 30, 0, 900)));
+        Exigir(!m.E.TetoPendente && m.E.Pacotes.Count == 0, "com 'só quando eu marcar' os descartes altos não liberam a série");
+    }
+
+    static void PlayerResumoHzEZerou()
+    {
+        long agora = 0;
+        var r = new ResumoLive(CaminhoMidia.Viewer, () => agora, () => new DateTime(2026, 12, 9, 22, 0, 0, DateTimeKind.Utc));
+        r.Iniciar("L1");
+        for (int i = 0; i < 29; i++) // 29 x 2 s: o minuto 0 inteiro
+        {
+            agora += 2000; r.Marcar("L1");
+            r.Registrar(ResumoLive.Descartes, 160, "L1");
+            r.Registrar("hz_monitor", 60, "L1");
+            if (i == 10 || i == 20) r.Registrar(ResumoLive.ZerouContador, 1, "L1");
+        }
+        var f = r.Fechar("L1")!;
+        var m = f["minutos"]![0]!;
+        Exigir(m["descartes"]!.GetValue<int>() == 160 * 29 && m["metricas"]!["hz_monitor"]!["mediana"]!.GetValue<int>() == 60 && m["zerou_contador"]!.GetValue<int>() == 2, "resumo: " + m.ToJsonString());
+        r.Iniciar("L2"); agora += 2000; r.Marcar("L2"); r.Registrar(ResumoLive.Descartes, 0, "L2");
+        Exigir(r.Fechar("L2")!["minutos"]![0]!["zerou_contador"] == null, "sem queda o campo não existe");
+        Console.WriteLine($"  [info] custo no live_resumo (hz_monitor + zerou_contador): {m["metricas"]!["hz_monitor"]!.ToJsonString().Length + "\"hz_monitor\":".Length + "\"zerou_contador\":2,".Length} bytes por minuto");
     }
 
     // ---------- relatório em falha grave (etapa 11) ----------

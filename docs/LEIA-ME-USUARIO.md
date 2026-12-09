@@ -224,8 +224,10 @@ PROBLEMA?
   app abriu, uma live aconteceu, algo grave falhou). A contagem não guarda quem foi: o servidor soma
   1 no dia e descarta o pedido.
 - A série segundo a segundo da live fica 7 dias só no seu PC. Ela sobe só se você marcar um problema,
-  se o app tiver uma falha grave ou se um amigo da mesma live marcar um problema; o app avisa quando
-  envia.
+  se o app tiver uma falha grave, se a imagem travar forte por alguns minutos ou se um amigo da mesma
+  live marcar um problema; o app avisa quando envia. A série do player de quem assiste (quadros
+  perdidos e taxa do monitor) é a exceção: sobe junto com o diagnóstico normal, no Ligado e no Anônimo
+  (com "só enviar a série quando eu marcar" ela espera a marcação).
 - Cifrado: o log, o histórico e o que o diagnóstico guarda no seu PC só a sua conta do Windows abre.
   O que sobe sai do app cifrado, e só a equipe do Streemu abre, com uma chave que não fica no servidor.
 - Prazos: no servidor, logs, métricas e relatórios ficam 120 dias; o perfil do PC e os nomes, 180 dias

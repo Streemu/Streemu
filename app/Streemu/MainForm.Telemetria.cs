@@ -99,6 +99,7 @@ public sealed partial class MainForm
             _teleSessao = SessaoLocal.Criar(id, Log.FilePath, naoEnviar: modo == ModoEnvio.Desligado, reduzida: modo == ModoEnvio.Anonimo);
             _serieSincronia = new SerieSincronia(_teleSessao);
             _serieRede = new SerieRede(_teleSessao);
+            _seriePlayer = new SeriePlayer(_teleSessao); // player-N.ndjson: timer próprio, fora da tela e do player
             Binarios.LigarTelemetria((tipo, dados) => _teleSessao?.Evento(tipo, dados)); // binario_invalido (Util/Binarios.cs)
             _teleSessao.Evento("sessao_inicio", new JsonObject
             {
@@ -114,6 +115,7 @@ public sealed partial class MainForm
             _teleInicio = DateTime.Now;
             _tele = new Envio(url, _teleSessao, () => _teleQuem, _state.TelemetriaIdAnonimo) { Token = TokenDaConta, Bilhete = () => _conta?.Bilhete, Modo = modo, Aguardando = !Automated && !_state.TelemetriaAvisoVisto, AguardandoEssencial = !Automated && TextoDiagnostico.AvisoPendente(_state) }; // instalação nova: nada do diagnóstico sobe antes da faixa; a essencial espera a faixa desta versão do texto
             _gravador = new GravadorLocal(_tele) { SoQuandoMarcar = () => _state.TelemetriaSoQuandoMarcar };
+            _teleSessao.SegurarPlayer = () => _state.TelemetriaSoQuandoMarcar; // só a sessão desta abertura lê a opção; cada sessão guarda se segurou o player-N (E.SeguraPlayer)
             _tele.Essencial("app_abriu");
             var serie = _teleSerie = new SerieQuadros(_teleSessao);
             _sender.SecondMeasured += (novos, saindo, medida) =>
@@ -169,6 +171,8 @@ public sealed partial class MainForm
         catch (Exception e)
         {
             Log.Info("[telemetria] não consegui ligar: " + e.GetBaseException().Message);
+            try { _seriePlayer?.Dispose(); } catch { }
+            _seriePlayer = null; // o timer dele não fica vivo sem dono
             _tele = null;
             _teleNaoLigou = new(EstadoEnvio.Falha, "Diagnóstico não ligou", $"O diagnóstico não conseguiu começar ({e.GetBaseException().Message}). Feche pela bandeja (Sair) e abra de novo.");
         }
@@ -246,6 +250,7 @@ public sealed partial class MainForm
     {
         GravarSincronia();
         GravarRede();
+        PublicarFontesDoPlayer(); // só referências: a leitura e a gravação do player-N.ndjson são do timer do SeriePlayer
         AcompanharLatenciaSrt();
         EnsinarAmigosAosPseudonimos();
         EnsinarNomesAoAnonimizador();
@@ -561,6 +566,8 @@ public sealed partial class MainForm
             });
         if (_teleLiveDaLigacao.Remove(link.SessionId, out var t) && t != null)
             _teleSessao.Evento("live_fim", new JsonObject { ["transmissao"] = t, ["ligacao"] = link.SessionId });
+        // as últimas linhas do player-N.ndjson (até 3 s na memória) vão para o disco ANTES de a live fechar no gravador, senão ficam fora do teto e do disparo
+        if (!link.IAmSender) _seriePlayer?.Fechar();
         if (!link.IAmSender) _gravador?.LiveAcabou(link.SessionId);
         _ligacoesPrivadas.Remove(link.SessionId);
         _tele?.Agora();
@@ -593,6 +600,7 @@ public sealed partial class MainForm
         if (_streamId != null) TelemetriaLive(comecou: false);
         else if (estavaAoVivo) RelatorioAutomatico("saindo");
         _teleSerie?.Descarregar();
+        _seriePlayer?.Dispose(); _seriePlayer = null; // depois de a live parar: as últimas linhas do player-N.ndjson sobem no último envio
         _gravador?.EncerrarTudo(); // live marcada que ainda estava aberta: o resto da série sobe no último envio
         Log.Info("[telemetria] fechando: último envio.");
         foreach (var chave in _essencialLives.Keys.ToList()) EssencialDaLive(chave, "live_acabou", null); // fechou no meio da live: o fim também conta

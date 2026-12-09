@@ -1,5 +1,6 @@
 using Streemu.Telemetria;
 using Streemu.Net;
+using Streemu.Util;
 using System.Text.Json.Nodes;
 
 namespace Streemu;
@@ -8,18 +9,19 @@ public sealed partial class MainForm
 {
     SerieSincronia? _serieSincronia;
     SerieRede? _serieRede;
+    SeriePlayer? _seriePlayer;
     long _ultimaSincronia;
     UsoGpu? _gpuSomenteAssistindo;
 
     void GravarSincronia()
     {
-        if (_serieSincronia == null || Environment.TickCount64 - _ultimaSincronia < 2000) return;
+        if (_serieSincronia == null || Environment.TickCount64 - _ultimaSincronia < 1950) return; // 1950 e não 2000: o TickCount64 tem passo de ~15,6 ms e podia medir 1984 num intervalo real de 2 s, pulando a amostra para 3 s; assim a cadência de 2 s fica estável
         _ultimaSincronia = Environment.TickCount64;
         if (_sender.Running) _serieSincronia.Add(_streamId, "propria", "transmite", _sender.SyncSnapshot());
         bool assistindo = _linkViewers.Values.Any(v => v.Running && !v.IsPreview);
         var gpu = _teleGpu;
         if (!assistindo || gpu != null) PararAmostrasDoEspectador();
-        if (!assistindo) return;
+        if (!assistindo) { EsquecerContadoresAusentes(); return; }
         gpu ??= _gpuSomenteAssistindo ??= new UsoGpu(() => null);
         var uso = gpu.Agora;
         foreach (var (id, viewer) in _linkViewers)
@@ -38,10 +40,62 @@ public sealed partial class MainForm
             resumo.Registrar("cpu_player_nucleo_pct", amostra["cpu_player_nucleo_pct"]?.GetValue<int>(), id);
             resumo.Registrar("gpu_pc_3d_pct", uso?.Total3d, id); resumo.Registrar("gpu_pc_decoder_pct", uso?.Decoder, id);
             resumo.Registrar(ResumoLive.AvMs, ResumoLive.Inteiro(amostra["audio_menos_video_ms"]), id);
-            int? descartes = ResumoLive.Inteiro(amostra["quadros_descartados_exibicao"]) is { } de ? de + (ResumoLive.Inteiro(amostra["quadros_descartados_decodificador"]) ?? 0) : null;
-            resumo.Registrar(ResumoLive.Descartes, descartes, id);
+            resumo.Registrar("quadros_mostrados_s", ResumoLive.Inteiro(amostra["quadros_mostrados_s"]), id); // mediana/máx por minuto; ausente (ffplay ou sem medida) = não registra
+            resumo.Registrar("vf_fps", ResumoLive.Inteiro(amostra["vf_fps"]), id);
+            // o que o player descartou DESDE A AMOSTRA ANTERIOR (o acumulado do mpv zera ao reabrir e também sem reabrir; regra em DescartesDoPlayer); o resumo soma por minuto
+            if (!_descartesDoResumo.TryGetValue(id, out var contadores)) _descartesDoResumo[id] = contadores = new ContadoresDoResumo();
+            contadores.AusenteDesde = -1;
+            int zerouAntes = contadores.Exibicao.Zerou + contadores.Decodificador.Zerou;
+            // mesma regra do SeriePlayer: o mpv traz a chave da exibição, o ffplay só quadros_descartados
+            long? dExib = contadores.Exibicao.Delta(ResumoLive.Inteiro(amostra.ContainsKey("quadros_descartados_exibicao") ? amostra["quadros_descartados_exibicao"] : amostra["quadros_descartados"]));
+            long? dDec = contadores.Decodificador.Delta(ResumoLive.Inteiro(amostra["quadros_descartados_decodificador"]));
+            resumo.Registrar(ResumoLive.Descartes, dExib is { } dx ? (int)Math.Min(int.MaxValue, dx + (dDec ?? 0)) : null, id);
+            if (contadores.Exibicao.Zerou + contadores.Decodificador.Zerou > zerouAntes) resumo.Registrar(ResumoLive.ZerouContador, 1, id); // uma queda por amostra, mesmo que exibição e decodificador caiam juntos // o contador do player caiu (reabriu ou o host reiniciou o fluxo): o minuto diz quantas vezes
+            resumo.Registrar("hz_monitor", _seriePlayer?.HzDe(id), id); // em cache no SeriePlayer: aqui só se lê um número, nunca se chama o Windows
             _serieSincronia.Add(_teleLiveDaLigacao.GetValueOrDefault(id), id, "assiste", amostra);
         }
+        EsquecerContadoresAusentes();
+    }
+
+    sealed class ContadoresDoResumo { public readonly DescartesDoPlayer Exibicao = new(), Decodificador = new(); public long AusenteDesde = -1; }
+
+    /// <summary>Por ligação, os contadores de descartes do resumo por minuto (só a thread da tela: é a que chama <see cref="GravarSincronia"/>).</summary>
+    readonly Dictionary<string, ContadoresDoResumo> _descartesDoResumo = new();
+
+    /// <summary>
+    /// Esquece o contador de quem sumiu há mais de <see cref="SeriePlayer.Carencia"/>: <c>Viewer.Reopen</c> deixa o player fora do ar por alguns segundos e a volta
+    /// precisa contar como reinício do contador, não como player novo.
+    /// </summary>
+    void EsquecerContadoresAusentes()
+    {
+        long agora = Environment.TickCount64;
+        foreach (var (k, c) in _descartesDoResumo.ToList())
+        {
+            if (_linkViewers.TryGetValue(k, out var v) && v.Running && !v.IsPreview) continue;
+            if (c.AusenteDesde < 0) c.AusenteDesde = agora;
+            if (agora - c.AusenteDesde >= SeriePlayer.Carencia.TotalMilliseconds) _descartesDoResumo.Remove(k);
+        }
+    }
+
+    /// <summary>
+    /// Entrega ao <see cref="SeriePlayer"/> as referências dos players de quem assiste (uma lista nova por segundo; copiar referências é tudo que a tela faz).
+    /// A leitura de verdade, o cálculo e a gravação ficam no timer dele, fora da tela e fora do player.
+    /// </summary>
+    void PublicarFontesDoPlayer()
+    {
+        var serie = _seriePlayer;
+        if (serie == null) return;
+        var fontes = new List<FontePlayer>();
+        foreach (var (id, viewer) in _linkViewers)
+        {
+            if (!viewer.Running || viewer.IsPreview) continue;
+            var link = _links.Values.FirstOrDefault(l => l.SessionId == id);
+            var v = viewer;
+            fontes.Add(new FontePlayer(id, link == null ? null : AmigoParaTelemetria(link), _teleLiveDaLigacao.GetValueOrDefault(id), () => v.Running, v.PlaybackSnapshot,
+                // PlayerWindow.Resolve agora também roda no timer do SeriePlayer (revalida com IsWindow/OwnerIs; ler o IntPtr sem lock é inofensivo)
+                () => v.Window.Handle is var h && h != IntPtr.Zero ? Display.RefreshHz(Display.MonitorOf(h)) : null)); // janela ainda sem handle: nulo e tenta de novo (não grava o Hz do monitor principal)
+        }
+        serie.Fontes(fontes.ToArray(), fontes.Count == 0 ? null : _teleGpu ?? _gpuSomenteAssistindo);
     }
 
     void PararAmostrasDoEspectador()

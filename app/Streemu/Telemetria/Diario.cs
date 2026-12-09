@@ -43,6 +43,8 @@ public sealed class SessaoLocal
         public Dictionary<string, long> Tetos { get; set; } = new();
         /// <summary>Um disparo pediu para subir a série, mas o teto só é fixado na próxima rodada do envio (depois que a fila de gravação chegou ao disco).</summary>
         public bool TetoPendente { get; set; }
+        /// <summary>A sessão segurou o <c>player-N.ndjson</c> como série ("só enviar a série quando eu marcar" ligado). Pegajoso: desligar a opção depois não solta o que foi segurado; só um disparo.</summary>
+        public bool SeguraPlayer { get; set; }
         /// <summary>Houve disparo numa live que ainda não acabou: o fim dela (ou a abertura seguinte, se o app morrer) completa a série do mesmo pacote.</summary>
         public bool LiveMarcada { get; set; }
         /// <summary>
@@ -190,10 +192,41 @@ public sealed class SessaoLocal
 
     /// <summary>
     /// As séries por segundo da live (quadros do host e sincronia de quem assiste): ficam 7 dias no PC e só sobem num disparo do <see cref="GravadorLocal"/>.
-    /// Os outros arquivos (log, eventos, perfil, relatórios, rede) seguem o envio normal. Há um arquivo por live (<c>quadros-1.csv</c>, <c>sincronia-2.ndjson</c>...);
+    /// Os outros arquivos (log, eventos, perfil, relatórios, rede e o <c>player-N.ndjson</c>, ver <see cref="EhPlayer"/>) seguem o envio normal. Há um arquivo por live (<c>quadros-1.csv</c>, <c>sincronia-2.ndjson</c>...);
     /// o nome sem número é o formato antigo (uma série por sessão), que o servidor ainda guarda.
     /// </summary>
     public static bool Serie(string nome) => EhSerie(nome, "quadros", ".csv") || EhSerie(nome, "sincronia", ".ndjson");
+
+    /// <summary>
+    /// O <c>player-N.ndjson</c>. Decisão de 2026-12-09 (spec 018, 5.3/N10): sobe pelo envio normal, por cursor, como o <c>rede.ndjson</c> (sem disparo), porque é o que
+    /// explica o mpv de quem assiste descartando quadros e o disparo por descartes só chega no fim de assistir. Fica fora de <see cref="Serie"/> de propósito.
+    /// Só volta a ser tratado como série (teto do gravador) com "só enviar a série quando eu marcar": <see cref="SerieAgora"/>.
+    /// </summary>
+    public static bool EhPlayer(string nome) => EhSerie(nome, "player", ".ndjson");
+
+    /// <summary>
+    /// A opção "só enviar a série da live quando eu marcar", lida só pela sessão da abertura atual (a <c>MainForm</c> a define; nulo = não lê, como as sessões de aberturas
+    /// anteriores, que seguem o próprio <see cref="Estado.SeguraPlayer"/>).
+    /// </summary>
+    public Func<bool>? SegurarPlayer { get; set; }
+
+    /// <summary>
+    /// Se o arquivo sobe pelo teto do gravador agora: as séries de sempre e o player-N de uma sessão que o segurou. Ligar a opção segura dali em diante (e grava em
+    /// <c>sessao.json</c>); desligar depois NÃO solta: o que foi segurado só sobe com um disparo (a marcação, ou outro que a opção desligada já permita).
+    /// </summary>
+    public bool SerieAgora(string nome)
+    {
+        if (Serie(nome)) return true;
+        if (!EhPlayer(nome)) return false;
+        bool grava = false, segura;
+        lock (_gate)
+        {
+            if (!E.SeguraPlayer && (SegurarPlayer?.Invoke() ?? false)) { E.SeguraPlayer = true; grava = true; }
+            segura = E.SeguraPlayer;
+        }
+        if (grava) Salvar();
+        return segura;
+    }
 
     static bool EhSerie(string nome, string prefixo, string extensao)
     {
@@ -213,8 +246,11 @@ public sealed class SessaoLocal
     /// <summary>A série da live corrente. Antes de qualquer live é a da primeira: um segundo medido um instante antes do aviso de "live começou" cai no arquivo certo.</summary>
     public string ArquivoQuadros { get { lock (_gate) return NomeQuadros(_numeroLive); } }
     public string ArquivoSincronia { get { lock (_gate) return NomeSincronia(_numeroLive); } }
-    /// <summary>Os dois arquivos da série da live corrente.</summary>
-    public string[] ArquivosDaLive() { lock (_gate) return new[] { NomeQuadros(_numeroLive), NomeSincronia(_numeroLive) }; }
+    /// <summary>O <c>player-N.ndjson</c> da live corrente (<see cref="SeriePlayer"/>): sobe pelo envio normal (<see cref="EhPlayer"/>).</summary>
+    public string ArquivoPlayer { get { lock (_gate) return NomePlayer(_numeroLive); } }
+    public static string NomePlayer(int live) => $"player-{live}.ndjson";
+    /// <summary>Os arquivos da live corrente que um disparo liberaria ou que a marcação do Desligado leva (quadros, sincronia e player).</summary>
+    public string[] ArquivosDaLive() { lock (_gate) return new[] { NomeQuadros(_numeroLive), NomeSincronia(_numeroLive), NomePlayer(_numeroLive) }; }
     /// <summary>Já houve uma live nesta abertura do app: a série dela existe (ou existiu) e um disparo tem o que liberar.</summary>
     public bool TeveLive { get { lock (_gate) return _liveUsada; } }
 
@@ -225,7 +261,7 @@ public sealed class SessaoLocal
     public long Teto(string nome) { lock (_gate) return E.Tetos.GetValueOrDefault(nome); }
 
     /// <summary>Até que byte o arquivo pode subir: o fim dele, ou o teto se for uma série.</summary>
-    public long Limite(string nome, long tamanho) => Serie(nome) ? Math.Min(tamanho, Teto(nome)) : tamanho;
+    public long Limite(string nome, long tamanho) => SerieAgora(nome) ? Math.Min(tamanho, Teto(nome)) : tamanho;
 
     public string? Pacote(string nome) { lock (_gate) return E.Pacotes.GetValueOrDefault(nome); }
     public string? Motivo(string nome) { lock (_gate) return E.Motivos.GetValueOrDefault(nome); }
@@ -251,7 +287,7 @@ public sealed class SessaoLocal
     {
         foreach (var (nome, caminho) in Arquivos())
         {
-            if (!Serie(nome) || Pacote(nome) == null) continue; // a série de uma live sem disparo fica só no PC
+            if (!SerieAgora(nome) || Pacote(nome) == null) continue; // a série de uma live sem disparo fica só no PC
             long tam; try { tam = new FileInfo(caminho).Length; } catch { continue; }
             lock (_gate) if (tam > E.Tetos.GetValueOrDefault(nome)) E.Tetos[nome] = tam;
         }

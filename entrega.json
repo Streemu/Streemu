@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "43a9913ccd1e1b900e351f34ad694ff9ee41ffe2",
-    "notas":  "- Tira dos comentários as palavras que a trava de nomes barra no espelho\n- Respeita o movimento reduzido no aquecimento da lente\n- Aquece a lente WebGL antes do clique e a adota como reserva\n- Corrige a revisao da abertura buraco-negro: escuro antes da espera, shader sem custo parado, mini buraco na copia sai\n- Adiciona a abertura \"buraco-negro\" da Mumu brilhante (horizonte de eventos)\n- Move as aberturas do motor Costura para um registro por nome\n- Refaz o rosto do perfil e o fallback GDI da Mumu brilhante com a arte nova\n- Cola o mini buraco nas maos da Mumu B e documenta o tempo ocioso da lente\n- Faz a lente segurar com o ponteiro na carta e aceitar camadas dentro de outra\n- Corrige a revisao da lente: GPU so com a lente viva, carta fechada no carregamento e textos\n- Adiciona a variavel de teste que segura a forca da lente da vitrine\n- Troca a Mumu brilhante embutida pelo remake do buraco negro de bolso\n- Adiciona ao motor Costura o momento continua e a lente gravitacional\n- Corrige a saida da Mumu brilhante na revelacao, o modo leve e os textos do motor Costura\n- Ancora a base da Mumu brilhante e limita a saida a topete, cabelo, mao e ombros",
+    "privado":  "bdd242f18be0b5f6e4f6bcab046206b94eeeb729",
+    "notas":  "- Corrige o relevo do selo que caia no canto da carta\n- Corrige os ajustes da revisão da Mumu Peak\n- Adiciona a Mumu Peak à espera e dois campos opcionais da luz apagada",
     "obrigatoria":  false
 }

@@ -165,8 +165,8 @@ i.lv{left:0;top:0;width:100%;height:100%;background-size:100% 100%;background-re
 /* O que espera o canvas fica display:none até ter .en: a camada só nasce composta já com a imagem (nunca se troca imagem/máscara de um elemento que já está na tela) e entra em fade-in, um foil de cada vez (vez() no JS) */
 .f-pa:not(.en),.f-mm:not(.en),.f-tx:not(.en),.sel:not(.en){display:none}
 .en{animation:fi .6s ease-out both}@keyframes fi{from{opacity:0}}
-/* relevo dos selos: HTML próprio por cima da costura (no SVG, a opacidade por quadro repintaria a costura inteira); o canvas do selo é circular, fora do disco é transparente */
-.face>.sel{position:absolute;inset:auto!important;width:16cqw;height:16cqw;margin:-8cqw 0 0 -8cqw;pointer-events:none;mix-blend-mode:soft-light}
+/* relevo dos selos: HTML próprio por cima da costura (no SVG, a opacidade por quadro repintaria a costura inteira); o canvas do selo é circular, fora do disco é transparente. Posição: o left/top vem inline, centrado pela margem; só right/bottom voltam a auto (anulam o inset:0 de .face>*; este seletor é mais específico). Nada de !important no inset: ele vencia o left/top inline e o relevo caía no canto (0,0) da carta */
+.face>.sel{position:absolute;right:auto;bottom:auto;width:16cqw;height:16cqw;margin:-8cqw 0 0 -8cqw;pointer-events:none;mix-blend-mode:soft-light}
 .sel>.lv{position:absolute}
 /* níveis de qualidade (classe na .cena): sem classe = completo; q-eco = sem partículas, relevo só com a luz fixa, metade do paetê (e ~30 fps no JS); q-leve = foil e costura parados */
 /* econômico: nada de mix-blend-mode em camada grande (misturar com o que está embaixo custa raster por quadro numa GPU integrada); vira opacidade simples. Relevo grande (moldura/arte) sai: soft-light não tem equivalente sem mistura. Ouvidos e respiração infinitos também saem */

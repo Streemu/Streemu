@@ -47,6 +47,12 @@
   const som = window.SomRevelacao;
   const tocar = (fn, ...args) => { try { return som && som[fn] ? som[fn](...args) : undefined; } catch (_) { return undefined; } };
   const leve = () => leveDoApp || reduz.matches;
+  // aquece a lente WebGL do Costura (contexto + shader) com a página parada: a primeira lente da página custava de 0,4 a 0,9 s numa só tarefa (ver "Aquecimento da lente" no motor-costura.js)
+  const aquecerLente = (ocioso) => {
+    if (!window.MotorCostura || !window.MotorCostura.aquecerLente) return;
+    const f = () => window.MotorCostura.aquecerLente();
+    if (ocioso && window.requestIdleCallback) window.requestIdleCallback(f, { timeout: 1500 }); else setTimeout(f, ocioso ? 400 : 0);
+  };
   function aplicarLeve() {
     document.documentElement.classList.toggle("leve", leve());
     if (aberta && aberta.insignia) aberta.insignia.definirLeve(leve());
@@ -178,6 +184,7 @@
     $("insignia").textContent = "";
     for (const x of [$("veu"), $("grande")]) x.hidden = false; // antes de montar: o motor mede a largura da insígnia, e escondida ela mede zero
     let insignia = null;
+    if (!leve() && m.lente) aquecerLente(false); // se o aquecimento da grade ainda não rodou, começa já (é uma promessa só)
     try { insignia = window.MotorInsignia.montar($("insignia"), m, it.base || "", { leve: leve() }); }
     catch (e) { for (const x of [$("veu"), $("grande")]) x.hidden = true; enviar({ tipo: "erro", texto: String((e && e.message) || e) }); return; }
     // a insígnia de um bolso já guardado não repete a abertura (isso é o "Rever a abertura", abaixo): aparece pronta e inclina com o mouse
@@ -292,6 +299,7 @@
     const itens = (Array.isArray(d.itens) ? d.itens : []).filter((x) => x && x.item && typeof x.item.id === "string" && x.item.manifest && (x.posicao == null || Number.isInteger(x.posicao)));
     if (!itens.length || revelando) return;
     if (aberta) fecharInsignia(false, true);
+    if (!d.leve && itens.some((x) => x.item.manifest.lente)) aquecerLente(false);
     revelando = { itens, i: 0, modo: d.modo === "rever" ? "rever" : "nova", todas: itens.length > 1, leve: !!d.leve, tok: 0, pos: null, voando: false, frenteOn: false, saindo: false, usou: false, gatilho: document.activeElement };
     seguir();
   }
@@ -464,6 +472,8 @@
       if (d.tipo === "fichario") {
         if (!Array.isArray(d.bolsos)) return;
         definirTema(d.tema); leveDoApp = !!d.leve; leveRev = !!d.leveRevelacao; dados = d; aplicarLeve(); desenhar();
+        // há o que revelar (uma nova pode ser a única) ou uma única já coletada (insígnia grande, "Rever a abertura"): aquece a lente em hora ociosa, sem pesar a grade
+        if (!leve() && (d.bolsos || []).some((b) => b && (b.estado === "nova" || (b.estado === "coletada" && /^[uú]nica$/i.test(b.raridade || ""))))) aquecerLente(true);
       } else if (d.tipo === "insignia") { leveDoApp = !!d.leve; aplicarLeve(); abrirInsignia(d); }
       else if (d.tipo === "revelar") { pedindo = 0; leveRev = !!d.leve; iniciarRevelacao(d); }
       else if (d.tipo === "leve") { leveDoApp = !!d.leve; aplicarLeve(); }

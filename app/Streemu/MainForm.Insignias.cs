@@ -88,10 +88,20 @@ public sealed partial class MainForm : IModoLeveDaInsignia
             case "perfil": VitrinePerfil(); break;
             case "novas": VitrineNovas(); break; // MainForm.Revelacao.cs
             case "insignia": await VitrineInsigniaAsync(); break;
-            case "fichario": VitrineDoFichario(comNovas: false); break; // MainForm.Fichario.cs (precisa de STREEMU_TEST_FICHARIO=1)
-            case "fichario-novas" or "fichario-revelar": VitrineDoFichario(comNovas: true); break; // "-revelar" também clica na nova: STREEMU_TEST_FICHARIO_VIRAR=1 (o script liga)
+            case "fichario": await VitrineDoFicharioAsync(comNovas: false); break; // MainForm.Fichario.cs (precisa de STREEMU_TEST_FICHARIO=1)
+            case "fichario-novas" or "fichario-revelar": await VitrineDoFicharioAsync(comNovas: true); break; // "-revelar" também clica na nova: STREEMU_TEST_FICHARIO_VIRAR=1 (o script liga)
         }
     }
+
+    /// <summary>O id escrito em STREEMU_TEST_INSIGNIA. Vem da variável e não do <c>_visualDaVitrine</c>: uma carta que só existe no pacote de teste ainda era desconhecida quando ele foi lido.</summary>
+    static string? IdPedidoNaVitrine => Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA")?.Split(',')[0].Trim() is { Length: > 0 } id ? id : null;
+
+    /// <summary>A insígnia que a vitrine mostra: a pedida, se ela tem carta; senão, a Mumu brilhante.</summary>
+    static string InsigniaPedidaNaVitrine() => CatalogoDeInsignias.Raridade(IdPedidoNaVitrine) != null ? IdPedidoNaVitrine! : CatalogoDeInsignias.MumuBrilhante;
+
+    /// <summary>Vitrine com -Pacotes: espera o pacote da insígnia pedida, para abrir já servida por ele. Sem a chave de teste, não espera.</summary>
+    static Task EsperarPacoteDaVitrineAsync() =>
+        Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.EsperarPacoteAsync(IdPedidoNaVitrine ?? CatalogoDeInsignias.MumuBrilhante, TimeSpan.FromSeconds(10));
 
     /// <summary>
     /// A insígnia interativa (spec 042, seção Insígnias), a de STREEMU_TEST_INSIGNIA quando ela tem carta (senão a Mumu brilhante): abre o cartão ancorado na insígnia do cabeçalho da barra. Com STREEMU_TEST_FOTO, o cartão fica fora da tela e
@@ -100,10 +110,9 @@ public sealed partial class MainForm : IModoLeveDaInsignia
     async Task VitrineInsigniaAsync()
     {
         await Task.Delay(300);
-        await Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.EsperarPacoteAsync(CatalogoDeInsignias.MumuBrilhante, TimeSpan.FromSeconds(10)); // vitrine com -Pacotes: abre já servida pelo pacote de teste; sem a chave, não espera
+        await EsperarPacoteDaVitrineAsync();
         var area = new Rectangle(Dp(16), Dp(16), Dp(28), Dp(28));
-        // a insígnia de STREEMU_TEST_INSIGNIA, se ela tem carta; senão, a Mumu brilhante
-        string id = CatalogoDeInsignias.Raridade(_visualDaVitrine?.Insignia) != null ? _visualDaVitrine!.Insignia! : CatalogoDeInsignias.MumuBrilhante;
+        string id = InsigniaPedidaNaVitrine();
         // STREEMU_TEST_INSIGNIA_REPETIR=N abre e fecha o cartão N vezes (a cada ~6 s) e grava as linhas "Insígnia:" do log em STREEMU_TEST_INSIGNIA_TEMPOS=<a.txt> (o arquivo do log é cifrado):
         // mede quanto a insígnia demora a aparecer na primeira vez e nas seguintes, no mesmo processo
         if (int.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_REPETIR"), out int vezes) && vezes > 1)

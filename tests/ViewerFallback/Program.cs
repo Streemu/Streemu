@@ -597,6 +597,180 @@ static class Program
             }
             finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
         }
+        // o botão de conserto também não reabre nem avança prazo com a janela fora (a pessoa minimizou para voltar ao jogo): termina em "interrompido", sem culpa
+        {
+            long agora = Environment.TickCount64;
+            try
+            {
+                var v = new Viewer();
+                v.Conserto.Clicar(agora, temIpc: false);   // sem IPC: o conserto nasce reabrindo
+                Require(v.ConsertoAtivo, "o conserto devia estar em andamento.");
+                Streemu.Media.PlayerWindow.FakeMinimizada = true;
+                v.ConsertoPasso();
+                Require(!v.ConsertoAtivo && v.TextoDoConserto == ConsertoManual.Mensagem(ResultadoDoConserto.Interrompido), "O conserto seguiu (ou culpou alguém) com a janela minimizada: " + v.TextoDoConserto);
+                Streemu.Media.PlayerWindow.FakeMinimizada = false;
+                // a reabertura que chega depois (12 s após a ressincronização) com a janela escondida: não abre o player nem fica esperando 25 s
+                var w = new Viewer();
+                w.Conserto.Clicar(agora, temIpc: false);
+                Streemu.Media.PlayerWindow.FakeEscondida = true;
+                w.AplicarConserto(new DecisaoDoConserto(AcaoDoConserto.Reabrir, Etapa: ConsertoManual.Reabriu));
+                Require(!w.ConsertoAtivo, "A reabertura do conserto seguiu com a janela escondida.");
+                Streemu.Media.PlayerWindow.FakeEscondida = false;
+                // sem handle o player está reabrindo (a janela nova ainda vai abrir): não é janela fora, o conserto segue
+                var z = new Viewer();
+                z.Conserto.Clicar(agora, temIpc: false);
+                Streemu.Media.PlayerWindow.FakeHandle = IntPtr.Zero;
+                z.AplicarConserto(new DecisaoDoConserto(AcaoDoConserto.Reabrir, Etapa: ConsertoManual.Reabriu));
+                Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1);
+                Require(z.ConsertoAtivo, "O conserto terminou como janela fora com o player reabrindo (sem handle).");
+                // o clique chegou na mesma amostra em que a vigia decidiu reabrir: a vigia não reabre por cima do conserto
+                var x = new Viewer();
+                x.Conserto.Clicar(agora, temIpc: false);
+                Require(!x.ReabrirPelaVigia(), "A vigia reabriu o player por cima de um conserto manual em andamento.");
+                // app minimizado com o player reabrindo (sem handle, a checagem da janela é cega): o anfitrião fora interrompe do mesmo jeito; voltando à tela o relógio não interrompe mais
+                var q = new Viewer();
+                q.Conserto.Clicar(agora, temIpc: false);
+                Streemu.Media.PlayerWindow.FakeHandle = IntPtr.Zero;
+                q.ConsertoPasso();
+                Require(q.ConsertoAtivo, "O conserto terminou sem o anfitrião fora e sem handle.");
+                q.ConsertoPasso(anfitriaoFora: true);
+                Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1);
+                Require(!q.ConsertoAtivo && q.TextoDoConserto == ConsertoManual.Mensagem(ResultadoDoConserto.Interrompido), "O conserto seguiu com o app minimizado (anfitrião fora): " + q.TextoDoConserto);
+                // os três consertos interrompidos foram registrados (e saem da lista: o ConferirMidia só aceita os tipos do caminho de mídia)
+                Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou.");
+                lock (Midia)
+                {
+                    var feitos = Midia.Where(e => e.Tipo == CaminhoMidia.TipoConsertoManual).ToList();
+                    Require(feitos.Count == 3 && feitos.All(e => e.Dados["resultado"]?.GetValue<string>() == "interrompido"), "O conserto interrompido não foi registrado como interrompido (" + feitos.Count + " eventos).");
+                    // a recusada nunca reabriu (sem IPC, nada antes): sem etapa; a do ConsertoPasso já tinha pedido a reabertura: etapa reabriu (as duas do ConsertoPasso)
+                    Require(feitos.Count(e => e.Dados["etapa"] == null) == 1 && feitos.Count(e => e.Dados["etapa"]?.GetValue<string>() == "reabriu") == 2,
+                        "A etapa do conserto interrompido não reflete o que aconteceu: " + string.Join(", ", feitos.Select(e => e.Dados["etapa"]?.ToString() ?? "(sem)")));
+                    Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual);
+                }
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
+        // fase B da spec 049: o conserto que termina em nao_voltou, com a janela à vista, avisa o host (travou_aqui) uma vez e espera a resposta; o conserto_manual sai com o campo host
+        {
+            long agora = Environment.TickCount64;
+            DecisaoDoConserto NaoVoltou() => new(AcaoDoConserto.Concluir, ResultadoDoConserto.NaoVoltou, ConsertoManual.Reabriu, 20_000, 5, 90, 80, 10, Registrar: true);
+            List<JsonObject> Eventos() { Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou."); lock (Midia) return Midia.Where(e => e.Tipo == CaminhoMidia.TipoConsertoManual).Select(e => e.Dados).ToList(); }
+            void Limpa() { Eventos(); lock (Midia) Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual); }
+            try
+            {
+                Limpa();
+                // só o nao_voltou avisa o host; cedo demais, limite, interrompido e voltou nunca
+                var v = new Viewer(); int avisos = 0; v.TravouAqui += () => avisos++;
+                foreach (var r in new[] { ResultadoDoConserto.Voltou, ResultadoDoConserto.ReabriuVoltou, ResultadoDoConserto.CedoDemais, ResultadoDoConserto.Limite, ResultadoDoConserto.Interrompido })
+                    v.AplicarConserto(new DecisaoDoConserto(AcaoDoConserto.Concluir, r, ConsertoManual.Reabriu, 1000, Registrar: true));
+                Require(avisos == 0, "O host foi avisado por um resultado que não é nao_voltou (" + avisos + ").");
+                Require(Eventos().Count == 5 && Eventos().All(e => e["host"] == null), "Os resultados que não são nao_voltou ganharam o campo host.");
+                Limpa();
+                // nao_voltou com a janela à vista: avisa uma vez e segura o evento até a resposta
+                v.AplicarConserto(NaoVoltou());
+                Require(avisos == 1, "O nao_voltou não avisou o host exatamente uma vez (" + avisos + ").");
+                Require(Eventos().Count == 0, "O conserto_manual do nao_voltou saiu antes da resposta do host.");
+                Require(v.HostNaBarra.Visual == VisualDoHost.Nada, "O ícone mudou antes da resposta do host.");
+                Require(v.RespostaDoHost(AcaoDoHost.Reabrindo, agora) && v.HostNaBarra.Visual == VisualDoHost.Girando && v.HostNaBarra.Frase == EsperaDaRespostaDoHost.FraseReabrindo, "A resposta reabrindo não pôs a chave a girar com a frase.");
+                var ev = Eventos();
+                Require(ev.Count == 1 && ev[0]["resultado"]?.GetValue<string>() == "nao_voltou" && ev[0]["host"]?.GetValue<string>() == "reabrindo", "O conserto_manual não saiu com host=reabrindo: " + string.Join(";", ev.Select(e => e.ToJsonString())));
+                Require(!v.RespostaDoHost(AcaoDoHost.Esperando, agora) && Eventos().Count == 1, "A segunda resposta valeu ou regravou o evento.");
+                Limpa();
+                // sem resposta em 5 s: sem_resposta, uma vez só (o relógio da barra)
+                var w = new Viewer(); w.AplicarConserto(NaoVoltou());
+                w.ConsertoPassoEm(Environment.TickCount64 + 3_000, false);
+                Require(Eventos().Count == 0, "O sem_resposta saiu antes dos 5 s.");
+                w.ConsertoPassoEm(Environment.TickCount64 + 5_500, false); w.ConsertoPassoEm(Environment.TickCount64 + 9_000, false);
+                ev = Eventos();
+                Require(ev.Count == 1 && ev[0]["host"]?.GetValue<string>() == "sem_resposta", "Sem resposta o evento não saiu uma vez com host=sem_resposta: " + string.Join(";", ev.Select(e => e.ToJsonString())));
+                Require(!w.RespostaDoHost(AcaoDoHost.Reabrindo, Environment.TickCount64 + 9_500) && Eventos().Count == 1, "A resposta tardia valeu.");
+                Limpa();
+                // o player fecha antes dos 5 s: grava na hora, uma vez só
+                var x = new Viewer(); x.AplicarConserto(NaoVoltou()); x.Stop(); x.Stop();
+                ev = Eventos();
+                Require(ev.Count == 1 && ev[0]["host"]?.GetValue<string>() == "sem_resposta", "O player fechado não gravou sem_resposta uma vez: " + ev.Count);
+                Limpa();
+                // janela fora (minimizada): não avisa o host (ninguém o culpa) e o evento sai na hora, sem o campo host
+                Streemu.Media.PlayerWindow.FakeMinimizada = true;
+                var y = new Viewer(); int avisosY = 0; y.TravouAqui += () => avisosY++;
+                y.AplicarConserto(NaoVoltou());
+                Streemu.Media.PlayerWindow.FakeMinimizada = false;
+                ev = Eventos();
+                Require(avisosY == 0 && ev.Count == 1 && ev[0]["host"] == null, "Com a janela fora o host foi avisado ou o evento ganhou host: " + avisosY);
+                Limpa();
+                // a imagem nova depois do reabrindo vira o visto; a resposta esperando também
+                var z = new Viewer(); z.AplicarConserto(NaoVoltou()); z.RespostaDoHost(AcaoDoHost.Esperando, agora);
+                Require(z.HostNaBarra.Visual == VisualDoHost.AmbarParado, "esperando não deixou a chave âmbar parada.");
+                z.ImagemNovaDoHost(agora + 3_000);
+                Require(z.HostNaBarra.Visual == VisualDoHost.AmbarParado, "O esperando virou visto sem o host ter reaberto.");
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; Limpa(); }
+        }
+        // o clique numa live em que a vigia nunca reabriu (o instante da última reabertura é um sentinela): não é "ocupado", o conserto começa. O cálculo com o sentinela
+        // (TickCount64 - long.MinValue) estoura e dava "cedo demais" em todo clique, sem nada que consertasse
+        {
+            try
+            {
+                var v = new Viewer();
+                Require(!v.CliqueOcupado(Environment.TickCount64) && !v.CliqueOcupado(0) && !v.CliqueOcupado(long.MaxValue), "Sem reabertura da vigia, o clique foi tratado como ocupado (estouro do sentinela).");
+                v.IniciarConserto(Environment.TickCount64);
+                Require(v.ConsertoAtivo, "O clique numa live em que a vigia nunca reabriu não começou o conserto (virou \"cedo demais\"): " + v.TextoDoConserto);
+                Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou.");
+                lock (Midia) Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual);
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
+        // o clique recusado ("cedo demais") não regrava o que a vigia via no conserto em andamento (só o aceito mede): sem isto um segundo clique zerava o "vigia viu" do primeiro
+        {
+            try
+            {
+                var v = new Viewer();
+                var campo = typeof(Viewer).GetField("_consertoVigiaViu", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                v.IniciarConserto(Environment.TickCount64);   // aceito (vigia Normal: viu = falso)
+                Require(v.ConsertoAtivo && !(bool)campo.GetValue(v)!, "O primeiro clique devia ter começado o conserto com a vigia em Normal.");
+                campo.SetValue(v, true);                       // como se a vigia tivesse visto a trava no clique aceito
+                v.IniciarConserto(Environment.TickCount64 + 10);   // recusado: já há conserto em andamento
+                Require((bool)campo.GetValue(v)!, "O clique recusado regravou o que a vigia via no conserto em andamento.");
+                Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou.");
+                lock (Midia) Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual);
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
+        // no meio de uma reabertura do player (o antigo já morreu, o novo ainda não abriu: Running falso) o clique responde "cedo demais" em vez de sumir
+        {
+            try
+            {
+                var v = new Viewer();
+                var flag = typeof(Viewer).GetField("_reopeningFlag", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                Require(!v.Running, "Um Viewer novo não devia estar rodando.");
+                v.ConsertarAgora();
+                Require(!v.ConsertoAtivo && v.TextoDoConserto == null, "Sem player nem reabertura o clique devia ser ignorado: " + v.TextoDoConserto);
+                flag.SetValue(v, 1);
+                v.ConsertarAgora();
+                Require(!v.ConsertoAtivo && v.TextoDoConserto == ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais), "O clique durante a reabertura sumiu sem resposta: " + v.TextoDoConserto);
+                flag.SetValue(v, 0);
+                Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou.");
+                lock (Midia) Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual);
+            }
+            finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
+        // "ocupado" cobre a reabertura da vigia inteira: do pedido dela até a primeira amostra do player novo (o mpv com D3D leva mais de 5 s para mostrar imagem), com teto de 15 s
+        {
+            var v = new Viewer();
+            long t = 1_000_000;
+            v.VigiaPediuReabertura(t);
+            Require(v.CliqueOcupado(t + 1_000), "O clique logo depois do pedido da vigia não foi tratado como ocupado.");
+            v.VigiaAmostraChegou();   // amostra do player velho, antes de o novo abrir: não libera
+            Require(v.CliqueOcupado(t + 2_000), "Uma amostra do player velho liberou o clique.");
+            v.VigiaPlayerAbriu();
+            Require(v.CliqueOcupado(t + 7_000) && v.CliqueOcupado(t + 14_999), "Com o player novo aberto e ainda sem imagem, o clique 5 a 15 s depois do pedido reabriria de novo.");
+            Require(!v.CliqueOcupado(t + 15_000), "O teto de 15 s não liberou o clique (a imagem nunca chegou).");
+            v.VigiaAmostraChegou();   // a primeira imagem do player novo
+            Require(!v.CliqueOcupado(t + 8_000), "A primeira amostra do player novo não liberou o clique.");
+            // pedido novo recomeça a conta
+            v.VigiaPediuReabertura(t + 100_000);
+            Require(v.CliqueOcupado(t + 100_000 + 6_000), "O segundo pedido da vigia não voltou a ocupar o clique.");
+        }
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS -0.012 9 2") is { AudioVideoMs: -12, RenderDrops: 9, DecoderDrops: 2, Fps: null }, "Linha de estado de 4 campos mal lida.");
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS nan 0 0 0") is { AudioVideoMs: null, Fps: null }, "O avsync ainda sem medida não pode virar zero.");
         Require(Viewer.ParseMpvStatus("STREEMU_MPV_STATUS  0 0") == null && Viewer.ParseMpvStatus("VO: [gpu-next] 1280x720") == null

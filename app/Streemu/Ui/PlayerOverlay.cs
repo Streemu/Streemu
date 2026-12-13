@@ -44,6 +44,17 @@ public sealed class PlayerOverlay : Form
     readonly Button _liveButton = IconButton(UiGlyphs.Sidebar);
     /// <summary>Bandeira vermelha "Denunciar esta live" (spec 029, E3): desenhada em vetor (o Segoe MDL2 não tem bandeira cheia), só com um <see cref="ReportHook"/>.</summary>
     readonly Button _report = IconButton("");
+    /// <summary>
+    /// Botão de conserto (spec 049): a chave inglesa que ressincroniza e, se não adianta, reabre o player. O glifo é desenhado por <see cref="PaintRepair"/> (gira enquanto conserta) e o resultado
+    /// é contado pelo próprio ícone (visto verde, chave âmbar, tremido; a frase só na dica e no nome acessível): nenhum texto na barra, então nada se move. Cada player
+    /// (inclusive cada tile do multistream) tem o seu e age só na live dele.
+    /// </summary>
+    readonly Button _fix = IconButton("");
+    float _fixAngle;
+    // O estado (não a cor): a cor é resolvida do Theme na hora de pintar, senão a troca de tema deixaria a chave com a cor do tema antigo.
+    bool _fixActive, _fixWasActive;
+    ResultadoDoConserto? _fixResult;
+    long _fixSince;
     readonly ReportHook? _reportHook;
     bool _reportAvailable = true, _reportHover;
     readonly LiveHeaderOverlay _header = new(); // com uma live só no palco: cabeçalho por cima do vídeo, que some junto com a barra
@@ -193,11 +204,11 @@ public sealed class PlayerOverlay : Form
     void BuildLayout()
     {
         // tamanhos em pixels de 96 DPI viram pixels reais (a barra abre em monitores com escala de 125% a 200%)
-        foreach (var b in new[] { _mute, _fullscreen, _close, _mini, _liveButton, _report }) { b.Width = LogicalToDeviceUnits(40); b.Height = LogicalToDeviceUnits(32); }
+        foreach (var b in new[] { _mute, _fullscreen, _close, _mini, _liveButton, _report, _fix }) { b.Width = LogicalToDeviceUnits(40); b.Height = LogicalToDeviceUnits(32); }
         _volume.Width = LogicalToDeviceUnits(110); _volume.Height = LogicalToDeviceUnits(32);
         _percent.Width = LogicalToDeviceUnits(52); _badge.Width = LogicalToDeviceUnits(150);
         _percent.Height = _badge.Height = LogicalToDeviceUnits(32);
-        _mute.FlatAppearance.BorderSize = _fullscreen.FlatAppearance.BorderSize = _close.FlatAppearance.BorderSize = _mini.FlatAppearance.BorderSize = _liveButton.FlatAppearance.BorderSize = _report.FlatAppearance.BorderSize = 0;
+        _mute.FlatAppearance.BorderSize = _fullscreen.FlatAppearance.BorderSize = _close.FlatAppearance.BorderSize = _mini.FlatAppearance.BorderSize = _liveButton.FlatAppearance.BorderSize = _report.FlatAppearance.BorderSize = _fix.FlatAppearance.BorderSize = 0;
         // só ícones, com o texto na dica (pedido de 2026-11-16: "Barra", "Tela cheia" e "Sair da live" escritos poluíam a barra); sair continua vermelho
         _close.ForeColor = Theme.Error;
         _close.FlatAppearance.MouseOverBackColor = Theme.Error;
@@ -213,6 +224,10 @@ public sealed class PlayerOverlay : Form
         _report.MouseLeave += (_, _) => { _reportHover = false; _report.Invalidate(); };
         _report.Paint += (_, e) => PaintFlag(e.Graphics);
         Describe(_report, "Denunciar esta live");
+        // a chave inglesa só na live de outra pessoa: a prévia da própria live não tem o que consertar do lado de quem assiste
+        _fix.Visible = !_viewer.IsPreview;
+        _fix.Paint += (_, e) => PaintRepair(e.Graphics);
+        Describe(_fix, RepairTip);
         _volume.AccessibleName = "Volume";
         _volume.BackColor = Theme.SurfaceInput;
         _right.Padding = new Padding(0, 0, LogicalToDeviceUnits(8), 0);
@@ -220,7 +235,7 @@ public sealed class PlayerOverlay : Form
         _center.Controls.AddRange(_viewer.IsPreview ? new Control[] { _badge } : new Control[] { _mute, _volume, _percent, _badge });
         _liveButton.Visible = _stage != null;
         _emphasis.Width = LogicalToDeviceUnits(80); _emphasis.Height = LogicalToDeviceUnits(32); _emphasis.FlatAppearance.BorderSize = 0;
-        _right.Controls.AddRange(new Control[] { _emphasis, _liveButton, _mini, _fullscreen, _report, _close });
+        _right.Controls.AddRange(new Control[] { _emphasis, _liveButton, _mini, _fullscreen, _fix, _report, _close });
         Controls.AddRange(new Control[] { _roster, _center, _right });
         RefreshAudio();
         RefreshFullscreen();
@@ -306,6 +321,7 @@ public sealed class PlayerOverlay : Form
         _mini.Click += (_, _) => ToggleSmall();
         _liveButton.Click += (_, _) => ToggleLiveNow();
         _report.Click += (_, _) => OnReport();
+        _fix.Click += (_, _) => { _viewer.ConsertarAgora(); RefreshRepair(); };
         _emphasis.Click += (_, _) => ToggleEmphasis();
         WireDrag(this);
         _close.Click += (_, _) => _viewer.Stop();
@@ -344,6 +360,8 @@ public sealed class PlayerOverlay : Form
         // O Dp do cabeçalho e da pílula usa Screen.FromControl: com um deles descartado lança ObjectDisposedException (campo: ERRO (UI) ao fechar a live, 7 sessões).
         if (IsDisposed || Disposing || !IsHandleCreated || _header.IsDisposed || _pill.IsDisposed) return;
         bool stageHidden = !_small && _stage is { HostHidden: true };
+        _viewer.ConsertoPasso(stageHidden); // os prazos do conserto andam mesmo sem amostra do player (reabrindo, janela escondida); app minimizado interrompe mesmo com o player sem janela
+        bool fixShown = RefreshRepair();
         if (stageHidden || !VideoRect(out var video) || _viewer.Window.IsMinimized || _viewer.Window.IsHidden) { HideBar(); _header.Place(null, false, IntPtr.Zero); _pill.Place(null, 0, IntPtr.Zero); return; }
         FollowOwner();
         KeepSmallOnTop();
@@ -359,7 +377,8 @@ public sealed class PlayerOverlay : Form
         _lastCursor = cursor;
         bool recent = DateTime.Now - _lastMove < HideAfter || _volume.Capture || _dragging;
         // Barra sempre à vista numa faixa embaixo do vídeo (eab521a, 2026-11-15) tirava a imersão (2026-11-16): voltou a sumir também no palco.
-        if ((onVideo || onBar) && recent) ShowBar(video); else HideBar();
+        // a barra não some enquanto o conserto gira (a pessoa o pediu); o resultado não a traz de volta
+        if ((onVideo || onBar) && recent || fixShown) ShowBar(video); else HideBar();
         PlaceHeaderAndPill(video);
     }
 
@@ -507,6 +526,108 @@ public sealed class PlayerOverlay : Form
         using var brush = new SolidBrush(color);
         g.DrawLine(pen, 5, 3, 5, 22);
         g.FillPolygon(brush, [new PointF(5, 4), new PointF(20, 4), new PointF(16.5f, 9), new PointF(20, 14), new PointF(5, 14)]);
+        g.Restore(saved);
+    }
+
+    /// <summary>
+    /// O botão de conserto: gira a chave enquanto o conserto dura (um passo a cada 100 ms do relógio da barra, sem timer nem thread novos) e conta o resultado pelo próprio ícone
+    /// (<see cref="RepairLook"/>), sem texto na barra. A frase fica na dica e no nome acessível. Devolve se o conserto pedido está girando (a barra não some enquanto isso).
+    /// </summary>
+    bool RefreshRepair()
+    {
+        if (!_fix.Visible) return false;
+        var ultimo = _viewer.UltimoConserto;
+        bool active = _viewer.ConsertoAtivo;
+        var host = _viewer.HostNaBarra;
+        ApplyRepair(active, ultimo?.Resultado, ultimo?.DesdeMs ?? 0, host);
+        // o conserto (ou o giro da resposta do host) acabou com a barra à vista: dá os 2 s normais para ver o resultado (com o mouse parado, _lastMove velho a esconderia no mesmo tick). Barra já sumida não volta.
+        TrackRepairEnd(active || host.Visual == VisualDoHost.Girando);
+        // a barra só fica à vista por causa do conserto enquanto ele gira (a pessoa o pediu); o resultado não a traz de volta nem a estica: ela some no ritmo normal de 2 s
+        return BarraFicaPeloConserto(active, host, Visible);
+    }
+
+    /// <summary>
+    /// O conserto que a pessoa pediu segura a barra enquanto gira. O giro da resposta do host (spec 049, fase B) só segura a barra que JÁ está à vista: nada automático a traz de volta
+    /// (regra de design: a resposta chega sem a pessoa fazer nada, e a barra aparecendo por conta própria é o que a spec proíbe).
+    /// </summary>
+    internal static bool BarraFicaPeloConserto(bool active, VisaoDoHost host, bool barraVisivel) => active || host.Visual == VisualDoHost.Girando && barraVisivel;
+
+    /// <summary>Na passagem de ativo para parado com a barra à vista, reinicia o relógio de sumiço (2 s normais); barra já escondida não volta.</summary>
+    internal void TrackRepairEnd(bool active)
+    {
+        if (_fixWasActive && !active && Visible) _lastMove = DateTime.Now;
+        _fixWasActive = active;
+    }
+
+    /// <summary>Põe o ícone no estado dado (o relógio passa o do <see cref="Viewer"/>; o teste, um à mão). A dica com a frase fica enquanto o resultado é recente (<see cref="ConsertoManual.MensagemMs"/>), mesmo depois da animação.</summary>
+    internal void ApplyRepair(bool active, ResultadoDoConserto? result, long sinceMs, VisaoDoHost host = default)
+    {
+        string tip = RepairTip;
+        if (active) tip = result == ResultadoDoConserto.CedoDemais && sinceMs < ConsertoManual.MensagemMs ? ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais) : ConsertoManual.MensagemConsertando; // clique recusado com a chave girando: a dica avisa por 3 s e volta
+        else if (host.Frase != null) tip = host.Frase; // a resposta do host (fase B) só vai na dica e no nome acessível, nunca como texto na barra
+        else if (result is { } r && r != ResultadoDoConserto.Interrompido && sinceMs < ConsertoManual.MensagemMs) tip = ConsertoManual.Mensagem(r);
+        Describe(_fix, tip);
+        var before = RepairNow();
+        _fixActive = active; _fixResult = result; _fixSince = sinceMs; _fixHost = host;
+        bool spinning = active || host.Visual == VisualDoHost.Girando;
+        if (before != RepairNow() || spinning) _fix.Invalidate();
+        if (spinning) _fixAngle = (_fixAngle + 30f) % 360f;
+        else _fixAngle = 0;
+    }
+
+    VisaoDoHost _fixHost;
+
+    /// <summary>O que o ícone mostra agora, com a cor do tema de agora.</summary>
+    (string Glyph, Color Color, float Dx, bool Animating) RepairNow()
+    {
+        if (_fixActive) return (UiGlyphs.Repair, Theme.Accent, _fixResult == ResultadoDoConserto.CedoDemais ? RepairLook(ResultadoDoConserto.CedoDemais, _fixSince).Dx * Dp(1) : 0, true); // a chave segue girando e treme se o clique foi recusado
+        // resposta do host (fase B): Warn, não Accent, para dizer que quem age é o outro lado; cores só do Theme
+        if (_fixHost.Visual == VisualDoHost.Girando) return (UiGlyphs.Repair, Theme.Warn, 0, true);
+        if (_fixHost.Visual == VisualDoHost.AmbarParado) return (UiGlyphs.Repair, Theme.Warn, 0, false);
+        if (_fixHost.Visual == VisualDoHost.Voltou) { var l = RepairLook(ResultadoDoConserto.Voltou, _fixHost.DesdeMs); return (l.Glyph, l.Color, 0, l.Animating); }
+        if (_fixResult is { } r) { var l = RepairLook(r, _fixSince); return (l.Glyph, l.Color, l.Dx * Dp(1), l.Animating); }
+        return (UiGlyphs.Repair, Theme.Text, 0, false);
+    }
+
+    const string RepairTip = "Travou? Tentar consertar";
+    const int RepairOkMs = 1200, RepairWarnMs = 2000, RepairFadeMs = 200, RepairShakeMs = 250;
+
+    /// <summary>
+    /// Como o ícone conta o resultado, <paramref name="sinceMs"/> ms depois dele: "voltou" troca a chave por um visto verde por ~1,2 s; "parece ser no PC de quem transmite" deixa a chave âmbar por
+    /// ~2 s; os dois voltam à cor normal num fade de 200 ms; "cedo demais" e "limite" só tremem a chave por ~250 ms (sem cor nova); "interrompido" volta em silêncio. Dx em pixels lógicos.
+    /// </summary>
+    internal static (string Glyph, Color Color, float Dx, bool Animating) RepairLook(ResultadoDoConserto r, long sinceMs)
+    {
+        switch (r)
+        {
+            case ResultadoDoConserto.Voltou or ResultadoDoConserto.ReabriuVoltou:
+                if (sinceMs < RepairOkMs) return (UiGlyphs.CheckMark, Theme.Ok, 0, true);
+                if (sinceMs < RepairOkMs + RepairFadeMs) return (UiGlyphs.Repair, UiMotion.Blend(Theme.Ok, Theme.Text, (sinceMs - RepairOkMs) / (float)RepairFadeMs), 0, true);
+                break;
+            case ResultadoDoConserto.NaoVoltou:
+                if (sinceMs < RepairWarnMs) return (UiGlyphs.Repair, Theme.Warn, 0, true);
+                if (sinceMs < RepairWarnMs + RepairFadeMs) return (UiGlyphs.Repair, UiMotion.Blend(Theme.Warn, Theme.Text, (sinceMs - RepairWarnMs) / (float)RepairFadeMs), 0, true);
+                break;
+            case ResultadoDoConserto.CedoDemais or ResultadoDoConserto.Limite:
+                if (sinceMs < RepairShakeMs) return (UiGlyphs.Repair, Theme.Text, 3f * MathF.Sin(sinceMs / (float)RepairShakeMs * MathF.PI * 4), true);
+                break;
+        }
+        return (UiGlyphs.Repair, Theme.Text, 0, false);
+    }
+
+    int Dp(int v) => LogicalToDeviceUnits(v);
+
+    /// <summary>A chave (Segoe MDL2 "Repair") ou o visto, desenhados com giro e deslocamento: o botão normal não gira o texto.</summary>
+    void PaintRepair(Graphics g)
+    {
+        var saved = g.Save();
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        var now = RepairNow();
+        g.TranslateTransform(_fix.Width / 2f + now.Dx, _fix.Height / 2f);
+        if (_fixAngle != 0) g.RotateTransform(_fixAngle);
+        using var brush = new SolidBrush(now.Color);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(now.Glyph, _fix.Font, brush, new RectangleF(-_fix.Width / 2f, -_fix.Height / 2f, _fix.Width, _fix.Height), format);
         g.Restore(saved);
     }
 

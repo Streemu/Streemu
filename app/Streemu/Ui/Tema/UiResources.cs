@@ -63,6 +63,10 @@ public static class UiGlyphs
     public const string Play = "", ChromeClose = "";
     /// <summary>Mostrar ou esconder a barra lateral (o antigo botão "Barra" da barra do vídeo; OpenPane do Segoe MDL2).</summary>
     public const string Sidebar = "";
+    /// <summary>Chave inglesa (Repair, U+E90F do Segoe MDL2, conferido no Windows em 2026-12-10): o botão de conserto da barra do player (spec 049).</summary>
+    public const string Repair = "";
+    /// <summary>Visto (CheckMark, U+E73E do Segoe MDL2): o botão de conserto o mostra no lugar da chave quando a imagem voltou.</summary>
+    public const string CheckMark = "";
     /// <summary>Monitor (TVMonitor do Segoe MDL2): a pílula de qualidade usa quando a causa é o aparelho (a imagem travou no PC de quem assiste, não a rede).</summary>
     public const string Device = "";
 }

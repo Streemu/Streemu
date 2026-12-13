@@ -97,6 +97,9 @@ public sealed partial class FrameStats
         }
     }
 
+    /// <summary>Quadros e repetidos da sessão inteira, somando os ffmpeg anteriores: nunca diminuem (ver <see cref="DeltaDeQuadros"/>).</summary>
+    public (long Quadros, long Repetidos) Totais { get { lock (_gate) return (_totalFrames, _totalDups); } }
+
     public int Intervals { get { lock (_gate) return _newPerSec.Count; } }
 
     public (double Min, double Median, double Avg, double Max) NewFrames()

@@ -493,8 +493,8 @@ static class CasosDaPonte
             Exige(DiagnosticoDaPonte.Motivos.SequenceEqual(["marcou", "falhaGrave", "problemaNaLive", "pedidoDeAmigo", "outro"]) && DiagnosticoDaPonte.Acoes.SequenceEqual(["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]), "motivos e ações");
             Exige(TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Marcacao)) == "marcou" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.FalhaGrave)) == "falhaGrave"
                 && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.ResumoComProblema)) == "problemaNaLive" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Pedido)) == "pedidoDeAmigo"
-                && TelaDoHistoricoDeEnvios.MotivoParaAPagina("") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina("Texto antigo") == "outro" && Enum.GetValues<Disparo>().Length == 4,
-                "os quatro disparos de hoje têm motivo próprio; o resto é outro (se o Disparo ganhar valor, a lista fechada precisa de um motivo novo)");
+                && TelaDoHistoricoDeEnvios.MotivoParaAPagina("") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina("Texto antigo") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Conserto)) == "outro" && Enum.GetValues<Disparo>().Length == 5,
+                "os quatro disparos antigos têm motivo próprio; o do botão de conserto (spec 049) cai em outro de propósito, sem valor novo na lista fechada da ponte (outro disparo novo: decida se precisa de motivo)");
         });
 
         caso("web-ponte-diag-definir-modo", () =>

@@ -135,9 +135,14 @@ export function categoriaPorId(id: string): CategoriaDaTela | undefined {
   return CATEGORIAS.find((c) => c.id === id);
 }
 
+/** As categorias que este motor mostra. Sem app (navegador) o Diagnóstico some: ele é do PC (plano 045). */
+export function categoriasVisiveis(temApp: boolean): readonly CategoriaDaTela[] {
+  return temApp ? CATEGORIAS : CATEGORIAS.filter((c) => c.telaPropria !== "diagnostico");
+}
+
 /** A opção vale para esta conta agora? A bloqueada some da tela, como a tela do app esconde o cartão (ex.: "Animações leves" sem a liberação das insígnias). */
 export function opcoesDaCategoria(categoria: CategoriaDaTela, r: RespostaConfig): readonly OpcaoDeConfig[] {
-  return categoria.opcoes.filter((o) => o.controle.tipo !== "interruptor" || r.bloqueadas[o.controle.chave] === undefined);
+  return categoria.opcoes.filter((o) => !("chave" in o.controle) || r.bloqueadas[o.controle.chave] === undefined); // interruptor e valor: o motor web bloqueia o que só existe no app (T13 do plano 045)
 }
 
 /** A opção muda pela página? Só o interruptor de uma chave editável. Todo o resto aparece desabilitado (ou é botão). */

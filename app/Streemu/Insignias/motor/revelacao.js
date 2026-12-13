@@ -120,6 +120,10 @@
     // a mais comum primeiro, a melhor por último (a ordem estável preserva a que o app mandou entre iguais)
     fila = itens.map((it, i) => ({ it, i })).sort((a, b) => ORDEM.indexOf(raridadeDe(a.it)) - ORDEM.indexOf(raridadeDe(b.it)) || a.i - b.i).map((x) => x.it);
     if (!fila.length) { fechar(); return; }
+    // a lente WebGL do Costura sobe em etapas curtas antes da primeira insígnia ser apresentada (a primeira lente da página custava de 0,4 a 0,9 s numa só tarefa)
+    // (só fora do modo leve e do movimento reduzido do Windows, o contrato do aquecerLente; o fichario.js faz o mesmo com o leve() dele)
+    const reduz = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!leve && !reduz && window.MotorCostura && window.MotorCostura.aquecerLente && fila.some((it) => it.manifest && it.manifest.lente)) setTimeout(() => window.MotorCostura.aquecerLente(), 0);
     document.title = fila.length === 1 ? "Insígnia nova" : "Insígnias novas";
     proxima();
   }

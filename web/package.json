@@ -5,9 +5,9 @@
   "type": "module",
   "description": "Interface única do Streemu (spec 045): o mesmo HTML/CSS/TS roda no WebView2 do app e no navegador. Ver LEIA-ME.md.",
   "scripts": {
-    "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js",
+    "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js && esbuild src/assistir-principal.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/assistir.js && esbuild src/entrada.ts --bundle --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/entrada.js",
     "tipos": "node gerar-novidades.mjs && tsc --noEmit",
-    "test": "esbuild testes/ponte.teste.ts testes/config.teste.ts testes/diag.teste.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-testes --out-extension:.js=.mjs && node --test dist-testes/ponte.teste.mjs dist-testes/config.teste.mjs dist-testes/diag.teste.mjs"
+    "test": "esbuild testes/ponte.teste.ts testes/config.teste.ts testes/diag.teste.ts testes/motor-web.teste.ts testes/sala-web.teste.ts testes/assistir-web.teste.ts testes/entrada-convite.teste.ts --bundle --platform=node --format=esm --target=node24 --outdir=dist-testes --out-extension:.js=.mjs && node --test dist-testes/ponte.teste.mjs dist-testes/config.teste.mjs dist-testes/diag.teste.mjs dist-testes/motor-web.teste.mjs dist-testes/sala-web.teste.mjs dist-testes/assistir-web.teste.mjs dist-testes/entrada-convite.teste.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.0",

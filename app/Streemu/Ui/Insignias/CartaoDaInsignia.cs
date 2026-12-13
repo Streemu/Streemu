@@ -256,6 +256,31 @@ public sealed class CartaoDaInsignia : Form
         try
         {
             await Task.Delay(900);
+            // STREEMU_TEST_INSIGNIA_INCLINACAO=<x>,<y> (-1 a 1; -0.9,-0.9 = mouse no canto de cima à esquerda): fixa a inclinação antes da foto. A carta do motor Costura mora num shadow root (aberto),
+            // que o querySelector da página não alcança: o mouse de mentira vai direto na .cena dele e fica ali (a carta só desinclina no pointerleave)
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_INCLINACAO")?.Split(',') is { Length: 2 } xy
+                && double.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var ix)
+                && double.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var iy))
+            {
+                string fx = Math.Clamp(ix, -1, 1).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture), fy = Math.Clamp(iy, -1, 1).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                await insignia.ExecutarAsync("(()=>{const h=document.getElementById('insignia');const r=[h,...h.querySelectorAll('*')].map(e=>e.shadowRoot).find(Boolean);const c=r?r.querySelector('.cena'):document.querySelector('.mc-cena');if(!c)return 'sem cena';const b=c.getBoundingClientRect();"
+                    + $"c.dispatchEvent(new PointerEvent('pointermove',{{clientX:b.left+b.width*({fx}+1)/2,clientY:b.top+b.height*({fy}+1)/2,bubbles:true}}));return 'ok'}})()");
+                await Task.Delay(1500);
+            }
+            // STREEMU_TEST_INSIGNIA_LENTE=<p>[,<ms>]: segura a força da lente da Mumu brilhante em p (0 a 1 do pico; o motor Costura ignora o movimento) e espera <ms> (padrão 1500) antes da foto;
+            // 0,45 e 40 pega o meio da troca A-B. Sem lente na carta, não faz nada
+            // =leve[,<ms>]: o modo leve do app (a cena ganha a classe leve) e um clique, que no modo estático troca para o B
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_LENTE")?.Split(',') is { Length: >= 1 } lente
+                && (lente[0] == "leve" || double.TryParse(lente[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _)))
+            {
+                double forcaLente = lente[0] == "leve" ? 0 : double.Parse(lente[0], System.Globalization.CultureInfo.InvariantCulture);
+                int esperaLente = lente.Length > 1 && int.TryParse(lente[1], out var ms) ? Math.Clamp(ms, 0, 10000) : 1500;
+                string fl = Math.Clamp(forcaLente, 0, 1).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                string resultadoLente = await insignia.ExecutarAsync("(()=>{const h=document.getElementById('insignia');const r=[h,...h.querySelectorAll('*')].map(e=>e.shadowRoot).find(Boolean);const c=r?r.querySelector('.cena'):document.querySelector('.mc-cena');if(!c||!c.lenteTeste)return 'sem lente';"
+                    + (lente[0] == "leve" ? "c.classList.add('leve');c.click();return 'leve'})()" : $"return c.lenteTeste({fl})}})()"));
+                Log.Info($"Insígnia: lente de teste em {fl}: {resultadoLente}");
+                await Task.Delay(esperaLente);
+            }
             await insignia.FotografarAsync(arquivo);
             if (Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_INCLINAR") == "1")
             {

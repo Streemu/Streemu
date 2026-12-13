@@ -1,4 +1,4 @@
-import { CATEGORIAS, FRASE_SO_LEITURA, categoriaPorId, interruptorLigado, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "./config-modelo";
+import { CATEGORIAS, FRASE_SO_LEITURA, categoriaPorId, categoriasVisiveis,interruptorLigado, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "./config-modelo";
 import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
 import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
@@ -40,7 +40,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   const botoesDaNav = new Map<IdDaCategoria, HTMLButtonElement>();
   const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
 
-  for (const c of CATEGORIAS) {
+  for (const c of categoriasVisiveis(motor.podeAbrirNoApp())) {
     const opcao = el("option", "", c.rotulo);
     opcao.value = c.id;
     combo.append(opcao);
@@ -111,8 +111,13 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       return filhos;
     }
     if (temSoLeitura(categoria, r)) filhos.push(faixaDeFrase(FRASE_SO_LEITURA, categoria.abrirNoApp));
-    for (const o of opcoesDaCategoria(categoria, r)) filhos.push(cartao(o, r));
+    for (const o of opcoesDaCategoria(categoria, r)) if (!soAbreNoApp(o)) filhos.push(cartao(o, r));
     return filhos;
+  }
+
+  /** O cartão só existe para abrir uma tela do app (o Firewall) e este motor não tem app: no navegador ele nem aparece (um botão morto só confunde). */
+  function soAbreNoApp(o: OpcaoDeConfig): boolean {
+    return o.controle.tipo === "botao" && "abrirNoApp" in o.controle.acao && !motor.podeAbrirNoApp();
   }
 
   /** A frase curta da categoria e, quando o motor sabe, o botão que abre a tela do app nela. */

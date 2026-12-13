@@ -274,7 +274,7 @@ Caso("nome-da-insignia", () =>
 Caso("mumu-brilhante-no-catalogo", () =>
 {
     Exige(CatalogoDeInsignias.Conhece("mumu-shiny") && CatalogoDeInsignias.Nome("mumu-shiny") == "Mumu brilhante", "a Mumu brilhante deveria estar no catálogo");
-    Exige(CatalogoDeInsignias.Frase("mumu-shiny") == "Rara até entre as estrelas.", $"frase inesperada: {CatalogoDeInsignias.Frase("mumu-shiny")}");
+    Exige(CatalogoDeInsignias.Frase("mumu-shiny") == "Rara até entre as estrelas!", $"frase inesperada: {CatalogoDeInsignias.Frase("mumu-shiny")}");
     Exige(CatalogoDeInsignias.Raridade("mumu-shiny") == CatalogoDeInsignias.RaridadeDaInsignia.Unica, "a Mumu brilhante é de raridade única");
     Exige(CatalogoDeInsignias.Raridade("mumu-convencida") == CatalogoDeInsignias.RaridadeDaInsignia.Rara, "a Mumu convencida é rara desde 2026-12-02");
     Exige(CatalogoDeInsignias.Raridade("coisa-nova") == null && CatalogoDeInsignias.Raridade(null) == null, "sem insígnia, sem raridade");
@@ -314,7 +314,7 @@ Caso("insignia-manifesto-e-camadas-embutidas", () =>
     Exige(m["foil"]?["tipo"]?.GetValue<string>() == "textura", "a Mumu brilhante tem foil de textura");
     var texturaDoFoil = m["foil"]!["arquivo"]!.GetValue<string>();
     Exige(InsigniasEmbutidas.LerRecurso($"mumu-shiny/{texturaDoFoil}") is { Length: > 0 }, $"a textura do foil {texturaDoFoil} deveria estar dentro do exe");
-    foreach (var arquivo in new[] { "pagina.html", "pagina.js", "pagina.css", "motor-insignia.js", "motor-insignia.css" }) Exige(InsigniasEmbutidas.LerRecurso($"motor/{arquivo}") is { Length: > 0 }, $"motor/{arquivo} deveria estar dentro do exe");
+    foreach (var arquivo in new[] { "pagina.html", "pagina.js", "pagina.css", "motor-insignia.js", "motor-insignia.css", "motor-costura.js", "motor-costura.css" }) Exige(InsigniasEmbutidas.LerRecurso($"motor/{arquivo}") is { Length: > 0 }, $"motor/{arquivo} deveria estar dentro do exe");
     var conv = CatalogoDeInsignias.Insignia("mumu-convencida") ?? throw new Exception("a carta da Mumu convencida deveria abrir");
     var mc = JsonNode.Parse(conv.ManifestoJson)!.AsObject();
     Exige(conv.Raridade == CatalogoDeInsignias.RaridadeDaInsignia.Rara && mc["id"]?.GetValue<string>() == "mumu-convencida" && mc["raridade"]?.GetValue<string>() == "rara", "a Mumu convencida: carta rara, manifesto igual ao catálogo");
@@ -328,7 +328,7 @@ Caso("insignia-pagina-entregue-com-endereco-completo", () =>
     // a página sai por NavigateToString (sem endereço próprio): cada link e script relativo vira o endereço de mentira, e a política de conteúdo cita o mesmo endereço no lugar de 'self'
     var html = InsigniaInterativa.PaginaComEndereco();
     const string origem = "https://insignia.streemu.invalid";
-    foreach (var arquivo in new[] { "motor-insignia.css", "pagina.css", "motor-insignia.js", "pagina.js" })
+    foreach (var arquivo in new[] { "motor-insignia.css", "pagina.css", "motor-insignia.js", "motor-costura.js", "pagina.js" })
         Exige(html.Contains($"=\"{origem}/motor/{arquivo}\""), $"{arquivo} deveria sair com o endereço completo");
     Exige(!html.Contains("'self'"), "a política de conteúdo não pode mais citar 'self' (a página não tem origem própria)");
     Exige(html.Contains($"script-src {origem};") && html.Contains($"img-src {origem} data:"), "a política de conteúdo deveria liberar só o endereço de mentira");
@@ -1349,6 +1349,8 @@ Caso("fichario-fonte-de-insignias", () =>
     {
         FonteDeInsignias.Atual = new FonteFalsa();
         Exige(FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuConvencida)!["urls"]![0]!.GetValue<string>() == "/mumu-convencida/miniatura.png", "o fichário pede os bytes pela interface, não pelo recurso");
+        FonteDeInsignias.Atual = new FonteComLuzApagada();
+        Exige(FicharioDeInsignias.Miniatura("com-luz")!["urls"]!.AsArray().Select(u => u!.GetValue<string>()).SequenceEqual(["/com-luz/fundo.webp"]), "a camada que só acende com a luz apagada (\"aceso\") fica fora da miniatura");
     }
     finally { FonteDeInsignias.Atual = antiga; }
 });
@@ -1373,7 +1375,7 @@ Caso("fichario-revelacao-so-entrega-o-que-e-novo", () =>
 Caso("fichario-revelacao-mensagem-e-vista", () =>
 {
     string conv = CatalogoDeInsignias.MumuConvencida, shiny = CatalogoDeInsignias.MumuBrilhante;
-    var item = new ItemDaRevelacao(shiny, "Mumu brilhante", "Rara até entre as estrelas.", "unica", "/mumu-shiny/", null);
+    var item = new ItemDaRevelacao(shiny, "Mumu brilhante", "Rara até entre as estrelas!", "unica", "/mumu-shiny/", null);
     var msg = JsonNode.Parse(FicharioDeInsignias.MensagemDaRevelacao([(1, item)], leve: true))!;
     Exige(msg["tipo"]!.GetValue<string>() == "revelar" && msg["leve"]!.GetValue<bool>(), "tipo e leve da resposta");
     Exige(msg["itens"]!.AsArray().Count == 1 && msg["itens"]![0]!["posicao"]!.GetValue<int>() == 1 && msg["itens"]![0]!["item"]!["id"]!.GetValue<string>() == shiny, "a resposta traz o lugar e a insígnia (primeira vez que a página fica sabendo)");
@@ -1921,6 +1923,14 @@ sealed class FonteFalsaDoCatalogo : IFonteDeInsignias
         new("coisa-nova", "Coisa nova", "Frase da coisa nova.", CatalogoDeInsignias.RaridadeDaInsignia.Rara),
     ];
     public string? Manifesto(string id) => id == "coisa-nova" ? "{\"id\":\"coisa-nova\"}" : null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}
+
+// uma carta do motor Costura com uma camada que só aparece no escuro
+sealed class FonteComLuzApagada : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("com-luz", "Com luz", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara)];
+    public string? Manifesto(string id) => id == "com-luz" ? "{\"id\":\"com-luz\",\"camadas\":[{\"arquivo\":\"fundo.webp\"},{\"arquivo\":\"olhos.webp\",\"aceso\":true}]}" : null;
     public byte[]? Arquivo(string id, string nome) => null;
 }
 

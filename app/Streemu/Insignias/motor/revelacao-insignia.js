@@ -110,6 +110,7 @@
           return; // na hora de virar o caminho de sempre tenta de novo e mostra o aviso se falhar
         }
         await Promise.race([quadros(2), dormir(400)]); // rAF não roda com a página escondida: o prazo evita esperar para sempre
+        if (insignia && insignia.pronta) await Promise.race([insignia.pronta, dormir(1500)]); // a lente WebGL do Costura (se tem) sobe antes do clique, não na antecipação
       })();
     }
     // a frente de `it` pronta (pré-montada e pintada), ou ao menos as imagens decodificadas

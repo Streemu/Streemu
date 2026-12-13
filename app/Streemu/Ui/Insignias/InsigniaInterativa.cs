@@ -385,6 +385,8 @@ internal sealed class InsigniaInterativa : IDisposable
             ["som"] = _som,
         };
         if (ArquivoDeMedida != null) mensagem["medir"] = true;
+        // só teste (STREEMU_TEST_INSIGNIA_ABERTURA=<ms>): congela a abertura do motor Costura nesse instante, para fotografar quadros fixos
+        if (Binarios.SubstituicaoLiberada && int.TryParse(Environment.GetEnvironmentVariable("STREEMU_TEST_INSIGNIA_ABERTURA"), out var pausaAbertura) && pausaAbertura >= 0) mensagem["pausa"] = pausaAbertura;
         _web.CoreWebView2.PostWebMessageAsJson(mensagem.ToJsonString());
     }
 

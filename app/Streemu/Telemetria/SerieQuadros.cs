@@ -21,8 +21,22 @@ public sealed class SerieQuadros
     /// <summary>O arquivo (da live) em que o texto pendente vai cair, e se ele já tem o cabeçalho. Muda quando abre a live seguinte.</summary>
     string _arquivo = "";
     bool _cabecalho;
+    /// <summary>A coluna nova vai sempre no fim. Num arquivo que já existia com o cabeçalho antigo (app atualizado e reaberto na mesma pasta) ela não entra: linha e cabeçalho têm que bater.</summary>
+    bool _comRepetidos;
+    const string ColunaRepetidos = "quadros_repetidos_s";
 
     public SerieQuadros(SessaoLocal sessao) => _sessao = sessao;
+
+    /// <summary>Lê só a primeira linha (cifrada ou em claro), uma vez por arquivo. Não deu para ler: sem a coluna, como no arquivo antigo.</summary>
+    static bool CabecalhoTemRepetidos(string caminho)
+    {
+        try
+        {
+            using var f = new StreamReader(new FileStream(caminho, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return f.ReadLine() is { } l && CofreLocal.TextoDaLinha(l).EndsWith(ColunaRepetidos, StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
 
     /// <param name="espectadores">Quantos envios a live tem agora (para cruzar a queda com alguém entrando).</param>
     /// <param name="captura">Método da captura agora (ex.: ddagrab, gfxcapture-janela): o vigia troca no meio da live.</param>
@@ -32,7 +46,8 @@ public sealed class SerieQuadros
     /// às 12:19 ele ficou mudo 2 min 20 s e o quadros.csv simplesmente acabou, sem dizer que a imagem estava parada.
     /// </param>
     /// <param name="gpu">Uso da placa (3D total, 3D do jogo, codificador), em %; nulo = sem leitura.</param>
-    public void Segundo(long novos, long saindo, int espectadores, string? captura, bool foco, string medida = "sensor", UsoGpu.Amostra? gpu = null)
+    /// <param name="repetidos">Dos quadros que saíram, quantos o ffmpeg repetiu (<c>dup=</c>): quase todos repetidos com a captura em dia é a live presa a ~1 FPS. Nulo = desconhecido.</param>
+    public void Segundo(long novos, long saindo, int espectadores, string? captura, bool foco, string medida = "sensor", UsoGpu.Amostra? gpu = null, int? repetidos = null)
     {
         string? gravar = null, antigo = null, arquivoAntigo = null; string arquivo;
         var carga = CargaRecente.Host; // valores que já estão na linha deste segundo (nulo = sem leitura, não entra)
@@ -48,11 +63,13 @@ public sealed class SerieQuadros
                 // abriu outra live: o que sobrou da anterior fecha no arquivo dela, e o novo começa com o cabeçalho (ou sem, se o arquivo já existia: app reaberto na mesma pasta)
                 if (_pendente.Length > 0) { arquivoAntigo = _arquivo; antigo = Tirar(); }
                 _arquivo = arquivo;
-                _cabecalho = File.Exists(Path.Combine(_sessao.Dir, arquivo));
+                string caminho = Path.Combine(_sessao.Dir, arquivo);
+                _cabecalho = File.Exists(caminho);
+                _comRepetidos = !_cabecalho || CabecalhoTemRepetidos(caminho);
             }
             if (!_cabecalho)
             {
-                _pendente.Append("hora;quadros_novos_s;quadros_saindo_s;espectadores;captura;jogo_na_frente;medida;gpu_3d_pct;gpu_jogo_3d_pct;gpu_encoder_pct;gpu_decoder_pct;gpu_app_3d_pct;gpu_dwm_3d_pct;cpu_app_nucleo_pct;cpu_jogo_nucleo_pct\n");
+                _pendente.Append("hora;quadros_novos_s;quadros_saindo_s;espectadores;captura;jogo_na_frente;medida;gpu_3d_pct;gpu_jogo_3d_pct;gpu_encoder_pct;gpu_decoder_pct;gpu_app_3d_pct;gpu_dwm_3d_pct;cpu_app_nucleo_pct;cpu_jogo_nucleo_pct;" + ColunaRepetidos + "\n");
                 _cabecalho = true;
             }
             // novos < 0 = sem medida (o contador tinha fechado e estava sendo reaberto): coluna vazia, nunca um 0 que pareça imagem parada
@@ -62,7 +79,9 @@ public sealed class SerieQuadros
                 .Append(';').Append(gpu?.Total3d.ToString() ?? "").Append(';').Append(gpu?.Jogo3d.ToString() ?? "").Append(';').Append(gpu?.Encoder.ToString() ?? "")
                 .Append(';').Append(gpu?.Decoder.ToString() ?? "")
                 .Append(';').Append(gpu?.App3d.ToString() ?? "").Append(';').Append(gpu?.Dwm3d.ToString() ?? "")
-                .Append(';').Append(gpu?.AppCpu.ToString() ?? "").Append(';').Append(gpu?.JogoCpu.ToString() ?? "").Append('\n');
+                .Append(';').Append(gpu?.AppCpu.ToString() ?? "").Append(';').Append(gpu?.JogoCpu.ToString() ?? "");
+            if (_comRepetidos) _pendente.Append(';').Append(repetidos?.ToString() ?? "");
+            _pendente.Append('\n');
             if (++_linhas >= Bloco) gravar = Tirar();
         }
         if (antigo != null) _sessao.Acrescentar(arquivoAntigo!, antigo);

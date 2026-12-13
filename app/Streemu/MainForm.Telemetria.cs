@@ -122,7 +122,8 @@ public sealed partial class MainForm
             {
                 // o uso da placa só é lido enquanto há live (abre no primeiro segundo medido e fecha quando a transmissão para)
                 var gpu = _teleGpu ?? (_sender.Running ? _teleGpu = new UsoGpu(() => _sender.Current is { Source.IsWindow: true } c ? c.Source.ProcessId : null) : null);
-                serie.Segundo(novos, saindo, _teleAssistindo, _sender.CaptureUsed?.Name, _sender.GameInFront, medida, gpu?.Agora);
+                serie.Segundo(novos, saindo, _teleAssistindo, _sender.CaptureUsed?.Name, _sender.GameInFront, medida, gpu?.Agora,
+                    medida is "sensor" or "mudo" ? _sender.RepetidosNoSegundo : null);
             };
             _sender.Stopped += () => { var g = _teleGpu; _teleGpu = null; g?.Dispose(); };
             _tele.PerfilAceito += perfil => Ui(() =>
@@ -352,6 +353,27 @@ public sealed partial class MainForm
         }
         RelatorioDeFalhaGrave(linha);
         _tele.Agora();
+    }
+
+    readonly SomTravado _somTravado = new();
+
+    /// <summary>
+    /// Som da live travado (<see cref="SomTravado"/>): a amostra é a mesma que a série <c>sincronia</c> já lê, então não custa nada além da conta, na thread da tela. O início vira
+    /// o evento "falha" com <c>tipo_falha</c> "som_travado" (o GravadorLocal dispara o envio, respeitando os modos); o fim, "som_voltou" (não dispara). Sem aviso nem janela para
+    /// quem transmite (aparece só no histórico de envios, em Ajustes > Diagnóstico, quando sobe), não gera relatório de falha grave, e um erro aqui nunca vira janela.
+    /// </summary>
+    void VigiarSomTravado(JsonObject? sync)
+    {
+        try
+        {
+            var am = SomTravado.AmostraDe(sync, SomTravado.Agora());
+            var r = am is { } a ? _somTravado.Observar(a) : _somTravado.FimDaLive();
+            if (r.Quando == SomTravado.Quando.Nada) return;
+            Log.Info(SomTravado.Linha(r, am)); // o prefixo [telemetria] a deixa fora do Gravidade.EhFalha: não vira um segundo evento
+            var ev = _somTravado.Montar(r, am, _teleLives); // o fim leva as lives do início
+            if (ev is { } e && _teleSessao != null) _teleSessao.Evento(e.Tipo, e.Evento);
+        }
+        catch (Exception e) { Log.Info("[telemetria] não consegui avaliar o som da live: " + e.GetBaseException().Message); }
     }
 
     /// <summary>As lives em que este PC está agora (a própria e as que assiste), para o evento saber de qual live se trata.</summary>

@@ -4,7 +4,7 @@ using Streemu.Util;
 
 namespace Streemu.Telemetria;
 
-/// <summary>Os quatro disparos que fazem a série por segundo da live subir (spec 018, seção 6). Sem um deles, ela fica só no PC.</summary>
+/// <summary>Os cinco disparos que fazem a série por segundo da live subir (spec 018, seção 6). Sem um deles, ela fica só no PC.</summary>
 public enum Disparo
 {
     /// <summary>A pessoa marcou o problema (botão, atalho ou bandeja).</summary>
@@ -15,6 +15,8 @@ public enum Disparo
     ResumoComProblema = 3,
     /// <summary>Um amigo da mesma live marcou o problema e a sala pediu "envie agora".</summary>
     Pedido = 4,
+    /// <summary>A pessoa usou o botão de conserto do player (spec 049) e o conserto agiu: é uma travada confirmada por quem assiste. Não vale em "só quando eu marcar" (ela não marcou nada).</summary>
+    Conserto = 5,
 }
 
 /// <summary>
@@ -81,6 +83,9 @@ public sealed class GravadorLocal
         switch (tipo)
         {
             case "marcacao": Disparar(Disparo.Marcacao); break;
+            // o clique no botão de conserto (spec 049) é uma travada confirmada por uma pessoa: sobe a série do trecho, com disparo próprio (o histórico não diz "você marcou"). Só quando o
+            // conserto agiu (nem "cedo demais" nem "limite" valem); "só quando eu marcar" o exclui no Permite
+            case "conserto_manual" when o["resultado"]?.GetValue<string>() is "voltou" or "reabriu_voltou" or "nao_voltou" || o["resultado"]?.GetValue<string>() == "interrompido" && o["etapa"] != null: Disparar(Disparo.Conserto); break;
             case "ui_travada": Disparar(Disparo.FalhaGrave); break;
             case "falha" when o["tipo_falha"]?.GetValue<string>() is string t && t != "outra": Disparar(Disparo.FalhaGrave); break;
             case "live_resumo" when ResumoComProblema(o) || DescartesAltos(o): Disparar(Disparo.ResumoComProblema); break;

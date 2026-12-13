@@ -103,6 +103,22 @@ public sealed class StreamSender : IDisposable
     // nesta live o diagnóstico já viu a captura TRAVAR (a nova pegava, a da live não): a próxima queda reabre sem a sonda (ver CanFastReopen)
     bool _staleConfirmed;
     readonly ReaberturaInutil _inutil = new();
+    // o relógio do áudio perdeu tempo com esta captura e só reabrir realinha (ver ConferirRelogioDoAudio); o pedido espera aqui quando não dá para reabrir na hora
+    readonly RealinhamentoDaCaptura _realinhamento = new();
+    readonly PedidoDeRealinhamento _pedido = new(); // o pedido do relógio perdido, guardado até a espera acabar; a thread da medida só entrega segundos bons
+    // travou_aqui dos espectadores (spec 049, fase B): a sala entrega pela thread da tela, mas os números do host (o detector, sob o _observeGate) e a espera de 30/60 s são lidos
+    // na thread do laço. Por isso o MainForm só enfileira e o laço decide (ConferirRelogioDoAudio) e devolve a resposta pelo evento ConsertoRespondido: nada de lock novo na espera
+    readonly System.Collections.Concurrent.ConcurrentQueue<(string Espectador, string Sessao)> _pedidosDeConserto = new();
+    readonly PedidosDosEspectadores _decisaoDosPedidos = new();
+    // o mesmo fato, só para dar o motivo certo aos trancos: quando (TickCount64, ms; 0 = não) o relógio foi dado como perdido, e vale por SegundosDoRelogioPerdido
+    // ou até a captura reabrir, mesmo com o pedido descartado. Não segura mais nada (a imagem pode estar boa); trancos muito depois não são mais do engasgo
+    long _relogioPerdeuEm;
+    internal const int SegundosDoRelogioPerdido = 60;
+    internal static bool RelogioPerdeuRecente(long perdeuEmMs, long agoraMs) => perdeuEmMs != 0 && agoraMs - perdeuEmMs <= SegundosDoRelogioPerdido * 1000L;
+    // a imagem presa vista pela medida (rede de segurança): o detector anda com o _observeGate e publica aqui a série que o disparou; nulo = não está presa agora
+    readonly DetectorDeVideoPreso _detectorPreso = new();
+    readonly DeltaDeQuadros _deltaQuadros = new();
+    volatile string? _imagemPresa;
     DateTime _fastReopenAt = DateTime.MinValue;
     readonly List<string> _diagnoses = new();
     // telemetria do caminho de mídia (Telemetria/CaminhoMidia.cs): só observa; nada daqui muda a escolha, a prioridade ou a recuperação
@@ -151,6 +167,20 @@ public sealed class StreamSender : IDisposable
     public string? HdrWarning { get; private set; }
     public string LastStats { get; private set; } = "";
     public bool Running => _running;
+
+    /// <summary>
+    /// Um <c>travou_aqui</c> chegou pela sala (spec 049, fase B): só enfileira, sem decidir; o laço da transmissão decide e responde pelo <see cref="ConsertoRespondido"/>. Fora do ar é ignorado
+    /// sem resposta. A fila tem teto (um app modificado não a enche).
+    /// </summary>
+    public void PedidoDeConserto(string espectador, string sessao)
+    {
+        if (!_running || _pedidosDeConserto.Count >= 64) return;
+        _pedidosDeConserto.Enqueue((espectador, sessao));
+        _loopWake.Set();
+    }
+
+    /// <summary>A resposta do host a um <c>travou_aqui</c> aceito: espectador, sessão e a ação (<see cref="PedidosDosEspectadores.Codigo(AcaoDoHost)"/>). Chamada na thread do laço: quem assina só manda a mensagem.</summary>
+    public event Action<string, string, AcaoDoHost>? ConsertoRespondido;
     /// <summary>Dados locais, sem rede/disco e sem nomes de pessoas; cada envio tem sua própria fila.</summary>
     public System.Text.Json.Nodes.JsonObject SyncSnapshot() => new()
     {
@@ -288,6 +318,11 @@ public sealed class StreamSender : IDisposable
     /// não falou por mais de 1,5 s e o segundo vale 0 quadros novos), "sem_medida" (o contador fechou; quadros novos = -1) ou "pausa" (jogo fora da frente).
     /// </summary>
     public event Action<long, long, string>? SecondMeasured;
+    /// <summary>
+    /// Quantos dos quadros que o encoder soltou no último segundo medido eram repetidos (<c>dup=</c>); nulo = ainda não há de onde contar. Para ler dentro do
+    /// <see cref="SecondMeasured"/>, e só em "sensor" e "mudo": em "pausa" e "sem_medida" o valor é o de um segundo anterior.
+    /// </summary>
+    public int? RepetidosNoSegundo { get; private set; }
     /// <summary>O jogo escolhido está com o foco agora (sempre true para tela inteira). Atualizado a cada 40 ms com a transmissão rodando.</summary>
     public bool GameInFront { get; private set; } = true;
     /// <summary>Trava de foco: true = o jogo saiu da frente e a imagem está parada para quem assiste.</summary>
@@ -411,7 +446,8 @@ public sealed class StreamSender : IDisposable
         _session = new FrameStats(s.Preset.Fps);
         _lowCaptureWarned = false;
         _preferDda = rememberedWindow ? false : null; _restarts = 0; _backoff = TimeSpan.FromSeconds(10); _nextDiagnosisAt = DateTime.MinValue;
-        _staleConfirmed = false; _fastReopenAt = DateTime.MinValue; _inutil.Reiniciar();
+        _staleConfirmed = false; _fastReopenAt = DateTime.MinValue; _inutil.Reiniciar(); _realinhamento.Reiniciar(); _pedido.Reiniciar();
+        while (_pedidosDeConserto.TryDequeue(out _)) { } _decisaoDosPedidos.Reiniciar();
         _testStuckCount = 0;
         _reconfigure = null;
         _droppedByRemovedPipes = 0;
@@ -795,6 +831,7 @@ public sealed class StreamSender : IDisposable
         ContinueMediaClock(a);
         var p = Tools.Start(Tools.Ffmpeg, a, "ffmpeg-pausa", redirectStdin: true, binaryStdout: true);
         _captureStartedAt = DateTime.Now;
+        _pedido.Apagar(); Volatile.Write(ref _relogioPerdeuEm, 0);
         _ffmpeg = p;
         _splitter!.Feed(p.StandardOutput.BaseStream);
         _splitter.HoldVideo = false;
@@ -961,6 +998,7 @@ public sealed class StreamSender : IDisposable
 #pragma warning disable CS0420 // Exchange sobre campo volátil: é o que se quer
                 if (Interlocked.Exchange(ref _reconfigure, null) is { } pedido) { ApplyReconfigure(pedido); continue; }
 #pragma warning restore CS0420
+                ConferirRelogioDoAudio();
                 CheckSync();
                 if (_restartPending is string why) { _restartPending = null; if (!_paused) RestartCapture(why); continue; }
                 // a captura anterior reaberta durou: a tela voltou, e a próxima piscada ganha de novo os 10 s sem contar queda
@@ -1231,6 +1269,19 @@ public sealed class StreamSender : IDisposable
         && last.Any(x => x.Out > fps * 1.5);
 
     /// <summary>
+    /// O motivo da reabertura pelos trancos. Com o relógio do áudio perdido ou a imagem presa, a causa é o engasgo: com o motivo dele a reabertura não conta como gargalo
+    /// e o FPS da live não desce.
+    /// </summary>
+    internal static string MotivoDosTrancos(bool relogioPerdeu, DetectorDeVideoPreso detector) =>
+        relogioPerdeu ? MotivoRelogioPerdido : detector.Suspeita ? MotivoImagemRepetida : MotivoTrancos;
+
+    /// <summary>
+    /// Este segundo diz algo ao FPS automático? Com a imagem presa não: o encoder solta 0 porque o ffmpeg espera o som, e a <see cref="SeguidorDaCaptura"/> leria cinco
+    /// desses como gargalo e desceria o FPS até o fim da live.
+    /// </summary>
+    internal static bool ServeAoSeguidor(DetectorDeVideoPreso detector) => !detector.Suspeita;
+
+    /// <summary>
     /// Regra A (<see cref="SeguidorDaCaptura"/>): um segundo medido com a live em <paramref name="target"/> FPS. Se a captura não acompanha por tempo suficiente, fixa o teto
     /// no degrau abaixo e <see cref="AvaliarFps"/> faz a troca na thread do laço. Com a opção desligada (<see cref="FpsSegueCaptura"/>) não mede nem muda nada. Chamado com o <c>_observeGate</c>.
     /// </summary>
@@ -1249,6 +1300,7 @@ public sealed class StreamSender : IDisposable
         _lastSecondAt = now;
         if (medida != "mudo") _silentStreak = 0;
         int target = Current?.Preset.Fps ?? 60;
+        ObservarImagemPresa(now, unique, target, medida); // antes dos trancos: o motivo deles depende da suspeita deste segundo
         if (medida == "sensor" && !_paused && !_wantPause)
         {
             _outRing.Enqueue(((int)unique, (int)encoded));
@@ -1265,11 +1317,11 @@ public sealed class StreamSender : IDisposable
                              "áudio e vídeo da captura desalinharam. Reabrindo a captura para realinhar.";
                 Log.Info("[captura] " + msg);
                 lock (_diagnoses) { _diagnoses.Add($"{now:HH:mm:ss} {msg}"); if (_diagnoses.Count > 20) _diagnoses.RemoveAt(0); }
-                _restartPending = "encoder aos trancos";
+                _restartPending = MotivoDosTrancos(RelogioPerdeuRecente(Volatile.Read(ref _relogioPerdeuEm), Environment.TickCount64), _detectorPreso);
             }
         }
         // a captura não acompanha o FPS da live (Media/FpsDaLive.cs): desce um degrau; AvaliarFps faz a troca na thread do laço
-        SeguirACaptura(target, unique, encoded, medida);
+        if (ServeAoSeguidor(_detectorPreso)) SeguirACaptura(target, unique, encoded, medida);
         // teste: finge que a captura travou N s depois de abrir (exercita o vigia sem precisar de um jogo dando load)
         if (TestStuckAfter >= 0 && !_testStuckDone && (DateTime.Now - _captureStartedAt).TotalSeconds >= TestStuckAfter) unique = 1;
         Watchdog((int)unique, target);
@@ -1306,6 +1358,8 @@ public sealed class StreamSender : IDisposable
         var p = Tools.Start(Tools.Ffmpeg, args, "ffmpeg",
             redirectStdin: true, onStderr: linha => ParseStats(linha, geracao), binaryStdout: true);
         _captureStartedAt = DateTime.Now;
+        _pedido.Apagar(); Volatile.Write(ref _relogioPerdeuEm, 0); // o ffmpeg novo conta áudio e vídeo do zero: já volta alinhado
+        lock (_observeGate) { _detectorPreso.Zerar(); _imagemPresa = null; }
         _stuckSeconds = 0; _lowSeconds = 0; _healthySeconds = 0; _lowCaptureSeconds = 0; _lastUnique = -1;
         _lastSecondAt = _captureStartedAt; _silentStreak = 0;
         lock (_observeGate) { _outRing.Clear(); _seguidor.Reabriu(); }
@@ -1363,6 +1417,7 @@ public sealed class StreamSender : IDisposable
         }
         _midia.Preparar(Telemetria.GatilhoMidia.Reabertura);
         _audio?.Attach(null);
+        ContaRealinhamento(reason);
         KillCapture();
         var s = Current!;
         // a troca do vigia para o monitor não vale mais se a janela deixou de cobrir o monitor (mostraria a área de trabalho)
@@ -1782,6 +1837,139 @@ public sealed class StreamSender : IDisposable
         int minutos = Math.Max(1, (int)Math.Round(_inutil.SegundosDaJanela(agora) / 60));
         Log.Info($"[captura] o vigia reabriu a captura {_inutil.ReaberturasRecentes(agora)} vezes em {minutos} min e cada reabertura congela a imagem de quem assiste; " +
                  $"a reabertura rápida e a do encoder aos trancos param até a mais antiga sair dos últimos {ReaberturaInutil.JanelaSegundos / 60:0} min (a sonda segue conferindo; o limite parece ser do PC ou do jogo).");
+    }
+
+    /// <summary>O motivo não pode começar com "encoder aos trancos": a regra do FPS automático leria um engasgo passageiro como gargalo do PC e desceria o FPS da live.</summary>
+    internal const string MotivoRelogioPerdido = "relógio do áudio perdido";
+    internal const string MotivoImagemRepetida = "imagem repetida com a captura em dia";
+    /// <summary>A reabertura que o host atendeu a pedido de espectador (spec 049, fase B). Também não começa com "encoder aos trancos": não é gargalo do PC.</summary>
+    internal const string MotivoPedidoDoEspectador = "pedido do espectador";
+    const string MotivoTrancos = "encoder aos trancos";
+
+    /// <summary>
+    /// O relógio do áudio perdeu tempo no meio da live (<see cref="LiveAudioPacer.TirarRelogioPerdido"/>): daí em diante o ffmpeg segura o vídeo esperando o som e
+    /// repete quadros (~1 FPS) até a captura reabrir. Reabre já, sem esperar o vigia, que via a captura em dia e demorava. Também decide a reabertura pela imagem
+    /// presa que a medida viu (<see cref="ObservarImagemPresa"/>): as duas dividem a mesma espera. Thread do laço.
+    /// </summary>
+    void ConferirRelogioDoAudio()
+    {
+        var atendidos = AtenderPedidosDosEspectadores();
+        var motivo = DecidirReaberturaDoLaco();
+        if (atendidos != null) ResponderPedidosDosEspectadores(atendidos, motivo);
+    }
+
+    /// <summary>
+    /// Decide os <c>travou_aqui</c> enfileirados (thread do laço): os números do host são lidos aqui (o detector e o anel do encoder, sob o <c>_observeGate</c>) e o pedido que a regra
+    /// aceita entra no <see cref="PedidoDeRealinhamento"/>, que o <see cref="DecidirReaberturaDoLaco"/> libera quando a espera de 30/60 s deixar. Nulo se não havia pedido.
+    /// </summary>
+    List<(string Espectador, string Sessao, RespostaDoPedido Resposta, NumerosDoHost Numeros)>? AtenderPedidosDosEspectadores()
+    {
+        if (_pedidosDeConserto.IsEmpty) return null;
+        List<(string, string, RespostaDoPedido, NumerosDoHost)>? feitos = null;
+        long ms = Environment.TickCount64;
+        while (_pedidosDeConserto.TryDequeue(out var p))
+        {
+            int target = Current?.Preset.Fps ?? 60;
+            bool suspeita, trancos;
+            lock (_observeGate) { suspeita = _detectorPreso.Suspeita; trancos = EncoderStutters(_outRing, target); }
+            var numeros = new NumerosDoHost(RelogioPerdeuRecente(Volatile.Read(ref _relogioPerdeuEm), ms), suspeita, trancos);
+            var r = _decisaoDosPedidos.Receber(p.Espectador, ms, _running, numeros);
+            if (!r.Aceito) continue;
+            if (r.Decisao != DecisaoDoPedido.SemSinal && !_paused && !_wantPause && _reconfigure == null) _pedido.PedirDoEspectador();
+            (feitos ??= new()).Add((p.Espectador, p.Sessao, r, numeros));
+        }
+        return feitos;
+    }
+
+    /// <summary>Responde a cada pedido aceito (reabrindo, esperando ou sem sinal) e registra o <c>conserto_pedido</c>, sem id do espectador. Nunca lança para o laço.</summary>
+    void ResponderPedidosDosEspectadores(List<(string Espectador, string Sessao, RespostaDoPedido Resposta, NumerosDoHost Numeros)> atendidos, MotivoDeReabertura motivo)
+    {
+        double agora = Environment.TickCount64 / 1000.0;
+        bool guardado = _pedido.Pendente;
+        foreach (var (espectador, sessao, r, n) in atendidos)
+        {
+            try
+            {
+                var acao = PedidosDosEspectadores.AcaoDaResposta(r.Decisao, reabreAgora: motivo != MotivoDeReabertura.Nenhum, pedidoGuardado: guardado);
+                double resta = acao == AcaoDoHost.Esperando ? Math.Round(_realinhamento.RestanteS(agora, _inutil.NoLimite(agora)), 1) : 0;
+                Log.Info($"[captura] um espectador pediu conserto (travou_aqui): {PedidosDosEspectadores.Codigo(r.Decisao)}; resposta {PedidosDosEspectadores.Codigo(acao)}.");
+                Telemetria.CaminhoMidia.ConsertoPedido(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["lado"] = Telemetria.CaminhoMidia.Host, ["decisao"] = PedidosDosEspectadores.Codigo(r.Decisao), ["acao"] = PedidosDosEspectadores.Codigo(acao),
+                    ["relogio_perdido_recente"] = n.RelogioPerdidoRecente, ["imagem_suspeita"] = n.ImagemSuspeita, ["trancos"] = n.Trancos,
+                    ["espera_restante_s"] = resta, ["pedidos_na_janela"] = r.PedidosNaJanela,
+                });
+                ConsertoRespondido?.Invoke(espectador, sessao, acao);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException) { Log.Info($"[aviso] Captura: a resposta ao pedido de conserto falhou ({e.GetType().Name})."); }
+        }
+    }
+
+    /// <summary>A decisão de reabrir que já existia (relógio perdido, imagem presa) mais o pedido do espectador. Devolve o motivo que mandou reabrir agora, ou <see cref="MotivoDeReabertura.Nenhum"/>.</summary>
+    MotivoDeReabertura DecidirReaberturaDoLaco()
+    {
+        double agora = Environment.TickCount64 / 1000.0;
+        if (_audio?.TirarRelogioPerdido() == true) { _pedido.Pedir(); Volatile.Write(ref _relogioPerdeuEm, Math.Max(1, Environment.TickCount64)); }
+        string? presa = _imagemPresa; // a medida apaga isto quando a imagem volta sozinha: aí não há o que reabrir
+        if (!_pedido.Pendente && presa == null) return MotivoDeReabertura.Nenhum;
+        // a tela de pausa é outro ffmpeg: a volta dela já abre uma captura nova, alinhada
+        if (_paused || _wantPause || _reconfigure != null) { _pedido.Apagar(); return MotivoDeReabertura.Nenhum; }
+        // Negado (a espera de 30 s ainda não acabou), o pedido FICA, com ou sem sensor: apagá-lo aqui deixava a imagem presa até o detector disparar (live 38jiznJMe7, a segunda
+        // perda veio 23 s depois da primeira reabertura). Só some se a imagem provar que está boa (PedidoDeRealinhamento.SegundoMedido) ou se a captura for outra.
+        // Decidir e apagar o pedido é um passo só, dentro do lock dele: a thread da medida pode entregar o 10º segundo bom entre os dois.
+        bool livre = _running && _restartPending == null && !_diagnosing && _ffmpeg is not null and not { HasExited: true };
+        var motivo = _pedido.Decidir(_realinhamento, agora, _inutil.NoLimite(agora), presa != null, livre);
+        if (motivo == MotivoDeReabertura.Nenhum) return motivo;
+        bool relogio = motivo == MotivoDeReabertura.RelogioPerdido;
+        if (_inutil.ContarReabertura(agora)) AvisarLimiteDeReaberturas();
+        string msg = relogio
+            ? "o PC engasgou e o som da live perdeu tempo em relação ao vídeo; assim quem assiste veria a imagem quase parada. Reabrindo a captura para realinhar."
+            : motivo == MotivoDeReabertura.PedidoDoEspectador
+                ? "quem assiste pediu conserto e o PC confirmou (ou dois amigos pediram); a imagem pode estar quase parada para eles. Reabrindo a captura para realinhar."
+                : $"a captura está em dia, mas a live repete quadros e quem assiste vê a imagem quase parada (saindo por segundo, com os repetidos entre parênteses: {presa}). Reabrindo a captura para realinhar.";
+        Log.Info("[captura] " + msg);
+        lock (_diagnoses) { _diagnoses.Add($"{DateTime.Now:HH:mm:ss} {msg}"); if (_diagnoses.Count > 20) _diagnoses.RemoveAt(0); }
+        _restartPending = relogio ? MotivoRelogioPerdido : motivo == MotivoDeReabertura.PedidoDoEspectador ? MotivoPedidoDoEspectador : MotivoImagemRepetida;
+        return motivo;
+    }
+
+    /// <summary>
+    /// A captura vai reabrir por um dos dois motivos nossos, venha o pedido do laço ou dos trancos: conta na espera e limpa a regra do FPS automático, em que o engasgo
+    /// deixou segundos com saída 0. Num lugar só, na reabertura de verdade: no pedido, um que chegasse pela thread da medida entre duas linhas do laço não contava.
+    /// </summary>
+    void ContaRealinhamento(string reason)
+    {
+        if (reason is not (MotivoRelogioPerdido or MotivoImagemRepetida or MotivoPedidoDoEspectador)) return;
+        _realinhamento.Pediu(Environment.TickCount64 / 1000.0);
+        _pedido.Reabriu(porImagem: reason == MotivoImagemRepetida); // venha o motivo do laço ou do vigia dos trancos: a espera seguinte depende dele
+        lock (_observeGate) _seguidor.LimparJanela(); // só a janela: os 887a0026 e as reaberturas já contados seguem valendo como gargalo
+    }
+
+    /// <summary>
+    /// O segundo entra no detector? A sonda de diagnóstico (<paramref name="sondando"/>, o <c>_diagnosing</c>) NÃO tira o segundo, de propósito: o <see cref="ConferirRelogioDoAudio"/>
+    /// já não reabre durante ela, e zerar o detector aqui com o <see cref="ServeAoSeguidor"/> seguindo contando esses segundos zerados como gargalo descia o FPS até o fim da
+    /// live (revisão 2026-12-10). O parâmetro existe só para o <c>VigiaCheck</c> travar essa regra.
+    /// </summary>
+    internal static bool SegundoServeAoDetector(string medida, bool temSensor, bool pausado, bool reconfigurando, bool reaberturaPendente, bool sondando, double segundosDesdeACaptura) =>
+        medida == "sensor" && temSensor && !pausado && !reconfigurando && !reaberturaPendente && segundosDesdeACaptura >= 6;
+
+    /// <summary>
+    /// Um segundo medido: guarda quantos quadros saíram repetidos e alimenta o <see cref="DetectorDeVideoPreso"/>. Só com o sensor, que conta os quadros novos por
+    /// fora (sem ele, "novos" já é saída menos repetidos e não há com o que comparar). Não reabre nada: quem decide é o laço. Chamado com o <c>_observeGate</c>.
+    /// </summary>
+    void ObservarImagemPresa(DateTime now, long unique, int fps, string medida)
+    {
+        var delta = _session is { } sessao ? _deltaQuadros.Tirar(sessao) : null;
+        RepetidosNoSegundo = delta?.Repetidos;
+        if (!SegundoServeAoDetector(medida, _sensor != null, _paused || _wantPause, _reconfigure != null, _restartPending != null, _diagnosing, (now - _captureStartedAt).TotalSeconds))
+        {
+            _detectorPreso.Zerar(); _imagemPresa = null;
+            return;
+        }
+        if (delta is not { } d) return; // sem de onde contar este segundo (sessão nova): não diz nada
+        // só vários segundos bons seguidos descartam o pedido de reabertura que espera a vez (um isolado não: presa, a live solta rajadas boas)
+        _pedido.SegundoMedido(Environment.TickCount64 / 1000.0, PedidoDeRealinhamento.SegundoBom((int)Math.Clamp(unique, 0, 100000), d.Saindo, d.Repetidos, fps));
+        _imagemPresa = _detectorPreso.Observar((int)Math.Clamp(unique, 0, 100000), d.Saindo, d.Repetidos, fps) ? _detectorPreso.Serie : null;
     }
 
     // ------------------------------------------------------------------ comandos

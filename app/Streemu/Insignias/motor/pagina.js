@@ -44,6 +44,12 @@
     }
   }
   document.addEventListener("securitypolicyviolation", (e) => { if (medida) medida.csp = (medida.csp || []).concat([e.violatedDirective + " " + e.blockedURI]); });
+  // os foils de canvas do Costura são gerados depois da abertura: espera a fila esvaziar (no máximo ~2,5 s) para a medida incluí-los
+  function esperarFila(n) {
+    const mc = window.MotorCostura;
+    if (mc && mc.fila && mc.fila() > 0 && n < 17) { setTimeout(() => esperarFila(n + 1), 150); return; }
+    setTimeout(terminarMedida, n ? 300 : 0);
+  }
   function terminarMedida() {
     const m = medida; if (!m || m.acabou) return;
     m.acabou = true;
@@ -54,6 +60,11 @@
     m.lentos = m.quadros.filter((x) => x[1] > 20).map((x) => x.join("@")).join(" ");
     m.piores = m.quadros.slice().sort((a, b) => b[1] - a[1]).slice(0, 8);
     m.quadros = undefined;
+    // motor Costura (se for a carta): nível de qualidade escolhido, medidas dele e o custo de cada etapa da montagem ({n, d} síncrono; {n, passo, cpu} tarefa da fila)
+    try {
+      if (insignia && insignia.qualidade) { m.qualidade = insignia.qualidade; m.costuraMedidas = insignia.medidas; }
+      if (window.MotorCostura && window.MotorCostura.marcas) m.marcasCostura = window.MotorCostura.marcas.map((x) => x.passo != null ? x.n + " passo=" + x.passo + " cpu=" + x.cpu : x.n + " d=" + x.d);
+    } catch (e) { /* medição nunca quebra a carta */ }
     const r1 = (n) => Math.round(n * 10) / 10;
     const nav = performance.getEntriesByType("navigation")[0];
     if (nav) m.navegacao = { inicio: r1(nav.startTime), buscar: r1(nav.fetchStart), pedido: r1(nav.requestStart), resposta: r1(nav.responseStart), fim: r1(nav.responseEnd), dom: r1(nav.domInteractive), carregado: r1(nav.loadEventEnd) };
@@ -93,7 +104,7 @@
     calar();
     try {
       const t0 = performance.now(), marcas = { tipo: "marcas" };
-      insignia = window.MotorInsignia.montar(document.getElementById("insignia"), d.manifest, d.base, { leve: leve(), marca: (n) => { if (medida) medida.fases.push([n, agora()]); if (n === "unica:selo") { aberta = true; ambiente(); } } });
+      insignia = window.MotorInsignia.montar(document.getElementById("insignia"), d.manifest, d.base, { leve: leve(), pausa: d.pausa, marca: (n) => { if (medida) medida.fases.push([n, agora()]); if (n === "unica:selo") { aberta = true; ambiente(); } } });
       marcas.montou = performance.now() - t0;
       if (medida) { medida.t.montado = agora(); medirImagens(); }
       const imgs = Array.from(document.querySelectorAll("#insignia img"));
@@ -103,7 +114,7 @@
       abertura.then(() => {
         enviar({ tipo: "aberta" });
         aberta = true; ambiente();
-        if (medida) { medida.t.aberta = agora(); setTimeout(terminarMedida, 700); }
+        if (medida) { medida.t.aberta = agora(); setTimeout(() => esperarFila(0), 700); }
       });
     } catch (e) {
       enviar({ tipo: "erro", texto: String(e && e.message || e) });

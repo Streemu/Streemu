@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using Streemu.Telemetria;
 
 /// <summary>Casos do envio contra o servidor falso. Cada caso usa pasta, sessão e servidor próprios; nada toca em %LOCALAPPDATA%\Streemu.</summary>
-static class Casos
+static partial class Casos
 {
     public static int Falhas;
     public static string Tmp = "";
@@ -66,6 +66,7 @@ static class Casos
         Caso("player-ndjson-so-quando-eu-marcar-fica-segurado-ate-a-marcacao", PlayerNdjsonSoQuandoMarcarFicaSegurado);
         Caso("gravador-descartes-altos-criterio-e-minutos-seguidos", GravadorDescartesAltosCriterio);
         Caso("gravador-descartes-altos-dispara-e-respeita-desligado-e-so-marcar", GravadorDescartesAltosDisparaERespeitaOEstado);
+        RegistrarSomTravado(); // SomTravadoCasos.cs
         Caso("player-resumo-do-viewer-leva-hz-e-zerou-contador", PlayerResumoHzEZerou);
         Caso("player-ndjson-queda-conjunta-conta-uma-e-a-volta-rele-o-hz", PlayerQuedaConjuntaEHzNaVolta);
         Caso("player-ndjson-vf-fps-e-quadros-mostrados-sao-tolerantes", PlayerVfFpsTolerante);
@@ -121,9 +122,11 @@ static class Casos
         Caso("gravador-abertura-seguinte-e-fechar-completam-a-live-marcada", GravadorAberturaSeguinteECompletarAoFechar);
         Caso("gravador-permite-conforme-o-estado-anonimo-sem-pedido-desligado-nunca", GravadorPermiteConformeOEstado);
         Caso("gravador-so-quando-marcar-so-a-marcacao-vale", GravadorSoQuandoMarcar);
+        Caso("gravador-conserto-manual-tem-disparo-proprio-so-quando-agiu", GravadorConsertoManualDisparoProprio);
         Caso("gravador-disparos-pelos-eventos-e-pacote-unico", GravadorDisparosPelosEventos);
         Caso("gravador-resumo-com-problema-limiares-e-minutos-seguidos", GravadorResumoComProblemaLimiares);
         Caso("gravador-serie-guarda-sete-dias-no-pc", GravadorSerieGuardaSeteDiasNoPc);
+        Caso("quadros-csv-coluna-de-repetidos-no-fim-e-arquivo-antigo-intacto", QuadrosCsvColunaDeRepetidos);
         Caso("gravador-uma-serie-por-live-com-pacote-proprio-e-nome-da-serie-por-prefixo", GravadorSerieUmaPorLiveENomes);
         Caso("gravador-desligado-so-sobe-com-o-clique-anonimo-e-com-pacote", GravadorDesligadoSoSobeComOCliqueEAnonimo);
         Caso("historico-de-envios-soma-complemento-marca-visto-remove-e-vence-em-30-dias", GravadorHistoricoDeEnvios);
@@ -1150,6 +1153,32 @@ static class Casos
         return (s, envio, g);
     }
 
+    static void QuadrosCsvColunaDeRepetidos()
+    {
+        static string[] Linhas(SessaoLocal s) => CofreLocal.DecifrarLinhas(File.ReadAllBytes(Quadros(s))).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        static void Grava(SessaoLocal s)
+        {
+            var serie = new SerieQuadros(s);
+            serie.Segundo(60, 147, 2, "ddagrab", true, repetidos: 145);
+            serie.Segundo(0, 0, 2, "ddagrab", true, "pausa");
+            serie.Descarregar(); Gravador.Descarregar(TimeSpan.FromSeconds(10));
+        }
+        var s = Sessao(1, 0);
+        Grava(s);
+        var l = Linhas(s);
+        Exigir(l.Length == 3 && l[0].StartsWith("hora;quadros_novos_s;quadros_saindo_s;espectadores;") && l[0].EndsWith(";quadros_repetidos_s"), "cabeçalho: " + l[0]);
+        Exigir(l.All(x => x.Split(';').Length == l[0].Split(';').Length) && l[1].EndsWith(";145") && l[2].EndsWith(";"), "linhas: " + l[1] + " | " + l[2]);
+        // app reaberto na mesma pasta: continua sem repetir o cabeçalho, com a coluna
+        Grava(s); l = Linhas(s);
+        Exigir(l.Length == 5 && l[3].EndsWith(";145"), "arquivo novo retomado: " + string.Join(" | ", l));
+        // arquivo de antes da coluna: as linhas seguem no formato do cabeçalho dele
+        var velha = Sessao(1, 0);
+        string antigo = l[0][..^";quadros_repetidos_s".Length];
+        velha.Acrescentar(Q1, antigo); Gravador.Descarregar(TimeSpan.FromSeconds(10));
+        Grava(velha); l = Linhas(velha);
+        Exigir(l.Length == 3 && l[0] == antigo && l.All(x => x.Split(';').Length == antigo.Split(';').Length), "arquivo antigo: " + string.Join(" | ", l));
+    }
+
     static bool SerieSubiu(SessaoLocal s) => Tam(Quadros(s)) > 0 && s.Cursor(Q1) == Tam(Quadros(s));
 
     static void GravadorSerieSemDisparoFicaNoPc()
@@ -1270,6 +1299,39 @@ static class Casos
         s.Evento("ui_travada");
         Exigir(!s.E.TetoPendente && s.E.Pacotes.Count == 0, "a interface travada não podia liberar a série");
         Exigir(g.Disparar(Disparo.Marcacao) && s.E.TetoPendente, "a marcação devia valer");
+    }
+
+    static void GravadorConsertoManualDisparoProprio()
+    {
+        using var srv = new ServidorFalso();
+        // o conserto que agiu sobe a série com o motivo próprio (o histórico não diz "você marcou um problema")
+        var s = Sessao(3, 1);
+        using var envio = Criar(srv, s);
+        var g = new GravadorLocal(envio);
+        g.LiveComecou("propria");
+        // cedo demais e limite não agiram: nada sobe
+        s.Evento("conserto_manual", new JsonObject { ["resultado"] = "cedo_demais" });
+        s.Evento("conserto_manual", new JsonObject { ["resultado"] = "limite" });
+        Exigir(!s.E.TetoPendente && s.E.Pacotes.Count == 0, "cedo demais e limite não podiam liberar a série");
+        // interrompido sem etapa é o clique recusado pela janela fora (o conserto nunca agiu): não sobe a série
+        s.Evento("conserto_manual", new JsonObject { ["resultado"] = "interrompido" });
+        Exigir(!s.E.TetoPendente && s.E.Pacotes.Count == 0, "interrompido sem etapa não podia liberar a série");
+        // fase B (spec 049): o conserto_pedido do host e o campo host do nao_voltou nao sao disparo novo; a serie so sobe pelo que ja existia (a reabertura da captura e o conserto que agiu)
+        s.Evento("conserto_pedido", new JsonObject { ["decisao"] = "confirmado", ["acao"] = "reabrindo", ["pedidos_na_janela"] = 1 });
+        Exigir(!s.E.TetoPendente && s.E.Pacotes.Count == 0, "o conserto_pedido do host liberou a serie sozinho (Disparo novo?)");
+        Exigir(!Enum.GetNames<Disparo>().Contains("ConsertoPedido") && Enum.GetValues<Disparo>().Length == 5, "a fase B criou um Disparo novo (CasosDaPonte conta 5)");
+        s.Evento("conserto_manual", new JsonObject { ["resultado"] = "reabriu_voltou", ["etapa"] = "reabriu" });
+        Exigir(s.E.TetoPendente && s.Motivo(Q1) == nameof(Disparo.Conserto) && s.Pacote(Q1) != null, "o conserto que agiu devia disparar com motivo próprio: " + s.Motivo(Q1));
+        // com 'só quando eu marcar' ele não vale (a pessoa não marcou nada), em nenhum dos modos
+        using var srv2 = new ServidorFalso();
+        var s2 = Sessao(3, 1);
+        using var envio2 = Criar(srv2, s2);
+        var g2 = new GravadorLocal(envio2) { SoQuandoMarcar = () => true };
+        g2.LiveComecou("propria");
+        s2.Evento("conserto_manual", new JsonObject { ["resultado"] = "voltou" });
+        Exigir(!s2.E.TetoPendente && s2.E.Pacotes.Count == 0, "o conserto não podia liberar a série com 'só quando eu marcar'");
+        Exigir(!GravadorLocal.Permite(ModoEnvio.Completo, Disparo.Conserto, soQuandoMarcar: true) && !GravadorLocal.Permite(ModoEnvio.Anonimo, Disparo.Conserto, soQuandoMarcar: true)
+            && GravadorLocal.Permite(ModoEnvio.Anonimo, Disparo.Conserto) && !GravadorLocal.Permite(ModoEnvio.Desligado, Disparo.Conserto), "regra do Permite para o disparo do conserto");
     }
 
     static void GravadorDisparosPelosEventos()

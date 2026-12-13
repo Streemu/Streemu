@@ -1,0 +1,14 @@
+/* A página de assistir no navegador (plano 045, B5b). Os componentes são os do app; aqui só a disposição dela. */
+@import "./estilo.css";
+
+/* o app tem altura fixa; esta é uma página comum, que rola */
+html, body { height: auto; min-height: 100%; overflow: auto; }
+
+.assistir { max-width: 960px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.assistir [hidden] { display: none; }
+.assistir-linha { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.assistir-lista { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.assistir-quem { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.assistir-palco { display: flex; flex-direction: column; gap: 12px; }
+.assistir-video { width: 100%; max-height: 70vh; aspect-ratio: 16 / 9; border-radius: var(--ui-radius); background: var(--video-margin); }
+.assistir-convite { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

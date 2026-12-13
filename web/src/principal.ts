@@ -1,8 +1,11 @@
 import "./estilo.css";
 import { montarConfiguracoes } from "./config-tela";
-import type { ModoDeTema, Motor } from "./contrato";
+import type { ModoDeTema, Motor, VersaoNovidades } from "./contrato";
 import { el } from "./dom";
+import { armazemDoNavegador } from "./armazem-web";
 import { criarMotorFalso } from "./motor-falso";
+import { criarMotorWeb } from "./motor-web";
+import gerado from "./novidades.gerado.json";
 import { iniciarMotorPonte } from "./motor-ponte";
 import { montarNovidades } from "./novidades-tela";
 import { ErroDaPonte, criarPonte, transporteWebview2 } from "./ponte";
@@ -82,8 +85,17 @@ async function iniciar(): Promise<void> {
     await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp) => montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades"));
     return;
   }
+  if (motorWebPedido()) { // o navegador de verdade (T12 do plano 045): a página do site marca data-motor="web"; ?motor=web serve para tentar localmente
+    await montarTela(raiz, criarMotorWeb({ armazem: armazemDoNavegador(), versoes: gerado as unknown as readonly VersaoNovidades[] }), VERSAO_UI, tela);
+    return;
+  }
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
   await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro")), VERSAO_DE_PROVA, tela);
+}
+
+/** Motor do navegador em vez do falso. O falso continua o padrão: as fotos e as provas (`capturar.ps1`, `comparar-motores.mjs`) dependem dele. */
+function motorWebPedido(): boolean {
+  return document.documentElement.dataset["motor"] === "web" || new URLSearchParams(location.search).get("motor") === "web";
 }
 
 async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, tela: string): Promise<void> {

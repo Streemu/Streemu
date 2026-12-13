@@ -1,5 +1,6 @@
 {
   "id": "mumu-convencida",
+  "motor": "costura",
   "nome": "Mumu convencida",
   "frase": "Só quem chegou primeiro tem. E ela sabe disso.",
   "raridade": "rara",
@@ -23,12 +24,14 @@
     {
       "nome": "fundo",
       "arquivo": "fundo.webp",
-      "profundidade": -0.6
+      "profundidade": -0.6,
+      "z": -2.6
     },
     {
       "nome": "mumu",
       "arquivo": "mumu.webp",
-      "profundidade": 0.05
+      "profundidade": 0.05,
+      "z": 0.6
     }
   ]
 }

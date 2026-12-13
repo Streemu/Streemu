@@ -219,13 +219,15 @@ public sealed partial class MainForm
 
     /// <summary>
     /// STREEMU_TEST_INSIGNIAS_TELA=fichario|fichario-novas|fichario-revelar (scripts/vitrine-insignias.ps1 -Tela fichario): abre o fichário com dados de mentira, sem servidor. "fichario-novas" deixa a
-    /// Mumu brilhante como insígnia nova (de costas); "fichario-revelar" faz o mesmo e já clica nela (STREEMU_TEST_FICHARIO_VIRAR=1). Ligue com STREEMU_TEST_FICHARIO=1.
+    /// insígnia de STREEMU_TEST_INSIGNIA (sem carta nela, a Mumu brilhante) como nova (de costas); "fichario-revelar" faz o mesmo e já clica nela (STREEMU_TEST_FICHARIO_VIRAR=1). Ligue com STREEMU_TEST_FICHARIO=1.
     /// </summary>
-    void VitrineDoFichario(bool comNovas)
+    async Task VitrineDoFicharioAsync(bool comNovas)
     {
+        await EsperarPacoteDaVitrineAsync();
+        if (IsDisposed) return;
         _nick.Text = "Seu apelido de teste";
         PrepararVitrineDoMenuDeVisual(semInsigniaEmUso: comNovas); // MainForm.Visual.cs: a conta de mentira com as duas insígnias
-        if (comNovas) AplicarNovas([CatalogoDeInsignias.MumuBrilhante]);
+        if (comNovas) AplicarNovas([InsigniaPedidaNaVitrine()]);
         MostrarFichario();
     }
 
@@ -246,6 +248,8 @@ public sealed partial class MainForm
         string Irmao(string sufixo) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(foto!))!, Path.GetFileNameWithoutExtension(foto!) + sufixo + ".png");
         await Task.Delay(1200); // as imagens das miniaturas e a primeira desenhada
         if (IsDisposed || _ficharioWeb != web) return;
+        // medição (Debug): tarefas longas da página (>50 ms, [início, duração] desde aqui) e os instantes dos cliques, para o log final
+        await web.ExecutarAsync("window.__lt=[];window.__mk=[];window.__t0=performance.now();try{new PerformanceObserver(l=>l.getEntries().forEach(e=>__lt.push([Math.round(e.startTime-__t0),Math.round(e.duration)]))).observe({type:'longtask'})}catch(_){}0");
         if (int.TryParse(pagina, out var n) && n >= 0) { await web.ExecutarAsync($"window.Fichario && window.Fichario.ir({n})"); await Task.Delay(700); }
         if (foto != null) await web.FotografarAsync(foto);
         if (virar)
@@ -256,18 +260,22 @@ public sealed partial class MainForm
             await Task.Delay(4500); // vira, a abertura toca e o nome aparece
             if (foto != null && !IsDisposed && _ficharioWeb == web) await web.FotografarAsync(Irmao("-virada"));
         }
+        if (int.TryParse(Var("STREEMU_TEST_FICHARIO_ESPERA"), out var espera) && espera > 0) await Task.Delay(Math.Min(espera, 20000)); // medição: dá tempo ao aquecimento em hora ociosa antes de abrir a insígnia grande
         if (insignia != null)
         {
+            await web.ExecutarAsync("window.__mk.push(['abrirGrande',Math.round(performance.now()-__t0)])");
             await AbrirInsigniaDoFicharioAsync(web, insignia);
             await Task.Delay(2200);
             if (foto != null && !IsDisposed && _ficharioWeb == web) await web.FotografarAsync(Irmao("-insignia"));
             if (rever)
             {
+                await web.ExecutarAsync("window.__mk.push(['rever',Math.round(performance.now()-__t0)])");
                 await web.ExecutarAsync("window.Fichario && window.Fichario.rever()");
                 await Task.Delay(600);
                 if (foto != null && !IsDisposed && _ficharioWeb == web) await web.FotografarAsync(Irmao("-rever"));
                 await Task.Delay(5500);
                 if (foto != null && !IsDisposed && _ficharioWeb == web) await web.FotografarAsync(Irmao("-rever-virada"));
+                Log.Info("Fichário: medida do Rever " + await web.ExecutarAsync("JSON.stringify({cliques:window.__mk,longas:window.__lt,lente:(window.MotorCostura?MotorCostura.marcas.filter(m=>/^lente/.test(m.n)||/^abertura/.test(m.n)):[])})"));
             }
         }
         if (Var("STREEMU_TEST_FICHARIO_FECHAR") == "1" && !IsDisposed) ExitApp();

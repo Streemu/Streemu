@@ -73,6 +73,9 @@ public sealed class AudioPump : IDisposable
         if (!valid) Interlocked.Increment(ref _timestampErrors);
     }
 
+    /// <summary>O relógio do som perdeu tempo no meio da live com o ffmpeg atual (ver <see cref="LiveAudioPacer.TirarRelogioPerdido"/>). Devolve true uma vez.</summary>
+    public bool TirarRelogioPerdido() => _pacer.TirarRelogioPerdido();
+
     public System.Text.Json.Nodes.JsonObject SyncSnapshot()
     {
         var o = _pacer.Snapshot();

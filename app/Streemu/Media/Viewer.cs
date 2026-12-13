@@ -65,6 +65,19 @@ public sealed class Viewer
     double _dropRatePerS = double.NaN;
     volatile bool _videoSeen;
     readonly VigiaDoPlayer _vigia = new();
+    // o botão de conserto da barra (spec 049): a regra é pura (Media/ConsertoManual.cs); aqui só se executam as ações e se medem as amostras da vigia
+    readonly ConsertoManual _conserto;
+    volatile bool _consertoVigiaViu;
+    // fase B (spec 049): o conserto que terminou em "não voltou" avisa o host (TravouAqui) e espera até 5 s pela resposta; o conserto_manual sai só quando ela chega, o prazo acaba ou o player fecha
+    readonly EsperaDaRespostaDoHost _hostEspera = new();
+    readonly object _adiadoGate = new();
+    (DecisaoDoConserto Decisao, bool VigiaViu)? _adiado;
+    // quando a vigia pediu a última reabertura: um clique logo depois é "cedo demais" (o conserto não reabre por cima dela)
+    const long SemReaberturaDaVigia = long.MinValue;
+    long _vigiaReabriuEm = SemReaberturaDaVigia;
+    // a reabertura da vigia dura do pedido até a primeira amostra do player novo (o mpv com D3D pode levar mais de 5 s até a primeira imagem); o teto evita bloquear o botão se ela nunca chega
+    int _vigiaAguardaImagem, _vigiaPlayerNovoAbriu;
+    const int VigiaOcupadoTetoMs = 15_000;
     // pipe do --input-ipc-server do mpv da live atual (nulo no ffplay); a vigia só manda "drop-buffers" por ele
     volatile string? _ipc;
     // a tentativa em que a vigia viu a imagem travar: é a ela que a recuperação (ou a desistência) pertence, mesmo depois de reabrir o player
@@ -300,6 +313,7 @@ public sealed class Viewer
         int? PlayerPid() => _player is { HasExited: false } p ? p.Id : null;
         Window = new PlayerWindow(PlayerPid);
         Audio = new PlayerAudio(PlayerPid);
+        _conserto = new ConsertoManual(ms => _vigia.PodeReabrirManual(ms));
     }
 
     /// <summary>O ffplay está sendo reaberto agora (a janela atual vai sumir).</summary>
@@ -354,6 +368,8 @@ public sealed class Viewer
     /// 8–10 s sem nada, até o SRT perceber.
     /// </summary>
     public event Action? Restarting;
+    /// <summary>O conserto manual terminou em "não voltou" com a janela à vista (spec 049, fase B): quem conhece o host manda o <c>travou_aqui</c>. O Viewer não conhece o host.</summary>
+    public event Action? TravouAqui;
     public DateTime? StartedAt { get; private set; }
     public string[] ExtraArgs { get; set; } = Array.Empty<string>();
     /// <summary>É a prévia da PRÓPRIA live (<see cref="StartLocal"/>): lê o vídeo já codificado em vez de uma conexão SRT, e é sem som (o jogo já toca).</summary>
@@ -397,6 +413,9 @@ public sealed class Viewer
         _midia.Preparar(Telemetria.GatilhoMidia.Inicio);
         _direct3DOnlyPreferred = false;
         _vigia.Reiniciar();
+        _conserto.Reiniciar();
+        FecharEsperaDoHost(_hostEspera.Encerrar()); // live nova: quem ainda esperava a resposta do host fecha como sem_resposta
+        Volatile.Write(ref _vigiaAguardaImagem, 0);
         _tentativaDaTrava = null;
         if (UseHardware && (AvoidVulkan || PreferDirect3D) && PrepareDirect3D != null)
         {
@@ -523,7 +542,10 @@ public sealed class Viewer
         _ipc = null;
         _ffplayFps = 0;
         _vigia.RessincronizarDisponivel = false; // o ffplay não tem IPC: a recuperação é reabrir
-        _vigia.PlayerAberto(Environment.TickCount64);
+        long abertoEm = Environment.TickCount64;
+        _vigia.PlayerAberto(abertoEm);
+        _conserto.PlayerAberto(abertoEm);
+        VigiaPlayerAbriu();
         Tools.PassphraseHint = _passphrase;
         var args = new List<string>
         {
@@ -701,6 +723,13 @@ public sealed class Viewer
     /// <summary>Entrega a amostra à vigia, age sobre a decisão e registra (uma linha por episódio) quando a imagem parecia travada mas a rede ou o decodificador explicam.</summary>
     void ObservarVigia(in AmostraDaVigia a)
     {
+        // o botão de conserto recebe a mesma amostra e, enquanto conserta, a vigia fica de fora (não reabre em cima do conserto)
+        bool consertando = _conserto.Ativo;
+        VigiaAmostraChegou();
+        AplicarConserto(_conserto.Observar(a));
+        // a resposta "reabrindo" do host vira o visto só com a mesma medida do conserto (descartes/s e fps), não com o fps sozinho
+        _hostEspera.Observar(a);
+        if (consertando) return;
         OnVigia(_vigia.Observar(a));
         if (_vigia.TomarBloqueio() is not { } b) return;
         Log.Info(b.Causa == "rede"
@@ -815,10 +844,213 @@ public sealed class Viewer
             Log.Info("Player: a imagem travou, mas a janela do player está minimizada ou escondida; não agi (reabro quando ela voltar, se ainda estiver travada).");
             return false;
         }
+        // um conserto manual em andamento é dono do player (o clique pode ter chegado depois de a vigia decidir, na mesma amostra): ela devolve a reabertura e mede de novo
+        if (_conserto.Ativo)
+        {
+            _vigia.ReaberturaCedida(Environment.TickCount64); // sem ação em curso: se o conserto resolver, a recuperação não é atribuída a uma reabertura que não houve
+            Log.Info("Player: a imagem travou, mas o botão de conserto está agindo; não reabri por cima.");
+            return false;
+        }
+        VigiaPediuReabertura(Environment.TickCount64);
         Rectangle? onde = OpenAt;
         if (!Window.IsMinimized && Window.TryGetBounds(out var b) && b.Width >= 160 && b.Height >= 90) onde = b;
         Reopen(onde, Telemetria.GatilhoMidia.Recuperacao); // o gatilho da tentativa nova é a recuperação, não a troca de tamanho da janela
         return true;
+    }
+
+    // ------------------------------------------------------------------ botão de conserto (spec 049, fase A)
+
+    /// <summary>Há um conserto manual em andamento (o ícone da barra gira).</summary>
+    public bool ConsertoAtivo => _conserto.Ativo;
+
+    /// <summary>O app está reabrindo este player por conta própria (conserto manual em andamento ou reabertura da vigia até a primeira imagem): o palco não deve dizer que a imagem "não chegou".</summary>
+    public bool ReabrindoPeloApp => _conserto.Ativo || CliqueOcupado(Environment.TickCount64);
+
+    /// <summary>A frase do conserto (dica do botão): "Consertando…" enquanto dura, o resultado por ~3 s depois, nulo fora disso.</summary>
+    public string? TextoDoConserto => _conserto.Texto(Environment.TickCount64);
+
+    /// <summary>O último resultado do conserto e há quantos ms saiu (nulo depois de ~3 s): o ícone da barra o conta com cor e glifo.</summary>
+    public (ResultadoDoConserto Resultado, long DesdeMs)? UltimoConserto => _conserto.Ultimo(Environment.TickCount64);
+
+    /// <summary>
+    /// O clique no botão de conserto: ressincroniza na hora (mpv) e mede; se não melhorou, ou sem IPC (ffplay), reabre o player (o <see cref="Restarting"/> faz o transmissor mandar quadro-chave
+    /// novo para este espectador) e mede de novo. Um clique a cada 10 s; a reabertura conta nos limites da vigia. Chamar da thread da tela; nunca lança.
+    /// </summary>
+    public void ConsertarAgora()
+    {
+        try
+        {
+            // sem player rodando só vale o clique durante uma reabertura (o player antigo já morreu e o novo ainda não abriu): ele responde "cedo demais" em vez de sumir sem resposta
+            if (_stopRequested || IsPreview || !(Running || _reopening)) return;
+            IniciarConserto(Environment.TickCount64);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException) { Log.Info($"[aviso] Player: o conserto manual falhou ({e.GetType().Name}); o player segue como está."); }
+    }
+
+    /// <summary>O clique já aceito pelo <see cref="ConsertarAgora"/> (player rodando, não é prévia): o que o teste exercita sem player de verdade.</summary>
+    internal void IniciarConserto(long agora)
+    {
+        bool vigiaViu = _vigia.Estado != EstadoDaVigia.Normal;
+        var d = _conserto.Clicar(agora, _ipc != null, ocupado: CliqueOcupado(agora));
+        // só o clique aceito mede o conserto: o recusado ("cedo demais") não pode regravar o que a vigia via no conserto que já está em andamento
+        if (d.Resultado != ResultadoDoConserto.CedoDemais) _consertoVigiaViu = vigiaViu;
+        AplicarConserto(d);
+    }
+
+    /// <summary>A vigia pediu a reabertura agora: o clique fica "ocupado" até a primeira amostra do player novo (<see cref="CliqueOcupado"/>).</summary>
+    internal void VigiaPediuReabertura(long agora)
+    {
+        Volatile.Write(ref _vigiaPlayerNovoAbriu, 0);
+        Volatile.Write(ref _vigiaReabriuEm, agora);
+        Volatile.Write(ref _vigiaAguardaImagem, 1);
+    }
+
+    /// <summary>O player (re)abriu (<c>Launch</c>): a próxima amostra já é a do player novo.</summary>
+    internal void VigiaPlayerAbriu() => Volatile.Write(ref _vigiaPlayerNovoAbriu, 1);
+
+    /// <summary>Uma amostra do player chegou: se é a primeira do player que a vigia mandou abrir, a reabertura dela terminou. Amostra do player velho (antes do Launch) não conta.</summary>
+    internal void VigiaAmostraChegou()
+    {
+        if (Volatile.Read(ref _vigiaAguardaImagem) != 0 && Volatile.Read(ref _vigiaPlayerNovoAbriu) != 0) Volatile.Write(ref _vigiaAguardaImagem, 0);
+    }
+
+    /// <summary>
+    /// O clique cai no meio de uma reabertura? Vale a do próprio player (<c>_reopening</c>) e a que a vigia pediu: "ocupado" vai do pedido dela até a primeira amostra do player novo
+    /// (o <c>_reopening</c> zera ~1,2 s depois de matar o player, antes do mpv com D3D mostrar a primeira imagem, o que pode passar de 5 s), com teto para não bloquear o
+    /// botão se a imagem nunca chega. Sem pedido da vigia (sentinela) não há conta de tempo: <c>TickCount64 - long.MinValue</c> estoura.
+    /// </summary>
+    internal bool CliqueOcupado(long agora)
+    {
+        if (_reopening) return true;
+        long em = Volatile.Read(ref _vigiaReabriuEm);
+        if (em == SemReaberturaDaVigia || Volatile.Read(ref _vigiaAguardaImagem) == 0) return false;
+        return agora - em < VigiaOcupadoTetoMs;
+    }
+
+    /// <summary>Faz andar os prazos do conserto quando não chegam amostras (player reabrindo, janela escondida). Barato fora do conserto; chamado pelo relógio da barra.</summary>
+    public void ConsertoPasso(bool anfitriaoFora = false) => ConsertoPassoEm(Environment.TickCount64, anfitriaoFora);
+
+    internal void ConsertoPassoEm(long agora, bool anfitriaoFora)
+    {
+        Volatile.Write(ref _anfitriaoFora, anfitriaoFora ? 1 : 0);
+        FecharEsperaDoHost(_hostEspera.Passo(agora)); // os 5 s sem resposta do host andam com o relógio da barra, ativo ou não o conserto
+        if (!_conserto.Ativo) return;
+        // janela minimizada ou escondida (a pessoa voltou ao jogo): o prazo não anda nem o player reabre por cima do jogo; o conserto termina sem culpa. Sem handle ainda (player
+        // reabrindo) não é "fora": a janela nova ainda vai abrir
+        if (JanelaForaDoConserto()) { AplicarConserto(_conserto.JanelaFora(agora)); return; }
+        AplicarConserto(_conserto.Passo(agora));
+    }
+
+    /// <summary>
+    /// O ffplay é janela "dona" da principal (não filha): minimizar o app o esconde (IsWindowVisible falso), o que a checagem da janela do player pega, mas só quando o handle existe. Com o player
+    /// reabrindo (handle zero, ~13 s no ffplay) a checagem da janela é cega, então a casca também diz se o anfitrião está minimizado ou escondido (<see cref="ConsertoPasso"/>).
+    /// </summary>
+    bool JanelaForaDoConserto() => Volatile.Read(ref _anfitriaoFora) != 0 || Window.Handle != IntPtr.Zero && (Window.IsMinimized || Window.IsHidden);
+    int _anfitriaoFora;
+
+    /// <summary>Só para teste: a regra do conserto deste player.</summary>
+    internal ConsertoManual Conserto => _conserto;
+
+    internal void AplicarConserto(DecisaoDoConserto d)
+    {
+        if (d.Acao == AcaoDoConserto.Nada) return;
+        try
+        {
+            switch (d.Acao)
+            {
+                case AcaoDoConserto.Ressincronizar:
+                    Log.Info("Player: conserto manual pedido; ressincronizando o mpv.");
+                    _ = ConsertoRessincronizarAsync(_ipc);
+                    break;
+                case AcaoDoConserto.Reabrir:
+                    // a reabertura pode chegar até 12 s depois do clique (a ressincronização não melhorou): a mesma checagem da vigia, senão o player abriria por cima do jogo
+                    // (a mesma regra do ConsertoPasso: sem handle é player reabrindo, não janela fora)
+                    if (JanelaForaDoConserto())
+                    {
+                        Log.Info("Player: conserto manual: a janela do player está minimizada ou escondida; não reabri.");
+                        AplicarConserto(_conserto.ReaberturaRecusada(Environment.TickCount64));
+                        break;
+                    }
+                    Log.Info("Player: conserto manual: reabrindo o player.");
+                    Rectangle? onde = OpenAt;
+                    if (!Window.IsMinimized && Window.TryGetBounds(out var b) && b.Width >= 160 && b.Height >= 90) onde = b;
+                    _vigia.ReaberturaManual(Environment.TickCount64);
+                    Reopen(onde, Telemetria.GatilhoMidia.ConsertoManual); // o Restarting manda o reabrir_player ao host
+                    break;
+                case AcaoDoConserto.Concluir when d.Resultado is { } r:
+                    Log.Info($"Player: conserto manual: {ConsertoManual.Codigo(r)} ({d.Ms / 1000.0:0.#} s; descartes {d.DescartesAntes:0.#}/s e {d.FpsAntes} FPS antes, {d.DescartesDepois:0.#}/s e {d.FpsDepois} FPS depois).");
+                    if (!d.Registrar) break;
+                    if (r == ResultadoDoConserto.NaoVoltou && JanelaAVista())
+                    {
+                        // a imagem que chega já vem ruim: o problema parece estar no host. Avisa-o (uma vez por conserto) e segura o evento até a resposta, para ele levar o campo host
+                        lock (_adiadoGate) _adiado = (d, _consertoVigiaViu);
+                        _hostEspera.Iniciar(Environment.TickCount64);
+                        try { TravouAqui?.Invoke(); } catch (Exception e) when (e is not OutOfMemoryException) { Log.Info($"[aviso] Player: não consegui avisar quem transmite ({e.GetType().Name})."); }
+                    }
+                    else Telemetria.CaminhoMidia.ConsertoManual(MedidasDoConserto(d, r, _consertoVigiaViu));
+                    break;
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Info($"[aviso] Player: o conserto manual falhou ({e.GetType().Name}); o player segue como está.");
+        }
+    }
+
+    /// <summary>A janela do player está à vista (nem minimizada, nem escondida, nem o app fora): só então o "não voltou" vale como pedido ao host.</summary>
+    bool JanelaAVista() => Volatile.Read(ref _anfitriaoFora) == 0 && Window.Handle != IntPtr.Zero && !Window.IsMinimized && !Window.IsHidden;
+
+    /// <summary>
+    /// A resposta do host (<c>conserto_host</c>, entregue pelo MainForm). Vale só nos 5 s seguintes ao <c>travou_aqui</c> e uma vez; devolve se valeu. A resposta nunca traz a barra de volta
+    /// (o ícone muda; quem mostra a barra é o mouse) e grava o <c>conserto_manual</c> adiado com o campo <c>host</c>.
+    /// </summary>
+    public bool RespostaDoHost(AcaoDoHost acao) => RespostaDoHost(acao, Environment.TickCount64);
+
+    internal bool RespostaDoHost(AcaoDoHost acao, long ms)
+    {
+        var codigo = _hostEspera.Responder(acao, ms);
+        if (codigo == null) return false;
+        FecharEsperaDoHost(codigo);
+        return true;
+    }
+
+    /// <summary>O que a resposta do host faz com o ícone e a dica agora (nada além do que o conserto já mostra, se não houve resposta).</summary>
+    public VisaoDoHost HostNaBarra => _hostEspera.Visao(Environment.TickCount64);
+
+    internal void ImagemNovaDoHost(long ms) => _hostEspera.ImagemNova(ms);
+
+    /// <summary>Grava o <c>conserto_manual</c> do "não voltou" que esperava o host, com o campo <c>host</c> (resposta, <c>sem_resposta</c>). Uma vez só: o adiado sai da fila ao gravar.</summary>
+    void FecharEsperaDoHost(string? host)
+    {
+        if (host == null) return;
+        (DecisaoDoConserto Decisao, bool VigiaViu)? a;
+        lock (_adiadoGate) { a = _adiado; _adiado = null; }
+        if (a is not { } x || x.Decisao.Resultado is not { } r) return;
+        var o = MedidasDoConserto(x.Decisao, r, x.VigiaViu);
+        o["host"] = host;
+        Telemetria.CaminhoMidia.ConsertoManual(o);
+    }
+
+    /// <summary>Só números e códigos (nada de IP, nome ou caminho): os campos do <c>conserto_manual</c>.</summary>
+    internal static JsonObject MedidasDoConserto(DecisaoDoConserto d, ResultadoDoConserto r, bool vigiaViu)
+    {
+        var o = new JsonObject
+        {
+            ["lado"] = Telemetria.CaminhoMidia.Viewer, ["resultado"] = ConsertoManual.Codigo(r),
+            ["ms"] = d.Ms, ["descartes_s_antes"] = d.DescartesAntes, ["fps_antes"] = d.FpsAntes,
+            ["descartes_s_depois"] = d.DescartesDepois, ["fps_depois"] = d.FpsDepois, ["vigia_viu"] = vigiaViu,
+        };
+        if (d.Etapa != null) o["etapa"] = d.Etapa;
+        return o;
+    }
+
+    async Task ConsertoRessincronizarAsync(string? ipc)
+    {
+        bool ok = ipc != null && await MpvIpc.EnviarAsync(ipc, "{\"command\":[\"drop-buffers\"]}", TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        if (ok) { Log.Info("Player: conserto manual: pedi ao mpv para descartar os buffers e ressincronizar (drop-buffers)."); return; }
+        if (_stopRequested) return;
+        Log.Info("[aviso] Player: conserto manual: não consegui falar com o mpv para ressincronizar; vou reabrir o player.");
+        AplicarConserto(_conserto.RessincronizacaoFalhou(Environment.TickCount64));
     }
 
     string LiveUrl() => $"srt://127.0.0.1:{_relayPort}?mode=caller&latency={_latencyMs * 1000L}&passphrase={_passphrase}&pbkeylen=16&transtype=live&connect_timeout=10000";
@@ -875,7 +1107,10 @@ public sealed class Viewer
         Sync.Reset();
         _ipc = IsPreview ? null : MpvIpc.NovoNome();
         _vigia.RessincronizarDisponivel = _ipc != null;
-        _vigia.PlayerAberto(Environment.TickCount64);
+        long abertoEm = Environment.TickCount64;
+        _vigia.PlayerAberto(abertoEm);
+        _conserto.PlayerAberto(abertoEm);
+        VigiaPlayerAbriu();
 
         Process player;
         int result = 0; // 0: aguardando vídeo; 1: D3D11 confirmado; 2: sem decodificação por hardware.
@@ -1150,6 +1385,7 @@ public sealed class Viewer
     public void Stop()
     {
         _stopRequested = true;
+        FecharEsperaDoHost(_hostEspera.Encerrar()); // fechou antes dos 5 s: grava sem_resposta na hora, uma vez só
         SetPreparingDirect3D(false);
         _midia.Encerrar();
         Tools.KillQuietly(_player);

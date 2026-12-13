@@ -102,7 +102,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         nameof(Disparo.FalhaGrave) => "falhaGrave",
         nameof(Disparo.ResumoComProblema) => "problemaNaLive",
         nameof(Disparo.Pedido) => "pedidoDeAmigo",
-        _ => "outro",
+        _ => "outro", // inclusive Conserto: a lista fechada da ponte (F9) não ganhou valor novo; a página mostra "outro"
     };
 
     static string MotivoDoEnvio(string motivo) => motivo switch
@@ -111,6 +111,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         nameof(Disparo.FalhaGrave) => "falha grave do app",
         nameof(Disparo.ResumoComProblema) => "problema que durou na live",
         nameof(Disparo.Pedido) => "um amigo da live marcou um problema",
+        nameof(Disparo.Conserto) => "você usou o botão de conserto",
         _ => "envio da série da live",
     };
 

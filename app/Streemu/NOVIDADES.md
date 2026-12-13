@@ -10,6 +10,11 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Abertura nova da Mumu brilhante:** a tela escurece, o céu gira até virar um anel e a Mumu sai do centro com o mini buraco aceso, junto do acorde final. No modo leve, só um fade.
+- **Mumu brilhante refeita:** mexa na carta e o céu curva em volta das mãos dela; passando de um ponto a Mumu se encanta com o mini buraco negro. Solta a carta, tudo volta ao normal. No modo leve, a troca é por clique.
+- **Insígnias com moldura de tecido:** a Mumu brilhante e a Mumu convencida ganharam a moldura costurada, com brilho que muda ao inclinar a carta. Na brilhante, a Mumu sai da moldura por cima da costura quando você inclina.
+- **Conserto também no PC de quem transmite:** se reabrir o seu player não adianta, o app avisa quem transmite, que reabre a captura se confirmar. A chave só muda de cor.
+- **Botão de conserto no player:** a chave inglesa ao lado de denunciar conserta uma live travada só para você. O ícone conta o resultado: gira, vira visto verde ou fica âmbar; treme se for cedo para tentar de novo. A frase está na dica.
 - **A live baixa o FPS sozinha quando precisa:** se o PC não entrega os 90 ou 120 FPS, ela desce um degrau uma vez, em vez de engasgar. Quem assiste em monitor de 60 Hz também limita a live. Desligar: Transmitir > Avançados.
 - **Diagnóstico do player de quem assiste:** o diagnóstico registra como o player de quem assiste vai (quadros perdidos). Sobe com o diagnóstico normal, e imagem travando forte também envia a série da live. Aparece em "Ver o que é enviado".
 - **Quem está assistindo no sinal de ao vivo:** o sinal sobre a tela mostra a foto de quem assiste e avisa "Bia entrou". Dá para desligar ou deixar só quando alguém entra ou sai, em Ajustes > Aparência.
@@ -31,6 +36,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Live que travava depois de um engasgo:** quando o PC de quem transmite engasgava, a imagem podia ficar quase parada para os amigos até o fim. Agora ela volta em poucos segundos.
 - **Fechar a live mais limpo:** em alguns PCs, ao encerrar uma live, o Streemu ainda mexia na barra do player já fechada e registrava um erro. Agora não mexe, e o sinal "ao vivo" espera o monitor responder.
 
 ## 0.6.0 — 2026-11-25

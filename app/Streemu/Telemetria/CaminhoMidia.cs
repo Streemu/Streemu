@@ -26,11 +26,13 @@ public enum MotivoMidia
     // reprodução, etapa renderizacao, lado viewer: o player abriu e a rede está limpa, mas o mpv descarta quadros demais na exibição por 10 s ou mais (a VigiaDoPlayer
     // mediu); o app ressincroniza ou reabre sozinho. Não interrompe a live: o par é o midia_recuperada da própria vigia (Tentativa.Recuperou)
     ImagemTravada,
+    // envio (spec 049, fase B): a captura reabriu porque o host atendeu um travou_aqui (os próprios números confirmaram, ou dois espectadores pediram)
+    PedidoDoEspectador,
     Outro,
 }
 
 /// <summary>O que fez a tentativa começar. Lista fechada, como etapa e motivo.</summary>
-public enum GatilhoMidia { Inicio, TrocaConfig, Reabertura, Recuperacao, ReaberturaJanela, Outro }
+public enum GatilhoMidia { Inicio, TrocaConfig, Reabertura, Recuperacao, ReaberturaJanela, Outro, ConsertoManual }
 
 /// <summary>
 /// Caminho de mídia efetivamente usado em cada tentativa (proposta de compatibilidade das lives, TELEMETRIA.md). Só observa: nada aqui muda decisão,
@@ -49,6 +51,10 @@ public static class CaminhoMidia
 {
     public const string TipoTentativa = "midia_tentativa", TipoVideoOk = "midia_video_ok", TipoFalha = "midia_falha", TipoRecuperada = "midia_recuperada";
     public static readonly string[] Tipos = { TipoTentativa, TipoVideoOk, TipoFalha, TipoRecuperada };
+    /// <summary>O clique no botão de conserto do player (spec 049): não é um evento do caminho de mídia, só usa a mesma fila e o mesmo teto dos comuns.</summary>
+    public const string TipoConsertoManual = "conserto_manual";
+    /// <summary>No host: um <c>travou_aqui</c> aceito (spec 049, fase B) e o que ele decidiu. Também fora dos quatro eventos do caminho; sem id do espectador.</summary>
+    public const string TipoConsertoPedido = "conserto_pedido";
     public const string Host = "host", Viewer = "viewer";
 
     /// <summary>
@@ -95,6 +101,22 @@ public static class CaminhoMidia
     /// <summary>O destino dos eventos (a sessão da telemetria). Nulo = nada é registrado (teste automático sem servidor, CaptureTest).</summary>
     public static void Ligar(Action<string, JsonObject>? grava) => _grava = grava;
     public static bool Ligado => _grava != null;
+
+    /// <summary>Registra o <c>conserto_manual</c> (só números e códigos; o <c>lives</c> vem do mesmo provedor dos outros eventos). Nunca lança.</summary>
+    public static void ConsertoManual(JsonObject medidas) => Enfileirar(TipoConsertoManual, () =>
+    {
+        var o = (JsonObject)medidas.DeepClone();
+        try { if (Lives?.Invoke() is { } lives) o["lives"] = lives; } catch { }
+        return o;
+    });
+
+    /// <summary>Registra o <c>conserto_pedido</c> do host (só códigos e números). Nunca lança.</summary>
+    public static void ConsertoPedido(JsonObject medidas) => Enfileirar(TipoConsertoPedido, () =>
+    {
+        var o = (JsonObject)medidas.DeepClone();
+        try { if (Lives?.Invoke() is { } lives) o["lives"] = lives; } catch { }
+        return o;
+    });
 
     static int _comuns, _falhas, _descartados;
     public static int Descartados => Volatile.Read(ref _descartados);
@@ -282,6 +304,9 @@ public static class CaminhoMidia
         if (motivo.StartsWith("trocando para ", StringComparison.Ordinal)) return (EtapaMidia.Captura, MotivoMidia.PoucosQuadros);
         if (motivo.StartsWith("encoder aos trancos", StringComparison.Ordinal)) return (EtapaMidia.Encoder, MotivoMidia.SaidaAosTrancos);
         if (motivo.StartsWith("tempos de áudio e vídeo", StringComparison.Ordinal)) return (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados);
+        if (motivo.StartsWith("relógio do áudio perdido", StringComparison.Ordinal)) return (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados);
+        if (motivo.StartsWith("imagem repetida com a captura em dia", StringComparison.Ordinal)) return (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados);
+        if (motivo.StartsWith("pedido do espectador", StringComparison.Ordinal)) return (EtapaMidia.Captura, MotivoMidia.PedidoDoEspectador);
         return null;
     }
 

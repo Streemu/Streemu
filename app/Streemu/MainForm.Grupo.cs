@@ -374,6 +374,12 @@ public sealed partial class MainForm
                 Log.Info($"{nick} vai reabrir o player; refazendo o envio para ele.");
                 _sender.ViewerLeft(sid);
                 break;
+            case "travou_aqui" when link is { IAmSender: true }:
+                OnTravouAqui(sid, link); // spec 049, fase B: aditiva, app antigo ignora
+                break;
+            case "conserto_host" when link is { IAmSender: false }:
+                OnConsertoHost(sid, msg); // idem
+                break;
             case TaxaDoEspectador.Tipo when link is { IAmSender: true }:
                 OnTaxaDoEspectador(sid, link, msg); // MainForm.FpsDaLive.cs: aditiva, app antigo ignora
                 break;
@@ -390,10 +396,39 @@ public sealed partial class MainForm
         }
     }
 
+    bool _consertoRespostaLigada;
+
+    /// <summary>
+    /// Um espectador apertou o botão de conserto e o player dele não melhorou (spec 049, fase B). Só vale com a live no ar e vindo de quem a assiste (o <c>link</c> é da sessão dele). Aqui só
+    /// se enfileira: a decisão lê os números do host na thread do laço da transmissão, que responde pelo <c>ConsertoRespondido</c>.
+    /// </summary>
+    void OnTravouAqui(string sid, PeerLink link)
+    {
+        if (!_sender.Running) return;
+        if (!_consertoRespostaLigada)
+        {
+            _consertoRespostaLigada = true;
+            _sender.ConsertoRespondido += (espectador, sessao, acao) => Ui(() =>
+            {
+                if (!_links.TryGetValue(sessao, out var l) || !l.IAmSender || l.PeerId != espectador) return; // saiu enquanto o laço decidia
+                _ = _room?.SendTo(espectador, new JsonObject { ["tipo"] = "conserto_host", ["sessao"] = sessao, ["acao"] = PedidosDosEspectadores.Codigo(acao) });
+            });
+        }
+        _sender.PedidoDeConserto(link.PeerId, sid);
+    }
+
+    /// <summary>A resposta do host ao <c>travou_aqui</c>: só muda o ícone do player daquela live (e o campo <c>host</c> do conserto_manual). Ação desconhecida é ignorada.</summary>
+    void OnConsertoHost(string sid, JsonObject msg)
+    {
+        if (msg["acao"] is not JsonValue valor || !valor.TryGetValue<string>(out var codigo) || PedidosDosEspectadores.LerAcao(codigo) is not { } acao) return;
+        if (_linkViewers.TryGetValue(sid, out var v)) v.RespostaDoHost(acao);
+    }
+
     void OnUndeliverable(string to, JsonObject? msg)
     {
         string sid = msg?["sessao"]?.GetValue<string>() ?? "", tipo = msg?["tipo"]?.GetValue<string>() ?? "";
         if (!_links.TryGetValue(sid, out var link)) return;
+        if (tipo is "travou_aqui" or "conserto_host") return; // spec 049: um aviso perdido (sem resposta em 5 s, ou pedido sem host) nunca encerra a ligação nem vira linha de log
         if (tipo == TaxaDoEspectador.Tipo) return; // repete a cada 30 s: o amigo fora da sala por um instante não vira linha de log nem fim de ligação
         // mesma regra de EndLinksOfPeersGoneFromRoom: amigo fora da sala por um instante com o túnel de pé não fechou o app.
         // "reabrir_player" é a exceção: sem o transmissor refazer o envio, o player novo pode ficar sem imagem.
@@ -644,6 +679,8 @@ public sealed partial class MainForm
         {
             _ = _room?.SendTo(link.PeerId, new JsonObject { ["tipo"] = "reabrir_player", ["sessao"] = sid });
         };
+        // o conserto manual terminou em "não voltou" com a janela à vista: o host decide se reabre a captura (spec 049, fase B); não entregue = ignorado
+        v.TravouAqui += () => { _ = _room?.SendTo(link.PeerId, new JsonObject { ["tipo"] = "travou_aqui", ["sessao"] = sid }); };
         _linkViewers[sid] = v;
         var stage = _playerStage ??= new PlayerStage(this);
         stage.Add(v, () => StreamCaption(link.PeerId), () => AvatarOfMember(link.PeerId), () => _room?.Find(link.PeerId)?.Visual); // antes do Start: o ffplay novo já abre no lugar que a janela de streams reservou

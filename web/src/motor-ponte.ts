@@ -1,4 +1,4 @@
-// O Motor da tela Novidades sobre a ponte, ou seja, o mesmo código de tela falando com o app (spec 048, F5). PROPOSTA ao dono do Motor (spec 045 D7).
+// O Motor da tela Novidades sobre a ponte, ou seja, o mesmo código de tela falando com o app (spec 048, F5). Aprovado pelo dono do Motor em 2026-12-08 (spec 045 D7; T13 do plano 045).
 //
 // Tema: o app só conhece "claro" e "escuro" (o "auto" é decidido do lado do C#, que manda o tema já resolvido pelo `app.iniciar` e pelo evento `app.tema`). Não há comando
 // de trocar o tema pela ponte (CONTRATO 3.1: quem troca é a Aparência do app), então `definirTema` recusa com uma frase clara em vez de trocar só a página.

@@ -1,12 +1,94 @@
 {
   "id": "mumu-shiny",
+  "motor": "costura",
   "nome": "Mumu brilhante",
-  "frase": "Rara até entre as estrelas.",
+  "frase": "Rara até entre as estrelas!",
   "raridade": "única",
+  "cuidado": "Lavar com carinho. Pode soltar estrelas.",
+  "abertura": "buraco-negro",
+  "momento": {
+    "tipo": "continua",
+    "limiar": 0.35,
+    "volta": 3000
+  },
+  "lente": {
+    "camada": "fundo",
+    "centroCamada": "mumu-b",
+    "centro": [
+      0.499,
+      0.578
+    ],
+    "pico": 0.3,
+    "ocioso": 1500,
+    "sombra": 0.03,
+    "leve": "fundo-leve.webp"
+  },
+  "escapam": {
+    "qtd": 10,
+    "cor": "#B9A8F4",
+    "alcance": 12,
+    "estado": "b"
+  },
+  "acabamento": {
+    "fundo": [
+      "moire",
+      {
+        "tipo": "textura",
+        "arquivo": "foil-estrelas.webp",
+        "forca": 0.4
+      }
+    ]
+  },
   "cor": "#7dffd6",
   "tamanho": [
     1000,
     1400
+  ],
+  "camadasCostura": [
+    {
+      "nome": "fundo",
+      "arquivo": "fundo.webp",
+      "z": -2.6
+    },
+    {
+      "nome": "mumu",
+      "arquivo": "mumu.webp",
+      "z": 0.6,
+      "escala": 1,
+      "estado": "a",
+      "foil": "vies",
+      "sai": {
+        "acima": true
+      }
+    },
+    {
+      "nome": "mumu-b",
+      "arquivo": "mumu-b.webp",
+      "z": 0.6,
+      "escala": 1,
+      "estado": "b",
+      "foil": "vies",
+      "sai": {
+        "acima": true
+      }
+    },
+    {
+      "nome": "mini-buraco",
+      "arquivo": "mini-buraco.webp",
+      "z": 0.6,
+      "em": "mumu-b",
+      "estado": "b",
+      "escala": 0.75,
+      "origem": [
+        0.499,
+        0.578
+      ]
+    },
+    {
+      "nome": "frente",
+      "arquivo": "frente.webp",
+      "z": 2.6
+    }
   ],
   "janela": [
     0.035,
@@ -18,16 +100,26 @@
     {
       "nome": "fundo",
       "arquivo": "fundo.webp",
-      "profundidade": -0.9
+      "profundidade": -0.9,
+      "z": -2.6
     },
     {
       "nome": "mumu",
       "arquivo": "mumu.webp",
       "profundidade": 0.35,
+      "z": 0.6,
+      "sai": {
+        "acima": true
+      },
       "sombra": true,
       "holo": 0.3,
-      "acimaDaMoldura": true,
-      "escala": 1.08
+      "acimaDaMoldura": true
+    },
+    {
+      "nome": "frente",
+      "arquivo": "frente.webp",
+      "profundidade": 0.8,
+      "z": 2.6
     }
   ],
   "efeitos": [
@@ -87,7 +179,7 @@
   "insignia": "insignia-128.png",
   "rosto": [
     0.5,
-    0.42
+    0.28
   ],
   "mascaras": {
     "foil": "foil.webp"

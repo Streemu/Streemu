@@ -4,6 +4,7 @@ using Streemu.Media;
 using Streemu.Net;
 using Streemu.Ui;
 using Streemu.Ui.Multistream;
+using Streemu.Util;
 
 static class Behavior
 {
@@ -300,6 +301,108 @@ static class Behavior
               && !string.IsNullOrEmpty(Button("_mini").AccessibleName) && !string.IsNullOrEmpty(Button("_liveButton").AccessibleName)
               && Field<VolumeSlider>(overlay, "_volume").AccessibleName == "Volume", "Botões de ícone sem nome acessível");
         Check(Button("_fullscreen").AccessibleName == "Tela cheia" && Button("_fullscreen").Text == looks[1].Glyph, "Botão de tela cheia fora do estado em janela");
+        // botão de conserto (spec 049): nome acessível, visível e dentro da barra (live sozinha, larga, e tile do multistream, estreito) em todos os estados; o estado vive no ícone, sem texto
+        // na barra, então o volume não se move entre estados e o nome acessível (e a dica) é que diz o resultado
+        var fix = Button("_fix");
+        Check(Field<FlowLayoutPanel>(overlay, "_right").Controls.Contains(fix) && fix.AccessibleName == "Travou? Tentar consertar" && Streemu.Util.UiGlyphs.Repair == "\uE90F" && Streemu.Util.UiGlyphs.CheckMark == "\uE73E", "Botão de conserto fora da barra, sem nome acessível ou com glifo trocado");
+        Check(typeof(PlayerOverlay).GetField("_fixText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance) == null && !Field<FlowLayoutPanel>(overlay, "_right").Controls.OfType<Label>().Any(), "A barra voltou a ter texto ao lado do conserto");
+        // a barra é mostrada bem fora da tela, sem ativar (WS_EX_NOACTIVATE): num Form nunca mostrado o painel do lado direito não se mede como no uso real
+        overlay.StartPosition = FormStartPosition.Manual;
+        overlay.Bounds = new Rectangle(-20000, -20000, 1100, 44);
+        overlay.Show();
+        var estados = new (string Nome, bool Ativo, ResultadoDoConserto? R, long Ms)[]
+        {
+            ("parado", false, null, 0), ("consertando", true, null, 0),
+            ("voltou", false, ResultadoDoConserto.Voltou, 100), ("voltou (fade)", false, ResultadoDoConserto.ReabriuVoltou, 1300),
+            ("no host", false, ResultadoDoConserto.NaoVoltou, 100), ("cedo demais", false, ResultadoDoConserto.CedoDemais, 60),
+            ("limite", false, ResultadoDoConserto.Limite, 60), ("interrompido", false, ResultadoDoConserto.Interrompido, 100),
+        };
+        foreach (int largura in new[] { 1100, 520 })
+        {
+            overlay.Bounds = new Rectangle(-20000, -20000, largura, 44);
+            overlay.ApplyRepair(false, null, 0);
+            Call(overlay, "LayoutZones");
+            var right = Field<FlowLayoutPanel>(overlay, "_right");
+            var volume = Field<VolumeSlider>(overlay, "_volume");
+            int volumeParado = volume.Left, direitaParada = right.Left, fixParado = fix.Left;
+            foreach (var e in estados)
+            {
+                overlay.ApplyRepair(e.Ativo, e.R, e.Ms);
+                Call(overlay, "LayoutZones");
+                var dentro = new[] { fix, Button("_close") }.All(b => b.Visible && right.Left + b.Left >= 0 && right.Left + b.Right <= overlay.ClientSize.Width);
+                Check(dentro, $"Botão de conserto ou o de sair fora da barra de {largura} px ({e.Nome}): right.Left {right.Left} w {right.Width}, fix {fix.Bounds}, close {Button("_close").Bounds}, client {overlay.ClientSize}");
+                Check(volume.Left == volumeParado && right.Left == direitaParada && fix.Left == fixParado, $"A barra de {largura} px se moveu no estado {e.Nome}: volume {volume.Left} (era {volumeParado}), direita {right.Left} (era {direitaParada}), conserto {fix.Left} (era {fixParado})");
+            }
+            // fase B da spec 049: a resposta do host só mexe no ícone (giro em Warn, âmbar parado, visto) e na dica; a barra não ganha texto nem muda de lugar
+            foreach (var (nome, h) in new (string, VisaoDoHost)[] {
+                ("host reabrindo", new(VisualDoHost.Girando, 100, EsperaDaRespostaDoHost.FraseReabrindo)), ("host esperando", new(VisualDoHost.AmbarParado, 100, EsperaDaRespostaDoHost.FraseEsperando)),
+                ("host sem sinal", new(VisualDoHost.Nada, 100, EsperaDaRespostaDoHost.FraseSemSinal)), ("host voltou", new(VisualDoHost.Voltou, 100, null)) })
+            {
+                overlay.ApplyRepair(false, ResultadoDoConserto.NaoVoltou, 2300, h);
+                Call(overlay, "LayoutZones");
+                var dentroH = new[] { fix, Button("_close") }.All(b => b.Visible && right.Left + b.Left >= 0 && right.Left + b.Right <= overlay.ClientSize.Width);
+                Check(dentroH && volume.Left == volumeParado && right.Left == direitaParada && fix.Left == fixParado, $"A barra de {largura} px se moveu ou cortou o botão no estado {nome}");
+                Check(!Field<FlowLayoutPanel>(overlay, "_right").Controls.OfType<Label>().Any(), $"A barra ganhou texto no estado {nome}");
+                if (h.Frase != null) Check(fix.AccessibleName == h.Frase, $"A frase do host não foi para o nome acessível ({nome}): " + fix.AccessibleName);
+                var look = ((string Glyph, Color Color, float Dx, bool Animating))Call(overlay, "RepairNow")!;
+                if (h.Visual == VisualDoHost.Girando) Check(look.Glyph == Streemu.Util.UiGlyphs.Repair && look.Color == Theme.Warn && look.Animating, "reabrindo não gira a chave em Warn");
+                if (h.Visual == VisualDoHost.AmbarParado) Check(look.Glyph == Streemu.Util.UiGlyphs.Repair && look.Color == Theme.Warn && !look.Animating, "esperando não deixa a chave âmbar parada");
+                if (h.Visual == VisualDoHost.Voltou) Check(look.Glyph == Streemu.Util.UiGlyphs.CheckMark && look.Color == Theme.Ok, "a imagem de volta depois do host não mostra o visto");
+            }
+            overlay.ApplyRepair(false, null, 0);
+            // a barra nunca aparece sozinha: a chave girando por causa do host só segura a barra que já está à vista
+            Check(!PlayerOverlay.BarraFicaPeloConserto(false, new VisaoDoHost(VisualDoHost.Girando, 0, null), barraVisivel: false), "A resposta do host trouxe a barra de volta");
+            Check(PlayerOverlay.BarraFicaPeloConserto(false, new VisaoDoHost(VisualDoHost.Girando, 0, null), barraVisivel: true), "A chave girando do host não segurou a barra à vista");
+            Check(!PlayerOverlay.BarraFicaPeloConserto(false, new VisaoDoHost(VisualDoHost.AmbarParado, 0, null), true) && !PlayerOverlay.BarraFicaPeloConserto(false, default, true), "A chave parada segurou a barra");
+            Check(PlayerOverlay.BarraFicaPeloConserto(true, default, false), "O conserto que a pessoa pediu deixou de segurar a barra");
+            // o nome acessível diz o resultado e volta ao normal quando a animação acaba
+            overlay.ApplyRepair(true, null, 0);
+            Check(fix.AccessibleName == ConsertoManual.MensagemConsertando, "Nome acessível do conserto em andamento: " + fix.AccessibleName);
+            // clique recusado com a chave girando: treme e a dica avisa por 3 s, sem parar o giro; depois volta a "Consertando…"
+            overlay.ApplyRepair(true, ResultadoDoConserto.CedoDemais, 60);
+            var tremendo = ((string Glyph, Color Color, float Dx, bool Animating))Call(overlay, "RepairNow")!;
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais), "Cedo demais durante o conserto não avisou: " + fix.AccessibleName);
+            Check(tremendo.Glyph == Streemu.Util.UiGlyphs.Repair && tremendo.Color == Theme.Accent && tremendo.Dx != 0 && tremendo.Animating, "Cedo demais durante o conserto não treme a chave que gira");
+            overlay.ApplyRepair(true, ResultadoDoConserto.CedoDemais, 1000);
+            var girando = ((string Glyph, Color Color, float Dx, bool Animating))Call(overlay, "RepairNow")!;
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais) && girando.Dx == 0, "O tremido da chave que gira passou dos 250 ms: Dx " + girando.Dx);
+            overlay.ApplyRepair(true, ResultadoDoConserto.CedoDemais, 3000);
+            Check(fix.AccessibleName == ConsertoManual.MensagemConsertando, "A dica não voltou a Consertando depois do aviso: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.Voltou, 100);
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.Voltou), "Nome acessível do resultado voltou: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.NaoVoltou, 100);
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.NaoVoltou), "Nome acessível do resultado no host: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.CedoDemais, 60);
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais), "Nome acessível do cedo demais: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.Interrompido, 100);
+            Check(fix.AccessibleName == "Travou? Tentar consertar", "Interrompido não voltou em silêncio: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.CedoDemais, 1000); // a animação (250 ms) já acabou, a frase fica até MensagemMs
+            Check(fix.AccessibleName == ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais), "A frase sumiu junto com a animação: " + fix.AccessibleName);
+            overlay.ApplyRepair(false, ResultadoDoConserto.Voltou, 3000);
+            Check(fix.AccessibleName == "Travou? Tentar consertar", "O nome acessível não voltou ao normal depois do resultado: " + fix.AccessibleName);
+        }
+        // o que o ícone mostra: visto verde, chave âmbar, tremido sem cor nova, fade de volta, silêncio
+        var ok = PlayerOverlay.RepairLook(ResultadoDoConserto.Voltou, 100);
+        var fade = PlayerOverlay.RepairLook(ResultadoDoConserto.Voltou, 1300);
+        var host = PlayerOverlay.RepairLook(ResultadoDoConserto.NaoVoltou, 1900);
+        var cedo = PlayerOverlay.RepairLook(ResultadoDoConserto.CedoDemais, 30);
+        Check(ok.Glyph == Streemu.Util.UiGlyphs.CheckMark && ok.Color == Theme.Ok && ok.Animating, "Voltou não mostra o visto na cor ok");
+        Check(fade.Glyph == Streemu.Util.UiGlyphs.Repair && fade.Color != Theme.Ok && fade.Color != Theme.Text && fade.Animating, "O fade de volta à chave não interpola a cor");
+        Check(host.Glyph == Streemu.Util.UiGlyphs.Repair && host.Color == Theme.Warn, "No host não deixa a chave na cor warn");
+        Check(cedo.Color == Theme.Text && cedo.Dx != 0 && cedo.Animating && !PlayerOverlay.RepairLook(ResultadoDoConserto.CedoDemais, 300).Animating, "Cedo demais não treme a chave sem cor nova");
+        Check(!PlayerOverlay.RepairLook(ResultadoDoConserto.Interrompido, 50).Animating && !PlayerOverlay.RepairLook(ResultadoDoConserto.Voltou, 1500).Animating, "Interrompido ou o fim do fade deixam o ícone animando");
+        // fim do conserto com a barra à vista e o mouse parado (_lastMove velho): o relógio reinicia, senão a barra sumiria junto com o resultado; escondida, não volta nem reinicia
+        var lastMove = typeof(PlayerOverlay).GetField("_lastMove", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        lastMove.SetValue(overlay, DateTime.Now - TimeSpan.FromSeconds(30));
+        overlay.TrackRepairEnd(true); overlay.TrackRepairEnd(false);
+        Check(DateTime.Now - (DateTime)lastMove.GetValue(overlay)! < TimeSpan.FromSeconds(1), "O fim do conserto não reiniciou o relógio de sumiço da barra");
+        overlay.Hide();
+        var velho = DateTime.Now - TimeSpan.FromSeconds(30);
+        lastMove.SetValue(overlay, velho);
+        overlay.TrackRepairEnd(true); overlay.TrackRepairEnd(false);
+        Check((DateTime)lastMove.GetValue(overlay)! == velho, "O fim do conserto trouxe de volta uma barra já escondida");
+        overlay.ApplyRepair(false, null, 0);
+        overlay.Hide();
         form.ToggleFullscreen();
         Check(stage.Fullscreen && !side.Visible, "Palco não entrou em tela cheia");
         Call(overlay, "RefreshFullscreen");

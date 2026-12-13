@@ -60,8 +60,8 @@ Caso("codigos-fechados", () =>
     string etapas = "captura escala encoder envio decodificacao renderizacao recepcao";
     string motivos = "encoder_indisponivel driver_incompativel sem_memoria parametro_recusado textura_recusada dispositivo_removido captura_nao_abriu " +
                      "demorou saiu_com_erro nenhum_encoder processo_saiu caiu_repetidas captura_travada poucos_quadros saida_aos_trancos audio_video_afastados " +
-                     "envio_nao_abre vulkan_falhou janela_nao_abriu saiu_cedo d3d11_indisponivel d3d11_nao_abriu d3d11_sem_hardware d3d11_nao_manteve srt_estourou conexao_caiu imagem_travada outro";
-    string gatilhos = "inicio troca_config reabertura recuperacao reabertura_janela outro";
+                     "envio_nao_abre vulkan_falhou janela_nao_abriu saiu_cedo d3d11_indisponivel d3d11_nao_abriu d3d11_sem_hardware d3d11_nao_manteve srt_estourou conexao_caiu imagem_travada pedido_do_espectador outro";
+    string gatilhos = "inicio troca_config reabertura recuperacao reabertura_janela outro conserto_manual";
     Exigir(string.Join(" ", Enum.GetValues<EtapaMidia>().Select(CaminhoMidia.Codigo)) == etapas, "etapas fora da lista documentada");
     Exigir(string.Join(" ", Enum.GetValues<MotivoMidia>().Select(CaminhoMidia.Codigo)) == motivos, "motivos fora da lista documentada");
     Exigir(string.Join(" ", Enum.GetValues<GatilhoMidia>().Select(CaminhoMidia.Codigo)) == gatilhos, "gatilhos fora da lista documentada");
@@ -125,13 +125,18 @@ Caso("motivos-da-reabertura-batem-com-o-streamsender", () =>
     Exigir(CaminhoMidia.FalhaDaReabertura("trocando para ddagrab") == (EtapaMidia.Captura, MotivoMidia.PoucosQuadros), "troca de método");
     Exigir(CaminhoMidia.FalhaDaReabertura("encoder aos trancos") == (EtapaMidia.Encoder, MotivoMidia.SaidaAosTrancos), "trancos");
     Exigir(CaminhoMidia.FalhaDaReabertura("tempos de áudio e vídeo da origem afastados por mais de 5 s") == (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados), "sincronia");
+    Exigir(CaminhoMidia.FalhaDaReabertura("relógio do áudio perdido") == (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados), "relógio do áudio");
+    Exigir(CaminhoMidia.FalhaDaReabertura("imagem repetida com a captura em dia") == (EtapaMidia.Captura, MotivoMidia.AudioVideoAfastados), "imagem repetida");
+    Exigir(CaminhoMidia.FalhaDaReabertura("pedido do espectador") == (EtapaMidia.Captura, MotivoMidia.PedidoDoEspectador), "pedido do espectador (spec 049, fase B)");
+    Exigir(CaminhoMidia.Codigo(MotivoMidia.PedidoDoEspectador) == "pedido_do_espectador", "código do motivo novo");
+    Exigir(CaminhoMidia.TipoConsertoPedido == "conserto_pedido" && !CaminhoMidia.Tipos.Contains(CaminhoMidia.TipoConsertoPedido), "conserto_pedido fica fora dos quatro eventos do caminho de mídia");
     Exigir(CaminhoMidia.FalhaDaReabertura("teste: reinício forçado") == null, "reinício de teste não é falha");
     // cada motivo que o StreamSender escreve hoje tem que ser reconhecido: texto mudou lá sem mudar aqui, o evento perderia a etapa
     string? raiz = AppContext.BaseDirectory;
     while (raiz != null && !File.Exists(Path.Combine(raiz, "app", "Streemu", "Media", "StreamSender.cs"))) raiz = Path.GetDirectoryName(raiz);
     Exigir(raiz != null, "não achei o StreamSender.cs");
     string fonte = File.ReadAllText(Path.Combine(raiz!, "app", "Streemu", "Media", "StreamSender.cs"));
-    var textos = Regex.Matches(fonte, @"(?:_restartPending = |Schedule\(|RestartCapture\()\$?""([^""{]+)").Select(m => m.Groups[1].Value).Distinct().ToList();
+    var textos = Regex.Matches(fonte, @"(?:_restartPending = |Schedule\(|RestartCapture\(|const string Motivo\w+ = )\$?""([^""{]+)").Select(m => m.Groups[1].Value).Distinct().ToList();
     Exigir(textos.Count >= 6, $"esperava ao menos 6 motivos de reabertura no StreamSender, achei {textos.Count}");
     foreach (var t in textos) Exigir(CaminhoMidia.FalhaDaReabertura(t) != null, $"motivo de reabertura sem código: \"{t}\"");
 });
@@ -552,6 +557,15 @@ Caso("fps-seguidor-887a0026-so-com-dois", () =>
     zera.AcessoPerdido(); zera.AcessoPerdido(); zera.Reiniciar();
     int? r5 = null; for (int i = 0; i < 200 && r5 == null; i++) r5 = zera.Observar(90, 66, 88, "sensor");
     Exigir(r5 == null, "Reiniciar devia esquecer os 887a0026");
+    // LimparJanela (reabertura por engasgo) esquece só os segundos: os dois 887a0026 e a reabertura já contados seguem valendo
+    var limpa = new Streemu.Media.SeguidorDaCaptura();
+    limpa.AcessoPerdido(); limpa.AcessoPerdido(); limpa.LimparJanela();
+    int? r6 = null; for (int i = 0; i < 200 && r6 == null; i++) r6 = limpa.Observar(90, 66, 88, "sensor");
+    Exigir(r6 == 60, $"LimparJanela devia preservar os 887a0026, veio {r6}");
+    var limpa2 = new Streemu.Media.SeguidorDaCaptura();
+    limpa2.Reabertura(); limpa2.LimparJanela();
+    int? r7 = null; for (int i = 0; i < 200 && r7 == null; i++) r7 = limpa2.Observar(90, 66, 88, "sensor");
+    Exigir(r7 == 60, $"LimparJanela devia preservar a reabertura, veio {r7}");
 });
 
 Caso("fps-evento-so-com-mudanca-efetiva", () =>
@@ -584,6 +598,24 @@ Caso("fps-janela-recomeca-quando-o-fps-muda", () =>
     fs.MudarFps(60);
     var tr = fs.Summary()["fps_por_trecho"] as JsonArray;
     Exigir(tr is { Count: 2 } && tr[0]!["fps"]!.GetValue<int>() == 90 && tr[1]!["fps"]!.GetValue<int>() == 60, "dois trechos, 90 e 60");
+});
+
+Caso("repetidos-por-segundo-pelos-totais-do-ffmpeg", () =>
+{
+    var fs = new Streemu.Media.FrameStats(60); var d = new Streemu.Media.DeltaDeQuadros();
+    void Linha(int quadros, int repetidos) => fs.Feed($"frame={quadros,5} fps= 60 q=20.0 size=  1000KiB time=00:00:10.00 bitrate=1000.0kbits/s dup={repetidos} drop=0 speed=1x");
+    Linha(60, 0);
+    Exigir(d.Tirar(fs) == null, "primeiro segundo da sessão: não há de onde contar");
+    Linha(207, 145);
+    Exigir(d.Tirar(fs) == (147, 145), "um segundo com repetidos");
+    Exigir(d.Tirar(fs) == (0, 0), "linha atrasada: este segundo fica em 0");
+    Linha(267, 145); Linha(327, 146);
+    Exigir(d.Tirar(fs) == (120, 1), "as duas linhas juntas: nada some nem conta em dobro");
+    fs.NewProcess(); Linha(50, 2); // a captura reabriu: o ffmpeg novo conta do zero, a sessão continua
+    Exigir(d.Tirar(fs) == (50, 2), "ffmpeg novo na mesma sessão");
+    var outra = new Streemu.Media.FrameStats(60);
+    outra.Feed("frame=   10 fps= 60 dup=0"); Exigir(d.Tirar(outra) == null, "sessão nova recomeça, sem número negativo");
+    outra.Feed("frame=   70 fps= 60 dup=5"); Exigir(d.Tirar(outra) == (60, 5), "e conta dali em diante");
 });
 
 Caso("fps-limite-do-espectador-debounce", () =>

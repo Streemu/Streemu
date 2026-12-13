@@ -201,6 +201,50 @@ public sealed class VigiaDoPlayer
         }
     }
 
+    /// <summary>
+    /// O botão de conserto está agindo e a vigia pediu para reabrir na mesma amostra: o app não reabre. Como <see cref="ReaberturaAdiada"/> devolve a reabertura, mas a vigia fica sem ação
+    /// em curso (e não com "reabrir"): se o conserto resolver pela ressincronização, o <c>midia_recuperada</c> não atribui a recuperação a uma reabertura que não houve.
+    /// </summary>
+    public void ReaberturaCedida(long ms)
+    {
+        lock (_g)
+        {
+            if (_estado != EstadoDaVigia.Travado || _ultimaAcao != "reabrir" || _reaberturaConfirmada) return;
+            ReaberturaAdiada(ms);   // reentrante no lock
+            _ultimaAcao = "";
+        }
+    }
+
+    /// <summary>
+    /// O botão de conserto (<see cref="ConsertoManual"/>) pode reabrir o player agora? Vale os mesmos limites da vigia: 3 reaberturas a cada 10 min, 6 por hora e, com um episódio
+    /// em curso, 2 por episódio. Em <see cref="EstadoDaVigia.Desistiu"/> o teto do episódio já foi gasto (a vigia espera para tentar de novo), e a nova tentativa dela vale só os
+    /// limites de tempo: o botão também (senão, num travamento longo, diria "muitas tentativas" com as janelas livres).
+    /// </summary>
+    public bool PodeReabrirManual(long ms)
+    {
+        lock (_g) return (_estado is EstadoDaVigia.Normal or EstadoDaVigia.Desistiu || _reabertosNoEpisodio < MaxReaberturasPorEpisodio) && PodeReabrir(ms);
+    }
+
+    /// <summary>
+    /// O conserto manual reabriu o player: a reabertura entra nos limites (episódio, 10 min e hora). A graça recomeça quando o player abre (<see cref="PlayerAberto"/>), então a vigia não
+    /// reabre em cima. Com um episódio em curso, a reabertura manual conta como a ação dele (o <see cref="PlayerAberto"/> a confirma).
+    /// Em <see cref="EstadoDaVigia.Desistiu"/> só entra nos limites de tempo: a vigia segue em Desistiu, com a espera atual.
+    /// </summary>
+    public void ReaberturaManual(long ms)
+    {
+        lock (_g)
+        {
+            _reaberturas.Enqueue(ms);
+            // Normal: só conta nos limites. Desistiu: a vigia espera a próxima tentativa dela; a reabertura do botão gasta os limites de tempo, mas se falhar não é uma
+            // desistência nova (não soma nem dobra a espera) e não tira a vigia de Desistiu (o que a faria desistir de novo ao fim da medida)
+            if (_estado is EstadoDaVigia.Normal or EstadoDaVigia.Desistiu) return;
+            _reabertosNoEpisodio++;
+            _ultimaAcao = "reabrir";
+            _acaoMs = ms;
+            _reaberturaConfirmada = false;
+        }
+    }
+
     AmostraDaVigia Ultima() => _amostras.Count > 0 ? _amostras[^1] : default;
 
     public DecisaoDaVigia Observar(in AmostraDaVigia a)
@@ -281,7 +325,8 @@ public sealed class VigiaDoPlayer
     }
 
     static double Esperado(int fps, int hz) => Math.Max(0, fps - hz);
-    static double Limiar(int fps, int hz) => Esperado(fps, hz) + FracaoDoLimiar * Math.Min(fps, hz);
+    /// <summary>O limiar de descartes/s da vigia para este fps e estes Hz (o conserto manual mede com o mesmo critério).</summary>
+    public static double Limiar(int fps, int hz) => Esperado(fps, hz) + FracaoDoLimiar * Math.Min(fps, hz);
 
     DecisaoDaVigia Montar(AcaoDaVigia acao, bool deteccao, long agora, long? ate, double taxa, int fps, AmostraDaVigia a, string? resolveu) =>
         new(acao, deteccao, Math.Max(0, agora - _detectadoMs), ate, Math.Round(taxa, 1), Esperado(fps, _hzConhecido), Math.Round(Limiar(fps, _hzConhecido), 1),

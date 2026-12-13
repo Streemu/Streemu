@@ -302,7 +302,8 @@ public sealed class PlayerStage : IDisposable
 
     StageLoading LoadingFor(Viewer viewer, Rectangle video)
     {
-        bool late = DateTime.UtcNow - _addedAt.GetValueOrDefault(viewer, DateTime.UtcNow) > LoadingGrace;
+        // reabertura que o próprio app fez (conserto pedido, vigia): "a imagem não chegou, feche e abra" seria enganoso, a pessoa não precisa fazer nada; o prazo é o da própria reabertura
+        bool late = DateTime.UtcNow - _addedAt.GetValueOrDefault(viewer, DateTime.UtcNow) > LoadingGrace && !viewer.ReabrindoPeloApp;
         // a legenda ("Amigo · Jogo · ao vivo há 12 min") começa pelo nome
         string who = (_captions.GetValueOrDefault(viewer)?.Invoke() ?? "").Split(" · ")[0].Trim();
         // esperando o mpv (Direct3D 11) ficar pronto depois de o Vulkan falhar na placa: sem janela nem botão, só a frase no lugar do vídeo

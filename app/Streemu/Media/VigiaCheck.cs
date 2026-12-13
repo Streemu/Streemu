@@ -87,6 +87,176 @@ static class VigiaCheck
         Check("um tranco só (0 e depois 120) com o resto em dia: encoder aos trancos",
             StreamSender.EncoderStutters(new[] { (60, 60), (60, 0), (60, 120), (60, 60), (60, 60), (60, 60), (60, 60), (60, 60) }, 60), false);
 
+        // imagem presa com a captura em dia (DetectorDeVideoPreso). Em que segundo (a partir de 1) dispara, ou 0 se nunca
+        static int PresoEm(int fps, params (int Novos, int Saindo, int Repetidos)[] s)
+        {
+            var d = new DetectorDeVideoPreso();
+            for (int i = 0; i < s.Length; i++) if (d.Observar(s[i].Novos, s[i].Saindo, s[i].Repetidos, fps)) return i + 1;
+            return 0;
+        }
+        static (int, int, int)[] Serie(int novos, int[] saindo, int[] repetidos) => saindo.Zip(repetidos, (a, b) => (novos, a, b)).ToArray();
+        static (int, int, int)[] Igual(int vezes, int novos, int saindo, int repetidos) => Enumerable.Repeat((novos, saindo, repetidos), vezes).ToArray();
+        void Preso(string name, int got, int want) => Check($"{name} (disparou em {got}, esperado {want})", got == want, true);
+        var preso60 = Serie(60, new[] { 57, 0, 0, 147, 0, 146, 0, 0, 147, 0, 146, 0, 0, 147 }, new[] { 0, 0, 0, 145, 0, 144, 0, 0, 145, 0, 144, 0, 0, 145 });
+        Preso("ffmpeg real a 60 fps, presa a partir do 2º segundo: dispara em 7 s de imagem presa", PresoEm(60, preso60), 8);
+        Preso("ffmpeg real a 120 fps, presa a partir do 2º segundo",
+            PresoEm(120, Serie(118, new[] { 117, 0, 0, 293, 0, 293, 0, 0, 292 }, new[] { 0, 0, 0, 291, 0, 291, 0, 0, 290 })), 8);
+        Preso("LIV-421: ~60 novos, 66 saindo, 58 de cada 60 repetidos, todo segundo", PresoEm(60, Igual(12, 60, 66, 64)), 7);
+        Preso("parada de 4 s que o ffmpeg paga", PresoEm(60, Serie(60, new[] { 59, 0, 0, 0, 244, 60, 61, 61 }, new[] { 0, 0, 0, 0, 234, 0, 0, 0 })), 0);
+        Preso("parada de 8 s que o ffmpeg paga (480 saindo, 486 repetidos)",
+            PresoEm(60, Serie(60, new[] { 55, 0, 0, 0, 0, 0, 0, 0, 480, 70, 60, 61 }, new[] { 0, 0, 0, 0, 0, 0, 0, 0, 486, 1, 0, 0 })), 0);
+        Preso("live normal a 90 FPS com 68 novos e 22 repetidos", PresoEm(90, Igual(30, 68, 90, 22)), 0);
+        Preso("live normal a 120 FPS com 42% repetidos", PresoEm(120, Igual(30, 70, 120, 50)), 0);
+        Preso("jogo a 20 quadros/s numa live de 120 pelo gfxcapture (83% repetidos)", PresoEm(120, Igual(30, 20, 120, 100)), 0);
+        Preso("o mesmo jogo, com a saída irregular", PresoEm(120, Enumerable.Range(0, 30).Select(i => i % 2 == 0 ? (20, 108, 97) : (20, 132, 103)).ToArray()), 0);
+        Preso("PC saturado: o encoder só recebe 1 em cada 5 quadros novos (reabrir não ajuda)", PresoEm(100, Igual(30, 100, 100, 80)), 0);
+        Preso("carregamento (0 a 5 novos)", PresoEm(60, Enumerable.Range(0, 30).Select(i => (i % 6, 60, 60)).ToArray()), 0);
+        Preso("tela parada", PresoEm(60, Igual(30, 0, 60, 60)), 0);
+        Preso("encoder mudo de vez (0 saindo): é parada, não imagem repetida", PresoEm(60, Igual(30, 60, 0, 0)), 0);
+        Preso("linha do stderr atrasada (0 e depois o dobro)", PresoEm(60, Enumerable.Range(0, 30).Select(i => i % 2 == 0 ? (60, 0, 0) : (60, 120, 0)).ToArray()), 0);
+        Preso("presa com a linha do stderr atrasada: a soma da janela não muda e dispara igual",
+            PresoEm(60, Serie(60, new[] { 57, 0, 0, 0, 147, 146, 0, 0, 147, 146 }, new[] { 0, 0, 0, 0, 145, 144, 0, 0, 145, 144 })), 8);
+        var preso = new DetectorDeVideoPreso();
+        foreach (var (n, sai, r) in preso60.Take(7)) preso.Observar(n, sai, r, 60);
+        Check("imagem presa há 6 s: suspeita antes de disparar (os trancos já usam o motivo certo)", preso.Suspeita, true);
+        preso.Zerar(); // pausa, captura nova e segundo que não é do sensor
+        Check("pausa no meio: a suspeita some e a conta recomeça", preso.Suspeita || preso60.Skip(7).Take(6).Any(x => preso.Observar(x.Item1, x.Item2, x.Item3, 60)), false);
+        preso.Zerar();
+        foreach (var (n, sai, r) in preso60.Take(7)) preso.Observar(n, sai, r, 60);
+        Check("troca de FPS no meio: a conta recomeça", preso.Observar(60, 0, 0, 90) || preso.Suspeita, false);
+        preso.Zerar();
+        bool seguiu = false;
+        foreach (var (n, sai, r) in preso60) seguiu = preso.Observar(n, sai, r, 60);
+        Check("enquanto segue presa, continua dizendo que está (a reabertura pode ter que esperar)", seguiu, true);
+        // 2026-12-10, live 38jiznJMe7: presa, a live solta rajadas boas isoladas a cada ~4 s (21 a 34 reais com ~30 novos); um segundo bom só não prova que voltou
+        Check("um segundo bom isolado (35 reais com 60 novos) não desfaz a imagem presa", preso.Observar(60, 90, 55, 60), true);
+        Check("depois dele a suspeita continua", preso.Suspeita, true);
+        for (int i = 0; i < 5; i++) preso.Observar(60, 60, 58, 60);
+        Check("segundos ruins no meio desfazem a sequência de bons: o próximo bom também é isolado", preso.Observar(60, 90, 55, 60), true);
+        Check("dois segundos bons seguidos: voltou sozinha antes de reabrir, desfaz", preso.Observar(60, 90, 55, 60) || preso.Suspeita, false);
+        preso.Zerar();
+        // a série real do campo (41:30 a 42:04, 60 FPS, jogo a ~30 novos/s): novos/saindo/repetidos por segundo; faltam segundos no arquivo original (42:02)
+        var serieDaLive = "41:30 22/68/65;41:31 23/58/46;41:32 28/49/45;41:33 21/37/33;41:34 27/68/64;41:35 31/54/76;41:36 26/25/0;41:37 36/121/118;41:38 35/51/48;41:39 31/48/43;41:40 27/50/48;"
+            + "41:41 34/97/102;41:42 54/56/39;41:43 54/44/39;41:44 32/71/86;41:45 33/64/39;41:46 31/51/48;41:47 36/60/79;41:48 32/70/40;41:49 29/57/53;41:50 31/51/48;41:51 31/58/82;"
+            + "41:52 32/75/41;41:53 25/56/53;41:54 35/48/45;41:55 35/70/79;41:56 36/64/43;41:57 47/43/40;41:58 52/86/79;41:59 52/45/41;42:00 54/45/41;42:01 53/87/79;42:03 50/44/40;42:04 51/65/79";
+        string primeiroDisparo = "nenhum";
+        foreach (var p in serieDaLive.Split(';'))
+        {
+            var cab = p.Split(' '); var n = cab[1].Split('/').Select(int.Parse).ToArray();
+            int seg = int.Parse(cab[0].Substring(0, 2)) * 60 + int.Parse(cab[0].Substring(3)); // minuto:segundo, da hora 17
+            bool presa = preso.Observar(n[0], n[1], n[2], 60); // todo segundo entra: o detector real vê todos
+            if (presa && seg >= 41 * 60 + 47 && primeiroDisparo == "nenhum") primeiroDisparo = cab[0];
+        }
+        Check($"série real da live 38jiznJMe7: com a espera de 30 s acabando em 41:47, o 1º disparo sai em 41:55 (saiu em {primeiroDisparo}; com o segundo bom isolado zerando era 42:04)", primeiroDisparo == "41:55", true);
+        // A juntada de tudo na série real, como o laço do StreamSender faz (revisão 2026-12-10): detector + pedido do relógio + espera de 30 s, um passo por segundo medido.
+        // Caso da live: só a imagem presa (reabertura 1 às 41:16.3). O cenário "segunda perda do relógio às 41:39.5" é HIPOTÉTICO: o pacer de hoje não a pede (a live não tinha ficado
+        // em dia, e o critério "pagou" que a cobriria foi retirado), mas ele testa a regra pura do pedido junto da espera de 30 s. Antes da correção, a presa que o detector já via em 41:37 (a 20,7 s da reabertura 1; 19,7 s com a
+        // reabertura 1 um segundo mais tarde) dobrava a espera para 60 s, e a reabertura 2 saía só em ~42:16-42:17, pior que os 42:04 de quando o detector zerava com 1 segundo bom.
+        string Hora(double s) => $"{(int)(s / 60)}:{s % 60:00.0}";
+        (double Reabriu, double PresaDesde, MotivoDeReabertura Motivo) Juntar(double reabertura1, bool segundaPerda)
+        {
+            var det = new DetectorDeVideoPreso(); var pedido = new PedidoDeRealinhamento(); var espera = new RealinhamentoDaCaptura();
+            espera.Pediu(reabertura1);
+            double presaDesde = -1; bool pediu = false;
+            foreach (var p in serieDaLive.Split(';'))
+            {
+                var cab = p.Split(' '); var n = cab[1].Split('/').Select(int.Parse).ToArray();
+                double seg = int.Parse(cab[0].Substring(0, 2)) * 60 + int.Parse(cab[0].Substring(3)); // minuto:segundo, da hora 17
+                pedido.SegundoMedido(seg, PedidoDeRealinhamento.SegundoBom(n[0], n[1], n[2], 60));
+                bool presa = det.Observar(n[0], n[1], n[2], 60);
+                if (presa && presaDesde < 0) presaDesde = seg;
+                if (segundaPerda && !pediu && seg >= 41 * 60 + 39.5) { pedido.Pedir(); pediu = true; }
+                var m = pedido.Decidir(espera, seg, false, presa, true);
+                if (m != MotivoDeReabertura.Nenhum) return (seg, presaDesde, m);
+            }
+            return (-1, presaDesde, MotivoDeReabertura.Nenhum);
+        }
+        foreach (var (r1, relogio) in new[] { (41 * 60 + 16.3, true), (41 * 60 + 17.3, true), (41 * 60 + 16.3, false), (41 * 60 + 17.3, false) })
+        {
+            var (reabriu, presaDesde, motivo) = Juntar(r1, relogio);
+            Check($"série real, reabertura 1 às {Hora(r1)}{(relogio ? " e segunda perda do relógio às 41:39.5 (hipotético)" : ", só a imagem presa")}: a presa já vem às {Hora(presaDesde)} e a reabertura 2 sai às {Hora(reabriu)} ({motivo}), logo que a espera de 30 s acaba (não aos 60 s: 42:16)",
+                presaDesde is >= 0 and <= 41 * 60 + 39 && reabriu >= r1 + 30 && reabriu <= 41 * 60 + 55 && motivo == (relogio ? MotivoDeReabertura.RelogioPerdido : MotivoDeReabertura.ImagemRepetida), true);
+        }
+        preso.Zerar();
+        Check("depois da live presa e reaberta, a conta recomeça do zero", preso.Observar(50, 60, 5, 60) || preso.Suspeita, false);
+
+        // a ligação: detector, trancos e FPS automático vendo os mesmos segundos, na ordem do ObserveLocked. 90 FPS com o jogo a 68 (mediana abaixo de 80% da meta, sem gargalo)
+        var junto = new DetectorDeVideoPreso(); var seguidor = new SeguidorDaCaptura(); var anel = new Queue<(int, int)>();
+        string? motivoDosTrancos = null; int trancosEm = 0, desceuEm = 0, segundo = 0;
+        void Segundo(int saindo, int repetidos)
+        {
+            segundo++;
+            junto.Observar(68, saindo, repetidos, 90);
+            anel.Enqueue((68, saindo)); while (anel.Count > 8) anel.Dequeue();
+            if (motivoDosTrancos == null && StreamSender.EncoderStutters(anel, 90)) { trancosEm = segundo; motivoDosTrancos = StreamSender.MotivoDosTrancos(relogioPerdeu: false, junto); }
+            if (StreamSender.ServeAoSeguidor(junto) && seguidor.Observar(90, 68, saindo, "sensor") != null && desceuEm == 0) desceuEm = segundo;
+        }
+        for (int i = 0; i < 60; i++) Segundo(90, 22);
+        for (int i = 0; i < 15; i++) Segundo(i % 5 is 2 or 4 ? 220 : 0, i % 5 is 2 or 4 ? 218 : 0); // presa, sem ninguém reabrir (a espera ainda vale)
+        Check($"90 FPS, jogo a 68, 60 s boa e 15 s presa: o FPS automático desce (segundo {desceuEm})", desceuEm != 0, false);
+        Check($"a mesma série: os trancos disparam no 4º segundo presa (segundo {trancosEm}) com o motivo da imagem presa, não o de gargalo (\"{motivoDosTrancos}\")",
+            trancosEm == 64 && motivoDosTrancos == StreamSender.MotivoImagemRepetida, true);
+        for (int i = 0; i < 60; i++) Segundo(i % 5 == 0 ? 30 : 88, i % 5 == 0 ? 0 : 20); // gargalo de verdade: saída baixa, sem ficar presa
+        Check("depois, com gargalo de verdade na mesma live, o FPS automático ainda desce", desceuEm != 0, true);
+        Check("relógio do áudio perdido: é o motivo dos trancos mesmo sem suspeita", StreamSender.MotivoDosTrancos(relogioPerdeu: true, new DetectorDeVideoPreso()) == StreamSender.MotivoRelogioPerdido, true);
+        Check("trancos sem relógio perdido nem imagem presa: seguem como gargalo", StreamSender.MotivoDosTrancos(relogioPerdeu: false, new DetectorDeVideoPreso()) == "encoder aos trancos", true);
+        // fase B da spec 049: o pedido do espectador entra no mesmo pedido guardado, com a mesma espera de 30/60 s
+        {
+            var esp = new RealinhamentoDaCaptura(); var ped = new PedidoDeRealinhamento();
+            ped.PedirDoEspectador();
+            Check("pedido do espectador conta como pendente", ped.Pendente, true);
+            Check("sem espera anterior, o pedido do espectador sai na hora com o motivo novo", ped.Decidir(esp, 100, false, false, true) == MotivoDeReabertura.PedidoDoEspectador, true);
+            Check("e o pedido some ao sair", ped.Pendente, false);
+            esp.Pediu(100); ped.Reiniciar(); ped.PedirDoEspectador();
+            Check("dentro dos 30 s o pedido do espectador não sai e fica guardado (a resposta é esperando)", ped.Decidir(esp, 125, false, false, true) == MotivoDeReabertura.Nenhum && ped.Pendente, true);
+            Check("a espera acabando, o pedido guardado sai", ped.Decidir(esp, 130, false, false, true) == MotivoDeReabertura.PedidoDoEspectador, true);
+            // não é por imagem: pedido a 10 s da reabertura dobra a espera para 60 s (como o relógio); a imagem presa sozinha, sem imagem boa antes, seguia nos 30 s
+            var e2 = new RealinhamentoDaCaptura(); var p2 = new PedidoDeRealinhamento();
+            e2.Pediu(100); p2.PedirDoEspectador();
+            Check("pedido do espectador a 10 s da reabertura espera os 60 s (conta como não-imagem)", p2.Decidir(e2, 110, false, false, true) == MotivoDeReabertura.Nenhum && p2.Decidir(e2, 150, false, false, true) == MotivoDeReabertura.Nenhum && p2.Decidir(e2, 160, false, false, true) == MotivoDeReabertura.PedidoDoEspectador, true);
+            var e3 = new RealinhamentoDaCaptura(); var p3 = new PedidoDeRealinhamento();
+            e3.Pediu(100);
+            Check("a imagem presa sozinha, nas mesmas condições, segue nos 30 s", p3.Decidir(e3, 110, false, true, true) == MotivoDeReabertura.Nenhum && p3.Decidir(e3, 130, false, true, true) == MotivoDeReabertura.ImagemRepetida, true);
+            // o relógio perdido tem prioridade e leva o pedido do espectador junto (uma reabertura só)
+            var p4 = new PedidoDeRealinhamento();
+            p4.PedirDoEspectador(); p4.Pedir();
+            Check("relógio perdido e pedido do espectador juntos saem com o motivo do relógio e limpam os dois", p4.Decidir(new RealinhamentoDaCaptura(), 100, false, false, true) == MotivoDeReabertura.RelogioPerdido && !p4.Pendente, true);
+            // a imagem boa por 10 s seguidos descarta o pedido (como o do relógio); pausa e captura nova o apagam
+            var p5 = new PedidoDeRealinhamento();
+            p5.PedirDoEspectador();
+            for (int s = 0; s < PedidoDeRealinhamento.SegundosBonsParaDescartar; s++) p5.SegundoMedido(200 + s, true);
+            Check("10 segundos bons descartam o pedido do espectador", p5.Pendente, false);
+            p5.PedirDoEspectador(); p5.Apagar();
+            Check("a pausa ou a captura nova apagam o pedido do espectador", p5.Pendente, false);
+            // não está livre (ffmpeg fora, reabertura já pendente): fica guardado
+            var p6 = new PedidoDeRealinhamento();
+            p6.PedirDoEspectador();
+            Check("sem o laço livre o pedido do espectador não sai e continua guardado", p6.Decidir(new RealinhamentoDaCaptura(), 100, false, false, false) == MotivoDeReabertura.Nenhum && p6.Pendente, true);
+            // quanto falta da espera (telemetria do conserto_pedido)
+            var e7 = new RealinhamentoDaCaptura();
+            Check("sem reabertura anterior não falta espera", e7.RestanteS(100, false) == 0, true);
+            e7.Pediu(100);
+            Check("30 s de espera, 12 s depois faltam 18", Math.Abs(e7.RestanteS(112, false) - 18) < 1e-9 && Math.Abs(e7.RestanteS(112, true) - 48) < 1e-9 && e7.RestanteS(200, false) == 0, true);
+            Check("o motivo novo é uma reabertura sem imagem presa (ContaRealinhamento) e tem texto conhecido", StreamSender.MotivoPedidoDoEspectador == "pedido do espectador", true);
+        }
+        // revisão 2026-12-10, achado 1: a sonda de diagnóstico não tira o segundo do detector (senão o FPS automático contava os zerados como gargalo, sem o detector saber)
+        Check("segundo do sensor com a captura aberta há 7 s serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, false, false, false, false, 7), true);
+        Check("com a sonda de diagnóstico rodando o segundo ainda serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, false, false, false, true, 7), true);
+        Check("pausa não serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, true, false, false, false, 7), false);
+        Check("troca de configuração não serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, false, true, false, false, 7), false);
+        Check("reabertura já pedida não serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, false, false, true, false, 7), false);
+        Check("captura aberta há menos de 6 s não serve ao detector", StreamSender.SegundoServeAoDetector("sensor", true, false, false, false, false, 5), false);
+        Check("segundo mudo não serve ao detector", StreamSender.SegundoServeAoDetector("mudo", true, false, false, false, false, 7), false);
+        // achado 3: o relógio perdido só explica trancos por um minuto
+        long t0 = 1_000_000;
+        Check("relógio perdido há 10 s ainda explica os trancos", StreamSender.RelogioPerdeuRecente(t0, t0 + 10_000), true);
+        Check("relógio perdido há 61 s não explica mais (trancos tardios são gargalo)", StreamSender.RelogioPerdeuRecente(t0, t0 + 61_000), false);
+        Check("sem relógio perdido (0) nunca explica", StreamSender.RelogioPerdeuRecente(0, t0), false);
+        var doisSegundos = new DetectorDeVideoPreso(); doisSegundos.Observar(60, 0, 0, 60);
+        Check("um segundo só sem sair nada: suspeita", doisSegundos.Suspeita, false);
+        doisSegundos.Observar(60, 0, 0, 60);
+        Check("dois segundos seguidos sem sair nada, com a captura em dia: suspeita", doisSegundos.Suspeita, true);
+
         // trava de foco: o monitor transmitido mostra o jogo?
         Check("jogo com o foco: mostra o jogo", StreamSender.ShowsGame(false, true, false, false), true);
         Check("campo 2026-11-12: foco no Streemu do OUTRO monitor, jogo cobrindo a TV: mostra o jogo", StreamSender.ShowsGame(false, false, true, true), true);

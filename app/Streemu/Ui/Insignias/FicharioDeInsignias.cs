@@ -102,7 +102,8 @@ public static class FicharioDeInsignias
     {
         if (CatalogoDeInsignias.Insignia(id) is { } dados && JsonNode.Parse(dados.ManifestoJson)?["camadas"] is JsonArray camadas)
         {
-            var urls = camadas.Select(c => c?["arquivo"]?.GetValue<string>()).Where(a => !string.IsNullOrEmpty(a)).Select(a => $"/{id}/{a}").ToArray();
+            var urls = camadas.Where(c => !(c?["aceso"] is JsonValue a && a.TryGetValue<bool>(out var so) && so)) // "aceso" só aparece com a luz da carta apagada (motor Costura): na miniatura, parada, ficaria aceso para sempre
+                .Select(c => c?["arquivo"]?.GetValue<string>()).Where(a => !string.IsNullOrEmpty(a)).Select(a => $"/{id}/{a}").ToArray();
             if (urls.Length > 0) return new() { ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)u).ToArray()), ["solo"] = false };
         }
         return FonteDeInsignias.Atual.Arquivo(id, FonteEmbutidaDeInsignias.NomeDaMiniatura) != null

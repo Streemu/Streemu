@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Só a regra pura do botão de conserto e a vigia do player (de onde vêm o limiar e os limites de reabertura). Sem janela, player, relógio nem rede. -->
+    <Compile Include="../../app/Streemu/Media/ConsertoManual.cs" Link="ConsertoManual.cs" />
+    <Compile Include="../../app/Streemu/Media/VigiaDoPlayer.cs" Link="VigiaDoPlayer.cs" />
+    <!-- Fase B: a decisao do host diante do travou_aqui e a espera do espectador pela resposta (regras puras). -->
+    <Compile Include="../../app/Streemu/Media/ConsertoDoHost.cs" Link="ConsertoDoHost.cs" />
+  </ItemGroup>
+</Project>

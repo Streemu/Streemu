@@ -136,6 +136,12 @@ public sealed class SeguidorDaCaptura
 
     public void Reiniciar() { _janela.Clear(); _reaberturas.Clear(); _acessosPerdidos.Clear(); _vistos = 0; }
 
+    /// <summary>
+    /// Esquece só os segundos medidos (e a abertura volta a ser ignorada), preservando as reaberturas e os 887a0026 já contados: é o que a reabertura por engasgo faz
+    /// (<c>ContaRealinhamento</c>), pois o engasgo deixa segundos com saída 0 que não dizem nada, mas o gargalo anterior continua valendo. <see cref="Reiniciar"/> apagaria os dois.
+    /// </summary>
+    public void LimparJanela() { _janela.Clear(); _vistos = 0; }
+
     /// <summary>O vigia reabriu a captura por "encoder aos trancos": é prova de gargalo (o PC, não o jogo), vale por <see cref="SegundosDeValidadeDaReabertura"/> segundos.</summary>
     public void Reabertura() => _reaberturas.Enqueue(_segundos);
 

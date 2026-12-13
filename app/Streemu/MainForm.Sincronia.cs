@@ -17,7 +17,9 @@ public sealed partial class MainForm
     {
         if (_serieSincronia == null || Environment.TickCount64 - _ultimaSincronia < 1950) return; // 1950 e não 2000: o TickCount64 tem passo de ~15,6 ms e podia medir 1984 num intervalo real de 2 s, pulando a amostra para 3 s; assim a cadência de 2 s fica estável
         _ultimaSincronia = Environment.TickCount64;
-        if (_sender.Running) _serieSincronia.Add(_streamId, "propria", "transmite", _sender.SyncSnapshot());
+        var sync = _sender.Running ? _sender.SyncSnapshot() : null;
+        VigiarSomTravado(sync); // antes do Add (que adota o nó); roda também na pausa de privacidade, que segue com _sender.Running
+        if (sync != null) _serieSincronia.Add(_streamId, "propria", "transmite", sync);
         bool assistindo = _linkViewers.Values.Any(v => v.Running && !v.IsPreview);
         var gpu = _teleGpu;
         if (!assistindo || gpu != null) PararAmostrasDoEspectador();

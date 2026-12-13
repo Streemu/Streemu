@@ -95,6 +95,8 @@
   }
 
   function montar(host, manifest, baseUrl, opcoes) {
+    // a carta escolhe o motor: "costura" (motor-costura.js) ou, sem o campo, este
+    if (manifest && manifest.motor === "costura" && global.MotorCostura) return global.MotorCostura.noApp(host, normalizar(manifest), baseUrl, opcoes);
     const o = Object.assign({ leve: false, k: K_PADRAO, resolver: null, animarSempre: false }, opcoes || {});
     const S = {
       host, m: null, base: baseUrl || "", resolver: o.resolver, leve: !!o.leve, k: o.k,

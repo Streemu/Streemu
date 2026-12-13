@@ -219,6 +219,8 @@ static class CasosDaWeb
                 Exige(html.Contains("default-src 'none'") && html.Contains("connect-src 'none'"), $"{pagina}: a política continua sem rede");
                 Exige(!html.Contains("'self'") && html.Contains(origem), $"{pagina}: a política deveria citar o endereço de mentira no lugar de 'self'");
                 Exige(html.Contains($"<base href=\"{origem}/\">"), $"{pagina}: o <base> deveria apontar para o endereço de mentira");
+                // a carta do motor Costura abre em qualquer uma das três; a folha dele não entra na página (só no shadow root da carta), porque usa classes com os mesmos nomes
+                Exige(html.Contains($"{origem}/motor/motor-costura.js") && !html.Contains("motor-costura.css"), $"{pagina}: traz o motor Costura, sem a folha dele solta na página");
             }
         });
 

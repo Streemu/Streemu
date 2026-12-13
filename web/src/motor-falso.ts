@@ -1,5 +1,6 @@
 import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, RespostaConfig, RespostaDiagnostico, RespostaNovidades, VersaoNovidades } from "./contrato";
 import gerado from "./novidades.gerado.json";
+import { criarPerfilFalso } from "./perfil-falso";
 
 // Motor de mentira da prova T7: lê o NOVIDADES.md real (convertido por gerar-novidades.mjs) e guarda as vistas, o tema e as Configurações em memória.
 const VERSOES = gerado as unknown as readonly VersaoNovidades[];
@@ -42,6 +43,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
   const ouvintesDiag = new Set<(r: RespostaDiagnostico) => void>();
   const avisarDiag = (): void => { for (const aoMudar of [...ouvintesDiag]) aoMudar(diag); };
   return {
+    perfil: criarPerfilFalso(), // F7: dados fictícios ricos (perfil-falso.ts)
     async novidadesObter(): Promise<RespostaNovidades> {
       return { versaoInstalada: VERSAO_INSTALADA, versoes: VERSOES, vistas };
     },

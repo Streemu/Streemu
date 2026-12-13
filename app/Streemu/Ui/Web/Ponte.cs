@@ -55,8 +55,9 @@ internal sealed partial class Ponte
         "app.iniciar", "novidades.obter", "novidades.vistas",
         "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
+        "conta.visual.obter", "conta.visual.escolher", "sala.membros", "perfil.fichario", "perfil.molduras", // F7 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
     };
-    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoDiagMudou };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoDiagMudou, EventoPerfilMudou };
 
     /// <summary>
     /// A pessoa voltou à tela Novidades com a página já de pé (F5): a página pergunta <c>novidades.obter</c> de novo para refletir o que foi marcado ao sair. Existe porque o <c>visibilityState</c> da
@@ -152,7 +153,8 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.VersaoNaoSuportada, "A tela é de uma versão mais nova que o app. Atualize o Streemu e abra de novo.");
         if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null)
             || ((tipo.StartsWith("config.", StringComparison.Ordinal) || tipo == "tela.abrir") && _config == null)
-            || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null))
+            || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null)
+            || ((tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal)) && Perfil == null))
             return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
         JsonElement dados = default;
         if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
@@ -171,6 +173,11 @@ internal sealed partial class Ponte
             "diag.obter" => DiagObter(id),
             "diag.definirModo" => DiagDefinirModo(id, dados),
             "diag.acao" => DiagAcao(id, dados),
+            "conta.visual.obter" => VisualObter(id),
+            "conta.visual.escolher" => VisualEscolher(id, dados),
+            "sala.membros" => SalaMembros(id),
+            "perfil.fichario" => PerfilFichario(id, dados),
+            "perfil.molduras" => PerfilMolduras(id),
             _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
         };
     }

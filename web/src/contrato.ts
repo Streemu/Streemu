@@ -87,11 +87,86 @@ export interface RespostaDiagnostico {
   readonly historico: readonly EnvioDoHistorico[];
 }
 
+// ---- Perfil (F7; docs/CONTRATO-INTERFACE.md, 3.9). PROPOSTA ao dono do Motor (spec 045 D7): a arte chega como `data:` PNG pequeno, nunca como endereço; bilhete de insígnia nunca vai à página.
+
+/** Uma pessoa da sala (ou a própria). `nivel` é o da moldura que ela mostra (nulo = sem moldura); `nivelConta`, o da conta (nulo = o servidor não disse). `cor` é o id da cor do nome (`lilas`, `roxo-degrade`...). */
+export interface PessoaDoPerfil {
+  readonly id: string;
+  readonly apelido: string;
+  /** PNG em `data:`; nulo = sem avatar (a página mostra a inicial). */
+  readonly avatar: string | null;
+  readonly insignia: string | null;
+  readonly cor: string | null;
+  readonly nivel: number | null;
+  readonly nivelConta: number | null;
+  readonly online: boolean;
+  readonly eu: boolean;
+}
+
+/** `nivel`: moldura alcançada (0 = nenhuma ainda). `moldura`: a que a pessoa escolheu mostrar (0 = nenhuma; nulo = acompanha o nível). */
+export interface InsigniaDoPerfil {
+  readonly id: string;
+  readonly nome: string;
+  readonly raridade: "comum" | "incomum" | "rara" | "ultrarara" | "unica";
+  /** PNG em `data:`; nulo = sem arte (a página mostra um ícone). */
+  readonly arte: string | null;
+  readonly nivel: number;
+  readonly moldura: number | null;
+}
+
+export interface RespostaPerfilProprio {
+  readonly comConta: boolean;
+  /** A primeira leitura da conta ainda não voltou: o `perfil.mudou` (`quem: "eu"`) avisa quando chegar. */
+  readonly carregando: boolean;
+  readonly eu: PessoaDoPerfil;
+  /** O quanto falta para o próximo nível da conta (de 0 a 1). Só a própria pessoa tem. */
+  readonly fracaoConta: number;
+  readonly total: number;
+  readonly insignias: readonly InsigniaDoPerfil[];
+  /** "Salvando...", "Salvo..." ou a frase de uma falha (`notaDeErro`). */
+  readonly nota?: string;
+  readonly notaDeErro?: boolean;
+}
+
+export interface RespostaFichario {
+  readonly id: string;
+  readonly carregando: boolean;
+  readonly erro?: string;
+  readonly insignias: readonly InsigniaDoPerfil[];
+  readonly emUso: string | null;
+  readonly nivelConta: number | null;
+}
+
+/** O que a pessoa escolhe: a insígnia em uso (`null` = "Nenhuma") e/ou a moldura de uma insígnia (`moldura`: 0 = sem moldura, `null` = acompanhar o nível). */
+export interface EscolhaDoPerfil {
+  readonly insignia?: string | null;
+  readonly molduraDe?: string;
+  readonly moldura?: number | null;
+}
+
+/** O que mudou: `eu` (releia o perfil), `sala` (releia os membros) ou `fichario` (releia o de `id`). */
+export type QuemMudou = "eu" | "sala" | "fichario";
+
+/** O Perfil sobre o motor. Só o motor da ponte e o falso o têm (o navegador usa `perfil-web.ts`, que não passa por aqui); a tela do Perfil não aparece sem ele. */
+export interface MotorDePerfil {
+  perfilObter(): Promise<RespostaPerfilProprio>;
+  /** Pede ao app para usar a insígnia e/ou a moldura. Rejeita com `ErroDaPonte` (`valor_invalido`) se a conta não as tem. Devolve o perfil como ficou. */
+  perfilEscolher(escolha: EscolhaDoPerfil): Promise<RespostaPerfilProprio>;
+  /** Quem está no grupo: a própria pessoa primeiro, depois quem está online e quem está offline. */
+  salaMembros(): Promise<readonly PessoaDoPerfil[]>;
+  perfilFichario(id: string): Promise<RespostaFichario>;
+  /** As molduras de 1 a 17 (quadrado de 72 px; a arte da insígnia ocupa 28/36 dele), como `data:` PNG. Imutáveis: peça uma vez. */
+  perfilMolduras(): Promise<Readonly<Record<number, string>>>;
+  aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string) => void): () => void;
+}
+
 /** Tema da interface: "auto" segue o sistema (`prefers-color-scheme`), como o modo Automático do Android. O app do PC só usa "escuro" e "claro". */
 export type ModoDeTema = "escuro" | "claro" | "auto";
 
 /** Fronteira única entre a tela e o resto do produto. */
 export interface Motor {
+  /** F7 (PROPOSTA): o Perfil (cartão, fichário, molduras). Ausente no motor do navegador; sem ele a categoria Perfil mostra só a frase de que o Perfil ainda não está nesta tela. */
+  readonly perfil?: MotorDePerfil;
   novidadesObter(): Promise<RespostaNovidades>;
   novidadesVistas(chaves: readonly string[]): Promise<void>;
   /** O "Procurar atualização" funciona neste motor? Na casca do app ainda não há comando de atualização na ponte: a tela desabilita o botão e diz o motivo (CONTRATO: "a tela desabilita, com o motivo"). */

@@ -36,10 +36,10 @@ export interface CategoriaDaTela {
   readonly rotulo: string;
   readonly icone: NomeDeIcone;
   readonly opcoes: readonly OpcaoDeConfig[];
-  /** A categoria que a web ainda não tem (hoje só o Perfil): só a frase e o botão para a tela do app. */
+  /** A categoria que o motor não tem (o Perfil no motor do navegador, que não tem `perfil`): só a frase e o botão para a tela do app. */
   readonly aindaNaoChegou?: string;
-  /** A categoria tem tela própria (F9: o Diagnóstico, em `diag-tela.ts`) em vez da lista de opções. */
-  readonly telaPropria?: "diagnostico";
+  /** A categoria tem tela própria (F9: o Diagnóstico, em `diag-tela.ts`; F7: o Perfil, em `perfil-tela.ts`, quando o motor tem `perfil`) em vez da lista de opções. */
+  readonly telaPropria?: "diagnostico" | "perfil";
   /** O que o botão "Abrir no app" da categoria abre. */
   readonly abrirNoApp: CategoriaDeConfig;
 }
@@ -48,7 +48,7 @@ export const FRASE_SO_LEITURA = "Mude pela tela do app por enquanto.";
 
 export const CATEGORIAS: readonly CategoriaDaTela[] = [
   {
-    id: "perfil", rotulo: "Perfil", icone: "pessoa", opcoes: [], abrirNoApp: "perfil",
+    id: "perfil", rotulo: "Perfil", icone: "pessoa", opcoes: [], abrirNoApp: "perfil", telaPropria: "perfil",
     aindaNaoChegou: "O Perfil ainda não está nesta tela. Abra pela tela do app por enquanto.",
   },
   {

@@ -2,7 +2,10 @@
 // Uma mensagem por vez, em JSON, com no máximo 1 MiB. O app valida de novo tudo o que recebe (CONTRATO, seção 2, regra 7):
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
-import type { AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, ModoDoDiagnostico, NomeDeTela, RespostaConfig, RespostaDiagnostico, RespostaNovidades } from "./contrato";
+import type {
+  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, EscolhaDoPerfil, ModoDoDiagnostico, NomeDeTela, PessoaDoPerfil, QuemMudou,
+  RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio,
+} from "./contrato";
 
 /** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
 export const VERSAO_CONTRATO = 1;
@@ -77,6 +80,12 @@ export interface Comandos {
   "diag.obter": { entrada: Record<string, never>; saida: RespostaDiagnostico };
   "diag.definirModo": { entrada: { readonly modo: ModoDoDiagnostico }; saida: { readonly modo: ModoDoDiagnostico } };
   "diag.acao": { entrada: { readonly acao: AcaoDoDiagnostico }; saida: Record<string, never> };
+  /** F7 (`Ui/Web/Ponte.Perfil.cs`, CONTRATO 3.9): o Perfil. A arte vai como `data:` PNG pequeno (nunca endereço nem bilhete). */
+  "conta.visual.obter": { entrada: Record<string, never>; saida: RespostaPerfilProprio };
+  "conta.visual.escolher": { entrada: EscolhaDoPerfil; saida: RespostaPerfilProprio };
+  "sala.membros": { entrada: Record<string, never>; saida: { readonly membros: readonly PessoaDoPerfil[] } };
+  "perfil.fichario": { entrada: { readonly id: string }; saida: RespostaFichario };
+  "perfil.molduras": { entrada: Record<string, never>; saida: { readonly molduras: Readonly<Record<string, string>> } };
 }
 
 /** Os eventos que existem, com os dados de cada um. */
@@ -90,4 +99,6 @@ export interface Eventos {
   "tela.aberta": { readonly tela: string };
   /** F9 (PROPOSTA): o modo, o resumo, o interruptor da série ou o histórico do diagnóstico mudaram; os dados são os do `diag.obter`. */
   "diag.mudou": RespostaDiagnostico;
+  /** F7 (PROPOSTA): algo do Perfil mudou (`quem`: `eu`, `sala` ou `fichario` com o `id`); a página pergunta de novo o que corresponde. */
+  "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string };
 }

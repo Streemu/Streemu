@@ -49,8 +49,21 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
 /// <see cref="InterfaceWeb"/>: a chave por conta da interface web (spec 048; campo <c>interfaceWeb</c>, lido como o <c>insignias07</c>; ausente = falso). O Worker passa a mandar o campo quando o PR #572 entrar e for publicado (lista INTERFACE_WEB_TESTADORES); até lá só a variável liga, e servidor sem o campo = falso.
 /// <see cref="Novas"/> são as insígnias que a conta recebeu e a pessoa ainda não viu virar (spec 042, 14); nulo = a resposta não trouxe o campo (servidor antigo, ou nenhuma nova).
+/// Os cinco últimos são do Perfil da interface web (spec 048, F7) e todos tolerantes: <see cref="Niveis"/> (insígnia → nível da moldura, de <c>niveis</c>), <see cref="NivelConta"/> e <see cref="FracaoConta"/> (0 a 1),
+/// <see cref="Copias"/> (quantas vezes a conta ganhou cada insígnia) e <see cref="Molduras"/> (insígnia → moldura que a pessoa escolheu mostrar; ausente na insígnia = acompanha o nível). Servidor sem o campo = nulo.
 /// </summary>
-public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false)
+public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false,
+    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null)
+{
+    public bool Ok => Falha == FalhaDoVisual.Nenhuma;
+}
+
+/// <summary>
+/// O fichário de uma conta como os outros o veem (<c>GET /conta/&lt;id&gt;/fichario</c>, spec 043, 7.1): as insígnias que ela tem, a que está em uso, o nível da moldura de cada uma (<c>niveis</c>),
+/// o nível da conta (<c>nc</c>) e a moldura que ela mostra por insígnia (<c>mol</c>). Os três últimos são novos no servidor (spec 048, F7): ausentes = nulo, e o cartão mostra só o que veio.
+/// </summary>
+public sealed record ResultadoFichario(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Insignias = null, string? EmUso = null,
+    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, IReadOnlyDictionary<string, int>? Molduras = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -348,7 +361,43 @@ public sealed partial class Conta : IDisposable
     /// Grava a escolha (<c>POST /conta/insignia</c>): o <paramref name="corpo"/> leva só os campos que mudam (<c>insignia</c>, <c>cor</c>, <c>esconder</c>; ver <c>EscolhaDeVisual.CorpoDoPost</c>).
     /// A resposta traz o que o servidor guardou, que é o que vale.
     /// </summary>
-    public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo) => ChamarVisualAsync(HttpMethod.Post, corpo);
+    /// <param name="corpo">Os campos que mudam (<c>insignia</c>, <c>cor</c>, <c>esconder</c>).</param>
+    /// <param name="moldura">Só com <paramref name="molduraDe"/> (spec 042, 7.6; interface web, F7): o nível da moldura que a pessoa quer mostrar naquela insígnia, 0 = sem moldura e <c>null</c> = acompanhar o nível.</param>
+    /// <param name="molduraDe">A insígnia a que a moldura se aplica (vai em <c>moldura_de</c>). Nulo = a escolha não mexe em moldura e <paramref name="moldura"/> é ignorada.</param>
+    public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura = null, string? molduraDe = null)
+    {
+        if (molduraDe != null)
+        {
+            corpo["moldura_de"] = molduraDe;
+            corpo["moldura"] = moldura == null ? null : JsonValue.Create(Math.Max(0, moldura.Value));
+        }
+        return ChamarVisualAsync(HttpMethod.Post, corpo);
+    }
+
+    /// <summary>
+    /// O fichário de uma conta do grupo (<c>GET /conta/&lt;id&gt;/fichario</c>, spec 043, 7.1; vale a própria conta ou uma de um grupo em comum). Um id que não tem a forma de conta (<c>c-</c> e 12 letras minúsculas ou números)
+    /// nunca vai ao servidor. Nada é guardado aqui. Os campos novos (<c>niveis</c>, <c>nc</c>, <c>mol</c>) são lidos com tolerância: servidor sem eles devolve o resultado só com as insígnias.
+    /// </summary>
+    public async Task<ResultadoFichario> ObterFicharioAsync(string contaId)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(contaId ?? "", "^c-[a-z0-9]{12}$")) return new(FalhaDoVisual.Outra, "Não achei o fichário dessa pessoa.");
+        ChamadaResultado? r = null;
+        bool tinhaConta = TemConta;
+        for (int tentativa = 0; tentativa < 2; tentativa++)
+        {
+            var token = await AcessoAsync(forcar: tentativa == 1);
+            if (token == null)
+                return TemConta ? new(FalhaDoVisual.SemRede, TextoSemRede) : new(FalhaDoVisual.Sessao, tinhaConta ? FraseSessaoEncerrada : "Entre na sua conta primeiro.");
+            r = await ChamarAsync(HttpMethod.Get, $"/conta/{contaId}/fichario", null, token);
+            if (r.SemRede) return new(FalhaDoVisual.SemRede, TextoSemRede);
+            if (r.Status != HttpStatusCode.Unauthorized) break;
+        }
+        if (r!.Status == HttpStatusCode.OK && r.Json is { } j && j["insignias"] is JsonArray lista)
+            return FicharioDoJson(j, lista);
+        if (r.Status == HttpStatusCode.Unauthorized) return new(FalhaDoVisual.Sessao, FraseSessaoEncerrada);
+        if (r.Status == HttpStatusCode.Forbidden || r.Status == HttpStatusCode.NotFound) return new(FalhaDoVisual.SemRota, "O fichário dessa pessoa não está disponível agora.");
+        return new(FalhaDoVisual.Outra, "O servidor não respondeu como esperado. Tente de novo em instantes.");
+    }
 
     /// <summary>
     /// Avisa o servidor de que a pessoa viu virar essas insígnias (<c>POST /conta/insignia/vista</c>, corpo <c>{itens:[...]}</c>); a resposta traz o que ainda é novo (<see cref="ResultadoVisual.Novas"/>).
@@ -375,7 +424,8 @@ public sealed partial class Conta : IDisposable
         {
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
-            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]));
+            return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]),
+                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -397,6 +447,36 @@ public sealed partial class Conta : IDisposable
     /// </summary>
     public static IReadOnlyList<string>? NovasDoJson(JsonNode? no) =>
         no is JsonArray lista ? lista.Select(TextoDoJson).OfType<string>().Distinct().Take(64).ToList() : null;
+
+    /// <summary>O fichário como o relay manda: <c>{ insignias, em_uso, niveis: {id: n}, nc, mol }</c>. <c>mol</c> é UM número (a moldura da insígnia em uso, só quando escolhida), não um mapa; sem <c>em_uso</c> ele não vale.</summary>
+    internal static ResultadoFichario FicharioDoJson(JsonObject j, JsonArray lista)
+    {
+        string? emUso = TextoDoJson(j["em_uso"]);
+        var molduras = emUso != null && InteiroDoJson(j["mol"]) is { } mol && mol is >= 0 and <= 99 ? new Dictionary<string, int> { [emUso] = mol } : null;
+        return new(FalhaDoVisual.Nenhuma, null, lista.Select(x => TextoDoJson(x)).OfType<string>().Distinct().Take(256).ToList(), emUso,
+            InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nc"]) is { } nc && nc > 0 ? nc : null, molduras);
+    }
+
+    internal static int? InteiroDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+
+    /// <summary>Fração de 0 a 1 (<c>fracao_conta</c>); fora disso ou de outro tipo é nulo.</summary>
+    internal static double? FracaoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<double>(out var f) && double.IsFinite(f) && f >= 0 && f <= 1 ? f : null;
+
+    /// <summary>
+    /// Um objeto <c>{ id: número }</c> (<c>copias</c>, <c>molduras</c>, <c>mol</c>) ou <c>{ id: número | { nivel: número } }</c> (<c>niveis</c>: a leitura da própria conta traz <c>{nivel, fracao}</c> e a do fichário alheio, só o número).
+    /// Só entram id de insígnia (letras minúsculas, números, ponto, hífen e sublinhado, até 48) e número de 0 a 99; o resto é ignorado, nunca lança. Nada no objeto = nulo.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, int>? InteirosPorIdDoJson(JsonNode? no)
+    {
+        if (no is not JsonObject o) return null;
+        var saida = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (id, valor) in o)
+        {
+            if (saida.Count >= 256 || id.Length is 0 or > 48 || !id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-' or '_')) continue;
+            if ((valor is JsonObject filho ? InteiroDoJson(filho["nivel"]) : InteiroDoJson(valor)) is { } n && n is >= 0 and <= 99) saida[id] = n;
+        }
+        return saida.Count == 0 ? null : saida;
+    }
 
     /// <summary>Texto de um campo do JSON, ou nulo se não é texto ou está vazio (servidor novo ou antigo nunca derruba a leitura).</summary>
     static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

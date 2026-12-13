@@ -227,11 +227,12 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="config">De onde a ponte lê e para onde grava as Configurações (F6); nulo nos testes que não a usam.</param>
     /// <param name="telaAtual">A tela da casca à vista agora (F6): o <c>app.iniciar</c> a devolve para a página abrir na tela certa.</param>
     /// <param name="diagnostico">De onde a ponte lê e para onde grava o Diagnóstico das Configurações (F9); nulo nos testes que não o usam.</param>
-    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null)
+    /// <param name="perfil">De onde a ponte lê e para onde grava o Perfil das Configurações (F7); nulo nos testes que não o usam.</param>
+    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null, FonteDePerfil? perfil = null)
     {
         _host = host; _pagina = pagina; _escala = escala; _fundo = fundo;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
-        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico };
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil };
     }
 
     readonly Ponte _ponte;
@@ -359,6 +360,12 @@ internal sealed class CascaWeb : IDisposable
     internal void EmitirDiagMudou(DiagnosticoParaAPagina? montado = null)
     {
         if (_ponte.EventoDeDiagnostico(montado) is { } evento) Postar(evento);
+    }
+
+    /// <summary>Manda o <c>perfil.mudou</c> (<c>quem</c>: <c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id): a página pergunta de novo o que corresponde. Sem fonte do Perfil não manda nada. Chame na thread da tela.</summary>
+    internal void EmitirPerfilMudou(string quem, string? id = null)
+    {
+        if (_ponte.EventoDePerfil(quem, id) is { } evento) Postar(evento);
     }
 
     /// <summary>Avisa a página de que a pessoa entrou numa tela da casca (<c>tela.aberta</c>). Chame na thread da tela.</summary>

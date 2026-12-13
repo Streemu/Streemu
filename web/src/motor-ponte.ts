@@ -88,6 +88,22 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       await ponte.chamar("diag.acao", { acao });
     },
     aoMudarDiag: (aoMudar) => ponte.aoEvento("diag.mudou", (dados) => aoMudar(dados)),
+    // F7 (PROPOSTA ao dono do Motor): Perfil
+    perfil: {
+      perfilObter: () => ponte.chamar("conta.visual.obter", {}),
+      perfilEscolher: (escolha) => ponte.chamar("conta.visual.escolher", escolha),
+      async salaMembros() { return (await ponte.chamar("sala.membros", {})).membros; },
+      perfilFichario: (id) => ponte.chamar("perfil.fichario", { id }),
+      async perfilMolduras() {
+        const bruto = (await ponte.chamar("perfil.molduras", {})).molduras;
+        const saida: Record<number, string> = {};
+        for (const [nivel, png] of Object.entries(bruto)) if (typeof png === "string" && png.startsWith("data:image/png;base64,")) saida[Number(nivel)] = png;
+        return saida;
+      },
+      aoMudarPerfil: (aoMudar) => ponte.aoEvento("perfil.mudou", (dados) => {
+        if (dados.quem === "eu" || dados.quem === "sala" || dados.quem === "fichario") aoMudar(dados.quem, typeof dados.id === "string" ? dados.id : undefined);
+      }),
+    },
   };
   return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); } };
 }

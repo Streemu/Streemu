@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "bdd242f18be0b5f6e4f6bcab046206b94eeeb729",
-    "notas":  "- Corrige o relevo do selo que caia no canto da carta\n- Corrige os ajustes da revisão da Mumu Peak\n- Adiciona a Mumu Peak à espera e dois campos opcionais da luz apagada",
+    "privado":  "9335826040a1eb6377311eec105bf84029490841",
+    "notas":  "- Corrige os achados da revisao do Perfil na casca web (F7)\n- Declara o lado padrao da moldura no CSS do Perfil (F7)\n- Adiciona a tela do Perfil na casca web (F7, lado web)\n- Adiciona a fonte do Perfil na ponte da casca web (F7, lado C#)",
     "obrigatoria":  false
 }

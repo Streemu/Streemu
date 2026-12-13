@@ -1,0 +1,86 @@
+/* O Perfil das Configurações (spec 048, F7): o cartão grande, a lista de amigos, o cartão flutuante, o fichário e o painel de moldura. Só tokens de tokens.css; botão, chip e texto de apoio são os de componentes.css. */
+
+/* ---------- avatar e insígnia com a moldura por cima: o quadrado da moldura é --lado e a arte ocupa 28/36 dele ---------- */
+.moldurado { --lado: 48px; /* o padrao; a peca grava o lado de cada uso no style */ position: relative; display: inline-grid; place-items: center; flex: none; width: var(--lado); height: var(--lado); }
+.moldurado-miolo { display: grid; place-items: center; width: calc(var(--lado) * 0.7778); height: calc(var(--lado) * 0.7778); overflow: hidden; }
+.moldurado-avatar .moldurado-miolo { border-radius: 50%; width: calc(var(--lado) * 0.7778); height: calc(var(--lado) * 0.7778); font-size: calc(var(--lado) * 0.3); }
+.moldurado-insignia .moldurado-miolo { border-radius: 22%; color: var(--accent-soft); }
+.moldurado-insignia .moldurado-miolo .icone { width: 50%; height: 50%; }
+.moldurado-imagem { display: block; width: 100%; height: 100%; object-fit: cover; }
+.moldurado-moldura { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+.moldurado-inicial { line-height: 1; }
+
+/* ---------- a tela ---------- */
+.perfil-tela { display: flex; flex-direction: column; gap: 20px; }
+.perfil-eu { display: flex; align-items: center; gap: 20px; padding: 18px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); }
+.perfil-eu-botao { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+.perfil-eu-botao:hover .moldurado-miolo { filter: brightness(1.1); }
+.perfil-eu-texto { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.perfil-eu-nome { font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
+.perfil-eu-acoes { margin-top: 8px; }
+.cartao-nivel { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-caption); font-weight: 700; }
+.cartao-xp-barra { height: 8px; max-width: 320px; margin-top: 6px; border-radius: 999px; background: var(--neutral); overflow: hidden; }
+.cartao-xp-cheio { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+
+.perfil-lista > .t-secao { margin-bottom: 8px; }
+.perfil-amigos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.perfil-amigo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 4px 12px; border: 1px solid transparent; border-radius: var(--ui-small-radius); background: none; text-align: left; cursor: pointer; }
+.perfil-amigo:hover { background: var(--surface-raised); }
+.perfil-amigo:focus-visible, .perfil-eu-botao:focus-visible, .tile-insignia:focus-visible, .fichario-carta:focus-visible, .moldura-opcao:focus-visible, .moldura-fixa:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.perfil-amigo-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.perfil-amigo-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perfil-amigo-nivel { color: var(--text-muted); font-size: var(--tipo-caption); font-weight: 700; flex: none; }
+.perfil-amigo.offline .moldurado, .perfil-amigo.offline .nome { opacity: .55; }
+
+/* ---------- o cartão flutuante ---------- */
+.cartao-perfil { position: fixed; z-index: 50; width: min(360px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); color: var(--text); box-shadow: 0 12px 32px rgba(0, 0, 0, .35); outline: none;
+  scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.cartao-topo { display: flex; align-items: center; gap: 14px; }
+.cartao-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cartao-nome { font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
+.cartao-insignia { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.cartao-insignia-nome { font-size: var(--tipo-caption); color: var(--text-muted); overflow-wrap: anywhere; }
+.cartao-xp { display: flex; flex-direction: column; gap: 2px; }
+.cartao-secao { margin: 4px 0 0; font-size: var(--tipo-body); font-weight: 700; color: var(--accent-soft); }
+.cartao-pe { display: flex; justify-content: flex-end; }
+.cartao-nota { margin: 0; }
+
+.grade-insignias { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.tile-insignia { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; padding: 4px 2px; border: 1px solid transparent; border-radius: var(--ui-small-radius); background: none; color: inherit; cursor: pointer; }
+.tile-insignia.so-ver { cursor: default; }
+.tile-insignia:hover:not(.so-ver) { background: var(--selection-soft); }
+.tile-insignia.em-uso { border-color: var(--card-selected-border); }
+.tile-insignia.selecionada { background: var(--card-selected); border-color: var(--card-selected-border); }
+.tile-rotulo { font-size: 11px; color: var(--text-muted); text-align: center; line-height: 1.2; }
+
+/* ---------- o painel de uma insígnia (moldura) ---------- */
+.detalhe { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface); }
+.detalhe-topo { display: flex; align-items: center; gap: 12px; }
+.detalhe-nome { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.detalhe-titulo { margin: 0; font-size: var(--tipo-body); font-family: var(--font-semibold); font-weight: 600; overflow-wrap: anywhere; }
+.detalhe-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.detalhe-legenda { font-size: var(--tipo-caption); font-weight: 700; color: var(--accent-soft); }
+.detalhe-faixas { margin: 0; }
+.moldura-opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.moldura-fixa { min-height: 32px; padding: 0 12px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); color: var(--text); font-size: var(--tipo-caption); cursor: pointer; }
+.moldura-fixa:hover { background: var(--selection-soft); }
+.moldura-fixa.marcada, .moldura-opcao.marcada { background: var(--card-selected); border-color: var(--card-selected-border); font-weight: 600; }
+.moldura-miniaturas { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 6px; }
+.moldura-opcao { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); color: inherit; cursor: pointer; }
+.moldura-opcao:hover:not(.futura) { background: var(--selection-soft); }
+.moldura-opcao.futura { opacity: .35; filter: grayscale(.6); cursor: default; }
+.moldura-opcao-rotulo { font-size: 10px; color: var(--text-muted); line-height: 1.2; text-align: center; }
+
+/* ---------- o fichário grande ---------- */
+.fichario { display: flex; flex-direction: column; gap: 14px; }
+.fichario-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.fichario-titulo { margin: 0; }
+.fichario-grade { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.fichario-carta { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; height: 100%; padding: 12px 8px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); color: inherit; text-align: center; cursor: pointer; }
+.fichario-carta.so-ver { cursor: default; }
+.fichario-carta:hover:not(.so-ver) { background: var(--selection-soft); }
+.fichario-carta.selecionada { background: var(--card-selected); border-color: var(--card-selected-border); }
+.fichario-nome { font-family: var(--font-semibold); font-weight: 600; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: no-preference) { .cartao-xp-cheio { transition: width .3s ease; } }

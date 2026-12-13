@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Ui.Web;
 using Streemu.Util;
@@ -695,6 +696,255 @@ static class CasosDaPonte
             // e depois do servidor trocar os caminhos pelo endereço de mentira a marca continua no raiz
             var servidor = new ServidorDeRecursos("interface.streemu.invalid", "", _ => null, _ => "");
             Exige(servidor.PaginaComEndereco(pagina).Contains("data-casca=\"app\""), "a marca sobrevive à troca de endereços");
+        });
+
+        RegistrarPerfil(caso);
+    }
+
+    // ---------------------------------------------------------------- o Perfil da casca (F7): comandos, escolha otimista, fichário e leitura do servidor
+
+    const string MeuId = "c-aaaaaaaaaaaa", AmigoId = "c-bbbbbbbbbbbb";
+
+    /// <summary>Uma conta de mentira cujas respostas já vêm prontas (tarefas completas): o Perfil roda inteiro na thread do caso, sem rede.</summary>
+    sealed class ContaDoPerfilDoCaso : IContaDoPerfil
+    {
+        public bool TemConta { get; set; } = true;
+        public string? ContaId => MeuId;
+        public ResultadoVisual Visual = new(FalhaDoVisual.Nenhuma, Itens: ["mumu-convencida", "mumu-shiny"], Insignia: "mumu-convencida", Insignias07: true,
+            Niveis: new Dictionary<string, int> { ["mumu-convencida"] = 7, ["mumu-shiny"] = 12 }, NivelConta: 7, FracaoConta: 0.42, Molduras: new Dictionary<string, int> { ["mumu-shiny"] = 8 });
+        public ResultadoVisual? RespostaDaEscolha; // nulo = devolve o Visual com a escolha aplicada
+        public ResultadoFichario Fichario = new(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny"], EmUso: "mumu-shiny", Niveis: new Dictionary<string, int> { ["mumu-shiny"] = 14 }, NivelConta: 11);
+        public int Leituras, LeiturasDeFichario;
+        public readonly List<(string Corpo, int? Moldura, string? De)> Escolhas = [];
+        public Task<ResultadoVisual> ObterVisualAsync() { Leituras++; return Task.FromResult(Visual); }
+        public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura, string? molduraDe)
+        {
+            Escolhas.Add((corpo.ToJsonString(), moldura, molduraDe));
+            if (RespostaDaEscolha != null) return Task.FromResult(RespostaDaEscolha);
+            // o servidor aceita e guarda: a resposta é a conta como ficou
+            var molduras = new Dictionary<string, int>(Visual.Molduras ?? new Dictionary<string, int>());
+            if (molduraDe != null) { if (moldura is { } m) molduras[molduraDe] = m; else molduras.Remove(molduraDe); }
+            Visual = Visual with
+            {
+                Insignia = corpo["insignia"]?.GetValue<string>() ?? Visual.Insignia,
+                Esconder = corpo["esconder"]?.GetValue<bool>() ?? Visual.Esconder,
+                Molduras = molduras,
+            };
+            return Task.FromResult(Visual);
+        }
+        public Task<ResultadoFichario> ObterFicharioAsync(string contaId) { LeiturasDeFichario++; return Task.FromResult(Fichario); }
+    }
+
+    sealed class SalaDoCaso
+    {
+        public List<PessoaDaSala> Pessoas = [new(AmigoId, "Lia", new VisualPublico("mumu-shiny", null, 14, null, 16), true), new("c-cccccccccccc", "Ana", null, false), new("c-dddddddddddd", "Bia", null, true)];
+        public readonly List<string> Avisos = [];
+        public DateTime Agora = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+    }
+
+    static (PerfilDaCasca Perfil, ContaDoPerfilDoCaso Conta, SalaDoCaso Sala) NovoPerfil(bool liberado = true)
+    {
+        var conta = new ContaDoPerfilDoCaso();
+        var sala = new SalaDoCaso();
+        var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", id => id == null ? "data:image/png;base64,AAAA" : null,
+            () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => liberado, (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false));
+        return (perfil, conta, sala);
+    }
+
+    static Ponte PonteComPerfil(PerfilDaCasca perfil, Func<string?>? tela = null) =>
+        new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
+        {
+            TelaAtual = tela ?? (() => "configuracoes"),
+            Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario),
+        };
+
+    static void RegistrarPerfil(Action<string, Action> caso)
+    {
+        caso("web-perfil-visual-publico-nc", () =>
+        {
+            var v = VisualPublico.Parse(JsonNode.Parse("{\"ins\":\"mumu-shiny\",\"nv\":12,\"mol\":8,\"nc\":9}"));
+            Exige(v != null && v.NivelConta == 9 && v.Nivel == 12 && v.Moldura == 8 && v.NivelDaMoldura == 8, "o nc é o nível da conta, ao lado do nv e do mol");
+            Exige(VisualPublico.Parse(JsonNode.Parse("{\"ins\":\"mumu-shiny\"}"))!.NivelConta == null, "servidor sem o campo novo: sem nível da conta, e o resto igual");
+            Exige(VisualPublico.Parse(JsonNode.Parse("{\"ins\":\"mumu-shiny\",\"nc\":0}"))!.NivelConta == null && VisualPublico.Parse(JsonNode.Parse("{\"ins\":\"mumu-shiny\",\"nc\":\"x\"}"))!.NivelConta == null, "nc zero ou de outro tipo não vale");
+            Exige(VisualPublico.Parse(JsonNode.Parse("{\"nc\":9}")) is { NivelConta: 9, Insignia: null, Cor: null }, "só o nc (sem insígnia nem cor) vale: o cartão da interface web mostra o nível da conta");
+            Exige(VisualPublico.Parse(JsonNode.Parse("{\"nv\":9,\"mol\":3}")) == null, "nível e moldura sem insígnia nem nc não desenham nada");
+        });
+
+        caso("web-perfil-fichario-mol-numero", () =>
+        {
+            // o relay manda mol como UM número (a moldura da insígnia em uso), não como mapa; lido como mapa, a moldura do amigo nunca aparecia
+            var j = (JsonObject)JsonNode.Parse("{\"insignias\":[\"mumu-shiny\",\"lua-pipoca\"],\"em_uso\":\"mumu-shiny\",\"niveis\":{\"mumu-shiny\":12},\"nc\":9,\"mol\":5}")!;
+            var f = Conta.FicharioDoJson(j, (JsonArray)j["insignias"]!);
+            Exige(f.EmUso == "mumu-shiny" && f.NivelConta == 9 && f.Molduras is { Count: 1 } m && m["mumu-shiny"] == 5, "mol numérico vira a moldura da insígnia em uso");
+            var semUso = (JsonObject)JsonNode.Parse("{\"insignias\":[\"mumu-shiny\"],\"mol\":5}")!;
+            Exige(Conta.FicharioDoJson(semUso, (JsonArray)semUso["insignias"]!).Molduras == null, "sem em_uso o mol não vale");
+            var semMol = (JsonObject)JsonNode.Parse("{\"insignias\":[\"mumu-shiny\"],\"em_uso\":\"mumu-shiny\"}")!;
+            Exige(Conta.FicharioDoJson(semMol, (JsonArray)semMol["insignias"]!).Molduras == null, "sem mol a insígnia acompanha o nível");
+        });
+
+        caso("web-perfil-conta-leitura-dos-niveis", () =>
+        {
+            var os = Conta.InteirosPorIdDoJson(JsonNode.Parse("{\"mumu-shiny\":{\"nivel\":12,\"fracao\":0.3},\"mumu-convencida\":7,\"Ruim Id\":3,\"x\":100,\"y\":-1,\"z\":\"a\"}"));
+            Exige(os != null && os.Count == 2 && os["mumu-shiny"] == 12 && os["mumu-convencida"] == 7, "aceita {id:n} e {id:{nivel:n}}; descarta id fora do formato e valor fora de 0 a 99");
+            Exige(Conta.InteirosPorIdDoJson(null) == null && Conta.InteirosPorIdDoJson(JsonNode.Parse("[1]")) == null, "servidor sem o campo: nulo, nunca erro");
+            Exige(Conta.InteiroDoJson(JsonNode.Parse("\"7\"")) == null && Conta.InteiroDoJson(JsonNode.Parse("7")) == 7, "inteiro só de número");
+        });
+
+        caso("web-perfil-ponte-comandos", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil);
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            Exige((bool)r["ok"]!, r.ToJsonString());
+            var d = r["dados"]!;
+            Exige((bool)d["comConta"]! && !(bool)d["carregando"]!, "a conta de mentira responde na hora: " + d.ToJsonString());
+            Exige((string)d["eu"]!["apelido"]! == "Mimi" && (bool)d["eu"]!["eu"]! && (int)d["eu"]!["nivelConta"]! == 7 && (string)d["eu"]!["insignia"]! == "mumu-convencida" && (int)d["eu"]!["nivel"]! == 7, "eu: nome, nível da conta (D8), insígnia em uso e a moldura que acompanha o nível");
+            Exige(Math.Abs((double)d["fracaoConta"]! - 0.42) < 1e-9 && (int)d["total"]! == 2, "barra de XP e contagem");
+            var lista = (JsonArray)d["insignias"]!;
+            var shiny = lista.First(x => (string)x!["id"]! == "mumu-shiny")!;
+            Exige((int)shiny["nivel"]! == 12 && (int)shiny["moldura"]! == 8 && !string.IsNullOrEmpty((string)shiny["nome"]!), "cada insígnia leva o nível alcançado e a moldura escolhida");
+            Exige(shiny["moldura"] != null && lista.First(x => (string)x!["id"]! == "mumu-convencida")!["moldura"] == null, "moldura nula = acompanha o nível");
+
+            var m = Resp(ponte.Receber(Origem + "/", Cmd("sala.membros", dados: "{}")))["dados"]!["membros"]!.AsArray();
+            Exige(m.Count == 4 && (bool)m[0]!["eu"]! && (string)m[1]!["apelido"]! == "Bia" && (string)m[2]!["apelido"]! == "Lia" && (string)m[3]!["apelido"]! == "Ana", "eu primeiro, depois online e offline em ordem de nome: " + m.ToJsonString());
+            Exige((int)m[2]!["nivelConta"]! == 16 && (int)m[2]!["nivel"]! == 14 && !(bool)m[3]!["online"]!, "o nc e o nv da sala chegam à lista");
+
+            var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige((bool)f["carregando"]! && ((JsonArray)f["insignias"]!).Count == 0 && conta.LeiturasDeFichario == 1, "fichário alheio: a primeira resposta é 'carregando' e a leitura sai de fundo");
+            Exige(sala.Avisos.Contains("fichario:" + AmigoId), "e o perfil.mudou do fichário avisa quando chega");
+            f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige(!(bool)f["carregando"]! && (string)f["emUso"]! == "mumu-shiny" && (int)f["nivelConta"]! == 11 && (int)f["insignias"]![0]!["nivel"]! == 14 && conta.LeiturasDeFichario == 1, "depois vem do guardado, com o nível de cada insígnia, sem ler de novo");
+            var proprio = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
+            Exige(((JsonArray)proprio["insignias"]!).Count == 2 && conta.LeiturasDeFichario == 1, "o meu fichário vem dos dados locais, sem rede");
+            foreach (var ruim in new[] { "{}", "{\"id\":5}", "{\"id\":\"c-ABC\"}", "{\"id\":\"../x\"}", "[]" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: ruim)), "requisicao_invalida");
+
+            var mol = Resp(ponte.Receber(Origem + "/", Cmd("perfil.molduras", dados: "{}")))["dados"]!["molduras"]!.AsObject();
+            Exige(mol.Count == 17 && mol.All(p => ((string)p.Value!).StartsWith("data:image/png;base64,")), "as 17 molduras como data: PNG, nunca endereço");
+
+            Exige(ponte.EventoDePerfil("eu") is { } ev && ev.Contains("perfil.mudou") && ev.Contains("\"quem\":\"eu\""), "o evento perfil.mudou");
+            Exige(ponte.EventoDePerfil("fichario", AmigoId)!.Contains(AmigoId) && !ponte.EventoDePerfil("fichario", "10.0.0.1")!.Contains("10.0.0.1") && ponte.EventoDePerfil("outro") == null, "o id do evento só vale no formato de conta; quem fora da lista não sai");
+        });
+
+        caso("web-perfil-ponte-sem-fonte-e-escolha-invalida", () =>
+        {
+            var semFonte = Nova();
+            foreach (var tipo in new[] { "conta.visual.obter", "conta.visual.escolher", "sala.membros", "perfil.fichario", "perfil.molduras" })
+                ExigeErro(semFonte.Receber(Origem + "/", Cmd(tipo, dados: "{}")), "comando_desconhecido");
+            Exige(semFonte.EventoDePerfil("eu") == null, "sem a fonte o app não emite perfil.mudou");
+
+            var (perfil, conta, _) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil);
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            foreach (var ruim in new[] { "{}", "[]", "{\"insignia\":7}", "{\"insignia\":\"Ruim Id\"}", "{\"moldura\":3}", "{\"molduraDe\":\"mumu-shiny\",\"moldura\":18}", "{\"molduraDe\":\"mumu-shiny\",\"moldura\":-1}", "{\"molduraDe\":\"mumu-shiny\",\"moldura\":\"3\"}", "{\"molduraDe\":5}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: ruim)), "requisicao_invalida");
+            Exige(conta.Escolhas.Count == 0, "pedido malformado nunca chega à conta");
+            ExigeErro(PonteComPerfil(perfil, () => "inicio").Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "requisicao_invalida");
+            ExigeErro(PonteComPerfil(perfil, () => null).Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "requisicao_invalida");
+            Exige(conta.Escolhas.Count == 0, "fora das Configurações nada é gravado");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"gato-que-nao-tenho\"}")), "valor_invalido");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":13}")), "valor_invalido");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-convencida\",\"moldura\":8}")), "valor_invalido");
+            Exige(conta.Escolhas.Count == 0, "insígnia que a conta não tem e moldura acima do alcançado voltam com a frase e não gravam");
+        });
+
+        caso("web-perfil-escolha-otimista-e-falha", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "valor_invalido"); // ainda não leu a conta: não chuta
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            var antes = conta.Leituras;
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")))["dados"]!;
+            Exige((string)r["eu"]!["insignia"]! == "mumu-shiny" && (int)r["eu"]!["nivel"]! == 8, "a escolha já vale na resposta (otimista); a moldura mostrada é a escolhida (8): " + r.ToJsonString());
+            Exige(conta.Escolhas.Count == 1 && conta.Escolhas[0].Corpo.Contains("\"insignia\":\"mumu-shiny\"") && conta.Escolhas[0].De == null, "e sai ao servidor, uma vez");
+            Exige(((string)r["nota"]!).StartsWith("Salv") && !(bool)r["notaDeErro"]!, "a nota diz salvo");
+            r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":0}")))["dados"]!;
+            Exige(conta.Escolhas[1].Moldura == 0 && conta.Escolhas[1].De == "mumu-shiny" && (shinyDe(r)["moldura"]!.GetValue<int>() == 0), "moldura 0 = sem moldura, e vai com a insígnia dela");
+            r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":null}")))["dados"]!;
+            Exige(conta.Escolhas[2].Moldura == null && conta.Escolhas[2].De == "mumu-shiny" && shinyDe(r)["moldura"] == null, "moldura nula = acompanhar o nível");
+            r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":null}")))["dados"]!;
+            Exige(r["eu"]!["insignia"] == null && conta.Escolhas[3].Corpo.Contains("\"esconder\":true"), "Nenhuma esconde a insígnia");
+            Exige(conta.Leituras == antes, "escolher não relê a conta quando o servidor aceita");
+
+            // o servidor recusa: a página volta ao que o servidor tem e recebe a frase do motivo (como erro)
+            conta.Visual = conta.Visual with { Insignia = "mumu-convencida", Esconder = false, Molduras = new Dictionary<string, int> { ["mumu-shiny"] = 8 } }; // o que o servidor tem de verdade
+            conta.RespostaDaEscolha = new ResultadoVisual(FalhaDoVisual.Outra, "O servidor não aceitou a moldura. Tente de novo.");
+            sala.Avisos.Clear();
+            r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":3}")))["dados"]!;
+            Exige(conta.Leituras == antes + 1, "depois da recusa a conta é lida de novo");
+            Exige((bool)r["notaDeErro"]! && ((string)r["nota"]!).Contains("não aceitou"), "a frase do servidor chega com notaDeErro: " + r.ToJsonString());
+            Exige((string)r["eu"]!["insignia"]! == "mumu-convencida" && shinyDe(r)["moldura"]!.GetValue<int>() == 8, "e o perfil volta ao guardado no servidor");
+            Exige(sala.Avisos.Contains("eu:"), "a página é avisada por perfil.mudou");
+            conta.RespostaDaEscolha = new ResultadoVisual(FalhaDoVisual.SemRede);
+            r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")))["dados"]!;
+            Exige(((string)r["nota"]!).StartsWith("Sem conexão") && (bool)r["notaDeErro"]!, "sem rede a frase diz que não salvou");
+
+            static JsonNode shinyDe(JsonNode d) => d["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-shiny")!;
+        });
+
+        caso("web-perfil-sem-conta-e-sem-insignias", () =>
+        {
+            var (perfil, conta, _) = NovoPerfil();
+            conta.TemConta = false;
+            var ponte = PonteComPerfil(perfil);
+            var d = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige(!(bool)d["comConta"]! && !(bool)d["carregando"]! && ((JsonArray)d["insignias"]!).Count == 0 && conta.Leituras == 0, "sem conta: nada de leitura nem de insígnias");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "valor_invalido");
+            var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige(!(bool)f["carregando"]! && f["erro"] != null && conta.LeiturasDeFichario == 0, "sem conta o fichário alheio diz o motivo, sem rede");
+
+            var (perfil2, conta2, _) = NovoPerfil(liberado: false);
+            var d2 = Resp(PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige(((JsonArray)d2["insignias"]!).Count == 0 && (int)d2["eu"]!["nivelConta"]! == 7, "com as insígnias desligadas a lista vem vazia, mas o cartão ainda tem nome e nível");
+            ExigeErro(PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "valor_invalido");
+            Exige(conta2.Escolhas.Count == 0, "desligado nada é gravado");
+        });
+
+        caso("web-perfil-servidor-sem-os-campos-novos", () =>
+        {
+            var (perfil, conta, _) = NovoPerfil();
+            conta.Visual = new ResultadoVisual(FalhaDoVisual.Nenhuma, Itens: ["mumu-shiny"], Insignia: "mumu-shiny", Insignias07: true); // servidor antigo: sem niveis, nc, fracao nem molduras
+            conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny"], EmUso: "mumu-shiny");
+            var ponte = PonteComPerfil(perfil);
+            var d = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige((string)d["eu"]!["insignia"]! == "mumu-shiny" && (int)d["insignias"]![0]!["nivel"]! == 0 && d["insignias"]![0]!["moldura"] == null && (double)d["fracaoConta"]! == 0, "sem niveis: nível 0 e sem moldura, sem quebrar: " + d.ToJsonString());
+            Exige((int)d["eu"]!["nivelConta"]! == 7, "o nível da conta cai no que a sala difunde");
+            Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+            var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige(!(bool)f["carregando"]! && (int)f["insignias"]![0]!["nivel"]! == 0 && (int)f["nivelConta"]! == 16, "fichário alheio sem niveis: nível 0 e nc da sala");
+        });
+
+        caso("web-perfil-fichario-cache-e-falha", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            conta.Fichario = new ResultadoFichario(FalhaDoVisual.SemRede, "Sem conexão com o servidor. Tente de novo.");
+            perfil.Fichario(AmigoId); // sai a leitura
+            var f = perfil.Fichario(AmigoId);
+            Exige(f.Erro != null && !f.Carregando && f.Insignias.Count == 0 && conta.LeiturasDeFichario == 1, "a falha vira a frase do motivo e fica guardada");
+            sala.Agora += TimeSpan.FromSeconds(10);
+            perfil.Fichario(AmigoId);
+            Exige(conta.LeiturasDeFichario == 1, "antes de 15 s da falha não tenta de novo");
+            sala.Agora += TimeSpan.FromSeconds(10);
+            conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny", "insignia-que-o-app-nao-conhece"], EmUso: "mumu-shiny", Niveis: new Dictionary<string, int> { ["mumu-shiny"] = 4 });
+            perfil.Fichario(AmigoId);
+            f = perfil.Fichario(AmigoId);
+            Exige(conta.LeiturasDeFichario == 2 && f.Erro == null && f.Insignias.Count == 1 && f.Insignias[0].Nivel == 4, "passados 15 s tenta de novo; insígnia que o app não conhece não aparece");
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Fichario(AmigoId);
+            Exige(conta.LeiturasDeFichario == 3, "o fichário bom vale 60 s");
+        });
+
+        caso("web-perfil-trocou-de-conta", () =>
+        {
+            var (perfil, conta, _) = NovoPerfil();
+            perfil.Obter();
+            conta.TemConta = false;
+            var sem = perfil.Obter();
+            Exige(!sem.ComConta && sem.Insignias.Count == 0, "saiu da conta: nada da anterior fica");
+            conta.TemConta = true;
+            var volta = perfil.Obter();
+            Exige(volta.ComConta && volta.Insignias.Count == 2 && conta.Leituras == 2, "entrou de novo: lê outra vez");
         });
     }
 }

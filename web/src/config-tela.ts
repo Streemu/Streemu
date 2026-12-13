@@ -4,6 +4,7 @@ import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
 import { criarTelaDeDiagnostico } from "./diag-tela";
+import { criarTelaDePerfil } from "./perfil-tela";
 import { ErroDaPonte } from "./ponte";
 
 const TITULO = "Configurações";
@@ -39,6 +40,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   const nav = com(el("nav", "config-categorias"), { "aria-label": "Categorias das configurações" });
   const botoesDaNav = new Map<IdDaCategoria, HTMLButtonElement>();
   const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
+  const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
 
   for (const c of categoriasVisiveis(motor.podeAbrirNoApp())) {
     const opcao = el("option", "", c.rotulo);
@@ -59,6 +61,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   function escolher(id: IdDaCategoria): void {
     const inicio = performance.now();
     const mudou = id !== selecionada;
+    if (mudou) perfil?.fecharCartao();
     selecionada = id;
     erro.textContent = "";
     desenhar();
@@ -104,6 +107,11 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     if (categoria.telaPropria === "diagnostico") {
       filhos.push(diagnostico.elemento);
       diagnostico.mostrar();
+      return filhos;
+    }
+    if (categoria.telaPropria === "perfil" && perfil !== null) { // F7: o cartão, o fichário e os amigos; o resto do Perfil (nome, avatar, conta) segue na tela do app
+      filhos.push(perfil.elemento, faixaDeFrase("Para mudar o nome, o avatar e a conta, use a tela do app.", categoria.abrirNoApp));
+      perfil.mostrar();
       return filhos;
     }
     if (categoria.aindaNaoChegou) {
@@ -221,7 +229,13 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.
   motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = r; desenhar(); });
   // Ao voltar às Configurações o app esqueceu a aba (saiu da tela): a página diz de novo qual está à vista, sem tempo.
-  motor.aoAbrirTela((tela) => { if (tela === "configuracoes") { void recarregar().then(() => informarCategoria()); } });
+  motor.aoAbrirTela((tela) => {
+    perfil?.fecharCartao(); // o cartão do Perfil flutua sobre a página inteira: não pode ficar aberto ao trocar de tela
+    if (tela === "configuracoes") {
+      void recarregar().then(() => informarCategoria());
+      if (selecionada === "perfil") void perfil?.recarregar();
+    }
+  });
   desenhar(); // a moldura já aparece enquanto o app responde
   await recarregar();
   informarCategoria(); // a aba da abertura, sem tempo

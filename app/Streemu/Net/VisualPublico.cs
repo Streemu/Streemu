@@ -5,10 +5,10 @@ namespace Streemu.Net;
 
 /// <summary>
 /// O visual público de uma pessoa (spec 042, seção 5): a insígnia em uso, a cor do nome e o nível/moldura. Vem do servidor no campo opcional
-/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor" }</c> e o app só desenha; quem decide o que a pessoa pode mostrar é o servidor.
+/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc" }</c> (<c>nc</c> = nível da conta) e o app só desenha; quem decide o que a pessoa pode mostrar é o servidor.
 /// Tudo é tolerante: campo ausente, de tipo errado ou com id que este app não conhece vira nulo no campo (app velho ou campo novo nunca derruba a lista).
 /// </summary>
-public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura)
+public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null)
 {
     /// <summary>Quantas faixas de moldura há e quantos níveis cada uma tem (spec 7.5: 5 faixas x 4 níveis).</summary>
     const int NiveisPorFaixa = 4;
@@ -34,8 +34,9 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
         if (!ConheceCor(cor)) cor = null;
         int? nivel = Inteiro(o["nv"]) is { } n && n > 0 ? n : null;
         int? moldura = Inteiro(o["mol"]) is { } m && m >= 0 ? m : null; // 0 é "sem moldura" e vale
-        if (ins == null && cor == null) return null; // nível e moldura sem insígnia não desenham nada
-        return new VisualPublico(ins, cor, nivel, moldura);
+        int? nivelConta = Inteiro(o["nc"]) is { } c && c > 0 ? c : null; // o nível da CONTA (spec 044, 4.3), que o cartão do perfil da interface web mostra; as telas de hoje não o leem
+        if (ins == null && cor == null && nivelConta == null) return null; // nível e moldura sem insígnia não desenham nada; só o nc ainda vale (o cartão da interface web mostra o nível da conta; as telas de hoje só leem ins e cor)
+        return new VisualPublico(ins, cor, nivel, moldura, nivelConta);
     }
 
     static string? Texto(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

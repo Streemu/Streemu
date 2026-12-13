@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Perfil na interface nova, com cartão e molduras:** clique em você ou num amigo para ver o nível, a insígnia e as molduras de cada uma; no seu cartão, escolha a moldura que os amigos veem.
 - **Abertura nova da Mumu brilhante:** a tela escurece, o céu gira até virar um anel e a Mumu sai do centro com o mini buraco aceso, junto do acorde final. No modo leve, só um fade.
 - **Mumu brilhante refeita:** mexa na carta e o céu curva em volta das mãos dela; passando de um ponto a Mumu se encanta com o mini buraco negro. Solta a carta, tudo volta ao normal. No modo leve, a troca é por clique.
 - **Insígnias com moldura de tecido:** a Mumu brilhante e a Mumu convencida ganharam a moldura costurada, com brilho que muda ao inclinar a carta. Na brilhante, a Mumu sai da moldura por cima da costura quando você inclina.

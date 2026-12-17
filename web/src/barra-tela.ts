@@ -1,4 +1,4 @@
-// A barra lateral da casca (spec 047, seções 3 e 3.1; plano 048, F8a e F8b): logo e recolher, Transmitir ("Sua transmissão" na live), Início, "Assistindo (N)", Cinema/Arquivos/Mumu, o cabeçalho
+// A barra lateral da casca (spec 047, seções 3 e 3.1; plano 048, F8a e F8b): logo e recolher, Transmitir ("Sua transmissão" na live), Início, "Assistindo (N)", Cinema/Arquivos/Insígnias, o cabeçalho
 // "Amigos · grupo" com a lista, a fileira de Avisos/Marcar problema/Atualizar e o rodapé com o próprio perfil e a engrenagem. Só desenha e avisa quem a usa; os dados do perfil vêm do armazém da F7
 // (uma fonte só da lista, do cartão e das molduras) e o resto do estado, do `motor.barra` (no app, a ponte; no navegador, o motor falso). Nenhum texto do app vira HTML.
 //

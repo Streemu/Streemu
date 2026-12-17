@@ -12,13 +12,13 @@ export interface DescricaoDoItem {
   readonly icone: NomeDeIcone;
   /** Altura em px da linha: Transmitir é o destaque (42); os outros têm 36 (passo de 40). */
   readonly altura: number;
-  /** O selo ao lado do rótulo (arquivos pendentes, NOVO da Mumu); nulo = nenhum. */
+  /** O selo ao lado do rótulo (arquivos pendentes, NOVO do item Insígnias, id `mumu`); nulo = nenhum. */
   readonly selo: string | null;
 }
 
 /**
- * Os itens possíveis da barra (047 §3, decisão de 2026-12-13): Transmitir (vira "Sua transmissão" na live), Início, "Assistindo (N)" (só com live aberta no palco), Cinema, Arquivos e Mumu (só quando o app
- * os liga). Grupos deixou de ser item: o seletor do cabeçalho de Amigos abre a escolha de grupo e "Gerenciar grupos". Diagnóstico, Novidades, Insígnias, Configurações e Apoiar saíram da barra.
+ * Os itens possíveis da barra (047 §3, decisão de 2026-12-13): Transmitir (vira "Sua transmissão" na live), Início, "Assistindo (N)" (só com live aberta no palco), Cinema, Arquivos e Insígnias (id `mumu`,
+ * que a ponte usa; o rótulo era "Mumu" até 2026-12-17 e na WinForms continua; só quando o app os liga). Grupos deixou de ser item: o seletor do cabeçalho de Amigos abre a escolha de grupo e "Gerenciar grupos". Diagnóstico, Novidades, Configurações e Apoiar saíram da barra.
  */
 export const ITENS: readonly Omit<DescricaoDoItem, "selo">[] = [
   { id: "transmitir", rotulo: "Transmitir", icone: "transmitir", altura: 42 },
@@ -26,7 +26,7 @@ export const ITENS: readonly Omit<DescricaoDoItem, "selo">[] = [
   { id: "assistindo", rotulo: "Assistindo", icone: "olho", altura: 36 },
   { id: "cinema", rotulo: "Cinema", icone: "cinema", altura: 36 },
   { id: "arquivos", rotulo: "Arquivos", icone: "enviar", altura: 36 },
-  { id: "mumu", rotulo: "Mumu", icone: "pessoa", altura: 36 },
+  { id: "mumu", rotulo: "Insígnias", icone: "insignias", altura: 36 },
 ];
 
 /** O estado de sempre (motor do navegador e a primeira pintura): sem live, todos os itens, sem selos. */

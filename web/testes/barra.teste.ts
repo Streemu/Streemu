@@ -12,13 +12,13 @@ import { cliqueFechaOCartao, destinoDaAncora, lugarDoCartao } from "../src/perfi
 
 const pessoa = (parte: Partial<PessoaDoPerfil>): PessoaDoPerfil => ({ id: "c-aaaaaaaaaaaa", apelido: "Mimi", avatar: null, insignia: null, cor: null, nivel: null, nivelConta: null, online: true, eu: false, ...parte });
 
-test("os itens possíveis: Transmitir em destaque (42), Início, Assistindo, Cinema, Arquivos e Mumu (36); Grupos não é mais item", () => {
-  assert.deepEqual(ITENS.map((i) => i.rotulo), ["Transmitir", "Início", "Assistindo", "Cinema", "Arquivos", "Mumu"]);
+test("os itens possíveis: Transmitir em destaque (42), Início, Assistindo, Cinema, Arquivos e Insígnias (36); Grupos não é mais item", () => {
+  assert.deepEqual(ITENS.map((i) => i.rotulo), ["Transmitir", "Início", "Assistindo", "Cinema", "Arquivos", "Insígnias"]);
   assert.deepEqual(ITENS.map((i) => i.altura), [42, 36, 36, 36, 36, 36]);
 });
 
-test("sem live e sem nada no palco: Transmitir, Início, Cinema, Arquivos e Mumu (o item Assistindo só existe com live aberta)", () => {
-  assert.deepEqual(itensVisiveis(estadoPadraoDaBarra()).map((i) => i.rotulo), ["Transmitir", "Início", "Cinema", "Arquivos", "Mumu"]);
+test("sem live e sem nada no palco: Transmitir, Início, Cinema, Arquivos e Insígnias (o item Assistindo só existe com live aberta)", () => {
+  assert.deepEqual(itensVisiveis(estadoPadraoDaBarra()).map((i) => i.rotulo), ["Transmitir", "Início", "Cinema", "Arquivos", "Insígnias"]);
 });
 
 test("com a própria live o item vira 'Sua transmissão'; com N lives no palco aparece 'Assistindo (N)'", () => {
@@ -31,7 +31,7 @@ test("com a própria live o item vira 'Sua transmissão'; com N lives no palco a
   assert.equal(detalheDaTransmissao({ jogo: "X", espectadores: 1, minhaLiveAberta: true }), "X · 1 assistindo");
 });
 
-test("Cinema, Arquivos e Mumu só aparecem quando o app os liga; os selos (pendentes, NOVO) vêm junto", () => {
+test("Cinema, Arquivos e Insígnias só aparecem quando o app os liga; os selos (pendentes, NOVO) vêm junto", () => {
   const e = { ...estadoPadraoDaBarra(), itens: { cinema: false, arquivos: true, mumu: true, grupos: true }, selos: { arquivos: 4, mumu: true } };
   const itens = itensVisiveis(e);
   assert.deepEqual(itens.map((i) => i.id), ["transmitir", "inicio", "arquivos", "mumu"]);

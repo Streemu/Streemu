@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "40a9f8a67032c1be46601e03a1484bc400eb7b22",
-    "notas":  "- Adiciona ao motor das cartas a cor que gira e o centro do moire",
+    "privado":  "e356f3de237dd285afeab3a64bb34253924aa2c1",
+    "notas":  "- Renomeia o item \"Mumu\" da barra web para \"Insígnias\"",
     "obrigatoria":  false
 }

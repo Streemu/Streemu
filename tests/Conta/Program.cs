@@ -690,6 +690,61 @@ Caso("visual-escolher-post-leva-o-corpo-e-devolve-o-que-o-servidor-guardou", asy
     Exige(p.Metodo == "POST" && p.Corpo!["insignia"]!.GetValue<string>() == "mumu-convencida" && !p.Corpo["esconder"]!.GetValue<bool>(), "o corpo vai como veio");
 });
 
+Caso("fichario-visual-post-leva-tipo-cor-e-nome-e-le-o-que-o-servidor-guardou", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/fichario-visual" && m == "POST" ? (200, new JsonObject { ["ok"] = true, ["visual"] = new JsonObject { ["tipo"] = "tecido", ["cor"] = "cor-do-futuro", ["nome"] = "Meus tesouros" } }) : (404, new JsonObject());
+    var r = await c.DefinirFicharioVisualAsync(new VisualDoFichario("tecido", "menta", "Meus tesouros"));
+    var p = f.Pedidos.Last();
+    Exige(r.Ok && r.Itens == null && r.FicharioVisual == new VisualDoFichario("tecido", null, "Meus tesouros"), "o que o servidor guardou, sem o id que o app não conhece");
+    Exige(p.Metodo == "POST" && p.Path == "/conta/fichario-visual" && p.Corpo!["tipo"]!.GetValue<string>() == "tecido" && p.Corpo["cor"]!.GetValue<string>() == "menta" && p.Corpo["nome"]!.GetValue<string>() == "Meus tesouros", "o corpo é { tipo, cor, nome }");
+    await c.DefinirFicharioVisualAsync(null);
+    var limpo = f.Pedidos.Last();
+    Exige(limpo.Corpo!["tipo"] == null && limpo.Corpo["cor"] == null && limpo.Corpo["nome"] == null && limpo.Corpo.ContainsKey("tipo"), "limpar manda os três nulos");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["visual"] = new JsonObject() });
+    Exige((await c.DefinirFicharioVisualAsync(new VisualDoFichario())).FicharioVisual == null, "{} = tudo no padrão (nulo)");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject());
+    Exige((await c.DefinirFicharioVisualAsync(new VisualDoFichario("couro"))).Falha == FalhaDoVisual.SemRota, "404: relay antigo, sem a rota");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (400, new JsonObject { ["erro"] = "fichario_nome_invalido" });
+    Exige(!(await c.DefinirFicharioVisualAsync(new VisualDoFichario(null, null, "x"))).Ok, "400: o relay recusou");
+    // a leitura própria e o fichário alheio trazem o campo; sem ele (relay antigo) é nulo
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-shiny"), ["visual"] = new JsonObject { ["cor"] = "noite" } });
+    Exige((await c.ObterVisualAsync()).FicharioVisual == new VisualDoFichario(null, "noite", null), "GET /conta/insignia traz o visual");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-shiny") });
+    Exige((await c.ObterVisualAsync()).FicharioVisual == null, "relay sem o campo: nulo");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["insignias"] = new JsonArray("a-b"), ["visual"] = new JsonObject { ["tipo"] = "fosco", ["nome"] = "Do Teo" } });
+    Exige((await c.ObterFicharioAsync("c-bbbbbbbbbbbb")).Visual == new VisualDoFichario("fosco", null, "Do Teo"), "GET /conta/<id>/fichario traz o visual");
+    // as regras do nome (as do relay)
+    Exige(VisualDoFichario.NomeValido("  a   b ", out var n) && n == "a b" && VisualDoFichario.NomeValido("   ", out n) && n == null && VisualDoFichario.NomeValido(null, out n) && n == null, "espaços colapsados; só espaços = sem nome");
+    Exige(!VisualDoFichario.NomeValido(new string('x', 25), out _) && VisualDoFichario.NomeValido(new string('x', 24), out _) && !VisualDoFichario.NomeValido("a\nb", out _) && !VisualDoFichario.NomeValido("a\u2028b", out _) && !VisualDoFichario.NomeValido("\u00a0", out _), "24 cabem; controle, separador de linha e só NBSP recusados");
+    Exige(VisualDoFichario.NomeValido(string.Concat(Enumerable.Repeat("\U0001F338", 24)), out _) && !VisualDoFichario.NomeValido(string.Concat(Enumerable.Repeat("\U0001F338", 25)), out _), "conta por caractere (emoji de 2 chars conta 1)");
+});
+
+Caso("destaque-post-leva-a-lista-e-le-o-que-o-servidor-guardou", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/destaque" && m == "POST" ? (200, new JsonObject { ["ok"] = true, ["destaque"] = new JsonArray("mumu-shiny", "mumu-convencida", "Ruim Id", "mumu-shiny") }) : (404, new JsonObject());
+    var r = await c.DefinirDestaqueAsync(["mumu-shiny", "mumu-convencida"]);
+    var p = f.Pedidos.Last();
+    Exige(r.Ok && r.Itens == null && r.Destaque!.SequenceEqual(["mumu-shiny", "mumu-convencida"]), "o que o servidor guardou, sem repetir nem id torto");
+    Exige(p.Metodo == "POST" && p.Path == "/conta/destaque" && p.Corpo!["insignias"]!.AsArray().Select(x => x!.GetValue<string>()).SequenceEqual(["mumu-shiny", "mumu-convencida"]), "o corpo é { insignias: [...] } na ordem");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["destaque"] = new JsonArray() });
+    Exige((await c.DefinirDestaqueAsync([])).Destaque == null, "lista vazia = sem escolha (nulo)");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (403, new JsonObject { ["erro"] = "item_indisponivel" });
+    Exige((await c.DefinirDestaqueAsync(["mumu-shiny"])).Falha == FalhaDoVisual.ItemIndisponivel, "403: a insígnia não é da conta");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject());
+    Exige((await c.DefinirDestaqueAsync(["mumu-shiny"])).Falha == FalhaDoVisual.SemRota, "404: relay antigo, sem a rota");
+    // a leitura própria e o fichário alheio trazem o campo; sem ele (relay antigo) é nulo
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-shiny"), ["destaque"] = new JsonArray("mumu-shiny") });
+    Exige((await c.ObterVisualAsync()).Destaque!.Count == 1, "GET /conta/insignia traz o destaque");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-shiny") });
+    Exige((await c.ObterVisualAsync()).Destaque == null, "relay sem o campo: nulo");
+    f.Rota = (m, p2, b) => (200, new JsonObject { ["ok"] = true, ["insignias"] = new JsonArray("a-b", "c-d"), ["destaque"] = new JsonArray("c-d", 7, "a-b") });
+    var fich = await c.ObterFicharioAsync("c-abcdefghijkl");
+    Exige(fich.Ok && fich.Destaque!.SequenceEqual(["c-d", "a-b"]), "o fichário do amigo traz o destaque na ordem dele, ignorando o que não é id");
+    Exige(Conta.DestaqueDoJson(new JsonArray("a", "b", "c", "d")) is { Count: 3 }, "o teto são 3");
+});
+
 Caso("visual-erros-cada-motivo-tem-o-seu", async () =>
 {
     var (c, _, f, _, _, _) = await Entrar();
@@ -787,6 +842,52 @@ Caso("visual-interface-web-campo-presente-ausente-ou-falso", async () =>
     Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "nulo: desligado");
     f.Rota = (m, p, b) => (404, new JsonObject());
     Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "erro: desligado");
+});
+
+Caso("visual-progresso-de-nivel-so-com-xp_conta-valido", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    JsonObject Resposta(Action<JsonObject> muda)
+    {
+        var o = new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("lilas"), ["insignia"] = null, ["cor"] = null, ["esconder"] = false, ["nivel_conta"] = 5, ["fracao_conta"] = 0.12, ["xp_conta"] = new JsonObject { ["atual"] = 5, ["proximo"] = 40, ["total"] = 130 } };
+        muda(o);
+        return o;
+    }
+    f.Rota = (m, p, b) => (200, Resposta(_ => { }));
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.Progresso == new ProgressoDeNivel(5, 5, 40, 130), "xp_conta e nivel_conta viram o progresso");
+    Exige(r.Progresso!.Texto == "Nível 5 · 5/40 XP" && r.Progresso.Faltam == 35 && Math.Abs(r.Progresso.Fracao - 0.125) < 1e-9, "texto curto, quanto falta e a fração");
+    f.Rota = (m, p, b) => (200, Resposta(o => o.Remove("xp_conta")));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "sem xp_conta (servidor antigo ou conta sem a chave): sem progresso, e a leitura segue boa");
+    f.Rota = (m, p, b) => (200, Resposta(o => o.Remove("nivel_conta")));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "xp_conta sem nivel_conta na resposta: sem progresso (o nível vem só de lá)");
+    f.Rota = (m, p, b) => (200, Resposta(o => { o["nivel_conta"] = 9; }));
+    Exige((await c.ObterVisualAsync()).Progresso?.Nivel == 9, "o nível é o nivel_conta da mesma resposta");
+    f.Rota = (m, p, b) => (200, Resposta(o => o["xp_conta"] = new JsonObject { ["atual"] = "5", ["proximo"] = 40, ["total"] = 130 }));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "número como texto: sem progresso");
+    f.Rota = (m, p, b) => (200, Resposta(o => o["xp_conta"] = new JsonObject { ["atual"] = 5, ["proximo"] = 0, ["total"] = 130 }));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "custo zero: sem progresso (nada de dividir por zero)");
+    f.Rota = (m, p, b) => (200, Resposta(o => o["xp_conta"] = new JsonObject { ["atual"] = -1, ["proximo"] = 40, ["total"] = 130 }));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "XP negativo: sem progresso");
+    f.Rota = (m, p, b) => (200, Resposta(o => o["xp_conta"] = new JsonObject { ["atual"] = 40, ["proximo"] = 40, ["total"] = 130 }));
+    var cortado = (await c.ObterVisualAsync()).Progresso;
+    Exige(cortado != null && cortado.Atual == 39 && cortado.Fracao < 1 && cortado.Faltam == 1, "atual no custo: corta para antes do fim (a barra só fecha quando o nível sobe)");
+    f.Rota = (m, p, b) => (200, Resposta(o => o["xp_conta"] = "texto"));
+    Exige((await c.ObterVisualAsync()).Progresso == null, "xp_conta que não é objeto: sem progresso");
+    // a escolha (POST) devolve só o que o servidor guardou: nunca o XP
+    f.Rota = (m, p, b) => (200, Resposta(_ => { }));
+    var e = await c.EscolherVisualAsync(new JsonObject { ["cor"] = "lilas" });
+    Exige(e.Ok && e.Progresso == null, "o POST não lê o xp_conta");
+});
+
+Caso("visual-curva-da-vitrine-bate-com-a-do-relay", () =>
+{
+    // os valores de relay/teste-uso.mjs (spec 044, 4.4): 24, 32, 40 ... 136, 144, 144...; 1344 min no nível 16; 1 XP = 1 minuto
+    Exige(ProgressoDeNivel.CustoDoNivel(1) == 24 && ProgressoDeNivel.CustoDoNivel(2) == 32 && ProgressoDeNivel.CustoDoNivel(10) == 96 && ProgressoDeNivel.CustoDoNivel(16) == 144 && ProgressoDeNivel.CustoDoNivel(40) == 144, "custo por nível");
+    Exige(ProgressoDeNivel.MinutosDoNivel(0) == 0 && ProgressoDeNivel.MinutosDoNivel(1) == 24 && ProgressoDeNivel.MinutosDoNivel(5) == 200 && ProgressoDeNivel.MinutosDoNivel(10) == 600 && ProgressoDeNivel.MinutosDoNivel(16) == 1344 && ProgressoDeNivel.MinutosDoNivel(19) == 1776, "minutos acumulados");
+    Exige(ProgressoDeNivel.DeTeste(5, 5) == new ProgressoDeNivel(5, 5, 64, 205), "205 min = nível 5 com 5 de 64 (a mesma curva do relay)");
+    Exige(ProgressoDeNivel.DeTeste(7, 9999).Atual == ProgressoDeNivel.DeTeste(7, 0).Proximo - 1, "XP acima do custo é cortado");
+    return Task.CompletedTask;
 });
 
 Caso("insignias07-ponto-unico-liga-desliga-e-avisa-so-quando-muda", async () =>

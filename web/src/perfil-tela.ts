@@ -2,13 +2,13 @@
 // (cartao-perfil.ts) ao lado do que foi clicado. A página só mostra e pede: o app grava (`conta.visual.escolher`) e avisa de volta (`perfil.mudou`). Nenhum texto do app vira HTML (`el` usa `textContent`).
 
 import { abrirCartaoDePerfil, type CartaoAberto } from "./cartao-perfil";
-import type { InsigniaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaFichario } from "./contrato";
+import type { MotorDePerfil, PessoaDoPerfil } from "./contrato";
 import { com, el } from "./dom";
-import { icone } from "./icones";
-import { criarDetalheDaInsignia } from "./perfil-detalhe";
-import { criarArmazemDoPerfil, frase, type ArmazemDoPerfil } from "./perfil-estado";
-import { amigosEmOrdem, cliqueNoCartao, contagemDeInsignias, frasePorcentoDoNivel, insigniaEmUso, legendaDasFaixas, nivelDaConta, nivelPorExtenso, rotuloDoNivel } from "./perfil-modelo";
-import { avatarComMoldura, insigniaComMoldura } from "./perfil-pecas";
+import { criarTelaDoFichario, type TelaDoFichario } from "./fichario-tela";
+import { cartaoDeNivel } from "./nivel-xp";
+import { criarArmazemDoPerfil, type ArmazemDoPerfil } from "./perfil-estado";
+import { amigosEmOrdem, cliqueNoCartao, contagemDeInsignias, frasePorcentoDoNivel, insigniaEmUso, nivelDaConta, rotuloDoNivel, temNivelDaConta } from "./perfil-modelo";
+import { avatarComMoldura } from "./perfil-pecas";
 
 export interface TelaDePerfil {
   /** O que o painel das Configurações mostra na categoria. */
@@ -19,11 +19,13 @@ export interface TelaDePerfil {
   recarregar(): Promise<void>;
   /** Fecha o cartão aberto (saiu da categoria). */
   fecharCartao(): void;
+  /** Solta os ouvintes do armazém (a tela saiu de vez; o armazém pode ser de outro). */
+  desmontar(): void;
   /** O armazém (para as provas). */
   readonly armazem: ArmazemDoPerfil;
 }
 
-type Vista = { readonly tipo: "perfil" } | { readonly tipo: "fichario"; readonly id: string; readonly pessoa: PessoaDoPerfil };
+type Vista = { readonly tipo: "perfil" } | { readonly tipo: "fichario"; readonly tela: TelaDoFichario };
 
 function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe: string): HTMLElement {
   const n = el("span", `nome ${classe}`, p.apelido);
@@ -31,15 +33,16 @@ function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe: string): 
   return n;
 }
 
-export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
-  const armazem = criarArmazemDoPerfil(motor);
+/** O armazém que já existe (uma fonte só da lista, a da barra lateral da casca). O fichário grande é a tela própria (`fichario-tela.ts`), embutida aqui quando se abre pelas Configurações. */
+export interface OpcoesDaTelaDePerfil {
+  readonly armazem?: ArmazemDoPerfil;
+}
+
+export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePerfil = {}): TelaDePerfil {
+  const armazem = opcoes.armazem ?? criarArmazemDoPerfil(motor);
   const raiz = el("div", "perfil-tela");
   let vista: Vista = { tipo: "perfil" };
   let cartao: CartaoAberto | null = null;
-  let ficha: RespostaFichario | null = null;
-  let erroDaFicha = "";
-  let selecionadaNoFichario: string | null = null;
-  let pediuAFicha = "";
   let leu = false;
 
   /** O desenho recria os botões: o cartão aberto passa à âncora nova (a mesma pessoa), senão posicionaria por um retângulo zerado. */
@@ -59,13 +62,23 @@ export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
     cartao = abrirCartaoDePerfil({ armazem, ancora, pessoaId: id, aoVerFichario: (p) => { cartao = null; abrirFichario(p); }, aoFechar: () => { cartao = null; } });
   }
 
+  function soltarFichario(): void { if (vista.tipo === "fichario") vista.tela.desmontar(); }
+
+  /** O fichário grande dentro da categoria: a mesma tela do app, com "Voltar" para o perfil. Ela se desenha e se atualiza sozinha. */
   function abrirFichario(pessoa: PessoaDoPerfil): void {
-    vista = { tipo: "fichario", id: pessoa.id, pessoa };
-    ficha = null; erroDaFicha = ""; selecionadaNoFichario = null; pediuAFicha = "";
-    desenhar();
+    soltarFichario();
+    const tela = criarTelaDoFichario(motor, { armazem, aoVoltar: voltar });
+    vista = { tipo: "fichario", tela };
+    raiz.replaceChildren(tela.elemento);
+    void tela.abrir(pessoa.eu ? null : pessoa.id);
+    tela.elemento.querySelector<HTMLElement>('[data-foco="voltar"]')?.focus();
   }
 
-  function voltar(): void { vista = { tipo: "perfil" }; desenhar(); }
+  function voltar(): void {
+    soltarFichario();
+    vista = { tipo: "perfil" };
+    desenhar();
+  }
 
   // ---------------------------------------------------------------- o perfil e a lista
 
@@ -78,9 +91,10 @@ export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
     const nivel = nivelDaConta(eu.nivelConta);
     const botao = com(el("button", "perfil-eu-botao", undefined, [avatarComMoldura(eu, molduras, 96)]), { type: "button", "aria-label": `Abrir o seu cartão, ${eu.apelido}`, "aria-haspopup": "dialog", "data-abre-cartao": eu.id || "eu", "data-foco": "eu" });
     botao.addEventListener("click", () => abrirParaAncora(botao, eu.id || "eu"));
+    const xp = proprio.xp ?? null; // com o XP em números o cartão "Seu nível" já mostra o nível grande: sem o selo "Nível N" repetido nem a frase de porcentagem
     const linhas: Node[] = [
       nomeNaCor(eu, "perfil-eu-nome"),
-      ...(nivel !== null ? [el("span", "cartao-nivel", nivel)] : []),
+      ...(nivel !== null && xp === null ? [el("span", "cartao-nivel", nivel)] : []),
       el("span", "t-apoio", insignia ? `${insignia.nome} · ${rotuloDoNivel(insignia.nivel)}` : "Sem insígnia em uso"),
       el("span", "t-apoio", contagemDeInsignias(proprio.total)),
     ];
@@ -93,7 +107,7 @@ export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
     acoes.append(ver);
     return el("section", "perfil-eu", undefined, [
       botao,
-      el("div", "perfil-eu-texto", undefined, [...linhas, barra, el("span", "t-apoio", frasePorcentoDoNivel(proprio.fracaoConta, eu.nivelConta)), acoes]),
+      el("div", "perfil-eu-texto", undefined, [...linhas, ...(xp !== null ? [cartaoDeNivel(xp, "perfil")] : temNivelDaConta(eu.nivelConta, xp) ? [barra, el("span", "t-apoio", frasePorcentoDoNivel(proprio.fracaoConta, eu.nivelConta))] : []), acoes]),
     ]);
   }
 
@@ -123,79 +137,21 @@ export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
     return el("section", "perfil-lista", undefined, filhos);
   }
 
-  // ---------------------------------------------------------------- o fichário grande
-
-  async function lerFicha(id: string): Promise<void> {
-    pediuAFicha = id;
-    try { const lida = await armazem.fichario(id); if (vista.tipo === "fichario" && vista.id === id) { ficha = lida; erroDaFicha = ""; } }
-    catch (e) { if (vista.tipo === "fichario" && vista.id === id) { ficha = null; erroDaFicha = frase(e); } }
-    if (vista.tipo === "fichario" && vista.id === id) desenhar();
-  }
-
-  function fichario(v: Extract<Vista, { tipo: "fichario" }>): HTMLElement {
-    const molduras = armazem.estado().molduras;
-    const proprio = armazem.estado().proprio;
-    const eu = v.pessoa.eu === true;
-    const lista: readonly InsigniaDoPerfil[] = eu ? proprio?.insignias ?? [] : ficha?.insignias ?? [];
-    const emUsoId = eu ? proprio?.eu.insignia ?? null : ficha?.emUso ?? v.pessoa.insignia;
-    if (pediuAFicha !== v.id && !eu) void lerFicha(v.id);
-
-    const voltarBotao = com(el("button", "botao", undefined, [icone("voltar"), el("span", "", "Voltar ao perfil")]), { type: "button", "data-foco": "voltar" });
-    voltarBotao.classList.add("com-icone");
-    voltarBotao.addEventListener("click", voltar);
-    const filhos: Node[] = [
-      el("div", "fichario-topo", undefined, [
-        voltarBotao,
-        el("h3", "t-secao fichario-titulo", eu ? "Meu fichário" : `Fichário de ${v.pessoa.apelido}`),
-        el("span", "t-apoio", eu || ficha !== null ? contagemDeInsignias(eu ? (proprio?.total ?? lista.length) : lista.length) : ""),
-      ]),
-      el("p", "t-apoio", `Cada insígnia mostra o nível da moldura dela. ${legendaDasFaixas()}.`),
-    ];
-    if (!eu && (ficha === null || ficha.carregando) && erroDaFicha === "") filhos.push(el("p", "t-apoio", "Abrindo o fichário..."));
-    else if (!eu && (erroDaFicha !== "" || ficha?.erro !== undefined)) filhos.push(com(el("p", "erro-texto", erroDaFicha || ficha?.erro || ""), { role: "alert" }));
-    else if (lista.length === 0) filhos.push(el("p", "t-apoio", eu ? "Quando a conta receber a primeira insígnia ela aparece aqui." : "Ainda sem insígnias."));
-    else {
-      const grade = com(el("ul", "fichario-grade"), { "aria-label": "Insígnias" });
-      for (const i of lista) {
-        const emUso = i.id === emUsoId;
-        const conteudo: Node[] = [insigniaComMoldura(i, molduras, 96), el("span", "fichario-nome", i.nome), el("span", "t-apoio", nivelPorExtenso(i.nivel))];
-        if (emUso) conteudo.push(el("span", "chip chip-suave", "Em uso"));
-        const li = el("li", "fichario-item");
-        if (eu) {
-          const b = com(el("button", "fichario-carta", undefined, conteudo), { type: "button", "aria-pressed": String(selecionadaNoFichario === i.id), "aria-label": `${i.nome}, ${nivelPorExtenso(i.nivel)}${emUso ? ", em uso" : ""}. Escolher a moldura.`, "data-foco": `carta-${i.id}` });
-          b.classList.toggle("selecionada", selecionadaNoFichario === i.id);
-          b.addEventListener("click", () => { selecionadaNoFichario = selecionadaNoFichario === i.id ? null : i.id; desenhar(); });
-          li.append(b);
-        } else li.append(com(el("div", "fichario-carta so-ver", undefined, conteudo), { role: "img", "aria-label": `${i.nome}, ${nivelPorExtenso(i.nivel)}${emUso ? ", em uso" : ""}` }));
-        grade.append(li);
-      }
-      filhos.push(grade);
-      const aberta = eu ? lista.find((i) => i.id === selecionadaNoFichario) : undefined;
-      if (aberta !== undefined) filhos.push(criarDetalheDaInsignia(aberta, aberta.id === emUsoId, molduras, { escolher: (e) => armazem.escolher(e) }));
-      if (eu && proprio?.nota !== undefined) filhos.push(com(el("p", proprio.notaDeErro === true ? "erro-texto" : "t-apoio", proprio.nota), { role: proprio.notaDeErro === true ? "alert" : "status" }));
-      if (eu && armazem.estado().erro !== "") filhos.push(com(el("p", "erro-texto", armazem.estado().erro), { role: "alert" }));
-    }
-    return el("section", "fichario", undefined, filhos);
-  }
-
   // ---------------------------------------------------------------- tela
 
   function desenhar(): void {
+    if (vista.tipo === "fichario") return; // o fichário se desenha e se atualiza sozinho (fichario-tela.ts)
     const foco = (document.activeElement as HTMLElement | null)?.dataset["foco"];
     const dentro = raiz.contains(document.activeElement);
     const estado = armazem.estado();
-    if (vista.tipo === "fichario") raiz.replaceChildren(fichario(vista));
-    else {
-      const filhos: Node[] = [cartaoGrande(), listaDeAmigos()];
-      if (estado.erro !== "") filhos.unshift(com(el("p", "erro-texto", estado.erro), { role: "alert" }));
-      raiz.replaceChildren(...filhos);
-    }
+    const filhos: Node[] = [cartaoGrande(), listaDeAmigos()];
+    if (estado.erro !== "") filhos.unshift(com(el("p", "erro-texto", estado.erro), { role: "alert" }));
+    raiz.replaceChildren(...filhos);
     if (dentro && foco !== undefined) raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus();
     religarAncora();
   }
 
-  armazem.aoMudar(() => desenhar());
-  armazem.aoFichario((id) => { if (vista.tipo === "fichario" && vista.id === id) void lerFicha(id); });
+  const soltarMudar = armazem.aoMudar(() => desenhar());
   desenhar();
 
   async function recarregar(): Promise<void> {
@@ -209,6 +165,6 @@ export function criarTelaDePerfil(motor: MotorDePerfil): TelaDePerfil {
     mostrar() { if (!armazem.estado().leu) void recarregar(); },
     recarregar,
     fecharCartao,
-    armazem,
+    desmontar() { fecharCartao(); soltarMudar(); soltarFichario(); },    armazem,
   };
 }

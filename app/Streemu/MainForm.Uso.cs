@@ -30,7 +30,7 @@ public sealed partial class MainForm
             AtualizarAvisoDoUso();
             bool pronto = PodeMandarUso;
             var mensagem = _pulsoUso.Passo(DateTime.UtcNow, pronto, pronto ? UsoDeAgora() : default);
-            if (mensagem != null && _room is { } sala) _ = sala.EnviarUso(mensagem);
+            if (mensagem != null && _room is { } sala) { _ = sala.EnviarUso(mensagem); AgendarReleituraDoXp(); } // o servidor credita o XP logo depois: a casca web relê a conta (MainForm.PerfilWeb.cs)
         }
         catch (Exception e) { if (!_usoFalhouNoLog) { _usoFalhouNoLog = true; Log.Info("[uso] o pulso de uso falhou: " + e.Message); } } // uma vez só: é por segundo
     }

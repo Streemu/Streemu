@@ -20,7 +20,8 @@ public sealed partial class MainForm
     {
         var cursor = Cursor.Position;
         bool sobreABarra = _side.RectangleToScreen(_side.ClientRectangle).Contains(cursor) && IsOurWindowAt(cursor);
-        if (_abertaPeloMouse) { if (!sobreABarra && !_menuDaBarraAberto) RecolherAbertaPeloMouse(); return; }
+        // com o cartão do amigo aberto (barra web) o mouse está no cartão, fora da régua: a barra fica aberta até ele fechar; recolher agora encolheria a barra e empurraria a tela por baixo do cartão
+        if (_abertaPeloMouse) { if (!sobreABarra && !_menuDaBarraAberto && !_barraComCartao) RecolherAbertaPeloMouse(); return; }
         if (!sobreABarra || !PodeAbrirPeloMouse()) { _hoverSince = DateTime.MinValue; return; }
         if (_hoverSince == DateTime.MinValue) { _hoverSince = DateTime.Now; return; }
         if (DateTime.Now - _hoverSince > TimeSpan.FromMilliseconds(EsperaDoMouseMs)) AbrirPeloMouse();

@@ -10,4 +10,5 @@
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../app/Streemu/Streemu.csproj" /></ItemGroup>
   <ItemGroup><None Include="fixtures\*.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><None Include="..\..\insignias-pacotes\proximas\mumu-maga\manifest.json" Link="fixtures\mumu-maga-manifest.json" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
 </Project>

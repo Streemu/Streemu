@@ -57,8 +57,8 @@ public sealed partial class MainForm
         try
         {
             // Com as Configurações na casca web (F6) a categoria é da página web (a ponte avisa por config.categoria): a do WinForms estaria velha e enganaria. Fica sem página até a ponte avisar.
-            bool naWeb = _telaNaCasca == "configuracoes"; // gravado no SincronizarCascaWeb, que o ApplyView chama antes do NotificarTela; casca caída ou sem web/ = null, a página volta a ser registrada
-            string pagina = naWeb ? _paginaNaCasca : _settingsView && _settingsPage != null ? UiSinais.NomeDaPagina(_settingsPage.SelectedCategory) : "";
+            bool naWeb = _telaNaCasca is "configuracoes" or "fichario"; // gravado no SincronizarCascaWeb, que o ApplyView chama antes do NotificarTela; casca caída ou sem web/ = null, a página volta a ser registrada
+            string pagina = naWeb ? (_telaNaCasca == "fichario" ? "perfil" : _paginaNaCasca) : _settingsView && _settingsPage != null ? UiSinais.NomeDaPagina(_settingsPage.SelectedCategory) : "";
             UiSinais.Mudou(VistaAtual().ToString().ToLowerInvariant(), pagina);
         }
         catch { }

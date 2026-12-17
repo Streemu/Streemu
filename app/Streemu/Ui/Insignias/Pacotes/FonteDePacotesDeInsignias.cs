@@ -49,6 +49,17 @@ internal sealed class FonteDePacotesDeInsignias : IFonteDeInsignias
     /// <summary>A insígnia tem pacote válido aberto na memória, ou seja, <see cref="Arquivo"/> serve dele e não da reserva.</summary>
     public bool TemPacoteDe(string id) { lock (_trava) return _porId.TryGetValue(id, out var e) && _memoria.ContainsKey(e.PacoteSha); }
 
+    /// <summary>
+    /// O que identifica a arte em uso: o hash do pacote e o da miniatura de cada insígnia com pacote aberto na memória. Muda quando chega um pacote (ou um pacote novo de um id já conhecido), e é o que faz a página
+    /// reler a arte; só lê memória, sem disco. Vazio sem pacote nenhum.
+    /// </summary>
+    public string ImpressaoDaArte()
+    {
+        lock (_trava)
+            return string.Join(",", _porId.Where(p => _memoria.ContainsKey(p.Value.PacoteSha)).OrderBy(p => p.Key, StringComparer.Ordinal)
+                .Select(p => p.Key + "=" + p.Value.PacoteSha + "/" + p.Value.MiniaturaSha));
+    }
+
     /// <summary>O pacote já está aberto na memória (sem tocar o disco).</summary>
     public bool TemNaMemoria(string sha) { lock (_trava) return _memoria.ContainsKey(sha); }
 
@@ -145,6 +156,28 @@ internal sealed class FonteDePacotesDeInsignias : IFonteDeInsignias
         return _reserva.Arquivo(id, nome);
     }
 
+    /// <summary>
+    /// A arte do rosto da insígnia para o Perfil web (C#, não a WebView2): o arquivo que o manifesto do pacote indica em <c>insignia</c> (padrão <c>insignia-128.png</c>), ou nulo se a insígnia não tem pacote
+    /// na memória ou o pacote não traz o arquivo. Só memória. Não grava a linha "a página pediu arquivos" (ela prova que a WebView2 lê do pacote); a daqui sai no máximo uma vez por insígnia e pacote.
+    /// </summary>
+    public byte[]? ArteDoRosto(string id)
+    {
+        if (PacoteDe(id) is not { } m) return null;
+        string nome = "insignia-128.png";
+        try
+        {
+            if (m.Manifesto != null && System.Text.Json.Nodes.JsonNode.Parse(m.Manifesto) is System.Text.Json.Nodes.JsonObject o
+                && o["insignia"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var indicado) && PacoteDeInsignia.NomeValido(indicado))
+                nome = indicado;
+        }
+        catch (System.Text.Json.JsonException) { /* manifesto torto: vale o nome padrão */ }
+        var bytes = m.Pacote.Arquivo(nome);
+        if (bytes == null) return null;
+        bool primeiro; lock (_trava) primeiro = _arquivosPedidos.Add("rosto:" + id + "/" + m.Pacote.Tamanho);
+        if (primeiro) Log.Info($"Pacotes de insígnias: o perfil web leu a arte de {id} do pacote.");
+        return bytes;
+    }
+
     /// <summary>O pacote na memória da insígnia, ou nulo. Se o pacote está no cache mas saiu da memória, pede a volta em fundo e esta chamada ainda usa a reserva.</summary>
     NaMemoria? PacoteDe(string id)
     {
@@ -208,8 +241,8 @@ internal sealed class FonteDePacotesDeInsignias : IFonteDeInsignias
         foreach (var e in _catalogo.Insignias)
         {
             porId[e.Id] = e;
-            if (_memoria.ContainsKey(e.PacoteSha)) lista.Add(new InsigniaDoCatalogo(e.Id, e.Nome, e.Frase, e.Raridade));
-            else lista.Add(daReserva.TryGetValue(e.Id, out var r) ? r : new InsigniaDoCatalogo(e.Id, e.Nome, e.Frase, null));
+            if (_memoria.ContainsKey(e.PacoteSha)) lista.Add(new InsigniaDoCatalogo(e.Id, e.Nome, e.Frase, e.Raridade, e.Dica, e.Secreta, e.Raridade, e.Especial));
+            else lista.Add(daReserva.TryGetValue(e.Id, out var r) ? r with { Dica = e.Dica, Secreta = e.Secreta, RaridadeDoCatalogo = e.Raridade, Especial = e.Especial } : new InsigniaDoCatalogo(e.Id, e.Nome, e.Frase, null, e.Dica, e.Secreta, e.Raridade, e.Especial));
         }
         lista.AddRange(reserva.Where(r => !porId.ContainsKey(r.Id)));
         _lista = lista;

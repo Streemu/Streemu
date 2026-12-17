@@ -1,11 +1,15 @@
 // O cartão flutuante do perfil (spec 048, F7), como o do Discord: abre ancorado no avatar ou na linha clicada, mostra a pessoa (avatar com moldura, nome na cor, insígnia em uso, "Nível N"), a barra de XP
-// SÓ na própria pessoa, quantas insígnias ela tem e a grade delas com o nível de cada uma. No cartão da própria pessoa clicar numa insígnia abre o painel de moldura (perfil-detalhe.ts); no do amigo só se vê.
+// SÓ na própria pessoa e o "Destaque": até 3 insígnias (as que a pessoa escolheu no fichário; sem escolha, as 3 de maior nível) com a moldura valendo. No cartão da própria pessoa clicar numa insígnia a passa a usar e clicar
+// na foto abre a escolha da moldura dela (a da insígnia em uso: só as já liberadas, "Sem moldura" e "Acompanhar o nível"); no do amigo só se vê. O resto das insígnias mora no fichário ("Ver fichário").
 // Acessível: role=dialog com nome, o foco entra nele e volta ao que abriu, Tab não sai dele, Esc e o clique fora fecham. A página decide o lugar (ao lado da âncora, sempre dentro da janela).
 
 import type { InsigniaDoPerfil, PessoaDoPerfil, RespostaFichario } from "./contrato";
 import { com, el } from "./dom";
-import { contagemDeInsignias, frasePorcentoDoNivel, insigniaEmUso, nivelDaConta, rotuloDoNivel } from "./perfil-modelo";
-import { criarDetalheDaInsignia } from "./perfil-detalhe";
+import { barraCompactaDoNivel } from "./nivel-xp";
+import { cartaoEscolhe, cliqueFechaOCartao, contagemDeInsignias, frasePorcentoDoNivel, insigniaEmUso, insigniasEmDestaque, lugarDoCartao, nivelDaConta, opcaoAtual, rotuloDoNivel, temNivelDaConta } from "./perfil-modelo";
+import { ligarSetasDoGrupo } from "./perfil-detalhe";
+import { molduraLiberadas } from "./fichario-modelo";
+import { icone } from "./icones";
 import { avatarComMoldura, insigniaComMoldura } from "./perfil-pecas";
 import { frase, type ArmazemDoPerfil } from "./perfil-estado";
 
@@ -17,6 +21,16 @@ export interface OpcoesDoCartao {
   /** "Ver fichário": quem chama abre a grade grande (o cartão fecha antes). */
   readonly aoVerFichario: (pessoa: PessoaDoPerfil) => void;
   readonly aoFechar?: () => void;
+  /** F8b: botões extras do cartão de um amigo (os do antigo menu da foto: convidar, enviar arquivo). Chamado a cada desenho; vazio = nenhum. Nunca para a própria pessoa. */
+  readonly acoes?: (pessoa: PessoaDoPerfil) => readonly { readonly id: string; readonly rotulo: string }[];
+  /** O botão extra foi clicado (o cartão já fechou). */
+  readonly aoAcao?: (id: string, pessoa: PessoaDoPerfil) => void;
+  /** Só ver: o cartão da própria pessoa não escolhe insígnia nem moldura. Hoje ninguém o liga (a barra e o Perfil escolhem); fica para quem precisar de um cartão de leitura. */
+  readonly soVer?: boolean;
+  /** Só o visual: o cartão aberto pela barra leva as cores da barra (classe `cartao-da-barra`); o do Perfil das Configurações segue o tema comum. */
+  readonly daBarra?: boolean;
+  /** O cartão acabou de ser posto (ou reposto): onde ele está na janela. A barra do app repassa o retângulo para a tela de baixo ficar à vista em volta do cartão (`barra.hover`). */
+  readonly aoPosicionar?: (retangulo: DOMRect) => void;
 }
 
 export interface CartaoAberto {
@@ -32,19 +46,26 @@ export interface CartaoAberto {
 const FOCAVEIS = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const MARGEM = 8;
 
-/** Põe o cartão ao lado da âncora (à direita; à esquerda se não couber) e o mantém inteiro dentro da janela. */
+/** Põe o cartão ao lado da âncora (à direita; à esquerda se não couber; por cima só se não couber nenhum lado) e o mantém inteiro dentro da janela (`lugarDoCartao`). */
 export function posicionar(cartao: HTMLElement, ancora: HTMLElement): void {
-  const r = ancora.getBoundingClientRect();
-  const larg = cartao.offsetWidth, alt = cartao.offsetHeight;
-  const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-  let x = r.right + MARGEM;
-  if (x + larg > vw - MARGEM) x = r.left - larg - MARGEM;
-  if (x < MARGEM) x = Math.max(MARGEM, Math.min(r.left, vw - larg - MARGEM));
-  let y = r.top;
-  if (y + alt > vh - MARGEM) y = vh - alt - MARGEM;
-  cartao.style.left = `${Math.round(x)}px`;
-  cartao.style.top = `${Math.round(Math.max(MARGEM, y))}px`;
+  const a = ancora.getBoundingClientRect();
+  // Cartão da barra: o lado direito é o da BARRA, não o da âncora. A âncora do rodapé (a foto da própria pessoa, a insígnia) é um botão pequeno à esquerda da barra aberta, e o cartão nascia por cima do
+  // resto dela (XP, ajustes, insígnia: campo de 2026-12-16, "barra cortada"); a linha de um amigo já vai até a borda, por isso ali nada muda.
+  const barra = cartao.classList.contains("cartao-da-barra") ? ancora.closest(".barra")?.getBoundingClientRect() : undefined;
+  const ref = barra !== undefined && barra.right > a.right ? { top: a.top, bottom: a.bottom, left: a.left, right: barra.right } : a;
+  const larg = cartao.offsetWidth, alt = cartao.offsetHeight, vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+  let { x, y } = lugarDoCartao(ref, larg, alt, vw, vh, MARGEM);
+  // Cartão da barra que não cabe à direita dela: o lado esquerdo de lugarDoCartao cairia SOBRE a barra (a âncora fica dentro dela). Encosta o cartão na borda direita da janela, a posição que menos cobre a barra.
+  if (barra !== undefined && barra.right + MARGEM + larg > vw - MARGEM) {
+    x = Math.max(MARGEM, vw - larg - MARGEM);
+    y = Math.max(MARGEM, Math.min(a.top, vh - alt - MARGEM));
+  }
+  cartao.style.left = `${x}px`;
+  cartao.style.top = `${y}px`;
 }
+
+/** Só um cartão fica aberto na página (a barra e a categoria Perfil abrem os seus): abrir um fecha o anterior, para haver um só role=dialog. */
+let cartaoAberto: { fechar(): void } | null = null;
 
 function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe = ""): HTMLElement {
   const n = el("span", `nome ${classe}`.trim(), p.apelido);
@@ -56,13 +77,14 @@ function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe = ""): HTM
 export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
   const { armazem, pessoaId } = o;
   let ancora = o.ancora;
-  const cartao = com(el("div", "cartao-perfil"), { role: "dialog", "aria-modal": "false", tabindex: "-1" });
+  const cartao = com(el("div", o.daBarra === true ? "cartao-perfil cartao-da-barra" : "cartao-perfil"), { role: "dialog", "aria-modal": "false", tabindex: "-1" });
   let fechado = false;
-  let selecionada: string | null = null;
+  let molduraAberta = false;
   let ficha: RespostaFichario | null = null;
   let erroDaFicha = "";
   let ocupado = false;
-  const reposicionar = (): void => { if (!fechado) posicionar(cartao, ancora); };
+  const poeNoLugar = (): void => { posicionar(cartao, ancora); o.aoPosicionar?.(cartao.getBoundingClientRect()); };
+  const reposicionar = (): void => { if (!fechado) poeNoLugar(); };
 
   const estado = () => armazem.estado();
   const ehEu = (): boolean => estado().proprio?.eu.id === pessoaId && estado().proprio?.eu.eu === true;
@@ -102,41 +124,55 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
     const insigniaDoTopo: Node[] = emUso
       ? [insigniaComMoldura(emUso, moldurasDe, 28), el("span", "cartao-insignia-nome", `${emUso.nome} · ${rotuloDoNivel(emUso.nivel)}`)]
       : [el("span", "t-apoio", "Sem insígnia em uso")];
+    // a presença (padrão dos apps de conversa): bolinha no canto do avatar e uma palavra sob o nome. Só no cartão de outra pessoa: o da própria nunca diz que a pessoa está "online"
+    const presenca = eu ? null : p.aoVivo === true ? "ao-vivo" : p.online ? "online" : "offline";
+    const avatarDoTopo = avatarComMoldura(p, moldurasDe, 72);
+    const podeEscolher = cartaoEscolhe(eu, o.soVer === true, lista.length);
+    // a foto da própria pessoa é um botão: abre a escolha da moldura (a da insígnia em uso)
+    const avatarNo: Node = podeEscolher
+      ? com(el("button", "cartao-avatar-botao", undefined, [avatarDoTopo, el("span", "cartao-avatar-moldura", undefined, [icone("janela", 12)])]), {
+        type: "button", title: "Moldura da foto", "aria-label": "Moldura da foto", "aria-expanded": String(molduraAberta), "data-foco": "avatar-moldura",
+      })
+      : presenca === null ? avatarDoTopo : el("span", "cartao-avatar", undefined, [avatarDoTopo, com(el("span", `cartao-presenca ${presenca}`), { "aria-hidden": "true" })]);
+    if (podeEscolher) (avatarNo as HTMLElement).addEventListener("click", () => { molduraAberta = !molduraAberta; desenhar(); });
     const topo = el("header", "cartao-topo", undefined, [
-      avatarComMoldura(p, moldurasDe, 72),
+      avatarNo,
       el("div", "cartao-id", undefined, [
         nomeNaCor(p, "cartao-nome"),
+        ...(presenca !== null ? [el("span", `cartao-estado ${presenca}`, presenca === "ao-vivo" ? "Ao vivo" : presenca === "online" ? "Online" : "Offline")] : []),
         ...(nivel !== null ? [el("span", "cartao-nivel", nivel)] : []),
         el("div", "cartao-insignia", undefined, insigniaDoTopo),
       ]),
     ]);
 
     const filhos: Node[] = [topo];
-    if (eu && proprio !== null) { // a barra de XP é só de quem está vendo o próprio perfil
+    if (eu && proprio?.xp) filhos.push(barraCompactaDoNivel(proprio.xp, "cartao")); // com o XP em números: a barra e "X / Y XP" (o nível já está no topo)
+    else if (eu && proprio !== null && temNivelDaConta(p.nivelConta, null)) { // a barra de XP é só de quem está vendo o próprio perfil
       const pct = Math.round(Math.max(0, Math.min(1, proprio.fracaoConta)) * 100);
       const barra = com(el("div", "cartao-xp-barra", undefined, [el("span", "cartao-xp-cheio")]), { role: "progressbar", "aria-label": "Progresso do nível da conta", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) });
       (barra.firstElementChild as HTMLElement).style.width = `${pct}%`;
       filhos.push(el("div", "cartao-xp", undefined, [barra, el("span", "t-apoio", frasePorcentoDoNivel(proprio.fracaoConta, p.nivelConta))]));
     }
 
+    if (podeEscolher && molduraAberta) filhos.push(seletorDeMoldura(p, emUso, moldurasDe));
+
     const carregando = !eu && ficha === null && erroDaFicha === "";
-    const total = eu ? (proprio?.total ?? lista.length) : lista.length;
-    filhos.push(el("h3", "cartao-secao", carregando ? "Insígnias" : contagemDeInsignias(total)));
+    filhos.push(el("h3", "cartao-secao", eu && lista.length === 0 ? contagemDeInsignias(proprio?.total ?? 0) : "Destaque"));
     if (carregando || (!eu && ficha?.carregando === true)) filhos.push(el("p", "t-apoio", "Abrindo o fichário..."));
     else if (!eu && (erroDaFicha !== "" || ficha?.erro !== undefined)) filhos.push(com(el("p", "erro-texto", erroDaFicha || ficha?.erro || ""), { role: "alert" }));
     else if (lista.length === 0) filhos.push(el("p", "t-apoio", eu ? "Suas insígnias aparecem aqui quando a conta receber a primeira." : "Ainda sem insígnias."));
     else {
-      const grade = com(el("ul", "grade-insignias"), { "aria-label": "Insígnias" });
-      for (const i of lista) {
+      const grade = com(el("ul", "grade-insignias grade-destaque"), { "aria-label": "Insígnias em destaque" });
+      for (const i of insigniasEmDestaque(lista, eu ? proprio?.destaque : ficha?.destaque)) {
         const marcada = i.id === emUsoId;
         const rotulo = `${i.nome}, ${rotuloDoNivel(i.nivel)}${marcada ? ", em uso" : ""}`;
         const conteudo = [insigniaComMoldura(i, moldurasDe, 52), el("span", "tile-rotulo", rotuloDoNivel(i.nivel))];
         const tile = el("li", "tile-item");
-        if (eu) {
-          const b = com(el("button", "tile-insignia", undefined, conteudo), { type: "button", title: i.nome, "aria-label": rotulo, "aria-pressed": String(selecionada === i.id), "data-foco": `tile-${i.id}` });
+        if (podeEscolher) {
+          // um clique usa a insígnia (a que já está em uso fica marcada e não faz nada)
+          const b = com(el("button", "tile-insignia", undefined, conteudo), { type: "button", title: marcada ? "Em uso" : "Usar " + i.nome, "aria-label": marcada ? rotulo : `Usar ${i.nome}`, "aria-pressed": String(marcada), "data-foco": `tile-${i.id}` });
           b.classList.toggle("em-uso", marcada);
-          b.classList.toggle("selecionada", selecionada === i.id);
-          b.addEventListener("click", () => { selecionada = selecionada === i.id ? null : i.id; desenhar(); });
+          b.addEventListener("click", () => { if (!marcada) void escolher({ insignia: i.id }); });
           tile.append(b);
         } else {
           const d = com(el("div", "tile-insignia so-ver", undefined, conteudo), { title: i.nome, role: "img", "aria-label": rotulo });
@@ -146,19 +182,43 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
         grade.append(tile);
       }
       filhos.push(grade);
-      const aberta = eu ? lista.find((i) => i.id === selecionada) : undefined;
-      if (aberta !== undefined) filhos.push(criarDetalheDaInsignia(aberta, aberta.id === emUsoId, moldurasDe, { escolher }));
     }
 
     if (eu && proprio?.nota !== undefined) filhos.push(com(el("p", proprio.notaDeErro === true ? "erro-texto" : "t-apoio cartao-nota", proprio.nota), { role: proprio.notaDeErro === true ? "alert" : "status" }));
     if (eu && estado().erro !== "") filhos.push(com(el("p", "erro-texto", estado().erro), { role: "alert" }));
     const ver = com(el("button", "botao cartao-fichario", "Ver fichário"), { type: "button", "data-foco": "ver-fichario" });
     ver.addEventListener("click", () => { fechar(); o.aoVerFichario(p); });
-    filhos.push(el("footer", "cartao-pe", undefined, [ver]));
+    const extras = !eu && o.acoes !== undefined ? o.acoes(p) : [];
+    const botoesExtras = extras.map((a) => {
+      const b = com(el("button", "botao cartao-acao", a.rotulo), { type: "button", "data-foco": `acao-${a.id}` });
+      b.addEventListener("click", () => { fechar(); o.aoAcao?.(a.id, p); });
+      return b;
+    });
+    filhos.push(el("footer", "cartao-pe", undefined, [...botoesExtras, ver]));
 
     cartao.replaceChildren(...filhos);
-    posicionar(cartao, ancora);
+    poeNoLugar();
     if (foco !== undefined) cartao.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus();
+  }
+
+  /** A escolha da moldura da foto: a moldura é a da insígnia em uso. Só as já liberadas (mais "Sem moldura" e "Acompanhar o nível"); o app confirma e o cartão se refaz. */
+  function seletorDeMoldura(p: PessoaDoPerfil, emUso: InsigniaDoPerfil | null, moldurasDe: Parameters<typeof avatarComMoldura>[1]): HTMLElement {
+    if (emUso === null) return el("p", "t-apoio cartao-molduras-vazio", "Use uma insígnia para ter moldura na foto.");
+    const atual = opcaoAtual(emUso);
+    const grupo = com(el("div", "cartao-molduras"), { role: "radiogroup", "aria-label": "Moldura da foto" });
+    const opcao = (rotulo: string, miniatura: HTMLElement, moldura: number | null, marcada: boolean, foco: string): HTMLButtonElement => {
+      const b = com(el("button", `cartao-moldura-opcao${marcada ? " marcada" : ""}`, undefined, [miniatura]), { type: "button", role: "radio", "aria-checked": String(marcada), "aria-label": rotulo, title: rotulo, "data-foco": foco });
+      b.addEventListener("click", () => { if (!marcada) void escolher({ molduraDe: emUso.id, moldura }); });
+      return b;
+    };
+    const fixa = (icon: "atualizar" | "falha"): HTMLElement => el("span", "cartao-moldura-icone", undefined, [icone(icon, 18)]);
+    grupo.append(
+      opcao("Acompanhar o nível", fixa("atualizar"), null, atual === "acompanha", "cmol-acompanha"),
+      opcao("Sem moldura", fixa("falha"), 0, atual === "nenhuma", "cmol-0"),
+    );
+    for (const n of molduraLiberadas(emUso.nivel)) grupo.append(opcao(rotuloDoNivel(n), avatarComMoldura({ apelido: p.apelido, avatar: p.avatar, nivel: n }, moldurasDe, 44), n, typeof atual === "number" && atual === n, `cmol-${n}`));
+    ligarSetasDoGrupo(grupo);
+    return el("section", "cartao-moldura-painel", undefined, [grupo]);
   }
 
   const aoTeclar = (e: KeyboardEvent): void => {
@@ -173,8 +233,10 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
   const aoClicarFora = (e: PointerEvent): void => {
     const alvo = e.target as Node | null;
     if (alvo === null || cartao.contains(alvo)) return;
-    if ((alvo as Element).closest?.("[data-abre-cartao]")) return; // quem abre o cartão trata o próprio clique (trocar de pessoa ou fechar)
-    fechar();
+    // a própria âncora trata o clique (fecha ou troca de pessoa); a de OUTRO cartão (a mesma pessoa na barra e no Perfil) não: este fecha e o outro abre
+    const dono = (alvo as Element).closest?.("[data-abre-cartao]") ?? null;
+    const propria = dono !== null && (dono === ancora || (dono.getAttribute("data-abre-cartao") === pessoaId && ancora.parentElement?.contains(dono) === true));
+    if (cliqueFechaOCartao(false, propria)) fechar();
   };
   const sair = [
     armazem.aoMudar(() => desenhar()),
@@ -189,9 +251,13 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
     document.removeEventListener("pointerdown", aoClicarFora, true);
     window.removeEventListener("resize", reposicionar);
     cartao.remove();
+    if (cartaoAberto === este) cartaoAberto = null;
     if (ancora.isConnected) ancora.focus();
     o.aoFechar?.();
   }
+  const este = { fechar };
+  cartaoAberto?.fechar();
+  cartaoAberto = este;
   document.body.append(cartao);
   document.addEventListener("keydown", aoTeclar, true);
   document.addEventListener("pointerdown", aoClicarFora, true);
@@ -202,7 +268,7 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
   return {
     get ancora() { return ancora; },
     pessoaId,
-    trocarAncora(nova) { if (fechado || nova === ancora) return; ancora = nova; posicionar(cartao, ancora); },
+    trocarAncora(nova) { if (fechado || nova === ancora) return; ancora = nova; poeNoLugar(); },
     fechar,
   };
 }

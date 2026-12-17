@@ -42,7 +42,7 @@ internal static class ConfigDaPonte
     public static readonly IReadOnlyList<string> Categorias = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"];
 
     /// <summary>As telas que o comando <c>tela.abrir</c> sabe abrir (só as que já vivem na casca).</summary>
-    public static readonly IReadOnlyList<string> Telas = ["novidades"];
+    public static readonly IReadOnlyList<string> Telas = ["novidades", "apoiar"]; // apoiar: a tela WinForms do Apoiar, aberta pelo botão de Sistema (o coração saiu da barra nova em 2026-12-13)
 }
 
 internal sealed partial class Ponte
@@ -53,6 +53,9 @@ internal sealed partial class Ponte
 
     /// <summary>Quem diz a tela da casca que está à vista agora (nulo = nenhuma). Entra no <c>app.iniciar</c>: a página pode abrir depois de a pessoa já ter trocado de tela e não perde o evento <c>tela.aberta</c> que já passou.</summary>
     internal Func<string?>? TelaAtual { get; set; }
+
+    /// <summary>F7b: de quem é o fichário à vista (id de conta; nulo = a própria). Entra no <c>app.iniciar</c> como <c>telaId</c>.</summary>
+    internal Func<string?>? TelaIdAtual { get; set; }
 
     /// <summary>Os dados de <c>config.obter</c> e do evento <c>config.mudou</c>: <c>{ valores: { chave: valor }, bloqueadas: { chave: motivo } }</c>.</summary>
     JsonObject MontarConfig()
@@ -76,7 +79,12 @@ internal sealed partial class Ponte
     public string? EventoDeConfig() => _config == null ? null : Evento(EventoConfigMudou, MontarConfig());
 
     /// <summary>O evento <c>tela.aberta</c> com o nome da tela.</summary>
-    public string? EventoDeTela(string tela) => Evento(EventoTelaAberta, new JsonObject { ["tela"] = tela });
+    public string? EventoDeTela(string tela, string? id = null)
+    {
+        var dados = new JsonObject { ["tela"] = tela };
+        if (id != null && IdDeConta().IsMatch(id)) dados["id"] = id; // F7b: a pessoa do fichário (ausente = a própria)
+        return Evento(EventoTelaAberta, dados);
+    }
 
     /// <summary>
     /// CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas, irPara? }</c>. <c>irPara</c> (F9, só aqui, nunca no <c>config.mudou</c>) é a aba que o app quer à vista, dita uma vez só

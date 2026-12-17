@@ -1,0 +1,5 @@
+/* A mola nos botões e nas opções do menu da carta (par de `fichario-transicoes.ts`): o toque aperta e solta passando um pouco do ponto, na mesma curva MOLA do resto do fichário. Só transform; "reduzir movimento" a tira. */
+.enf-botao, .enf-opcao { transition: transform .34s cubic-bezier(.34, 1.56, .64, 1), background-color .12s ease, border-color .12s ease; }
+.enf-botao:active:not(:disabled), .enf-opcao:active { transform: scale(.92); transition-duration: .08s, .12s, .12s; }
+@media (prefers-reduced-motion: reduce) { .enf-botao, .enf-opcao { transition: none !important; } }
+.enf-leve .enf-botao, .enf-leve .enf-opcao { transition: none !important; } /* o modo leve da pessoa também tira a mola */

@@ -19,14 +19,14 @@
 .perfil-eu-nome { font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
 .perfil-eu-acoes { margin-top: 8px; }
 .cartao-nivel { align-self: flex-start; padding: 2px 10px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-caption); font-weight: 700; }
-.cartao-xp-barra { height: 8px; max-width: 320px; margin-top: 6px; border-radius: 999px; background: var(--neutral); overflow: hidden; }
+.cartao-xp-barra { position: relative; height: 8px; max-width: 320px; margin-top: 6px; border-radius: 999px; background: var(--neutral); overflow: hidden; }
 .cartao-xp-cheio { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 
 .perfil-lista > .t-secao { margin-bottom: 8px; }
 .perfil-amigos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .perfil-amigo { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 4px 12px; border: 1px solid transparent; border-radius: var(--ui-small-radius); background: none; text-align: left; cursor: pointer; }
 .perfil-amigo:hover { background: var(--surface-raised); }
-.perfil-amigo:focus-visible, .perfil-eu-botao:focus-visible, .tile-insignia:focus-visible, .fichario-carta:focus-visible, .moldura-opcao:focus-visible, .moldura-fixa:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.perfil-amigo:focus-visible, .perfil-eu-botao:focus-visible, .tile-insignia:focus-visible, .moldura-opcao:focus-visible, .moldura-fixa:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .perfil-amigo-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .perfil-amigo-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .perfil-amigo-nivel { color: var(--text-muted); font-size: var(--tipo-caption); font-weight: 700; flex: none; }
@@ -38,6 +38,28 @@
   scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
 .cartao-topo { display: flex; align-items: center; gap: 14px; }
 .cartao-id { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+/* a presença no cartão do amigo: bolinha no canto do avatar (com o recorte da cor do cartão) e uma palavra sob o nome; offline fica apagado, sem alarme */
+.cartao-avatar { position: relative; display: inline-grid; flex: none; }
+/* a foto da própria pessoa abre a escolha da moldura: um botão sem cara de botão, com um selinho no canto que só aparece ao passar o mouse ou focar (não pesa no cartão parado) */
+.cartao-avatar-botao { position: relative; display: inline-grid; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+.cartao-avatar-moldura { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--surface-raised); background: var(--accent); color: var(--accent-text); opacity: 0; pointer-events: none; }
+.cartao-avatar-botao:is(:hover, :focus-visible, [aria-expanded="true"]) .cartao-avatar-moldura { opacity: 1; }
+.cartao-avatar-botao:focus-visible, .cartao-moldura-opcao:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cartao-moldura-painel { padding: 10px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface); }
+.cartao-molduras { display: flex; flex-wrap: wrap; gap: 6px; }
+.cartao-moldura-opcao { display: grid; place-items: center; width: 52px; height: 52px; padding: 0; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); color: var(--text-muted); cursor: pointer; }
+.cartao-moldura-opcao:hover { background: var(--selection-soft); }
+.cartao-moldura-opcao.marcada { background: var(--card-selected); border-color: var(--card-selected-border); color: var(--text); }
+.cartao-moldura-icone { display: grid; place-items: center; }
+.cartao-molduras-vazio { margin: 0; }
+/* o destaque: no máximo três, lado a lado, um pouco maiores que a grade antiga */
+.grade-destaque { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cartao-presenca { position: absolute; right: 4px; bottom: 4px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--surface-raised); background: var(--text-muted); }
+.cartao-presenca.online { background: var(--ok); }
+.cartao-presenca.ao-vivo { background: var(--error); }
+.cartao-estado { font-size: var(--tipo-caption); color: var(--text-muted); }
+.cartao-estado.online { color: var(--ok); }
+.cartao-estado.ao-vivo { color: var(--error); }
 .cartao-nome { font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
 .cartao-insignia { display: flex; align-items: center; gap: 6px; min-height: 28px; }
 .cartao-insignia-nome { font-size: var(--tipo-caption); color: var(--text-muted); overflow-wrap: anywhere; }
@@ -72,15 +94,22 @@
 .moldura-opcao.futura { opacity: .35; filter: grayscale(.6); cursor: default; }
 .moldura-opcao-rotulo { font-size: 10px; color: var(--text-muted); line-height: 1.2; text-align: center; }
 
-/* ---------- o fichário grande ---------- */
-.fichario { display: flex; flex-direction: column; gap: 14px; }
-.fichario-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.fichario-titulo { margin: 0; }
-.fichario-grade { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.fichario-carta { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; height: 100%; padding: 12px 8px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); color: inherit; text-align: center; cursor: pointer; }
-.fichario-carta.so-ver { cursor: default; }
-.fichario-carta:hover:not(.so-ver) { background: var(--selection-soft); }
-.fichario-carta.selecionada { background: var(--card-selected); border-color: var(--card-selected-border); }
-.fichario-nome { font-family: var(--font-semibold); font-weight: 600; overflow-wrap: anywhere; }
+/* o fichário grande mora em fichario.css */
 
 @media (prefers-reduced-motion: no-preference) { .cartao-xp-cheio { transition: width .3s ease; } }
+
+/* ---------- o nível e o XP da própria conta (nivel-xp.ts): número grande, barra fina, "X / Y XP" e a pílula da recompensa; claro e escuro seguem as variáveis do tema ---------- */
+.nivel-cartao { display: flex; align-items: center; gap: 14px; margin-top: 6px; padding: 10px 14px; max-width: 360px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface); }
+.nivel-numero { display: flex; flex-direction: column; align-items: center; flex: none; min-width: 44px; line-height: 1; }
+.nivel-nv { font-size: var(--tipo-note); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.nivel-n { font-size: 28px; font-family: var(--font-semibold); font-weight: 700; color: var(--accent-soft); }
+.nivel-meio { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
+.nivel-barra { position: relative; height: 6px; border-radius: 999px; background: var(--neutral); overflow: hidden; }
+.nivel-barra.cartao-xp-barra { max-width: none; margin-top: 0; }
+.nivel-cheio { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.nivel-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.nivel-xp { font-size: var(--tipo-caption); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.nivel-pilula { padding: 1px 8px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; white-space: nowrap; }
+/* o brilho que passa no trilho inteiro ao subir de nível (só transform e opacity; some sozinho ao fim da passada; o trilho tem position e overflow) */
+.xp-brilho { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .xp-brilho { display: none; } }

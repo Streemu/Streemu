@@ -1,5 +1,6 @@
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 namespace Streemu;
@@ -60,6 +61,9 @@ public sealed partial class MainForm
         catch (OperationCanceledException) { } // o app fechou
     }
 
+    /// <summary>Quem tem as insígnias liberadas: o item "Mumu" da barra vira o fichário e o selo de recado novo não acende (o recado só aparece no Cantinho).</summary>
+    static bool MumuViraFichario => Insignias07.Ligado;
+
     /// <summary>O item da barra lateral: abre a aba no lugar do Início (mesmo jeito do Grupos e das Novidades).</summary>
     void MostrarMumu()
     {
@@ -67,6 +71,8 @@ public sealed partial class MainForm
         HideFlyout();
         if (_preparationBusy) return;
         if (ContaBloqueia()) return;
+        // Decisão de 2026-12-16: para quem tem as insígnias liberadas o item "Mumu" abre o fichário (a feature que as pessoas usam); o Cantinho segue existindo para os demais e será reposicionado depois
+        if (MumuViraFichario) { if (CascaPodeAbrirFichario) AbrirFicharioNaCasca(null); else { if (!_side.InsigniasVisivel) AdicionarFichario(); MostrarFichario(); } return; } // sem a casca web, o fichário do WinForms (nunca o Perfil); o item pode não ter entrado na barra ainda (a chave mudou há pouco), e MostrarFichario o ignora sem ele: o clique morreria
         _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _gruposView = _novidadesView = _apoiarView = _ficharioView = false;
         _mumuView = true;
         ApplyView();
@@ -133,7 +139,7 @@ public sealed partial class MainForm
     /// <summary>O selo "NOVO" (barra aberta) ou a bolinha (trilho) nas duas barras: aceso enquanto o recado mais novo não foi visto, apagado quando a aba o marca como visto.</summary>
     void AtualizarSeloMumu(IReadOnlyList<RecadoDaMumu> recados)
     {
-        bool novo = RecadoDaMumu.TemNovo(recados, _state.MumuRecadoVisto);
+        bool novo = !MumuViraFichario && RecadoDaMumu.TemNovo(recados, _state.MumuRecadoVisto); // o item abre o fichário: selo aceso sem a aba para apagá-lo ficaria preso
         _side.MumuNovo = novo;
         if (_flyout != null) _flyout.Panel.MumuNovo = novo;
     }

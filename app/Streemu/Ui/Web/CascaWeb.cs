@@ -191,7 +191,10 @@ internal sealed class CascaWeb : IDisposable
     public static EstadoDaCasca Sessao { get; private set; } = new();
 
     /// <summary>De onde saem os arquivos da página (o caminho sem a barra do começo): o pacote da interface web embutido no exe (<see cref="RecursosWeb"/>, F3). Só é lido com a casca de pé (chave ligada).</summary>
-    public static Func<string, byte[]?> LerRecurso { get; set; } = RecursosWeb.Ler;
+    public static Func<string, byte[]?> LerRecurso { get; set; } = LerRecursoPadrao;
+
+    /// <summary>O pacote da interface e, além dele, as camadas das cartas e o motor da ênfase (<see cref="ArtesDaCasca"/>).</summary>
+    internal static byte[]? LerRecursoPadrao(string caminho) => RecursosWeb.Ler(caminho) ?? ArtesDaCasca.Ler(caminho);
 
     /// <summary>Quem grava o evento de telemetria (a sessão da <c>MainForm</c>). Nulo = nada é registrado (testes, diagnóstico sem sessão).</summary>
     public static Action<string, JsonObject>? Telemetria { get; set; }
@@ -209,9 +212,13 @@ internal sealed class CascaWeb : IDisposable
     }
 
     readonly Control _host;
+    /// <summary>Só a segunda WebView2 (a barra lateral, F8b) tem o seu próprio estado de queda e fallback: a barra cair não pode trancar a casca das telas, nem o contrário. Nulo = o estado da sessão.</summary>
+    readonly EstadoDaCasca? _estadoProprio;
+    readonly string _nomeAcessivel;
+    EstadoDaCasca Estado => _estadoProprio ?? Sessao;
     readonly Func<string> _pagina;
     readonly Func<double> _escala;
-    readonly Color _fundo;
+    Color _fundo;
     readonly ServidorDeRecursos _servidor;
     WebView2? _web;
     TravasDaWeb? _travas;
@@ -228,11 +235,16 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="telaAtual">A tela da casca à vista agora (F6): o <c>app.iniciar</c> a devolve para a página abrir na tela certa.</param>
     /// <param name="diagnostico">De onde a ponte lê e para onde grava o Diagnóstico das Configurações (F9); nulo nos testes que não o usam.</param>
     /// <param name="perfil">De onde a ponte lê e para onde grava o Perfil das Configurações (F7); nulo nos testes que não o usam.</param>
-    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null, FonteDePerfil? perfil = null)
+    /// <param name="barra">De onde a ponte lê e para onde manda os cliques da barra lateral (F8b); nulo nas telas da casca.</param>
+    /// <param name="estadoProprio">Estado de queda e fallback só desta WebView2 (a barra); nulo = o da sessão (as telas da casca).</param>
+    /// <param name="telaIdAtual">De quem é o fichário à vista (F7b); nulo nas outras telas.</param>
+    /// <param name="nomeAcessivel">O nome que o leitor de tela diz do navegador.</param>
+    public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null, FonteDePerfil? perfil = null,
+        FonteDeBarra? barra = null, EstadoDaCasca? estadoProprio = null, string nomeAcessivel = "Interface do Streemu", Func<string?>? telaIdAtual = null)
     {
-        _host = host; _pagina = pagina; _escala = escala; _fundo = fundo;
+        _host = host; _pagina = pagina; _escala = escala; _fundo = fundo; _estadoProprio = estadoProprio; _nomeAcessivel = nomeAcessivel;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
-        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil };
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil, Barra = barra, TelaIdAtual = telaIdAtual };
     }
 
     readonly Ponte _ponte;
@@ -265,7 +277,7 @@ internal sealed class CascaWeb : IDisposable
         try
         {
             if (_descartada) return false;
-            if (!Sessao.PodeAbrir) return false;
+            if (!Estado.PodeAbrir) return false;
             if (!AmbienteWeb.Disponivel()) { Falhar(MotivoDoFallbackWeb.RuntimeAusente); return false; }
             AmbienteWeb.Reservar(); // ANTES do ambiente: a pasta temporária do teste não pode ser apagada no meio da criação
             _reservou = true;
@@ -283,12 +295,20 @@ internal sealed class CascaWeb : IDisposable
 
     bool Abandonada => _caiu || _descartada;
 
+    /// <summary>O tema do app mudou: o fundo que a WebView2 mostra antes de a página pintar acompanha (a página já troca o dela pelo CSS). No-op com a mesma cor.</summary>
+    public void DefinirFundo(Color fundo)
+    {
+        if (fundo == _fundo) return;
+        _fundo = fundo;
+        if (_web != null) _web.DefaultBackgroundColor = fundo;
+    }
+
     async Task CriarAsync()
     {
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "falha" && Binarios.SubstituicaoLiberada) throw new InvalidOperationException("falha de teste"); // o caminho de volta com a janela já aberta
         var ambiente = await AmbienteWeb.ObterAsync();
         if (Abandonada) return;
-        var web = _web = new WebView2 { DefaultBackgroundColor = _fundo, AccessibleName = "Interface do Streemu", TabStop = true, Dock = DockStyle.Fill };
+        var web = _web = new WebView2 { DefaultBackgroundColor = _fundo, AccessibleName = _nomeAcessivel, TabStop = true, Dock = DockStyle.Fill };
         _host.Controls.Add(web);
         await web.EnsureCoreWebView2Async(ambiente);
         if (Abandonada) { LimparNavegador(); return; } // a criação passou do prazo e só agora voltou: o fallback já foi dado
@@ -319,7 +339,7 @@ internal sealed class CascaWeb : IDisposable
     {
         if (Abandonada) return;
         bool primeira = _primeiraNavegacao;
-        Sessao.PaginaRecarregada();
+        Estado.PaginaRecarregada();
         if (ok) { _primeiraNavegacao = false; PaginaPronta?.Invoke(); return; }
         if (primeira) { _primeiraNavegacao = false; Adiar(() => Falhar(MotivoDoFallbackWeb.CriarFalhou, $"navegação {erro}")); }
         else Log.Info($"Interface web: a navegação falhou ({erro}).");
@@ -363,15 +383,21 @@ internal sealed class CascaWeb : IDisposable
     }
 
     /// <summary>Manda o <c>perfil.mudou</c> (<c>quem</c>: <c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id): a página pergunta de novo o que corresponde. Sem fonte do Perfil não manda nada. Chame na thread da tela.</summary>
-    internal void EmitirPerfilMudou(string quem, string? id = null)
+    internal void EmitirPerfilMudou(string quem, string? id = null, bool? leve = null, bool? som = null)
     {
-        if (_ponte.EventoDePerfil(quem, id) is { } evento) Postar(evento);
+        if (_ponte.EventoDePerfil(quem, id, leve, som) is { } evento) Postar(evento);
+    }
+
+    /// <summary>Manda o <c>barra.mudou</c> com o estado dado (a barra lateral mudou). Sem fonte da barra não manda nada. Chame na thread da tela.</summary>
+    internal void EmitirBarraMudou(EstadoDaBarraParaAPagina estado)
+    {
+        if (_ponte.EventoDeBarra(estado) is { } evento) Postar(evento);
     }
 
     /// <summary>Avisa a página de que a pessoa entrou numa tela da casca (<c>tela.aberta</c>). Chame na thread da tela.</summary>
-    internal void EmitirTelaAberta(string tela)
+    internal void EmitirTelaAberta(string tela, string? id = null)
     {
-        if (_ponte.EventoDeTela(tela) is { } evento) Postar(evento);
+        if (_ponte.EventoDeTela(tela, id) is { } evento) Postar(evento);
     }
 
     // ------------------------------------------------------------------ queda do processo
@@ -379,7 +405,7 @@ internal sealed class CascaWeb : IDisposable
     internal void AoCair(CoreWebView2ProcessFailedKind tipo)
     {
         if (Abandonada) return;
-        switch (Sessao.AoCair(tipo))
+        switch (Estado.AoCair(tipo))
         {
             case DecisaoDaQueda.Recarregar:
                 Log.Info($"Interface web: o renderizador caiu ({tipo}); recarrego a página uma vez.");
@@ -417,12 +443,12 @@ internal sealed class CascaWeb : IDisposable
     {
         if (Abandonada) return;
         _caiu = true;
-        Sessao.RegistrarFalha(motivo);
+        Estado.RegistrarFalha(motivo);
         if (motivo is MotivoDoFallbackWeb.CriarFalhou or MotivoDoFallbackWeb.CriarDemorou) AmbienteWeb.Esquecer(); // um ambiente velho pode travar em vez de lançar: a próxima tentativa recria
         Log.Info($"Interface web: voltei para a interface de sempre ({InterfaceWebFallback.Codigo(motivo)}{(detalhe == null ? "" : ", " + detalhe)}). A conta, a live e o player não dependem da página.");
-        if (Sessao.DeveRelatar(motivo))
+        if (Estado.DeveRelatar(motivo))
         {
-            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Sessao.Quedas)); }
+            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Estado.Quedas, _estadoProprio != null ? SuperficieWeb.Barra : SuperficieWeb.Casca)); } // só a barra tem estado próprio
             catch (Exception) { /* telemetria nunca vira erro para a pessoa */ }
         }
         Soltar();

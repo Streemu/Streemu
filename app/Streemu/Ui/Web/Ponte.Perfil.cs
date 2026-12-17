@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Streemu.Net;
 
 namespace Streemu.Ui.Web;
 
@@ -8,17 +9,25 @@ namespace Streemu.Ui.Web;
 /// Uma insígnia como a página a vê: <see cref="Arte"/> é um PNG pequeno em <c>data:</c> (nulo = sem arte, a página mostra o ícone); <see cref="Nivel"/> é o nível da moldura alcançado nela (0 = ainda sem moldura);
 /// <see cref="Moldura"/> é a moldura que a pessoa escolheu mostrar (0 = nenhuma; nulo = acompanha o nível). Nada de bilhete, endereço nem id do servidor.
 /// </summary>
-internal sealed record InsigniaParaAPagina(string Id, string Nome, string Raridade, string? Arte, int Nivel, int? Moldura);
+internal sealed record InsigniaParaAPagina(string Id, string Nome, string Raridade, string? Arte, int Nivel, int? Moldura,
+    bool Propria = false, int? Copias = null, DateTimeOffset? Desde = null, string? Dica = null, IReadOnlyList<string>? Camadas = null, bool Solo = false);
+
+/// <summary>Uma insígnia do catálogo que a pessoa ainda não tem e que não é secreta (fichário web): sem arte. <see cref="Raridade"/> no formato de <see cref="InsigniaParaAPagina"/>. <see cref="Nome"/> e <see cref="Raridade"/> nulos = insígnia especial: não entrega nada dela (a ponte troca o id por um opaco, <c>especial-N</c>).</summary>
+internal sealed record InsigniaQueFalta(string Id, string? Nome, string? Raridade, string? Dica);
 
 /// <summary>Uma pessoa da sala ou do grupo para a lista e o cartão: <see cref="Nivel"/> é o nível da moldura que ela mostra e <see cref="NivelConta"/>, o da conta (<c>nc</c>); nulos = o servidor não disse.</summary>
-internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false);
+internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false, bool AoVivo = false, bool Assistindo = false);
 
 /// <summary>O perfil da própria pessoa (<c>conta.visual.obter</c>). <see cref="Carregando"/>: a primeira leitura da conta ainda não voltou. <see cref="Nota"/>: a frase de um aviso (salvando, falha ao salvar) para a página mostrar.</summary>
 internal sealed record PerfilProprioParaAPagina(
-    bool ComConta, bool Carregando, string? Nota, bool NotaDeErro, PessoaParaAPagina Eu, double FracaoConta, IReadOnlyList<InsigniaParaAPagina> Insignias);
+    bool ComConta, bool Carregando, string? Nota, bool NotaDeErro, PessoaParaAPagina Eu, double FracaoConta, IReadOnlyList<InsigniaParaAPagina> Insignias, ProgressoDeNivel? Xp = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null);
 
 /// <summary>O fichário de uma pessoa (<c>perfil.fichario</c>): <see cref="Carregando"/> até a resposta do servidor chegar (aí vem o evento <c>perfil.mudou</c>); <see cref="Erro"/> é a frase do motivo.</summary>
-internal sealed record FicharioParaAPagina(string Id, bool Carregando, string? Erro, IReadOnlyList<InsigniaParaAPagina> Insignias, string? EmUso, int? NivelConta);
+internal sealed record FicharioParaAPagina(string Id, bool Carregando, string? Erro, IReadOnlyList<InsigniaParaAPagina> Insignias, string? EmUso, int? NivelConta,
+    bool Eu = false, IReadOnlyList<string>? Ordem = null, IReadOnlyList<InsigniaQueFalta>? Faltando = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null);
+
+/// <summary>A resposta de <c>fichario.ordem</c>: o fichário próprio como ficou, ou a frase de por que não deu.</summary>
+internal sealed record ResultadoDaOrdem(FicharioParaAPagina? Fichario, string? Erro);
 
 /// <summary>O que a página quer mudar (<c>conta.visual.escolher</c>), já validado pela ponte quanto à forma. <see cref="TemInsignia"/>: o campo <c>insignia</c> veio (nulo dentro dele = "Nenhuma"). <see cref="TemMoldura"/>: veio <c>molduraDe</c> (e <see cref="Moldura"/> nulo = acompanhar o nível).</summary>
 internal sealed record EscolhaDoPerfil(bool TemInsignia, string? Insignia, bool TemMoldura, string? MolduraDe, int? Moldura);
@@ -34,42 +43,68 @@ internal sealed record FonteDePerfil(
     Func<PerfilProprioParaAPagina> Obter,
     Func<EscolhaDoPerfil, ResultadoDaEscolha> Escolher,
     Func<IReadOnlyList<PessoaParaAPagina>> Membros,
-    Func<string, FicharioParaAPagina> Fichario);
+    Func<string, FicharioParaAPagina> Fichario,
+    Func<IReadOnlyList<string>, ResultadoDaOrdem>? Ordenar = null,
+    Func<string, string?, JsonObject?>? Carta = null,
+    Func<IReadOnlyList<string>, ResultadoDaOrdem>? Destacar = null,
+    Func<bool>? ModoLeve = null,
+    Func<bool>? Som = null,
+    Func<VisualDoFichario?, ResultadoDaOrdem>? DefinirVisual = null);
 
 internal sealed partial class Ponte
 {
-    /// <summary>O evento da F7. <c>perfil.mudou</c>: <c>{ quem: "eu" | "sala" | "fichario", id? }</c>; a página pergunta de novo o que corresponde (<c>conta.visual.obter</c>, <c>sala.membros</c>, <c>perfil.fichario</c>). PROPOSTA ao dono do Motor (spec 045 D7).</summary>
+    /// <summary>O evento da F7. <c>perfil.mudou</c>: <c>{ quem: "eu" | "sala" | "fichario", id? }</c> ou <c>{ quem: "leve", leve, som? }</c> (o modo leve ou o som do app mudou: o fichário e a carta em ênfase o seguem); a página pergunta de novo o que corresponde (<c>conta.visual.obter</c>, <c>sala.membros</c>, <c>perfil.fichario</c>). PROPOSTA ao dono do Motor (spec 045 D7).</summary>
     public const string EventoPerfilMudou = "perfil.mudou";
 
     /// <summary>De onde o Perfil lê e para onde grava (F7). Nulo = a tela não está ligada e <c>conta.*</c>, <c>sala.membros</c>, <c>perfil.*</c> são comandos desconhecidos.</summary>
     internal FonteDePerfil? Perfil { get; init; }
 
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]{0,47}$")] private static partial Regex IdDeInsignia();
-    [GeneratedRegex(@"^c-[a-z0-9]{12}$")] private static partial Regex IdDeConta();
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,47}\z")] private static partial Regex IdDeInsignia();
+    [GeneratedRegex(@"\Ac-[a-z0-9]{12}\z")] private static partial Regex IdDeConta();
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,63}\z")] private static partial Regex ArquivoDeCamada();
 
     /// <summary>Até quantas pessoas e insígnias a página recebe numa resposta (o grupo é de amigos; o teto só protege o teto de mensagem).</summary>
     const int TetoDePessoas = 100, TetoDeInsignias = 200;
 
     /// <summary>O evento <c>perfil.mudou</c>, ou nulo se a tela do Perfil não está ligada. <paramref name="id"/> só vale com <c>fichario</c> (id de conta).</summary>
-    public string? EventoDePerfil(string quem, string? id = null)
+    public string? EventoDePerfil(string quem, string? id = null, bool? leve = null, bool? som = null)
     {
-        if (Perfil == null || quem is not ("eu" or "sala" or "fichario")) return null;
+        if (Perfil == null || quem is not ("eu" or "sala" or "fichario" or "leve")) return null;
+        if (quem == "leve" && leve == null) return null;
         var dados = new JsonObject { ["quem"] = quem };
+        if (quem == "leve") { dados["leve"] = leve; if (som != null) dados["som"] = som; }
         if (id != null && IdDeConta().IsMatch(id)) dados["id"] = id;
         return Evento(EventoPerfilMudou, dados);
     }
 
-    static JsonObject DaInsignia(InsigniaParaAPagina i) => new()
+    /// <summary>Teto de camadas da carta mandadas ao fichário web. A Mumu Maga tem 9 (e o corte em 8 tirava as pétalas da frente); 12 deixa folga para a próxima carta sem deixar a página assar uma pilha sem fim.</summary>
+    internal const int MaxCamadasDaCarta = 12;
+
+    static JsonObject DaInsignia(InsigniaParaAPagina i)
     {
-        ["id"] = i.Id, ["nome"] = i.Nome, ["raridade"] = i.Raridade, ["arte"] = i.Arte,
-        ["nivel"] = Math.Clamp(i.Nivel, 0, 99), ["moldura"] = i.Moldura is { } m ? Math.Clamp(m, 0, 99) : null,
-    };
+        var o = new JsonObject
+        {
+            ["id"] = i.Id, ["nome"] = i.Nome, ["raridade"] = i.Raridade, ["arte"] = i.Arte,
+            ["nivel"] = Math.Clamp(i.Nivel, 0, 99), ["moldura"] = i.Moldura is { } m ? Math.Clamp(m, 0, 99) : null,
+        };
+        // fichário web: cópias e data só da própria pessoa (o fichário alheio nunca os leva); a dica é do catálogo
+        if (i.Propria)
+        {
+            if (i.Copias is { } c) o["copias"] = Math.Clamp(c, 0, 99999);
+            o["desde"] = i.Desde is { } d ? d.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture) : null;
+        }
+        if (i.Dica is { Length: > 0 and <= 200 } dica) o["dica"] = dica;
+        // fichário de cartas: os nomes dos arquivos das camadas (a página os pede em /insignia/<id>/<arquivo>, servidos da memória); só nomes de arquivo comuns, no máximo <see cref="MaxCamadasDaCarta"/>
+        if (i.Camadas is { Count: > 0 } camadas)
+            o["carta"] = new JsonObject { ["camadas"] = new JsonArray(camadas.Where(c => ArquivoDeCamada().IsMatch(c)).Take(MaxCamadasDaCarta).Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()), ["solo"] = i.Solo };
+        return o;
+    }
 
     static JsonObject DaPessoa(PessoaParaAPagina p) => new()
     {
         ["id"] = p.Id, ["apelido"] = p.Apelido, ["avatar"] = p.Avatar, ["insignia"] = p.Insignia, ["cor"] = p.Cor,
         ["nivel"] = p.Nivel is { } n ? Math.Clamp(n, 0, 99) : null, ["nivelConta"] = p.NivelConta is { } c ? Math.Clamp(c, 0, 9999) : null,
-        ["online"] = p.Online, ["eu"] = p.Eu,
+        ["online"] = p.Online, ["eu"] = p.Eu, ["aoVivo"] = p.AoVivo, ["assistindo"] = p.Assistindo,
     };
 
     /// <summary>Até onde a resposta do Perfil pode crescer (o teto da mensagem é 1 MiB; sobra margem para o envelope). Acima disso as artes e os avatares ficam de fora, do último para o primeiro.</summary>
@@ -101,6 +136,16 @@ internal sealed partial class Ponte
             ["total"] = p.Insignias.Count, ["insignias"] = DasInsignias(p.Insignias),
         };
         if (p.Nota is { Length: > 0 and <= 200 } nota) { saida["nota"] = nota; saida["notaDeErro"] = p.NotaDeErro; }
+        // o destaque próprio (spec 042, 7.8): ids na ordem escolhida; sem a chave = sem escolha. O cartão e a barra leem daqui sem pedir o fichário inteiro
+        if (p.Destaque is { Count: > 0 } destaque) saida["destaque"] = new JsonArray(destaque.Where(d => IdDeInsignia().IsMatch(d)).Take(PerfilDaCasca.DestaqueMax).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
+        // o fichário personalizado próprio (spec 042, 7.9): `visual`, só com o que a pessoa escolheu; o fichário e as Configurações leem daqui
+        if (p.Visual is { Vazio: false } visual) saida["visual"] = DoVisualDoFichario(visual);
+        // XP em números: só da própria pessoa (e só com a chave ligada: quem monta o perfil já decidiu); amigo nunca recebe, só o nível
+        if (p.Xp is { } xp) saida["xp"] = new JsonObject
+        {
+            ["nivel"] = Math.Clamp(xp.Nivel, 0, 9999), ["atual"] = Math.Clamp(xp.Atual, 0, 99999), ["proximo"] = Math.Clamp(xp.Proximo, 1, 99999), ["total"] = Math.Clamp(xp.Total, 0, 99999999),
+            ["fracao"] = Math.Round(xp.Fracao, 4), ["texto"] = xp.Texto,
+        };
         return saida;
     }
 
@@ -111,8 +156,13 @@ internal sealed partial class Ponte
         return saida;
     }
 
-    /// <summary>CONTRATO 3.9, <c>conta.visual.obter</c>: <c>{}</c> → <c>{ comConta, carregando, eu, fracaoConta, total, insignias, nota?, notaDeErro? }</c>. Responde na hora com o que o app já sabe; se a leitura da conta ainda não voltou, <c>carregando</c> é verdadeiro e o <c>perfil.mudou</c> avisa quando chegar.</summary>
-    string VisualObter(string id) => Ok(id, DoPerfilProprioCabendo(Perfil!.Obter()));
+    /// <summary>CONTRATO 3.9, <c>conta.visual.obter</c>: <c>{}</c> → <c>{ comConta, carregando, eu, fracaoConta, total, insignias, nota?, notaDeErro?, xp?, destaque?, leve?, som? }</c>. <c>leve</c> e <c>som</c> (quando a fonte os dá): o modo leve do app e se ele deixa tocar som. <c>destaque</c> (ids, até 3) só vem se a pessoa escolheu. <c>xp</c> (<c>{ nivel, atual, proximo, total, fracao, texto }</c>, minutos) só vem para a própria pessoa liberada nas insígnias da 0.7.0 e com o servidor novo. Responde na hora com o que o app já sabe; se a leitura da conta ainda não voltou, <c>carregando</c> é verdadeiro e o <c>perfil.mudou</c> avisa quando chegar.</summary>
+    string VisualObter(string id)
+    {
+        var saida = DoPerfilProprioCabendo(Perfil!.Obter());
+        AcrescentarModo(saida); // o modo leve e o som já na primeira leitura: a tela do fichário desenha a abertura no modo certo (a 1ª carta e o som dela), sem esperar o aviso de 2 s
+        return Ok(id, saida);
+    }
 
     /// <summary>
     /// PROPOSTA (F7), <c>conta.visual.escolher</c>: <c>{ insignia?, moldura?, molduraDe? }</c> → o mesmo de <c>conta.visual.obter</c>. <c>insignia</c> é o id da insígnia a usar ou <c>null</c> para "Nenhuma"; <c>molduraDe</c> é a insígnia
@@ -144,11 +194,42 @@ internal sealed partial class Ponte
         }
         else if (temMoldura) return Recusar(id, Motivo.RequisicaoInvalida, Frase); // moldura sem dizer de qual insígnia
         if (!temInsignia && !temMolduraDe) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
-        if (TelaAtual?.Invoke() != "configuracoes")
-            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de escolher a insígnia veio com as Configurações fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        if (!PodeEscolherNoPerfil)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de escolher a insígnia veio com as Configurações e o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
         var r = Perfil!.Escolher(new EscolhaDoPerfil(temInsignia, insignia, temMolduraDe, molduraDe, moldura));
         if (r.Perfil == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Essa insígnia ou moldura não está na sua conta. Escolha outra.", contar: false);
         return Ok(id, DoPerfilProprioCabendo(r.Perfil));
+    }
+
+    /// <summary>
+    /// De onde a pessoa pode MUDAR o próprio perfil (<c>conta.visual.escolher</c>, <c>conta.destaque.definir</c>): as Configurações e o fichário da casca ou a barra lateral (o miniperfil dela). A barra é a segunda WebView2,
+    /// criada sem <see cref="TelaAtual"/> e com a fonte da barra (<see cref="Barra"/>): é só ela que cai no terceiro caso. A casca que não é nenhuma dessas telas (ou a barra com a casca fora da vista) continua recusada.
+    /// </summary>
+    bool PodeEscolherNoPerfil => TelaAtual == null ? Barra != null : TelaAtual() is "configuracoes" or "fichario";
+
+    /// <summary>
+    /// Spec 042, 7.8 (PROPOSTA), <c>conta.destaque.definir</c>: <c>{ insignias: string[] }</c> → o mesmo de <c>perfil.fichario</c> da própria pessoa, já com o destaque novo (<c>destaque</c>). Até 3 ids de insígnia, sem repetir, na ordem;
+    /// lista vazia limpa (a página volta a mostrar as 3 de maior nível). Fora do formato, mais de 3 ou repetido é <c>requisicao_invalida</c>; insígnia que a conta não tem, <c>valor_invalido</c> (nada muda). O servidor confirma depois;
+    /// se recusar, o <c>perfil.mudou</c> traz o perfil de volta com a nota. Mesma regra de tela do <c>conta.visual.escolher</c> (<see cref="PodeEscolherNoPerfil"/>).
+    /// </summary>
+    string DestaqueDefinir(string id, JsonElement dados)
+    {
+        const string Frase = "O pedido de escolher o destaque veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.";
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("insignias", out var lista) || lista.ValueKind != JsonValueKind.Array || lista.GetArrayLength() > PerfilDaCasca.DestaqueMax)
+            return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        var ids = new List<string>();
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in lista.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } s || !IdDeInsignia().IsMatch(s) || !vistos.Add(s)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+            ids.Add(s);
+        }
+        if (Perfil!.Destacar == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        if (!PodeEscolherNoPerfil)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de escolher o destaque veio com as Configurações e o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        var r = Perfil.Destacar(ids);
+        if (r.Fichario == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Essa insígnia não está na sua conta. Escolha outra.", contar: false);
+        return Ok(id, DoFichario(r.Fichario));
     }
 
     /// <summary>CONTRATO 3.9, <c>sala.membros</c>: <c>{}</c> → <c>{ membros: [{ id, apelido, avatar, insignia, cor, nivel, nivelConta, online, eu }] }</c>: a própria pessoa primeiro, depois quem está online e quem está offline, em ordem de nome. Sem sala, lista vazia.</summary>
@@ -160,23 +241,168 @@ internal sealed partial class Ponte
     }
 
     /// <summary>
-    /// PROPOSTA (F7), <c>perfil.fichario</c>: <c>{ id }</c> → <c>{ id, carregando, erro?, insignias, emUso, nivelConta? }</c>. <c>id</c> é o de uma pessoa da sala (formato de conta, <c>c-</c> e 12 letras minúsculas ou números); outro formato é <c>requisicao_invalida</c>.
+    /// PROPOSTA (F7), <c>perfil.fichario</c>: <c>{ id }</c> → <c>{ id, carregando, erro?, insignias, emUso, nivelConta?, leve?, som? }</c>. <c>id</c> é o de uma pessoa da sala (formato de conta, <c>c-</c> e 12 letras minúsculas ou números); outro formato é <c>requisicao_invalida</c>.
     /// O fichário alheio vem do servidor: a primeira resposta pode vir com <c>carregando</c> e o <c>perfil.mudou</c> (<c>quem: "fichario"</c>) avisa quando chegar. Cada insígnia leva o nível da moldura (<c>nivel</c>); nunca XP nem data.
     /// </summary>
     string PerfilFichario(string id, JsonElement dados)
     {
-        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("id", out var j) || j.ValueKind != JsonValueKind.String || j.GetString() is not { } alvo || !IdDeConta().IsMatch(alvo))
+        // "eu" (a página ainda não sabe o id da própria conta) vale como a própria pessoa: o app responde com o id de verdade
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("id", out var j) || j.ValueKind != JsonValueKind.String || j.GetString() is not { } alvo || (alvo != "eu" && !IdDeConta().IsMatch(alvo)))
             return Recusar(id, Motivo.RequisicaoInvalida, "O pedido do fichário veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
         var f = Perfil!.Fichario(alvo);
+        var saida = DoFichario(f);
+        AcrescentarModo(saida); // o modo leve e o som já na abertura do fichário: o voo da primeira carta e o som dela nascem no modo certo, sem esperar o aviso de 2 s
+        return Ok(id, saida);
+    }
+
+    /// <summary>O modo leve de agora e se o app deixa tocar som (sino, teste automático): a carta em ênfase e o fichário seguem os dois. Sem fonte, a chave nem existe.</summary>
+    void AcrescentarModo(JsonObject resposta)
+    {
+        if (Perfil?.ModoLeve is { } leve) resposta["leve"] = leve();
+        if (Perfil?.Som is { } som) resposta["som"] = som();
+    }
+
+    /// <summary>
+    /// A resposta do fichário (<c>perfil.fichario</c> e <c>fichario.ordem</c>). Fichário web (CONTRATO 3.10): <c>eu</c> (a própria pessoa), <c>ordem</c> (só a própria), <c>faltando</c> (catálogo que a pessoa não tem e não é secreto, sem arte)
+    /// e, em cada insígnia, <c>dica</c> (e <c>copias</c> e <c>desde</c> só da própria). Insígnia secreta que a pessoa não tem nunca entra aqui.
+    /// </summary>
+    JsonObject DoFichario(FicharioParaAPagina f)
+    {
         var saida = new JsonObject
         {
-            ["id"] = alvo, ["carregando"] = f.Carregando, ["insignias"] = DasInsignias(f.Insignias),
+            ["id"] = f.Id, ["carregando"] = f.Carregando, ["insignias"] = DasInsignias(f.Insignias),
             ["emUso"] = f.EmUso is { } e && IdDeInsignia().IsMatch(e) ? e : null,
             ["nivelConta"] = f.NivelConta is { } n ? Math.Clamp(n, 0, 9999) : null,
+            ["eu"] = f.Eu,
         };
         if (f.Erro is { Length: > 0 and <= 200 } erro) saida["erro"] = erro;
+        // o destaque (spec 042, 7.8): até 3 ids na ordem escolhida; sem a chave = a pessoa não escolheu (a página mostra as 3 de maior nível)
+        if (f.Destaque is { Count: > 0 } destaque) saida["destaque"] = new JsonArray(destaque.Where(d => IdDeInsignia().IsMatch(d)).Take(PerfilDaCasca.DestaqueMax).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
+        // o fichário personalizado (spec 042, 7.9): `visual: { tipo?, cor?, nome? }` só com o que a pessoa escolheu; sem a chave = padrão (couro, a cor do tema, sem nome). A página só põe o nome como texto (textContent)
+        if (f.Visual is { Vazio: false } visual) saida["visual"] = DoVisualDoFichario(visual);
+        if (f.Eu && f.Ordem != null) saida["ordem"] = new JsonArray(f.Ordem.Where(o => IdDeInsignia().IsMatch(o)).Take(TetoDaOrdem).Select(o => (JsonNode)JsonValue.Create(o)!).ToArray());
+        if (f.Faltando != null)
+        {
+            saida["faltando"] = new JsonArray(f.Faltando.Take(TetoDeInsignias).Select(q =>
+            {
+                // a especial que falta não entrega nem o id real (ele diz o nome): um id opaco (ver IdOpacoDaEspecial)
+                var o = new JsonObject { ["id"] = q.Nome == null ? IdOpacoDaEspecial(q.Id) : q.Id };
+                if (q.Nome != null) o["nome"] = q.Nome; // a especial que falta não leva nome nem raridade (a chave nem existe)
+                if (q.Raridade != null) o["raridade"] = q.Raridade;
+                o["dica"] = q.Dica is { Length: > 0 and <= 200 } d ? d : null;
+                return (JsonNode)o;
+            }).ToArray());
+        }
         CabeNaMensagem(saida, ((JsonArray)saida["insignias"]!).OfType<JsonObject>().Reverse());
-        return Ok(id, saida);
+        return saida;
+    }
+
+    /// <summary>
+    /// O nome tem cara de IP ou chave? Confere o texto cru E o serializado: o <c>ToJsonString()</c> escapa o que não é ASCII ("Café.1.2.3" vira <c>Caf\u00E9</c> seguido de ".1.2.3", e o escape termina em dígito, que junto dos três números parece um IP) e o filtro de saída
+    /// (<see cref="Ok"/>) olha o serializado, então só o cru deixaria passar um nome que derruba a resposta inteira.
+    /// </summary>
+    static bool NomeComCaraDeDadoSensivel(string nome) => TemDadoSensivel(nome) || TemDadoSensivel(JsonValue.Create(nome)!.ToJsonString());
+
+    /// <summary>O <c>visual</c> do fichário como vai à página: só ids que o app conhece e o nome dentro da regra (o que sai da regra nem vai).</summary>
+    static JsonObject DoVisualDoFichario(VisualDoFichario v)
+    {
+        var o = new JsonObject();
+        if (v.Tipo != null && VisualDoFichario.Tipos.Contains(v.Tipo)) o["tipo"] = v.Tipo;
+        if (v.Cor != null && VisualDoFichario.Cores.Contains(v.Cor)) o["cor"] = v.Cor;
+        // nome com cara de IP ou chave (gravado antes desta regra) sai sozinho do visual: se fosse na resposta, o filtro de saída derrubaria o fichário inteiro
+        if (v.Nome != null && VisualDoFichario.NomeValido(v.Nome, out var nome) && nome != null && !NomeComCaraDeDadoSensivel(nome)) o["nome"] = nome;
+        return o;
+    }
+
+    /// <summary>
+    /// Spec 042, 7.9 (PROPOSTA), <c>fichario.visual.definir</c>: <c>{ tipo, cor, nome }</c> (cada um texto ou <c>null</c>/ausente = padrão; tudo nulo limpa) → o mesmo de <c>perfil.fichario</c> da própria pessoa, já com o <c>visual</c> novo. O pedido TROCA tudo.
+    /// <c>tipo</c> e <c>cor</c> têm de ser ids que existem (<see cref="VisualDoFichario.Tipos"/>, <see cref="VisualDoFichario.Cores"/>) e <c>nome</c> segue as regras do nome da conta (até 24 caracteres, sem controle nem quebra de linha; só espaços = sem nome);
+    /// fora disso é <c>requisicao_invalida</c> e nada vai ao servidor. Tipo que existe mas a conta não tem (futuro), sem conta, sem leitura ainda ou com as insígnias desligadas: <c>valor_invalido</c> com a frase. O servidor confirma depois;
+    /// se recusar, o <c>perfil.mudou</c> traz o perfil de volta com a nota. Mesma regra de tela do <c>conta.destaque.definir</c> (<see cref="PodeEscolherNoPerfil"/>).
+    /// </summary>
+    string FicharioVisualDefinir(string id, JsonElement dados)
+    {
+        const string Frase = "O pedido de personalizar o fichário veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.";
+        if (dados.ValueKind != JsonValueKind.Object) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        string? Campo(string nome, out bool ruim)
+        {
+            ruim = false;
+            if (!dados.TryGetProperty(nome, out var c) || c.ValueKind == JsonValueKind.Null) return null;
+            if (c.ValueKind != JsonValueKind.String) { ruim = true; return null; }
+            return c.GetString();
+        }
+        string? tipo = Campo("tipo", out bool r1), cor = Campo("cor", out bool r2), texto = Campo("nome", out bool r3);
+        if (r1 || r2 || r3 || (tipo != null && !VisualDoFichario.Tipos.Contains(tipo)) || (cor != null && !VisualDoFichario.Cores.Contains(cor)) || !VisualDoFichario.NomeValido(texto, out var nome))
+            return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        // o filtro de saída recusa a resposta inteira que levar IP ou chave: o nome com essa cara nunca pode ser gravado (a mesma regra do relay e da web)
+        if (nome != null && NomeComCaraDeDadoSensivel(nome)) return Recusar(id, Motivo.ValorInvalido, "O nome do fichário não pode parecer um endereço IP nem uma chave. Escolha outro nome.", contar: false);
+        if (Perfil!.DefinirVisual == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        if (!PodeEscolherNoPerfil)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de personalizar o fichário veio com as Configurações e o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        var r = Perfil.DefinirVisual(new VisualDoFichario(tipo, cor, nome));
+        if (r.Fichario == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Não deu para salvar o fichário agora. Tente de novo em instantes.", contar: false);
+        return Ok(id, DoFichario(r.Fichario));
+    }
+
+    readonly Dictionary<string, string> _idsOpacos = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// O id opaco (<c>especial-N</c>) de uma insígnia que falta e não entrega o nome. N cresce na ordem em que cada insígnia aparece pela primeira vez e nunca é reaproveitado nesta sessão do app:
+    /// pela posição, ganhar uma especial faria a outra herdar o id e o detalhe aberto na página passaria a mostrar outra insígnia. Sem hash do id real: com poucos ids ele se reverteria.
+    /// </summary>
+    string IdOpacoDaEspecial(string idReal)
+    {
+        lock (_idsOpacos)
+        {
+            if (!_idsOpacos.TryGetValue(idReal, out var opaco)) _idsOpacos[idReal] = opaco = "especial-" + (_idsOpacos.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return opaco;
+        }
+    }
+
+    /// <summary>O teto da ordem guardada (e do que a página pode mandar).</summary>
+    internal const int TetoDaOrdem = 500;
+
+    /// <summary>
+    /// F7b (PROPOSTA), <c>fichario.ordem</c>: <c>{ ordem: string[] }</c> → o mesmo de <c>perfil.fichario</c> da própria pessoa, já com a ordem nova. A lista tem até 500 ids no formato de insígnia, sem repetir (senão <c>requisicao_invalida</c>);
+    /// o app guarda só os que a conta tem, neste PC (não sincroniza). Só com o fichário ou as Configurações à vista; sem conta, sem a leitura da conta ainda ou com as insígnias desligadas, <c>valor_invalido</c> com a frase.
+    /// </summary>
+    string FicharioOrdem(string id, JsonElement dados)
+    {
+        const string Frase = "O pedido de guardar a ordem do fichário veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.";
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("ordem", out var lista) || lista.ValueKind != JsonValueKind.Array || lista.GetArrayLength() > TetoDaOrdem)
+            return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        var ids = new List<string>();
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in lista.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } s || !IdDeInsignia().IsMatch(s) || !vistos.Add(s)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+            ids.Add(s);
+        }
+        if (Perfil!.Ordenar == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        if (TelaAtual?.Invoke() is not ("fichario" or "configuracoes"))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de guardar a ordem veio com o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        var r = Perfil.Ordenar(ids);
+        if (r.Fichario == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Não deu para guardar a ordem agora. Tente de novo em instantes.", contar: false);
+        return Ok(id, DoFichario(r.Fichario));
+    }
+
+    /// <summary>
+    /// T2 (PROPOSTA), <c>insignia.carta</c>: <c>{ id }</c> → <c>{ carta: { id, nome, frase, raridade, base, manifest } | null, leve?, som? }</c>: o que o motor Costura precisa para montar a carta em ênfase (o mesmo item do fichário em WinForms,
+    /// com a <c>base</c> das camadas em <c>/insignia/&lt;id&gt;/</c>, servidas da memória pela casca). <c>null</c> = a carta não tem insígnia interativa (ou a insígnia ainda é nova): a página fica com a imagem parada.
+    /// Só com o fichário à vista; id fora do formato é <c>requisicao_invalida</c>. <c>leve</c> e <c>som</c> (quando a fonte os dá): o modo leve do app e se ele deixa tocar som (sino, teste automático); a página toca os sons do fichário só com <c>som</c> e sem <c>leve</c>.
+    /// </summary>
+    string InsigniaCarta(string id, JsonElement dados)
+    {
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("id", out var j) || j.ValueKind != JsonValueKind.String || j.GetString() is not { } alvo || !IdDeInsignia().IsMatch(alvo))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da carta veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
+        if (Perfil!.Carta == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        if (TelaAtual?.Invoke() is not ("fichario" or "configuracoes")) // o fichário também mora dentro das Configurações (aba Perfil), como no fichario.ordem
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da carta veio com o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        // o dono do fichário à vista (opcional): uma secreta que ELE tem aparece de verdade; quem manda é o fichário dele lido do relay, não a página
+        string? dono = dados.TryGetProperty("dono", out var d) && d.ValueKind == JsonValueKind.String && d.GetString() is { } sd && IdDeConta().IsMatch(sd) ? sd : null;
+        var resposta = new JsonObject { ["carta"] = Perfil.Carta(alvo, dono) };
+        AcrescentarModo(resposta); // o modo leve e o som de agora: a carta em ênfase nasce no modo certo e depois segue o perfil.mudou (quem: "leve")
+        return Ok(id, resposta);
     }
 
     /// <summary>

@@ -166,6 +166,16 @@ public sealed class SidePanel : Control
     bool _bellSilenced, _bellDot;
     string _bellText = "Notificações", _bellDetail = "";
 
+    // Só leitura, para a barra lateral web (MainForm.BarraWeb.cs) mostrar o mesmo estado sem guardar uma cópia: o que a barra de sempre já recebe de quem a alimenta.
+    /// <summary>O sino está silenciado e o texto curto que o acompanha ("Silenciadas até 15:30").</summary>
+    public (bool Silenciado, string Texto) EstadoDoSino => (_bellSilenced, _bellText);
+    /// <summary>Há atividade nova do grupo (o ponto do ícone de atividade).</summary>
+    public bool AtividadeNovaNaBarra => _atividadeNova;
+    /// <summary>O estado do botão de atualização (Available = há versão nova).</summary>
+    public UpdateState EstadoDaAtualizacao => _update;
+    /// <summary>O estado do indicador do diagnóstico (Fail = falhando).</summary>
+    public DiagState EstadoDoDiagnostico => _diag;
+
     /// <summary>Estado do sino: ligado ou silenciado, o texto curto ("Silenciadas até 15:30"), a dica e o ponto de "tem versão obrigatória".</summary>
     public void SetSino(bool silenced, string text, string detail, bool dot)
     {
@@ -283,8 +293,16 @@ public sealed class SidePanel : Control
             _collapsed = value;
             AnimateWidthTo(Dp(value ? RailAt96 : OpenAt96));
             Invalidate();
+            CollapsedChanged?.Invoke();
         }
     }
+
+    /// <summary>
+    /// O estado aberta/recolhida mudou, por qualquer caminho (clique, janela estreita, Configurações, tela cheia, vitrine de insígnias...). Existe para a
+    /// barra web saber na hora: ela só era avisada pelos caminhos que lembravam de chamar <c>AtualizarBarraWeb</c> e, nos outros, desenhava o estado velho
+    /// até o tick de 1 s do <c>RefreshSide</c>. Avisar aqui, onde o estado muda, cobre todos sem repetir a chamada em cada um.
+    /// </summary>
+    public event Action? CollapsedChanged;
 
     /// <summary>
     /// Recolhe ou abre sem deslizar. Na troca de tela a barra deslizando adiava o layout da página nova até o fim (ver <see cref="Sliding"/>), e a página
@@ -294,11 +312,13 @@ public sealed class SidePanel : Control
     {
         bool sliding = _widthClock.Enabled;
         if (_collapsed == value && !sliding) return;
+        bool mudou = _collapsed != value;
         _collapsed = value;
         _widthClock.Stop();
         Sliding = false;
         if (Dock == DockStyle.Left) Width = Dp(value ? RailAt96 : OpenAt96);
         Invalidate();
+        if (mudou) CollapsedChanged?.Invoke();
         if (sliding) Slid?.Invoke(); // quem esperava o fim do deslize refaz o conteúdo agora
     }
 

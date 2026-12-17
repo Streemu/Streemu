@@ -6,11 +6,12 @@ import { categoriaPorId } from "../src/config-modelo";
 import type { EscolhaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaPerfilProprio } from "../src/contrato";
 import { criarMotorFalso } from "../src/motor-falso";
 import { criarMotorPonte } from "../src/motor-ponte";
+import { CORES, COR_DO_TEMA, TIPOS, comCampo, escaparComoJson, mesmoVisual, normalizarNome, resolverVisual, tiposDisponiveis, visualConhecido } from "../src/fichario-visual-modelo";
 import { criarArmazemDoPerfil } from "../src/perfil-estado";
 import { criarPerfilFalso, faixaDoNivel as faixaFalsa } from "../src/perfil-falso";
 import {
   FAIXAS, NIVEL_MAXIMO, cliqueNoCartao, vizinhoNoGrupo, amigosEmOrdem, contagemDeInsignias, faixaDoNivel, frasePorcentoDoNivel, inicialDe, legendaDasFaixas, molduraMostrada, nivelDaConta, nivelPorExtenso, opcaoAtual, opcoesDeMoldura,
-  rotuloDoNivel, todosOsNiveis,
+  rotuloDoNivel, temNivelDaConta, todosOsNiveis, cartaoEscolhe,
 } from "../src/perfil-modelo";
 import { dataSegura } from "../src/perfil-pecas";
 import { ErroDaPonte, criarPonte } from "../src/ponte";
@@ -97,6 +98,11 @@ test("os textos curtos: contagem de insígnias, nível da conta, inicial do avat
   assert.equal(frasePorcentoDoNivel(0.42, 7), "42% do caminho para o nível 8");
   assert.equal(frasePorcentoDoNivel(2, 7), "100% do caminho para o nível 8", "fração fora de 0 a 1 é cortada");
   assert.equal(frasePorcentoDoNivel(Number.NaN, null), "0% do caminho para o nível 1");
+  // sem nível (nulo: sem a chave das insígnias) a tela esconde o bloco do nível; nível 0 e XP em números contam como nível
+  assert.equal(temNivelDaConta(null, null), false);
+  assert.equal(temNivelDaConta(null, undefined), false);
+  assert.equal(temNivelDaConta(0, null), true);
+  assert.equal(temNivelDaConta(null, { nivel: 3, atual: 1, proximo: 40, total: 100, fracao: 0.02, texto: "x" }), true);
 });
 
 test("os amigos vêm online primeiro, cada grupo em ordem de nome, e sem a própria pessoa", () => {
@@ -197,7 +203,11 @@ function motorControlado(): MotorControlado {
     },
     async salaMembros() { return []; },
     async perfilFichario(id) { return { id, carregando: false, insignias: [], emUso: null, nivelConta: null }; },
+    async ficharioOrdenar(ordem) { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null, ordem }; },
+    async perfilDestacar() { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null }; },
+    async ficharioVisualDefinir() { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null }; },
     async perfilMolduras() { return {}; },
+    async perfilCarta() { return null; },
     aoMudarPerfil(aoMudar) { ouvintes.add(aoMudar); return () => { ouvintes.delete(aoMudar); }; },
   };
   return {
@@ -326,4 +336,265 @@ test("as setas do grupo dão a volta nas pontas e não partem de lugar nenhum", 
   assert.equal(vizinhoNoGrupo(5, 2, 1), 3);
   assert.equal(vizinhoNoGrupo(0, 0, 1), -1);
   assert.equal(vizinhoNoGrupo(5, -1, 1), -1);
+});
+
+// ---------------------------------------------------------------- o destaque (spec 042, 7.8)
+
+import { DESTAQUE_MAX, destaqueTrocado, escolhidasDoDestaque, insigniasEmDestaque, passoDoDestaque } from "../src/perfil-modelo";
+import type { InsigniaDoPerfil } from "../src/contrato";
+
+const carta = (id: string, nivel: number): InsigniaDoPerfil => ({ id, nome: id, raridade: "comum", arte: null, nivel, moldura: null });
+const MINHAS = [carta("a", 2), carta("b", 9), carta("c", 5), carta("d", 9), carta("e", 1)];
+
+test("o destaque mostra a escolha na ordem dela; sem escolha, as 3 de maior nível (empate pela ordem da lista)", () => {
+  assert.equal(DESTAQUE_MAX, 3);
+  assert.deepEqual(insigniasEmDestaque(MINHAS, ["e", "a"]).map((i) => i.id), ["e", "a"], "a ordem escolhida vale, mesmo de nível baixo");
+  assert.deepEqual(insigniasEmDestaque(MINHAS, undefined).map((i) => i.id), ["b", "d", "c"], "sem escolha: maior nível, empate pela lista");
+  assert.deepEqual(insigniasEmDestaque(MINHAS, []).map((i) => i.id), ["b", "d", "c"], "vazio é sem escolha");
+  assert.deepEqual(insigniasEmDestaque(MINHAS, ["x", "c", "c", "y"]).map((i) => i.id), ["c"], "id que a pessoa não tem some e não repete");
+  assert.deepEqual(insigniasEmDestaque(MINHAS, ["x"]).map((i) => i.id), ["b", "d", "c"], "só ids que não valem: cai nas 3 de maior nível");
+  assert.deepEqual(insigniasEmDestaque(MINHAS, ["a", "b", "c", "d"]).map((i) => i.id), ["a", "b", "c"], "o teto é 3");
+  assert.deepEqual(insigniasEmDestaque([], ["a"]), []);
+  assert.deepEqual(escolhidasDoDestaque(MINHAS, ["x", "a", "a", "b"]), ["a", "b"], "o que está ESCOLHIDO nunca inclui as 3 de maior nível");
+  assert.deepEqual(escolhidasDoDestaque(MINHAS, undefined), []);
+});
+
+test("o botão Destaque: tira se já está, põe se cabe e, com as 3 cheias, pede qual sai (a nova ocupa o lugar dela)", () => {
+  assert.deepEqual(passoDoDestaque(["a", "b"], "a"), { acao: "tirar", lista: ["b"] });
+  assert.deepEqual(passoDoDestaque(["a"], "c"), { acao: "por", lista: ["a", "c"] });
+  assert.deepEqual(passoDoDestaque([], "c"), { acao: "por", lista: ["c"] });
+  assert.deepEqual(passoDoDestaque(["a", "b", "c"], "d"), { acao: "trocar", lista: ["a", "b", "c"] });
+  assert.deepEqual(passoDoDestaque(["a", "b", "c"], "c"), { acao: "tirar", lista: ["a", "b"] });
+  assert.deepEqual(destaqueTrocado(["a", "b", "c"], "b", "d"), ["a", "d", "c"]);
+  assert.deepEqual(destaqueTrocado(["a", "b", "c"], "x", "d"), ["a", "b", "c"], "quem sai tem que estar nele");
+  assert.deepEqual(destaqueTrocado(["a", "b", "c"], "b", "c"), ["a", "b", "c"], "a que entra não pode já estar");
+});
+
+test("o armazém: destacar vale na hora, o app confirma; recusa volta ao que o app tem com a frase", async () => {
+  const falso = criarPerfilFalso();
+  const armazem = criarArmazemDoPerfil(falso);
+  await armazem.recarregar();
+  assert.equal(armazem.estado().proprio!.destaque, undefined, "sem escolha o campo nem vem");
+  const vistas: Array<readonly string[] | undefined> = [];
+  armazem.aoMudar(() => vistas.push(armazem.estado().proprio?.destaque));
+  const pedido = armazem.destacar(["mumu-shiny", "gato-cozy"]);
+  assert.deepEqual(armazem.estado().proprio!.destaque, ["mumu-shiny", "gato-cozy"], "já vale na tela antes da resposta");
+  assert.equal(await pedido, true);
+  assert.deepEqual((await falso.perfilObter()).destaque, ["mumu-shiny", "gato-cozy"], "e o app guardou");
+  assert.deepEqual((await falso.perfilFichario("c-aaaaaaaaaaaa")).destaque, ["mumu-shiny", "gato-cozy"]);
+  assert.equal(await armazem.destacar([]), true);
+  assert.equal(armazem.estado().proprio!.destaque, undefined, "lista vazia limpa: a chave some");
+  // recusa: id que a conta não tem
+  assert.equal(await armazem.destacar(["nao-tenho-esta"]), false);
+  assert.equal(armazem.estado().erro, "Essa insígnia não está na sua conta. Escolha outra.");
+  assert.equal(armazem.estado().proprio!.destaque, undefined, "voltou ao que o app tem");
+  assert.ok(vistas.length >= 3);
+});
+
+test("o amigo do motor falso pode ter destaque escolhido; o que não escolheu não traz o campo", async () => {
+  const p = criarPerfilFalso();
+  assert.deepEqual((await p.perfilFichario("c-bbbbbbbbbbbb")).destaque, ["estrela-cadente", "mumu-shiny"]);
+  assert.equal((await p.perfilFichario("c-dddddddddddd")).destaque, undefined);
+});
+
+test("conta.destaque.definir sai no envelope com a lista e a resposta volta tipada; a recusa do app vira ErroDaPonte", async () => {
+  const t = transporteFalso();
+  const perfil = criarMotorPonte(criarPonte(t)).perfil!;
+  const ok = perfil.perfilDestacar(["mumu-shiny"]);
+  assert.equal(t.enviadas[0]!["tipo"], "conta.destaque.definir");
+  assert.deepEqual(t.enviadas[0]!["dados"], { insignias: ["mumu-shiny"] });
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, eu: true, destaque: ["mumu-shiny"] } });
+  assert.deepEqual((await ok).destaque, ["mumu-shiny"]);
+  const recusada = perfil.perfilDestacar(["x"]);
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: false, erro: { codigo: "valor_invalido", frase: "Essa insígnia não está na sua conta. Escolha outra." } });
+  await assert.rejects(recusada, (e: unknown) => e instanceof ErroDaPonte && e.codigo === "valor_invalido");
+});
+
+test("fichario.visual.definir sai no envelope com tipo, cor e nome (nulo = padrão) e a resposta volta tipada; a recusa vira ErroDaPonte", async () => {
+  const t = transporteFalso();
+  const perfil = criarMotorPonte(criarPonte(t)).perfil!;
+  const ok = perfil.ficharioVisualDefinir({ tipo: "tecido", nome: "Meus tesouros" });
+  assert.equal(t.enviadas[0]!["tipo"], "fichario.visual.definir");
+  assert.deepEqual(t.enviadas[0]!["dados"], { tipo: "tecido", cor: null, nome: "Meus tesouros" }, "campo ausente vai como null");
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, eu: true, visual: { tipo: "tecido", nome: "Meus tesouros" } } });
+  assert.deepEqual((await ok).visual, { tipo: "tecido", nome: "Meus tesouros" });
+  const limpa = perfil.ficharioVisualDefinir({});
+  assert.deepEqual(t.enviadas[1]!["dados"], { tipo: null, cor: null, nome: null }, "vazio limpa");
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, eu: true } });
+  assert.equal((await limpa).visual, undefined);
+  const recusada = perfil.ficharioVisualDefinir({ cor: "menta" });
+  t.chegou({ v: 1, re: t.enviadas[2]!["id"], ok: false, erro: { codigo: "valor_invalido", frase: "Esse tipo de fichário ainda não é seu. Escolha outro." } });
+  await assert.rejects(recusada, (e: unknown) => e instanceof ErroDaPonte && e.codigo === "valor_invalido");
+});
+
+test("o armazém: personalizar vale na hora, o app confirma; recusa volta ao que o app tem com a frase; o amigo vem com o visual dele", async () => {
+  const falso = criarPerfilFalso();
+  const armazem = criarArmazemDoPerfil(falso);
+  await armazem.recarregar();
+  assert.equal(armazem.estado().proprio!.visual, undefined, "sem escolha o campo nem vem");
+  const pedido = armazem.personalizar({ tipo: "fosco", cor: "noite", nome: "  Meu   cantinho " });
+  assert.deepEqual(armazem.estado().proprio!.visual, { tipo: "fosco", cor: "noite", nome: "Meu cantinho" }, "já vale na tela antes da resposta, com o nome normalizado");
+  assert.equal(await pedido, true);
+  assert.deepEqual((await falso.perfilObter()).visual, { tipo: "fosco", cor: "noite", nome: "Meu cantinho" }, "e o app guardou");
+  assert.deepEqual((await falso.perfilFichario("c-aaaaaaaaaaaa")).visual, { tipo: "fosco", cor: "noite", nome: "Meu cantinho" });
+  assert.equal(await armazem.personalizar({}), true);
+  assert.equal(armazem.estado().proprio!.visual, undefined, "vazio limpa: a chave some");
+  // recusa: nome fora da regra (o motor falso faz o que o app e o relay fazem)
+  assert.equal(await armazem.personalizar({ nome: "x".repeat(25) }), false);
+  assert.ok(/até 24 caracteres/.test(armazem.estado().erro));
+  assert.equal(armazem.estado().proprio!.visual, undefined, "voltou ao que o app tem");
+  // o amigo de exemplo
+  assert.deepEqual((await falso.perfilFichario("c-bbbbbbbbbbbb")).visual, { tipo: "tecido", cor: "lavanda", nome: "Cantinho da Lia" });
+  assert.equal((await falso.perfilFichario("c-dddddddddddd")).visual, undefined);
+});
+
+test("o modelo do fichário personalizado: tipos e cores com ids únicos e valores hex; padrão couro + cor do tema; tipos ganhos só para quem os tem", () => {
+  assert.deepEqual(TIPOS.map((t) => t.id), ["couro", "tecido", "fosco"]);
+  assert.deepEqual(CORES.map((c) => c.id), ["ameixa", "lavanda", "menta", "pessego", "areia", "noite", "rosa", "musgo"]);
+  assert.equal(new Set(CORES.map((c) => c.id)).size, CORES.length);
+  for (const c of CORES) { assert.ok(/^#[0-9A-F]{6}$/.test(c.base) && /^#[0-9A-F]{6}$/.test(c.claro) && c.nome !== ""); }
+  assert.deepEqual(resolverVisual(undefined), { tipo: "couro", corId: null, cor: COR_DO_TEMA, nome: null }, "ausente = couro, a cor do tema, sem nome");
+  assert.deepEqual(resolverVisual({ cor: "menta" }), { tipo: "couro", corId: "menta", cor: CORES.find((c) => c.id === "menta")!, nome: null });
+  assert.equal(resolverVisual({ tipo: "fosco", nome: "Oi" }).nome, "Oi");
+  // o que o app de uma versão futura mandar e esta página não conhece vira padrão
+  assert.equal(resolverVisual({ tipo: "ouro", cor: "verde" } as never).tipo, "couro");
+  assert.equal(visualConhecido({ tipo: "ouro", cor: "verde", nome: "a\nb" }), undefined);
+  assert.deepEqual(visualConhecido({ tipo: "tecido", cor: "x", nome: " Oi  você " }), { tipo: "tecido", nome: "Oi você" });
+  assert.equal(visualConhecido(null), undefined);
+  // hoje todo tipo é liberado; um tipo futuro não liberado só aparece para quem o possui
+  assert.deepEqual(tiposDisponiveis().map((t) => t.id), ["couro", "tecido", "fosco"]);
+  assert.ok(mesmoVisual({ cor: "rosa" }, { cor: "rosa" }) && !mesmoVisual({ cor: "rosa" }, {}) && mesmoVisual(null, {}));
+  assert.deepEqual(comCampo({ tipo: "tecido", cor: "rosa" }, "cor", undefined), { tipo: "tecido" });
+  assert.deepEqual(comCampo(null, "nome", "x"), { nome: "x" });
+});
+
+test("o nome do fichário: espaços colapsados, vazio é sem nome, 24 por caractere, sem controle nem quebra de linha", () => {
+  assert.deepEqual(normalizarNome("  a   b "), { ok: true, nome: "a b" });
+  for (const vazio of ["", "   ", null, undefined]) assert.deepEqual(normalizarNome(vazio), { ok: true, nome: null });
+  assert.equal(normalizarNome("x".repeat(24)).ok, true);
+  assert.equal(normalizarNome("x".repeat(25)).ok, false);
+  assert.equal(normalizarNome("🌸".repeat(24)).ok, true, "conta por caractere (emoji vale 1)");
+  assert.equal(normalizarNome("🌸".repeat(25)).ok, false);
+  for (const ruim of ["a\nb", "a\tb", "a\u2028b", "a\u2029b", "a\u0000b", "\u00a0"]) assert.equal(normalizarNome(ruim).ok, false, JSON.stringify(ruim));
+  // invisíveis e de direção (lista fechada) fora, igual ao app e ao relay; U+FEFF não vira "só espaços" aparado em silêncio
+  for (const cf of ["a\u202Eb", "a\u200Bb", "\uFEFF", "\uFEFFa", " \uFEFF ", "\u00ADa", "\u2066a"]) assert.equal(normalizarNome(cf).ok, false, JSON.stringify(cf));
+  // o ZWJ e as tags ficam: bandeira do arco-íris, pessoa com computador e bandeira da Inglaterra passam (a contagem é por ponto de código)
+  for (const emoji of ["\u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F469}\u200D\u{1F4BB}", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"]) assert.equal(normalizarNome(emoji).ok, true, emoji);
+  // cara de IP ou chave: o filtro de saída da ponte derrubaria a resposta inteira
+  for (const parece of ["203.0.113.4", "Bearer x", "bearer abc.def", "sa1.abc", "st1.abc", "eyJhbGci.eyJzdWIi.abc", "\uFF11.\uFF12.\uFF13.\uFF14"]) assert.equal(normalizarNome(parece).ok, false, parece);
+  for (const normal of ["Coleção da Zé", "Fichário 1.2", "Zé & Cia", "v1.2.3", "Sala 300.1.2.3"]) assert.equal(normalizarNome(normal).ok, true, normal);
+  // a forma escapada que a ponte serializa (o codificador padrão do app): o acento e o emoji viram escapes e o ponto passa a ter cara de IP
+  for (const escapado of ["Café.1.2.3", "\u{1F338}.1.2.3", "ã.1.2.3"]) assert.equal(normalizarNome(escapado).ok, false, escapado);
+  const B = String.fromCharCode(92);
+  assert.equal(escaparComoJson("Café+<"), "Caf" + B + "u00E9" + B + "u002B" + B + "u003C", "hexa maiúsculo, um escape por unidade UTF-16");
+  assert.equal(escaparComoJson(">&'`"), B + "u003E" + B + "u0026" + B + "u0027" + B + "u0060", "os caracteres que o codificador do app escapa mesmo sendo ASCII");
+  assert.equal(escaparComoJson("a.1-Z"), "a.1-Z", "o ASCII comum passa como está");
+  assert.equal(escaparComoJson("\u{1F338}"), String.fromCharCode(92) + "uD83C" + String.fromCharCode(92) + "uDF38", "o emoji vira o par substituto");
+  assert.deepEqual(visualConhecido({ cor: "menta", nome: "203.0.113.4" }), { cor: "menta" }, "nome com cara de IP some, o resto fica");
+  const r = normalizarNome("<b onerror=alert(1)>");
+  assert.deepEqual(r, { ok: true, nome: "<b onerror=alert(1)>" }, "é texto: quem desenha só usa textContent");
+});
+
+test("o modo leve do app chega pelo perfil.mudou (quem: leve) só com o valor, vai ao armazém sem ler nada e a carta traz o de agora", async () => {
+  const t = transporteFalso();
+  const perfil = criarMotorPonte(criarPonte(t)).perfil!;
+  const vistos: string[] = [];
+  perfil.aoMudarPerfil((q, id, leve) => vistos.push(`${q}:${id ?? ""}:${String(leve)}`));
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve", leve: true } });
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve" } }); // sem o valor não vale
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve", leve: "sim" } });
+  assert.deepEqual(vistos, ["leve::true"]);
+  const carta = perfil.perfilCarta("mumu-shiny");
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { carta: { id: "mumu-shiny", nome: "M", frase: "f", raridade: "unica", base: "/insignia/mumu-shiny/", manifest: {} }, leve: true } });
+  assert.equal((await carta)?.leve, true);
+  const sem = perfil.perfilCarta("x");
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: { carta: null, leve: true } });
+  assert.equal(await sem, null);
+  // a resposta da carta também avisa o modo leve, mesmo com a carta nula (os sons não ficam mudos à toa)
+  assert.deepEqual(vistos, ["leve::true", "leve::true", "leve::true"]);
+});
+
+test("o armazém repassa o modo leve a quem escutou, sem reler o perfil, e para ao cancelar", async () => {
+  let ouvinte: ((q: string, id?: string, leve?: boolean) => void) | null = null;
+  let lidas = 0;
+  const motor = {
+    perfilObter: async () => { lidas++; return { comConta: true, carregando: false, eu: pessoa({ eu: true }), fracaoConta: 0, total: 0, insignias: [] } as RespostaPerfilProprio; },
+    salaMembros: async () => [], perfilMolduras: async () => ({}),
+    aoMudarPerfil: (f: (q: string, id?: string, leve?: boolean) => void) => { ouvinte = f; return () => { ouvinte = null; }; },
+  } as unknown as MotorDePerfil;
+  const armazem = criarArmazemDoPerfil(motor);
+  const leves: boolean[] = [];
+  const parar = armazem.aoModoLeve((l) => leves.push(l));
+  ouvinte!("leve", undefined, true);
+  ouvinte!("leve", undefined, false);
+  parar();
+  ouvinte!("leve", undefined, true);
+  assert.deepEqual(leves, [true, false]);
+  assert.equal(lidas, 0, "o modo leve não dispara leitura");
+  armazem.encerrar();
+});
+
+test("o cartão da própria pessoa só escolhe com insígnia liberada: conta sem nenhuma, outra pessoa e o modo só-ver ficam sem botão", () => {
+  assert.equal(cartaoEscolhe(true, false, 3), true);
+  assert.equal(cartaoEscolhe(true, false, 0), false, "interface web sem insígnias liberadas: nada de foto-botão nem Destaque");
+  assert.equal(cartaoEscolhe(false, false, 3), false);
+  assert.equal(cartaoEscolhe(true, true, 3), false);
+});
+
+test("o som do app (sino, teste automático) vai junto do modo leve: no aviso, na carta e já na abertura do fichário, e o armazém guarda para a tela que nasce depois", async () => {
+  const t = transporteFalso();
+  const perfil = criarMotorPonte(criarPonte(t)).perfil!;
+  const vistos: string[] = [];
+  perfil.aoMudarPerfil((q, id, leve, som) => vistos.push(`${q}:${id ?? ""}:${String(leve)}:${String(som)}`));
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve", leve: false, som: true } });
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve", leve: false } }); // sem som: o campo não vem
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "leve", leve: false, som: "sim" } }); // fora do formato: ignorado
+  assert.deepEqual(vistos, ["leve::false:true", "leve::false:undefined", "leve::false:undefined"]);
+  vistos.length = 0;
+  const ficha = perfil.perfilFichario("c-aaaaaaaaaaaa");
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, leve: true, som: false } });
+  assert.equal((await ficha).som, false);
+  assert.deepEqual(vistos, ["leve::true:false"], "ler o fichário já avisa o modo e o som");
+  const carta = perfil.perfilCarta("mumu-shiny");
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: { carta: { id: "mumu-shiny", nome: "M", frase: "f", raridade: "unica", base: "/insignia/mumu-shiny/", manifest: {} }, leve: false, som: true } });
+  const item = await carta;
+  assert.equal(item?.som, true);
+  assert.equal(item?.leve, false);
+});
+
+test("o armazém guarda o modo leve e o som que o app disse (a tela do fichário nasce sabendo) e só diz 'sabido' depois do primeiro aviso", () => {
+  let ouvinte: ((q: string, id?: string, leve?: boolean, som?: boolean) => void) | null = null;
+  const motor = { perfilObter: async () => ({}), salaMembros: async () => [], perfilMolduras: async () => ({}), aoMudarPerfil: (f: typeof ouvinte) => { ouvinte = f; return () => { ouvinte = null; }; } } as unknown as MotorDePerfil;
+  const armazem = criarArmazemDoPerfil(motor);
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: false });
+  ouvinte!("leve", undefined, false, true);
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: true, sabido: true });
+  ouvinte!("leve", undefined, true); // um aviso sem som mantém o que já se sabia
+  assert.deepEqual(armazem.modoDoApp(), { leve: true, som: true, sabido: true });
+  ouvinte!("leve", undefined, false, false);
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: true });
+  armazem.encerrar();
+});
+
+test("modo leve: clique duplo aplica só a última resposta, e a falha avisa com o motivo", async () => {
+  const base = criarPerfilFalso();
+  const resp: Array<(v: boolean) => void> = [];
+  let falhar = false;
+  const motor = { ...base, leveDefinir: (leve: boolean) => (falhar ? Promise.reject(new ErroDaPonte("erro_interno", "O app não respondeu. Tente de novo.")) : new Promise<boolean>((ok) => { resp.push(() => ok(leve)); })) } as unknown as MotorDePerfil;
+  const a = criarArmazemDoPerfil(motor);
+  const p1 = a.definirLeve(true); // liga
+  const p2 = a.definirLeve(false); // desliga logo em seguida
+  assert.equal(a.modoDoApp().leve, false);
+  resp[1]!(false);
+  resp[0]!(true); // a resposta velha chega depois: não pode ligar de novo
+  await p1; await p2;
+  assert.equal(a.modoDoApp().leve, false, "a resposta velha não reaplica o valor");
+  falhar = true;
+  const avisos: string[] = [];
+  a.aoFalharOLeve((m) => avisos.push(m));
+  await a.definirLeve(true);
+  assert.equal(a.modoDoApp().leve, false, "falhou: volta ao que estava");
+  assert.equal(avisos.length, 1);
+  assert.ok(/Não consegui guardar o modo leve/.test(avisos[0]!));
+  a.encerrar();
 });

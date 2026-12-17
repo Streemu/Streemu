@@ -15,7 +15,8 @@ public sealed partial class MainForm
     bool _animandoBarra;
 
     bool PodeAnimarBarra() => _side.Visible && _side.Dock == DockStyle.Left && IsHandleCreated && Visible
-        && WindowState != FormWindowState.Minimized && !_fullscreenStage && !VideoNaTela();
+        && WindowState != FormWindowState.Minimized && !_fullscreenStage && !VideoNaTela()
+        && !BarraWebAtiva; // a barra web não tem a flutuante deslizando por cima: ela muda a largura da régua e o navegador acompanha (MainForm.BarraWeb.cs)
 
     /// <summary>Abre ou recolhe a barra encaixada deslizando. Ex.: <c>TrocarBarraAnimada(!_side.Collapsed)</c>.</summary>
     void TrocarBarraAnimada(bool recolhida)
@@ -28,6 +29,7 @@ public sealed partial class MainForm
 
     void TrocarBarraDeslizandoLargura(bool recolhida)
     {
+        using var avisoAdiado = AdiarAvisoDaBarra(); // a página recebe o estado novo depois do layout, não na largura velha
         _side.Collapsed = recolhida;
         PerformLayout();
         _playerStage?.Relayout();
@@ -37,6 +39,7 @@ public sealed partial class MainForm
     void TrocarBarraNaHora(bool recolhida)
     {
         using var pausa = new PinturaPausada(this);
+        using var avisoAdiado = AdiarAvisoDaBarra(); // idem: o aviso sai depois do PerformLayout
         _side.SnapCollapsed(recolhida);
         PerformLayout();
         _playerStage?.Relayout();

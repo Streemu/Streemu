@@ -34,6 +34,18 @@ public static class CatalogoDeInsignias
     /// <summary>A frase do cartão (spec 042, 8.1), ou vazio se a insígnia não é conhecida.</summary>
     public static string Frase(string? id) => Achar(id)?.Frase ?? "";
 
+    /// <summary>O "como obter" do catálogo assinado (spec 043), ou nulo se a insígnia não é conhecida ou o catálogo não diz.</summary>
+    public static string? Dica(string? id) => Achar(id)?.Dica;
+
+    /// <summary>A insígnia é secreta no catálogo (o fichário só a mostra a quem a tem)? Desconhecida ou catálogo sem o campo = falso.</summary>
+    public static bool Secreta(string? id) => Achar(id)?.Secreta ?? false;
+
+    /// <summary>A insígnia é especial no catálogo (dada só em ocasiões especiais)? Quem não a tem a vê sem nome, arte nem raridade, como no fichário de sempre. Desconhecida ou catálogo sem o campo = falso.</summary>
+    public static bool Especial(string? id) => Achar(id)?.Especial ?? false;
+
+    /// <summary>A raridade para listar a insígnia, mesmo sem pacote baixado ou sem insígnia grande (a do catálogo assinado quando a interativa não vale); nulo se desconhecida.</summary>
+    public static RaridadeDaInsignia? RaridadeParaLista(string? id) => Achar(id) is { } i ? i.Raridade ?? i.RaridadeDoCatalogo : null;
+
     /// <summary>
     /// O arquivo da arte inteira no site (spec 042, 8.1), ou null se a insígnia não é conhecida ou não tem arte no site. Tem versão no nome: arte nova = arquivo novo
     /// (<c>-2</c>), nunca a troca do antigo, porque o site entrega com cache de um ano. O servidor nunca manda endereço; só este catálogo decide.

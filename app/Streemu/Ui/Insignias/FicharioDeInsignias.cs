@@ -27,6 +27,13 @@ public static class CatalogoDoFichario
     public static IReadOnlyList<EntradaDoFichario> Entradas =>
         [.. CatalogoDeInsignias.InsigniasConhecidas.OrderBy(RevelacaoDeInsignias.Posicao).Select(id => new EntradaDoFichario(id, TipoDeEntrada.Insignia)), .. Vagas];
 
+    /// <summary>
+    /// Os lugares que ESTA conta vê: <see cref="Entradas"/> sem a insígnia secreta que ela não tem (um bolso a mais já contaria que ela existe, como em <c>PerfilDaCasca.QueFaltam</c>). É a lista única dos bolsos e do índice
+    /// que a página manda no clique: se um lado pulasse a secreta e o outro não, os índices andariam e o clique viraria a insígnia errada.
+    /// </summary>
+    public static IReadOnlyList<EntradaDoFichario> EntradasDaConta(ISet<string> possuidas) =>
+        [.. Entradas.Where(e => !(e.Tipo == TipoDeEntrada.Insignia && CatalogoDeInsignias.Conhece(e.Id) && CatalogoDeInsignias.Secreta(e.Id) && !possuidas.Contains(e.Id)))];
+
     static readonly EntradaDoFichario[] Vagas =
     [
         new("conquista-madrugada", TipoDeEntrada.Conquista, "Abra ou participe de uma live depois das 2h da manhã"),
@@ -77,19 +84,28 @@ public static class FicharioDeInsignias
         var escondidas = novas?.ToHashSet() ?? [];
         var coletadas = RevelacaoDeInsignias.Escolhiveis(tem, escondidas, emUso).ToHashSet(); // o filtro único do app (a insígnia em uso nunca some, como no Perfil)
         var bolsos = new List<BolsoDoFichario>();
-        foreach (var e in CatalogoDoFichario.Entradas)
+        foreach (var e in CatalogoDoFichario.EntradasDaConta(tem))
         {
             if (e.Tipo == TipoDeEntrada.Insignia && CatalogoDeInsignias.Conhece(e.Id))
             {
                 if (coletadas.Contains(e.Id)) bolsos.Add(new(EstadoDoBolso.Coletada, e.Id, CatalogoDeInsignias.Nome(e.Id), RevelacaoDeInsignias.NomeDaRaridade(CatalogoDeInsignias.Raridade(e.Id)), EmUso: e.Id == emUso));
                 else if (tem.Contains(e.Id)) bolsos.Add(new(EstadoDoBolso.Nova));
-                else bolsos.Add(new(EstadoDoBolso.Especial));
+                else bolsos.Add(new(EstadoDoBolso.Especial)); // a secreta que a conta não tem já saiu da lista em EntradasDaConta
             }
             else if (e.Tipo == TipoDeEntrada.Conquista) bolsos.Add(new(EstadoDoBolso.Faltando, Dica: e.Dica));
             else bolsos.Add(new(EstadoDoBolso.Especial));
         }
         return bolsos;
     }
+
+    /// <summary>Camada só da segunda fase da carta (<c>estado: "b"</c>) ou a imagem estática da lente (<c>lente.leve</c>, o estado B parado): fica fora da miniatura. Regra pelo manifesto, sem caso por id.</summary>
+    static bool DoEstadoB(JsonNode? camada, string? lenteLeve)
+    {
+        if (camada?["estado"] is JsonValue e && e.TryGetValue<string>(out var estado) && string.Equals(estado, "b", StringComparison.OrdinalIgnoreCase)) return true;
+        return lenteLeve != null && camada?["arquivo"] is JsonValue f && f.TryGetValue<string>(out var arquivo) && string.Equals(arquivo, lenteLeve, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool Verdadeiro(JsonNode? camada, string campo) => camada?[campo] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     /// <summary>"2 de 11": quantas insígnias a pessoa já guardou e quantos lugares o fichário tem.</summary>
     public static string Contador(IReadOnlyList<BolsoDoFichario> bolsos) => $"{bolsos.Count(b => b.Estado == EstadoDoBolso.Coletada)} de {bolsos.Count}";
@@ -100,9 +116,11 @@ public static class FicharioDeInsignias
     /// </summary>
     public static JsonObject? Miniatura(string id)
     {
-        if (CatalogoDeInsignias.Insignia(id) is { } dados && JsonNode.Parse(dados.ManifestoJson)?["camadas"] is JsonArray camadas)
+        if (CatalogoDeInsignias.Insignia(id) is { } dados && JsonNode.Parse(dados.ManifestoJson) is { } manifesto && manifesto["camadas"] is JsonArray camadas)
         {
-            var urls = camadas.Where(c => !(c?["aceso"] is JsonValue a && a.TryGetValue<bool>(out var so) && so)) // "aceso" só aparece com a luz da carta apagada (motor Costura): na miniatura, parada, ficaria aceso para sempre
+            string? lenteLeve = manifesto["lente"]?["leve"] is JsonValue l && l.TryGetValue<string>(out var arqLeve) ? arqLeve : null;
+            var urls = camadas.Where(c => !Verdadeiro(c, "aceso") || Verdadeiro(c, "naParada")) // "aceso" só aparece com a luz da carta apagada (motor Costura): na miniatura, parada, ficaria aceso para sempre; "naParada" a mantém (a Maga: miolo e laços são parte da arte e só ficam por cima do escuro)
+                .Where(c => !DoEstadoB(c, lenteLeve)) // a carta que muda de estado ("continua") aparece parada na PRIMEIRA fase (A): o que é só da fase B e a imagem estática da lente não entram
                 .Select(c => c?["arquivo"]?.GetValue<string>()).Where(a => !string.IsNullOrEmpty(a)).Select(a => $"/{id}/{a}").ToArray();
             if (urls.Length > 0) return new() { ["urls"] = new JsonArray(urls.Select(u => (JsonNode?)u).ToArray()), ["solo"] = false };
         }
@@ -154,10 +172,12 @@ public static class FicharioDeInsignias
     /// </summary>
     public static IReadOnlyList<(int Posicao, string Id)> NovasParaVirar(IEnumerable<string> possuidas, IEnumerable<string>? novas, string? emUso, int posicao)
     {
-        var bolsos = Bolsos(possuidas, novas, emUso);
+        var tem = possuidas.ToHashSet();
+        var entradas = CatalogoDoFichario.EntradasDaConta(tem); // a mesma lista dos bolsos: o índice da página bate com ela
+        var bolsos = Bolsos(tem, novas, emUso);
         var alvos = new List<(int Posicao, string Id)>();
         for (int i = 0; i < bolsos.Count; i++)
-            if (bolsos[i].Estado == EstadoDoBolso.Nova && (posicao < 0 || posicao == i)) alvos.Add((i, CatalogoDoFichario.Entradas[i].Id));
+            if (bolsos[i].Estado == EstadoDoBolso.Nova && (posicao < 0 || posicao == i)) alvos.Add((i, entradas[i].Id));
         return posicao >= 0 ? alvos : alvos.OrderBy(a => RevelacaoDeInsignias.Posicao(a.Id)).ThenBy(a => a.Posicao).ToList();
     }
 

@@ -1,0 +1,515 @@
+/* O fichário de cartas (spec 048, T1/T2): o estojo aberto com folhas de 9 bolsos, as cartas e o verso do que falta. Cozy e sem peso: cor da Mumu (--barra-*), cantos redondos, sombra parada.
+   A MOLDURA de cada insígnia NÃO sai daqui: é a arte `perfilMolduras` (outros sets terão molduras diferentes); o CSS só dá o estojo, a folha e o bolso. Sem holofote no mouse, sem filtro caro,
+   sem animação contínua: a grade só se mexe quando a pessoa abre o fichário, passa de página (a folha gira na lombada), passa o mouse (a carta levanta e inclina, só por CSS) ou arrasta. */
+
+.fich-pagina { height: 100%; padding: 18px 24px 12px; overflow: hidden; display: flex; flex-direction: column; }
+.fich-pagina[hidden] { display: none; }
+
+.fich { container: fich / inline-size; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px; position: relative; }
+.fich-conteudo { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.fich-anuncio { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.fich-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; flex: none; }
+.fich-titulos { display: flex; flex-direction: row; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+/* o contador N/M: um chip discreto (o resumo por extenso está na dica) */
+.fich-contador { padding: 1px 9px; border-radius: 999px; font-size: var(--tipo-caption); font-variant-numeric: tabular-nums; color: var(--barra-chip-texto); background: var(--barra-chip-fundo); }
+/* o botão de som do fichário: um só, discreto, no canto de cima */
+.fich-acoes-topo { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+.botao.fich-ico { flex: none; width: 34px; height: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: transparent; color: var(--barra-texto-suave); transition: background-color .12s ease, color .12s ease; }
+.botao.fich-ico:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
+.botao.fich-ico:active { background: var(--barra-ativo); color: var(--barra-texto); }
+.botao.fich-ico:focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 2px; }
+.botao.fich-ico .icone { width: 16px; height: 16px; display: block; }
+.botao.fich-ico[aria-pressed="true"] { color: var(--accent, currentColor); }
+.fich-titulo { margin: 0; font-family: var(--font-semibold); font-weight: 600; font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
+.fich-vazio { margin: 0; color: var(--text-muted); }
+
+/* ---------- o fichário aberto ---------- */
+/* O palco é o espaço que sobra; a folha ocupa o MAIOR tamanho que couber nele (cqw e cqh são a largura e a altura do palco), sempre inteira: sem rolagem. As setas e a capa gastam 100 px de largura e 28 de altura. */
+.fich-palco.com-capa { position: relative; }
+.fich-palco { --razao: .75; --capa: 14px; --lombada: 34px; flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 10px; container: palco / size; }
+.fich-livro { --n: 1;
+  --altura: min(calc(100cqh - 2 * var(--capa)), calc((100cqw - 102px - 2 * var(--capa) - var(--lombada)) / var(--n) / var(--razao)));
+  position: relative; display: flex; height: calc(var(--altura) + 2 * var(--capa)); padding: var(--capa); flex: none; border-radius: 22px; border: 1px solid transparent; color: var(--barra-texto); touch-action: pan-y; }
+/* o plano acolchoado, a costura e as dobras da lombada do aberto parado são os mesmos da capa de dentro do 3D: ver "UMA fonte de estilo" no fim deste arquivo */
+.fich-livro[data-folhas="2"] { --n: 2; }
+
+/* a lombada com as argolas: o anel de metal (aro claro, miolo furado) sobre a dobra com um fio de sombra de cada lado das folhas (gradiente parado, sem filtro) */
+.fich-lombada { position: relative; flex: none; width: var(--lombada); margin: 0 4px;
+  background: radial-gradient(circle at 50% 50%, transparent 0 2.4px, var(--barra-texto-suave) 2.8px 4.4px, rgba(0, 0, 0, .28) 4.8px 5.6px, transparent 6px) center top / 100% 64px repeat-y,
+    linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .16) 38%, var(--barra-linha) 50%, rgba(0, 0, 0, .16) 62%, transparent 100%); }
+
+/* a folha: plástico branco-lilás com o brilho parado no alto; 9 bolsos dentro. container: os tamanhos da carta saem da largura da folha */
+.fich-folha { container: folha / inline-size; position: relative; flex: none; box-shadow: 0 2px 6px var(--barra-sombra), 0 1px 0 rgba(255, 255, 255, .05) inset; height: var(--altura); aspect-ratio: var(--razao); box-sizing: border-box; padding: 0; border-radius: 22px; overflow: hidden;
+  background: linear-gradient(165deg, color-mix(in srgb, var(--barra-fundo) 82%, var(--barra-realce) 18%), color-mix(in srgb, var(--barra-fundo) 92%, var(--barra-realce) 8%)); border: 1px solid var(--barra-linha); display: flex; align-items: center; }
+.fich-folha::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; background: linear-gradient(120deg, rgba(255, 255, 255, .09) 0%, transparent 28%, transparent 72%, rgba(255, 255, 255, .04) 100%); }
+.fich-grade { margin: 0; padding: 4.2cqw 4.6cqw; box-sizing: border-box; list-style: none; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3.2cqw 3cqw; }
+
+/* o bolso: o plástico da sleeve (um brilho diagonal parado no canto e um fio de luz na borda de cima), a proporção 5:7 do motor */
+/* A geometria é exata: a margem é 4% da largura do bolso nos quatro lados (padding em % é sempre da largura), então a carta mede 92% x (1,4 x 92%) e o bolso tem proporção 1 : 1,368, em qualquer tamanho e DPI. A borda do plástico é uma sombra interna (não ocupa layout: não desmancha a conta).
+   O raio do bolso é o da carta (5cqw da largura dela, ~1,30cqw da folha) mais a margem (~1,13cqw da folha): os cantos são concêntricos. O plástico fica POR CIMA da carta (::before): borda clara, reflexo diagonal e um fio de luz no alto. */
+.fich-bolso { container: bolso / inline-size; position: relative; aspect-ratio: 1 / 1.368; border-radius: 2.43cqw; padding: 4%; box-sizing: border-box;
+  background: color-mix(in srgb, var(--barra-fundo-hover) 70%, transparent); box-shadow: inset 0 0 0 1px var(--barra-linha), inset 0 -8px 12px -10px var(--barra-sombra); }
+.fich-bolso::before { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(118deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, .04) 20%, transparent 38%, transparent 80%, rgba(255, 255, 255, .06) 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13), inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+.fich-bolso.vazio { background: color-mix(in srgb, var(--barra-fundo) 55%, transparent); box-shadow: none; outline: 1px dashed var(--barra-linha); outline-offset: -1px; opacity: .55; }
+.fich-bolso.vazio::before { display: none; }
+.fich-bolso[data-lado]::after { content: ""; position: absolute; top: 8px; bottom: 8px; width: 4px; border-radius: 4px; background: var(--barra-selo-fundo); z-index: 3; }
+.fich-bolso[data-lado="antes"]::after { left: 2px; }
+.fich-bolso[data-lado="depois"]::after { right: 2px; }
+.fich-bolso:has(.arrastando) { z-index: 6; }
+
+/* a carta (botão): a imagem parada, o nome e o nível (a moldura de nível NUNCA fica sobre a carta: só um ícone no painel da ênfase). Raridade: só um filete na borda. */
+.fich-carta { --r: #d8dde6; position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 5cqw; overflow: visible; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; touch-action: pan-y; transform-origin: 50% 60%; }
+.fich-carta[data-raridade="incomum"] { --r: #7fe39a; }
+.fich-carta[data-raridade="rara"] { --r: #6fb6ff; }
+.fich-carta[data-raridade="ultrarara"] { --r: #d58bff; }
+.fich-carta[data-raridade="unica"] { --r: #7dffd6; }
+.fich-face { position: absolute; inset: 0; display: block; border-radius: 5cqw; overflow: hidden; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--r) 70%, transparent), 0 3px 8px var(--barra-sombra); background: radial-gradient(circle at 50% 40%, #3d3658, #24203a); }
+.fich-rosto { position: absolute; inset: 0; display: grid; place-items: center; color: var(--barra-texto-suave); }
+.fich-rosto-img { width: 66%; height: auto; aspect-ratio: 1; object-fit: contain; }
+.fich-rosto .icone { width: 34%; height: 34%; }
+.fich-face-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; pointer-events: none; -webkit-user-drag: none; }
+.fich-face.pronta .fich-face-img { opacity: 1; }
+.fich-face:not(.pronta) .fich-face-img { display: none; }
+.fich-face.pronta .fich-rosto { visibility: hidden; }
+.fich-carta .moldurado { pointer-events: none; }
+.fich-rotulo { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 0; padding: 14cqw 6cqw 5cqw; border-radius: 0 0 5cqw 5cqw; color: #f7f2fb; text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+  background: linear-gradient(180deg, transparent, rgba(12, 6, 22, .74) 62%); pointer-events: none; }
+.fich-nome { font-family: var(--font-semibold); font-weight: 600; font-size: 9.5cqw; line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.fich-nivel { font-size: 8cqw; line-height: 1.2; opacity: .8; }
+.fich-nivel:empty { display: none; }
+/* os selos (só ícone): em uso no nome e no destaque, no canto de cima à esquerda */
+.fich-selos { position: absolute; top: 4cqw; left: 4cqw; z-index: 2; display: flex; gap: 2cqw; pointer-events: none; }
+.fich-selo { width: 11cqw; height: 11cqw; display: grid; place-items: center; border-radius: 50%; background: var(--barra-chip-fundo); color: var(--barra-chip-texto); box-shadow: 0 1px 3px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.fich-selo .icone { width: 62%; height: 62%; }
+.fich-selo-destaque { background: var(--barra-selo-fundo); color: var(--barra-selo-texto); }
+.fich-selo-destaque .icone path { fill: currentColor; }
+
+/* o verso do que falta: a Mumu como marca d'água, sem cor de raridade e sem arte (a especial que falta é o mesmo verso, sem nome) */
+.fich-verso { background: radial-gradient(circle at 50% 42%, #3a2f63, #211b36 70%); box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .2); opacity: .88; }
+.fich-verso::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, transparent 0 9px, rgba(255, 255, 255, .035) 9px 18px); }
+/* a moldura de dentro do verso (como o verso de uma carta de verdade) */
+.fich-verso::after { content: ""; position: absolute; inset: 5cqw; border-radius: 3.4cqw; border: 1px solid rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .04); pointer-events: none; }
+.fich-verso-marca { position: absolute; inset: 0; display: grid; place-items: center; color: #ffffff; opacity: .16; }
+.fich-verso-marca .icone { width: 56%; height: 56%; }
+.fich-falta .fich-rotulo { background: none; padding-top: 0; }
+.fich-falta .fich-nome { opacity: .75; }
+.fich-falta .fich-nivel { opacity: .55; }
+
+/* hover e foco: a carta levanta ~3 px do bolso e inclina de leve, com a sombra mais macia (só CSS: nada de holofote que segue o mouse nem quadro por movimento) */
+.fich-carta:focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 3px; }
+.fich-carta.aberta .fich-face { box-shadow: 0 0 0 2.5px var(--barra-realce), 0 3px 10px var(--barra-sombra); }
+.fich-movel { cursor: grab; user-select: none; }
+.fich-carta.arrastando { z-index: 8; cursor: grabbing; will-change: transform; }
+.fich-carta.levantada { scale: 1.07; transition: scale .14s ease; touch-action: none; } /* o dedo levantou a carta do plástico (pressão longa) */
+.fich-carta.arrastando .fich-face { box-shadow: 0 0 0 2px var(--barra-realce), 0 14px 26px var(--barra-sombra); }
+.fich-arrastando, .fich-arrastando .fich-carta { cursor: grabbing; }
+
+/* as setas e as bolinhas */
+.fich-seta { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 0; background: var(--barra-fundo-hover); color: var(--text); cursor: pointer; }
+.fich-seta:hover:not(:disabled) { background: var(--selection-soft); }
+.fich-seta:disabled { visibility: hidden; }
+.fich-seta:focus-visible, .fich-bolinha:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fich-seta .icone { width: 18px; height: 18px; }
+.fich-bolinhas { display: flex; justify-content: center; align-items: center; gap: 8px; flex: none; min-height: 18px; }
+.fich-bolinha { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--card-border, #888); cursor: pointer; }
+.fich-bolinha.on { background: var(--accent); transform: scale(1.3); }
+
+/* ---------- a carta em ênfase (T2): sai do bolso, voa para o centro; o motor Costura só mora aqui ---------- */
+.enf { position: absolute; inset: 0; z-index: 30; container: enf / size; display: flex; opacity: 1; transition: opacity .18s ease; border-radius: 18px; overflow: hidden; --assenta: cubic-bezier(.22, .8, .25, 1); --sai: cubic-bezier(.4, 0, .7, .2); }
+.enf:focus { outline: none; }
+.enf-falta:not(.aberta) { opacity: 0; } /* a carta que falta segue entrando por fade; a normal nasce visível (a carta já voa no primeiro quadro) e só o véu sobe */
+.enf.saindo { opacity: 0; pointer-events: none; }
+.enf.saindo.voltando-ao-bolso { opacity: 1; transition: none; } /* a carta ainda voa de volta: só o véu e o resto somem */
+.enf-veu { position: absolute; inset: 0; opacity: 0; transition: opacity .26s var(--assenta); background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--accent) 12%, var(--barra-fundo)), var(--barra-fundo) 72%); }
+.enf.aberta .enf-veu, .enf-falta .enf-veu { opacity: 1; }
+.enf.saindo .enf-veu { opacity: 0; transition-duration: .3s; }
+/* a carta ainda não assentou: painel, ações e canto esperam escondidos (visibility também tira do Tab); a entrada é por WAAPI em revelar() */
+.enf.aguarda .enf-painel, .enf.aguarda .enf-acoes, .enf.aguarda .enf-canto { opacity: 0; visibility: hidden; }
+/* guardar: canto, ações e painel saem juntos em 140 ms */
+.enf-painel, .enf-acoes, .enf-canto { transition: opacity .16s ease; }
+.enf.saindo .enf-painel, .enf.saindo .enf-acoes, .enf.saindo .enf-canto { opacity: 0; transition: opacity .14s var(--sai); }
+/* o zoom e a inclinação voltam em 160 ms; o motor cruza para a imagem parada (a carta completa) em 100 ms antes do voo de volta */
+.enf.volta-suave .enf-carta, .enf.volta-suave .enf-giro { transition: transform .16s var(--sai); }
+.enf.troca-motor .enf-motor { opacity: 0; transition: opacity .1s linear; }
+.enf.troca-motor .enf-img { transition: opacity .1s linear; }
+/* O palco reserva as faixas dos controles: em cima o X (56 px), embaixo um respiro; a carta é dimensionada pelo que sobra MENOS a fileira de botões (--acoes, 36 px ou duas linhas no estreito), o vão até ela e um respiro uniforme, então nada passa por cima da carta no ajuste (1x). */
+.enf-palco { --topo: 56px; --base: 18px; --acoes: 36px; --vao: 16px; --respiro: 14px; position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: var(--topo) 16px var(--base); overflow: hidden; }
+/* o quadro da carta: ocupa o que sobra; depois que ela pousa, a inclinação e o que a arte põe para fora da moldura (as orelhas) são cortados um pouco além da borda dele, para não passarem por cima dos botões. Durante o voo não corta (ela sai do bolso, que está fora). */
+.enf-centro { flex: 1 1 auto; min-height: 0; width: 100%; position: relative; display: grid; place-items: center; }
+/* a folga do corte: as orelhas da moldura sobem ~12% da altura da carta (reserva de 15%) e a inclinação (do motor, até ~14°, e da mão, até 40°) faz a quina que vem para perto da câmera crescer uns 5% e avançar ~3% do lado. Só o TOPO tem folga larga (22% da altura da tela, como a carta; 44 px cortavam as orelhas numa janela de 768 px de altura); os outros três lados ficam com 44 px. Só vale no ajuste: na tela cheia do zoom o quadro nem corta. */
+.enf.pousou:not(.saindo) .enf-centro { clip-path: inset(-22cqh -44px -44px -44px); }
+/* o zoom é a tela cheia: a carta cresce até caber inteira na tela toda (as orelhas, quando não cabem, passam da borda da tela e ficam cortadas só enquanto ampliada), então o quadro dela não corta (nem enquanto cresce ou encolhe); a coluna (ações e painel) e o canto (folha, som e o X) saem do caminho e fica só o controle discreto para sair, no canto de cima à ESQUERDA: o X é do outro lado, e o zoom nunca deixa a carta chegar a ele. Sem animação no modo leve e com o movimento reduzido. */
+.enf.pousou.zoom-pleno:not(.saindo) .enf-centro { clip-path: none; }
+.enf-coluna { transition: opacity .16s ease; }
+.enf.ampliada .enf-coluna, .enf.ampliada .enf-canto { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, visibility 0s .16s; }
+.enf-sair-zoom { position: absolute; top: 10px; left: 10px; z-index: 6; opacity: .55; transition: opacity .16s ease; }
+.enf-sair-zoom:hover, .enf-sair-zoom:focus-visible { opacity: 1; }
+.enf.enf-leve .enf-coluna, .enf.enf-leve .enf-canto, .enf.enf-leve .enf-sair-zoom { transition: opacity .12s linear !important; }
+.enf.enf-leve, .enf.enf-leve .enf-veu { transition-duration: .13s; }
+@media (prefers-reduced-motion: reduce) { .enf.ampliada .enf-coluna, .enf.ampliada .enf-canto, .enf-coluna, .enf-sair-zoom { transition: opacity .12s linear; } }
+/* a coluna das ações e do painel: embaixo da carta no estreito; no largo, à direita, com a fileira de ações em cima do painel */
+.enf-coluna { position: relative; z-index: 4; flex: none; width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
+/* a carta é o centro da tela: o painel (à direita no largo, embaixo no estreito) nunca a descentraliza */
+/* a carta é dimensionada pelo que sobra de altura ou por 120% da largura (dividida por 1,12 para deixar às orelhas da moldura o lugar em cima, no estreito) */
+.enf-voo { flex: none; position: relative; height: clamp(150px, min(calc(74cqh - var(--topo) - var(--base) - var(--acoes) - var(--vao) - var(--respiro) - 10px), calc(120cqw / 1.12)), 700px); aspect-ratio: 5 / 7; }
+.enf-sombra { position: absolute; inset: 3% 5% 0; border-radius: 6% / 4.5%; box-shadow: 0 28px 44px -14px rgba(0, 0, 0, .55), 0 6px 14px rgba(0, 0, 0, .3); pointer-events: none; }
+/* a inspeção pelas bordas inclina ESTE nível (perspective + rotateX/Y, por JS e WAAPI, só enquanto a mão segura e na mola de volta); a carta mora dentro dele com o zoom. O cursor chega ao motor pela variável (o `cursor` do motor está dentro do shadow root). */
+.enf-giro { position: absolute; inset: 0; border-radius: 5cqw; }
+.enf-voo { --cursor-carta: default; user-select: none; -webkit-user-select: none; }
+.enf-voo.borda { --cursor-carta: grab; }
+.enf-voo.inspecionando { --cursor-carta: grabbing; }
+.enf-carta { --r: #d8dde6; container: ecarta / inline-size; position: relative; width: 100%; height: 100%; border-radius: 5cqw; touch-action: none; }
+.enf-carta[data-raridade="incomum"] { --r: #7fe39a; }
+.enf-carta[data-raridade="rara"] { --r: #6fb6ff; }
+.enf-carta[data-raridade="ultrarara"] { --r: #d58bff; }
+.enf-carta[data-raridade="unica"] { --r: #7dffd6; }
+/* a forma da carta (fundo e filete da raridade) fica até a imagem completa ou o motor aparecerem: nunca a miniatura nem o rosto de 72 px esticados */
+.enf-carta:not(.com-imagem):not(.motor-pronto), .enf-carta.forma-fica { overflow: hidden; background: radial-gradient(circle at 50% 38%, #3a2f63, #211b36 72%); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--r) 70%, transparent), 0 12px 30px var(--barra-sombra); }
+.enf-carta .fich-rosto { z-index: 0; visibility: hidden; }
+.enf-carta.so-rosto .fich-rosto { visibility: visible; } /* sem motor e sem imagem alguma: o rosto pequeno é o que existe */
+.enf-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5cqw; display: none; pointer-events: none; box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--r) 70%, transparent), 0 12px 30px var(--barra-sombra); }
+.enf-carta.com-imagem .enf-img { display: block; }
+.enf-carta.motor-pronto .enf-img { opacity: 0; transition: opacity .16s ease; } /* o motor já aparece: a imagem parada não fica por baixo (ela some quando o abrir() mostra a carta) */
+.enf-motor { position: absolute; inset: 0; border-radius: 5cqw; }
+/* o zoom nítido: a imagem em alta resolução cobre a carta e o motor vivo fica escondido (continua montado, parado) */
+.enf-img-nitida { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5cqw; display: none; pointer-events: none; z-index: 2; }
+.enf-carta.nitida .enf-img-nitida { display: block; }
+.enf-carta.nitida .enf-motor { visibility: hidden; }
+/* sem corte: a carta de verdade (moldura, orelhas que sobem acima da caixa e a sombra) e o verso tremendo/brilhando passam da caixa; antes o overflow cortava o topo, as orelhas e as bordas. O verso usa a quina da carta (5cqw), não a de 16 px do fichário de sempre */
+.enf-abertura { position: absolute; inset: 0; z-index: 2; border-radius: 5cqw; overflow: visible; }
+.enf-abertura .verso, .enf-abertura .verso .halo, .enf-abertura .verso .face, .enf-abertura .verso .luz { border-radius: 5cqw; }
+.enf-abertura .verso .ceu { border-radius: calc(5cqw + 8px); }
+.enf-carta.em-abertura .enf-img { visibility: hidden; } /* a imagem parada (com as orelhas) não fica atrás do verso */
+.enf-carta.em-abertura.em-abertura { overflow: visible; background: none; box-shadow: none; }
+.enf-carta.em-abertura > .fich-motor { visibility: hidden; } /* a carta emprestada do bolso (por baixo) não aparece pelas bordas do verso */
+.enf-canto { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 4px; }
+.botao.fich-ico[hidden] { display: none; }
+.enf-aviso { position: relative; z-index: 4; flex: none; margin: 0; max-width: min(420px, 100%); text-align: center; font-size: 12.5px; line-height: 1.35; padding: 6px 10px; border-radius: 10px; color: var(--barra-texto); background: color-mix(in srgb, var(--barra-fundo) 88%, transparent); }
+.enf-acoes { position: relative; z-index: 4; flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
+.enf-botao { min-height: 34px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--tipo-caption); transition: transform .12s ease, background-color .12s ease, border-color .12s ease; }
+.enf-botao .icone { width: 16px; height: 16px; flex: none; }
+.enf-botao.enf-ico { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
+.enf-botao[hidden] { display: none; }
+.enf-botao:hover:not(:disabled) { transform: translateY(-1px); }
+.enf-botao:active:not(:disabled) { transform: scale(.93); }
+.enf-botao.ativo, .enf-botao[aria-pressed="true"] { background: var(--selection-soft); }
+.enf-destaque[aria-pressed="true"] .icone path { fill: currentColor; }
+.enf-painel { position: relative; z-index: 4; flex: none; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--card-border); background: color-mix(in srgb, var(--surface) 86%, transparent); box-shadow: 0 6px 18px var(--barra-sombra); max-height: 26cqh; overflow-y: auto; scrollbar-width: thin; }
+.enf-nome { margin: 0; font-size: 1.05em; line-height: 1.25; overflow-wrap: anywhere; }
+.enf-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.enf-raridade, .enf-nivel { padding: 1px 8px; border-radius: 999px; font-size: var(--tipo-caption); border: 1px solid var(--card-border); color: var(--text-muted); }
+.enf-raridade { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, var(--card-border)); }
+/* o anel do marco atual é outline com offset NEGATIVO (dentro da caixa de 30 px, em volta do ícone de 26 px): o box-shadow de fora passava 2 px da célula, ficava maior que os vizinhos e invadia a margem do painel (o último da fila parecia deslocado). Todas as células têm o mesmo tamanho e o mesmo vão. */
+.enf-marcos { display: flex; flex-wrap: wrap; gap: 4px; }
+.enf-marco { box-sizing: border-box; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; opacity: .72; }
+.enf-marco.atual { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
+/* largo: o painel é uma coluna slim à direita, colada ao centro vertical, sem empurrar a carta */
+@container enf (min-width: 860px) {
+  .enf-coluna { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 216px; max-height: calc(100cqh - 90px); }
+  .enf-painel { flex: 0 1 auto; min-height: 0; max-height: none; }
+  .enf-coluna .enf-acoes { width: 100%; }
+  /* a altura que sobra MAIS a faixa de cima (as orelhas da moldura sobem até lá, ~15% da carta, com a sombra que anda ao inclinar) dividida por 1,30: (sobra + topo) / 1,30. Sem isto as orelhas saíam da tela numa janela de 768 px de altura */
+  .enf-voo { height: clamp(150px, min(calc((100cqh + var(--topo) - var(--base) - var(--respiro)) / 1.30), calc((100cqw - 480px) * 1.08)), 700px); }
+  /* o quadro da carta sai da faixa da coluna (16 px de borda + 216 px + 16 px de vão = 232 px de cada lado, simétrico: a carta segue centrada); a inclinação é cortada nele e nunca passa por baixo dos botões */
+  .enf-centro { width: calc(100% - 432px); }
+}
+.enf-leque { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; padding: 2px 0; }
+.enf-opcao { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 4px; border: 1px solid var(--card-border); border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: var(--tipo-caption); cursor: pointer; transition: background-color .12s ease, transform .12s ease; }
+.enf-opcao:hover { background: var(--selection-soft); }
+.enf-opcao:active { transform: scale(.95); }
+.enf-opcao.marcada { border-color: var(--accent); background: var(--selection-soft); }
+.enf-opcao:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.enf-opcao-icone { width: 40px; height: 40px; display: grid; place-items: center; color: var(--text-muted); }
+.enf-opcao-icone .icone { width: 20px; height: 20px; }
+.enf-opcao-rotulo { text-align: center; line-height: 1.15; max-width: 84px; overflow-wrap: anywhere; }
+.enf-carta-verso { overflow: visible; }
+.enf-carta-verso .fich-face { border-radius: 5cqw; }
+.enf-info { gap: 6px; }
+/* a moldura de nível, como ícone miniatura no painel, junto de "Moldura": o avatar da insígnia com a borda do nível (a troca cruza um fade curto dentro dele) */
+.enf-moldura-dd { display: flex; align-items: center; gap: 10px; }
+.enf-moldura-selo { position: relative; flex: none; display: grid; width: 40px; height: 40px; }
+.enf-moldura-selo[hidden] { display: none; }
+.enf-moldura-icone { grid-area: 1 / 1; width: 40px; height: 40px; }
+/* o bolso fica com a marca vazia enquanto a carta está fora dele (e até ela voltar) */
+.fich-carta.aberta > *, .fich-carta.voltando > * { opacity: 0; }
+.fich-bolso:has(> .fich-carta.aberta), .fich-bolso:has(> .fich-carta.voltando) { background: color-mix(in srgb, var(--barra-fundo) 55%, transparent); box-shadow: none; outline: 1px dashed var(--barra-linha); outline-offset: -1px; }
+.fich-bolso:has(> .fich-carta.aberta)::before, .fich-bolso:has(> .fich-carta.voltando)::before { display: none; }
+.fich-info { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.fich-info-linha { display: flex; flex-direction: column; gap: 1px; }
+.fich-info-linha dt { font-size: var(--tipo-caption); font-weight: 700; color: var(--accent-soft); }
+.fich-info-linha dd { margin: 0; overflow-wrap: anywhere; }
+.fich-info-linha dd.fich-neutro { color: var(--text-muted); }
+@media (prefers-reduced-motion: reduce) { .enf, .enf-veu, .enf-painel, .enf-acoes, .enf-canto { transition: opacity .12s linear !important; } .enf-botao, .enf-opcao { transition: none !important; } }
+
+/* Sem seleção de texto (e sem o arrasto nativo dela, ver o dragstart na tela): arrastar o objeto ou a borda do livro aberto selecionava o rótulo e o navegador passava a arrastar a seleção, com o cursor de bloqueado e o giro travado. Mesmo padrão do .enf-voo. */
+.fich-fechado, .fich-objeto, .fich-face, .fich-conteudo, .fich-livro { user-select: none; -webkit-user-select: none; }
+/* ---------- o fichário fechado: um objeto 3D só de CSS (capa de tecido, lombada com argolas, miolo e o verso) que se gira pela mão antes de abrir; a capa é uma peça isolada (.fich-face.frente/.verso), pronta para variações futuras. Parado, nada roda. ---------- */
+.fich-fechado { --fh: min(80cqh, 112cqw); --fw: calc(var(--fh) * .72); --fd: calc(var(--fh) * .11); --rc: calc(var(--fh) * .016); --rr: calc(var(--fh) * .034); --pad: calc(var(--fh) * .05); /* o raio das quinas de fora (8 px com 500 px de altura): pequeno, porque a faixa do zíper é uma parede reta (três faces) e os cantos arredondados deixariam entalhes entre ela e a capa */ flex: 1 1 auto; min-height: 0; container: fechado / size; position: relative; display: grid; place-items: center; perspective: 1500px; cursor: pointer; touch-action: pan-y; }
+.fich-objeto { position: relative; width: var(--fw); height: var(--fh); transform-style: preserve-3d; cursor: grab; touch-action: none; } /* sem will-change: a escala do zoom refaz as faces no tamanho novo (textura nítida, não esticada). Nenhum ancestral achata o 3D: sem overflow, filter, opacity, clip-path nem contain entre o objeto e a perspectiva (o container da tela é o próprio .fich-fechado, que dá a perspectiva) */
+.fich-fechado.girando .fich-objeto { cursor: grabbing; }
+.fich-face { position: absolute; display: grid; place-items: center; align-content: center; gap: 12px; backface-visibility: hidden; overflow: hidden;
+  background: radial-gradient(120% 80% at 28% 18%, rgba(255, 255, 255, .16), transparent 60%), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo));
+  border: 1px solid var(--barra-linha); }
+/* a frente e o verso são peças separadas: a frente leva o medalhão e as cantoneiras (D1), o verso só o selo de fábrica; a geometria (raio das quinas lisas, recuo da costura) é a mesma, mas cada uma pode mudar sem a outra */
+.fich-face.frente { inset: 0; border-radius: 7px var(--rr, var(--rc)) var(--rr, var(--rc)) 7px; box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .07); transform: translateZ(calc(var(--fd) / 2)); }
+.fich-face.verso { inset: 0; border-radius: 7px var(--rr, var(--rc)) var(--rr, var(--rc)) 7px; box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .07); transform: rotateY(180deg) translateZ(calc(var(--fd) / 2)); }
+.fich-face.frente::before, .fich-face.verso::before { content: ""; position: absolute; inset: 14px; border-radius: 4px 14px 14px 4px; border: 2px dashed color-mix(in srgb, var(--barra-texto-suave) 42%, transparent); }
+/* a arte da capa (direção D1, `fichario-capa.ts`): tudo em % da capa (serve ao objeto fechado, à capa que voa e à que gira) e só CSS estático. O material é a classe `couro` do medalhão, das cantoneiras e do selo: o de latão e o de tecido entram como outra classe no lugar dela, só com o que muda (fundo, relevo e cor da gravação). As cores saem dos tokens `--barra-*` e do destaque, como a etiqueta da lombada */
+.fich-arte { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; border-radius: inherit; overflow: hidden; --esc: color-mix(in srgb, var(--barra-ativo) 55%, #000); --fio: color-mix(in srgb, var(--accent, #7C62DC) 40%, #fff); }
+.fich-medalhao { position: relative; width: 49%; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+.fich-costura-redonda { position: absolute; inset: 6.8%; border-radius: 50%; pointer-events: none; }
+.fich-medalhao > svg { position: relative; width: 51%; height: auto; display: block; }
+.fich-cant { position: absolute; right: 0; width: 17.3%; aspect-ratio: 1; }
+.fich-cant.a { top: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.fich-cant.b { bottom: 0; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
+.fich-selo-fabrica { position: absolute; left: 50%; bottom: 11%; width: 13.3%; transform: translateX(-50%); }
+.fich-selo-fabrica > svg { display: block; width: 100%; height: auto; }
+.fich-medalhao.couro { background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--esc) 94%, #fff), var(--esc)); box-shadow: inset 0 calc(2px * var(--u, 1)) calc(3px * var(--u, 1)) rgba(0, 0, 0, .5), 0 calc(1px * var(--u, 1)) 0 rgba(255, 255, 255, .15); }
+.fich-medalhao.couro .fich-costura-redonda { border: calc(1px * var(--u, 1)) dashed var(--fio); }
+.fich-medalhao.couro > svg { fill: color-mix(in srgb, var(--esc) 55%, #000); filter: drop-shadow(0 calc(1px * var(--u, 1)) 0 rgba(255, 255, 255, .18)) drop-shadow(0 calc(-1px * var(--u, 1)) 0 rgba(0, 0, 0, .5)); }
+.fich-cant.couro { background: linear-gradient(225deg, color-mix(in srgb, var(--esc) 94%, #fff), var(--esc) 70%); }
+.fich-selo-fabrica.couro { opacity: .7; }
+.fich-selo-fabrica.couro > svg { fill: color-mix(in srgb, var(--barra-fundo) 62%, var(--barra-ativo)); filter: drop-shadow(0 calc(-1px * var(--u, 1)) 0 rgba(0, 0, 0, .55)) drop-shadow(0 calc(1.2px * var(--u, 1)) 0 rgba(255, 255, 255, .24)); }
+.fich-face.lado { top: 0; bottom: 0; width: var(--fd); left: calc(50% - var(--fd) / 2); }
+.fich-face.lombada { transform: rotateY(-90deg) translateZ(calc(var(--fw) / 2)); border-radius: 6px 0 0 6px; }
+/* o material da lombada é a classe `.couro` (direção A: couro com nervuras, costura nas bordas e etiqueta com a patinha em baixo-relevo). Outro material (latão com cartão, acolchoada) entra como outra classe no lugar de `.couro`, só com o que muda. Tudo parado; as cores saem do tema (`--barra-ativo`/`--barra-fundo`/`--barra-texto-suave`) e do destaque, para a cor personalizada valer. O grão vem do `.fich-grao` da face */
+.fich-face.lombada.couro { --nerv-luz: rgba(255, 255, 255, .16); --nerv-sombra: rgba(0, 0, 0, .3);
+  background:
+    linear-gradient(180deg, var(--nerv-luz), transparent 45%, var(--nerv-sombra)) 0 12% / 100% calc(var(--fd) * .28) no-repeat,
+    linear-gradient(180deg, var(--nerv-luz), transparent 45%, var(--nerv-sombra)) 0 24% / 100% calc(var(--fd) * .28) no-repeat,
+    linear-gradient(180deg, var(--nerv-luz), transparent 45%, var(--nerv-sombra)) 0 76% / 100% calc(var(--fd) * .28) no-repeat,
+    linear-gradient(180deg, var(--nerv-luz), transparent 45%, var(--nerv-sombra)) 0 88% / 100% calc(var(--fd) * .28) no-repeat,
+    linear-gradient(90deg, rgba(0, 0, 0, .3), rgba(255, 255, 255, .1) 42%, rgba(255, 255, 255, .04) 55%, rgba(0, 0, 0, .26)),
+    linear-gradient(170deg, var(--barra-ativo), var(--barra-fundo)); }
+/* a costura pespontada nas duas bordas, igual à tracejada da capa */
+.fich-face.lombada.couro::before { content: ""; position: absolute; top: 10px; bottom: 10px; left: calc(var(--fd) * .08); right: calc(var(--fd) * .08); pointer-events: none;
+  border-left: 2px dashed color-mix(in srgb, var(--accent, #7C62DC) 38%, var(--barra-texto-suave)); border-right: 2px dashed color-mix(in srgb, var(--accent, #7C62DC) 38%, var(--barra-texto-suave)); }
+/* a etiqueta de couro mais escuro, costurada, com a patinha da Mumu gravada em baixo-relevo (sem texto) */
+.fich-etiqueta { position: absolute; left: 16%; right: 16%; top: 50%; height: 24%; max-height: 150px; transform: translateY(-50%); box-sizing: border-box; border-radius: 6px; display: grid; place-items: center;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--barra-ativo) 70%, #000), color-mix(in srgb, var(--barra-fundo) 80%, #000));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 -2px 4px rgba(0, 0, 0, .4), 0 1px 0 rgba(255, 255, 255, .08); }
+.fich-etiqueta::after { content: ""; position: absolute; inset: 5px; border-radius: 4px; border: 1px dashed color-mix(in srgb, var(--accent, #7C62DC) 38%, var(--barra-texto-suave)); pointer-events: none; }
+.fich-etiqueta svg { position: relative; width: 56%; max-height: 56%; fill: color-mix(in srgb, var(--barra-fundo) 62%, #000); filter: drop-shadow(0 1px 0 rgba(255, 255, 255, .16)) drop-shadow(0 -1px 0 rgba(0, 0, 0, .5)); }
+/* o miolo visto de lado: o bloco de folhas (`.fich-maco-lado`) entre as duas bordas de capa, que são filhos da face. Tudo parado. */
+.fich-face.miolo { transform: rotateY(90deg) translateZ(calc(var(--fw) / 2)); display: block; border: 0; border-radius: 0; background: none; overflow: visible; }
+.fich-capa-lado { position: absolute; top: 0; bottom: 0; width: 6%; border: 1px solid var(--barra-linha);
+  background: linear-gradient(90deg, rgba(255, 255, 255, .12), rgba(0, 0, 0, .2)), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); }
+.fich-capa-lado.de-frente { left: 0; border-right-width: 0; } /* sem raio: a lateral continua nas facetas das quinas (as pontas se encontram retas) */
+.fich-capa-lado.de-tras { right: 0; border-left-width: 0; }
+/* O maço é UM bloco de folhas inteiras entre as capas, igual nas três faces de borda (lateral, topo e base): a mesma lista de folhas, medida na profundidade, vira o mesmo fundo (`--maco`, montado por `fundoDoMaco`) em cada face. As linhas finas ficam na mesma profundidade em todas
+   e as quinas casam. Sem folha solta, sem recuo e sem sombra própria da lateral. */
+.fich-maco-lado { position: absolute; left: 6%; right: 6%; top: 0; bottom: 0; }
+/* o topo e a base: um plano horizontal de largura fw e profundidade fd (o eixo vertical da face é a profundidade). Bordas das capas, o maço de folhas visto de cima (um só elemento com degradê) e a argola da lombada */
+.fich-face.borda { left: 0; right: 0; top: calc(50% - var(--fd) / 2); height: var(--fd); display: block; border-radius: 0; }
+.fich-face.topo { transform: rotateX(90deg) translateZ(calc(var(--fh) / 2)); }
+.fich-face.base { transform: rotateX(-90deg) translateZ(calc(var(--fh) / 2)); }
+.fich-capa-topo { position: absolute; left: 0; right: 0; height: 6%; border: 1px solid var(--barra-linha); border-left-width: 0; border-right-width: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .3), rgba(255, 255, 255, .06) 30%, rgba(0, 0, 0, .12)), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); }
+.fich-face.topo .fich-capa-topo.de-frente { bottom: 0; } .fich-face.topo .fich-capa-topo.de-tras { top: 0; }
+.fich-face.base .fich-capa-topo.de-frente { top: 0; } .fich-face.base .fich-capa-topo.de-tras { bottom: 0; }
+.fich-maco-topo { position: absolute; left: 0; right: 0; top: 6%; bottom: 6%; }
+.fich-face.topo::after, .fich-face.base::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.fich-face.topo::after { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 60%); }
+.fich-face.base::after { background: rgba(0, 0, 0, .26); }
+/* As quinas de fora arredondadas (raio --rr, o da capa): a parede não é uma caixa de cantos retos, ela dobra junto com a capa. A lateral e o topo/base encurtam em --rr e facetas planas finas (ver abaixo) fecham o arco,
+   cada uma com a corda de um arco de 90/N graus, de frente para fora. Mesma estrutura do topo e da base (bordas de capa, maço de folhas e metades da faixa): é a mesma peça de couro dobrada. */
+.fich-face.miolo { top: var(--rr); bottom: var(--rr); }
+.fich-face.topo:not(.quina), .fich-face.base:not(.quina) { right: var(--rr); }
+/* N facetas finas por quina (6 de 15 graus; 2 de 45 no modo leve): cada uma vem do JS com --qw (largura da corda / --rr), --qd (distância do centro / --rr), --qa (ângulo do meio) e --qt (peso do tom do topo ou da base, que cai em degradê até a lateral: sem degraus de brilho). 0,6 px a mais na largura tapa a emenda entre facetas */
+.fich-face.quina { box-shadow: none; border-left-width: 0; border-right-width: 0; /* o anel e a borda de 1 px da face apareceriam em cada emenda entre facetas (uma costela por faceta); fica só a borda de cima e de baixo (as pontas das capas) */ --larg: calc(var(--rr) * var(--qw, .7654) + .6px); left: calc(50% - var(--larg) / 2); right: auto; width: var(--larg); }
+.fich-face.quina.topo { transform: translate(calc(var(--fw) / 2 - var(--rr)), calc(var(--rr) - var(--fh) / 2)) rotateZ(var(--qa, 22.5deg)) rotateX(90deg) translateZ(calc(var(--rr) * var(--qd, .9239))); }
+.fich-face.quina.base { transform: translate(calc(var(--fw) / 2 - var(--rr)), calc(var(--fh) / 2 - var(--rr))) rotateZ(var(--qa, -67.5deg)) rotateX(-90deg) translateZ(calc(var(--rr) * var(--qd, .9239))); }
+.fich-face.quina .fich-capa-topo { background: linear-gradient(90deg, rgba(0, 0, 0, .14), rgba(0, 0, 0, .14)), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); } /* o degradê de lado a lado da borda reto se repetiria em cada faceta (serra); aqui um tom só */
+.fich-face.quina.topo::after { background: linear-gradient(180deg, rgba(255, 255, 255, calc(.14 * var(--qt, 1))), rgba(255, 255, 255, 0) 60%); }
+.fich-face.quina.base::after { background: rgba(0, 0, 0, calc(.26 * var(--qt, 1))); }
+/* A faixa e o zíper (`fichario-ziper.ts`): fechado, as três bordas que abrem (topo, lateral oposta à lombada e base) levam uma FAIXA de tecido escuro entre as capas, que esconde as folhas; é feita de duas metades (uma presa em cada capa)
+   com os dentes do zíper na beira de dentro, que se encaixam no meio da faixa. As três faces de borda têm a mesma profundidade, então o trilho é contínuo nas quinas em qualquer ângulo. O puxador (SVG no plano do meio do objeto)
+   fica no começo do trilho, no canto de cima junto da lombada; atrás dele o recorte (clip-path, por JS) recolhe as metades para junto das capas e o miolo de folhas aparece. A capa da frente segue lisa. */
+.fich-faixa-grao { position: absolute; inset: 0; background: var(--couro-grao, linear-gradient(transparent, transparent)); pointer-events: none; }
+.fich-faixa { position: absolute; background: linear-gradient(150deg, color-mix(in srgb, var(--barra-fundo) 55%, black), color-mix(in srgb, var(--barra-fundo) 80%, black)); }
+.fich-faixa::after { content: ""; position: absolute; --dente: calc(var(--fd) * .055); }
+/* topo e base: a faixa ocupa a profundidade inteira entre as capas (6% de cada lado), metade para cada capa, e os dentes correm ao longo da largura na beira de dentro da metade */
+.fich-faixa[data-faixa="topo"], .fich-faixa[data-faixa="base"] { left: 0; right: 0; height: 44%; }
+.fich-faixa[data-faixa="topo"][data-meia="frente"] { bottom: 6%; } .fich-faixa[data-faixa="topo"][data-meia="tras"] { top: 6%; }
+.fich-faixa[data-faixa="base"][data-meia="frente"] { top: 6%; } .fich-faixa[data-faixa="base"][data-meia="tras"] { bottom: 6%; }
+.fich-faixa[data-faixa="topo"]::after, .fich-faixa[data-faixa="base"]::after { left: 0; right: 0; height: var(--dente); }
+.fich-faixa[data-faixa="topo"][data-meia="frente"]::after, .fich-faixa[data-faixa="base"][data-meia="tras"]::after { top: 0; }
+.fich-faixa[data-faixa="topo"][data-meia="tras"]::after, .fich-faixa[data-faixa="base"][data-meia="frente"]::after { bottom: 0; }
+/* lateral: a mesma faixa na vertical (a frente à esquerda) */
+.fich-faixa[data-faixa="lado"] { top: 0; bottom: 0; width: 44%; }
+.fich-faixa[data-faixa="lado"][data-meia="frente"] { left: 6%; } .fich-faixa[data-faixa="lado"][data-meia="tras"] { right: 6%; }
+.fich-faixa[data-faixa="lado"]::after { top: 0; bottom: 0; width: var(--dente); }
+.fich-faixa[data-faixa="lado"][data-meia="frente"]::after { right: 0; } .fich-faixa[data-faixa="lado"][data-meia="tras"]::after { left: 0; }
+/* os dentes: tracinhos de 2 px, e os da outra metade deslocados de 2 px (encaixados, como num zíper de verdade) */
+.fich-faixa[data-faixa="topo"][data-meia="frente"]::after, .fich-faixa[data-faixa="base"][data-meia="frente"]::after { background: repeating-linear-gradient(90deg, rgba(225, 220, 240, .62) 0 2px, rgba(8, 3, 16, .7) 2px 4px); }
+.fich-faixa[data-faixa="topo"][data-meia="tras"]::after, .fich-faixa[data-faixa="base"][data-meia="tras"]::after { background: repeating-linear-gradient(90deg, rgba(8, 3, 16, .7) 0 2px, rgba(225, 220, 240, .62) 2px 4px); }
+.fich-faixa[data-faixa="lado"][data-meia="frente"]::after { background: repeating-linear-gradient(180deg, rgba(225, 220, 240, .62) 0 2px, rgba(8, 3, 16, .7) 2px 4px); }
+.fich-faixa[data-faixa="lado"][data-meia="tras"]::after { background: repeating-linear-gradient(180deg, rgba(8, 3, 16, .7) 0 2px, rgba(225, 220, 240, .62) 2px 4px); }
+.fich-ziper { position: absolute; inset: 0; pointer-events: none; backface-visibility: hidden; -webkit-backface-visibility: hidden; } /* de costas o puxador some: arrastar espelhado não faz sentido */
+.fich-ziper .zp { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.zp-puxador { pointer-events: auto; cursor: grab; touch-action: none; }
+.zp-puxador.pegado { cursor: grabbing; }
+.zp-corpo { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .12s ease, filter .12s ease; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); }
+.zp-puxador.pegado .zp-corpo { transform: scale(1.16) translateY(-4px); filter: drop-shadow(0 6px 4px rgba(0, 0, 0, .5)); }
+.zp-lingueta, .zp-carrinho { stroke: rgba(20, 10, 40, .75); stroke-width: 1.6; }
+.zp-aro { stroke: rgba(20, 10, 40, .6); stroke-width: 1; }
+.zp-furo { fill: rgba(8, 3, 16, .88); }
+.zp-esmalte, .zp-brilho, .zp-brilho-carrinho, .zp-sombra-furo { pointer-events: none; }
+.fich-fechado-acoes { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
+.botao.fich-abrir { height: 34px; min-height: 34px; padding: 0 18px; border-radius: 999px; }
+/* a abertura e a página virando (WAAPI, só transform e opacity; o JS cria e some com estes elementos): a capa de tecido com costura, argolas e a gravação; as cópias das folhas de antes; a sombra que a folha leva ao girar */
+.fich-capa, .l3-capa-fora { position: absolute; inset: 0; z-index: 9; border-radius: 22px; transform-origin: 0% 50%; backface-visibility: hidden; display: grid; place-items: center; overflow: hidden;
+  border: 1px solid var(--barra-linha); box-shadow: 0 10px 26px var(--barra-sombra), inset 0 0 0 7px rgba(0, 0, 0, .08);
+  background: radial-gradient(120% 80% at 28% 18%, rgba(255, 255, 255, .14), transparent 60%), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); }
+.fich-capa::before, .l3-capa-fora::before { content: ""; position: absolute; inset: 16px; border-radius: 14px; border: 2px dashed color-mix(in srgb, var(--barra-texto-suave) 42%, transparent); }
+.fich-capa::after, .l3-capa-fora::after { content: ""; position: absolute; left: 8px; top: 12%; bottom: 12%; width: 18px;
+  background: radial-gradient(circle at 50% 50%, transparent 0 3px, var(--barra-texto-suave) 3.4px 5px, rgba(0, 0, 0, .32) 5.4px 6.4px, transparent 6.8px) center top / 100% 16.6% repeat-y; }
+.fich-capa, .l3-capa-fora { align-content: center; gap: 12px; }
+.fich-folha-velha { position: absolute; margin: 0; pointer-events: none; }
+.fich-viragem-sombra { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; background: linear-gradient(90deg, rgba(8, 3, 16, .55), rgba(8, 3, 16, .12) 60%, rgba(8, 3, 16, .4)); }
+@media (prefers-reduced-motion: no-preference) {
+  .fich-carta { transition: transform .16s ease; }
+  .fich-carta.arrastando { transition: none; }
+  .fich-carta:hover:not(.arrastando), .fich-carta:focus-visible:not(.arrastando) { transform: perspective(520px) translateY(-3px) rotateX(2.5deg) rotateY(-3deg) scale(1.02); }
+  .fich-face { transition: box-shadow .16s ease; }
+  .fich-carta:hover .fich-face { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--r) 70%, transparent), 0 12px 20px -4px var(--barra-sombra); }
+}
+@media (prefers-reduced-motion: reduce) { .fich *, .fich-carta { transition: none !important; animation: none !important; } .fich-carta:hover .fich-face, .fich-carta:focus-visible .fich-face { box-shadow: 0 0 0 2.5px var(--barra-realce), 0 3px 8px var(--barra-sombra); } }
+
+/* ---------- o fichário aberto inclinável pelas bordas: o verso (o couro por fora) só existe enquanto o livro está inclinado; o cursor vira mão na borda ---------- */
+.fich-livro.inclinado { transform-style: preserve-3d; backface-visibility: hidden; }
+.fich-livro.inclinado > * { backface-visibility: hidden; }
+/* O objeto 3D (`fichario-livro3d.ts`) só existe com o livro inclinado: os nós `.l3` são criados ao começar o giro e removidos ao assentar. Com ele, o plano e a sombra do livro passam para a capa de dentro (a placa recuada),
+   e só as folhas descem de 22 px para ~8 px de raio, para as quinas do bloco de folhas (paredes retas) casarem com a de cima; as quinas de fora (o plano do livro) ficam em 22 px, sem salto ao montar ou desmontar. A folha volta com uma transição curta (some com o "reduzir movimento"). */
+.fich-folha { transition: border-radius .14s ease; }
+.fich-livro.com-3d { background: none; border-color: transparent; box-shadow: none; }
+.fich-livro .fich-folha { border-radius: 8px; } /* as folhas do aberto parado e do inclinado têm o mesmo raio (as quinas do bloco de folhas do 3D, de paredes retas, casam com ele) */
+.fich-livro.com-3d .fich-lombada { background: none; }
+.l3 { position: absolute; inset: 0; pointer-events: none; transform-style: preserve-3d; backface-visibility: visible !important; --l3-couro: radial-gradient(120% 80% at 28% 18%, rgba(255, 255, 255, .15), transparent 60%), linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); } /* sem var(--couro-grao): o grão mora num filho (i.fich-grao); a variável de 2 MB refeita em cada descendente era o custo do giro do livro aberto */
+.l3, .l3 * { box-sizing: border-box; }
+.l3-placa { position: absolute; transform-style: preserve-3d; }
+.l3 .l3-placa > *, .l3 .l3-pilha, .l3 .l3-capa > * { position: absolute; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+/* a capa de dentro (o plano que o livro tinha): o forro com a dobra da lombada; e a de fora, o couro com a costura, que só aparece por trás (o couro da capa de trás e o da frente, com o nome) */
+.l3-dentro { inset: 0; border-radius: 22px; border: 1px solid var(--barra-linha); box-shadow: 0 8px 16px var(--barra-sombra), inset 0 1px 0 rgba(255, 255, 255, .06); background: linear-gradient(150deg, var(--barra-fundo-hover), var(--barra-fundo)); }
+/* a dobra da lombada, igual à de sempre (o anel achatado no plano e o fio de sombra): parado ou de frente nada muda; as argolas de pé nascem em cima, e só aparecem quando o livro está de fato inclinado (`--l3-anel`) */
+.l3-dobra { position: absolute; background: radial-gradient(circle at 50% 50%, transparent 0 2.4px, var(--barra-texto-suave) 2.8px 4.4px, rgba(0, 0, 0, .28) 4.8px 5.6px, transparent 6px) center top / 100% 64px repeat-y, linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .16) 38%, var(--barra-linha) 50%, rgba(0, 0, 0, .16) 62%, transparent 100%); }
+.l3-fora { inset: 0; border-radius: 22px; border: 1px solid var(--barra-linha); box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .07); background: var(--l3-couro); display: flex; }
+.l3-meia, .l3-forro { position: relative; flex: 1 1 0; min-width: 0; display: grid; place-items: center; align-content: center; gap: 10px; }
+.l3-forro { background: rgba(0, 0, 0, .1); }
+.l3-meia::before, .l3-forro::before { content: ""; position: absolute; inset: 16px; border-radius: 14px; border: 2px dashed color-mix(in srgb, var(--barra-texto-suave) 42%, transparent); }
+.l3-meia.de-tras::before { right: 6px; } .l3-meia.de-frente::before { left: 6px; }
+.l3-meia.de-tras { border-radius: 22px 0 0 22px; } .l3-meia.de-frente { border-radius: 0 22px 22px 0; } /* a cantoneira da arte da frente é recortada pelo raio da capa (a arte herda o raio e corta) */
+/* a capa que gira (abertura e fechamento): o grupo reduzido pela perspectiva e a placa presa na lombada (as faces e as quatro paredes de couro); a face de fora é a mesma `.fich-capa` da capa que voa, com o raio das quinas das paredes retas */
+.l3-capa-comp { position: absolute; inset: 0; transform-style: preserve-3d; backface-visibility: visible; }
+.l3-capa { position: absolute; transform-style: preserve-3d; backface-visibility: visible; }
+.l3-capa-fora { border-radius: 8px; }
+.l3-capa-forro { inset: 0; border-radius: 8px; border: 1px solid var(--barra-linha); background: linear-gradient(150deg, var(--barra-fundo-hover), var(--barra-fundo)); }
+.fich-capa.l3-fina { border-radius: 8px; }
+/* as quatro paredes da placa (a espessura das capas, em couro com o mesmo tecido e uma borda enrolada mais clara por fora) e as do bloco de folhas */
+.l3-parede { background: linear-gradient(150deg, var(--barra-ativo), var(--barra-fundo)); box-shadow: inset 0 0 0 1px var(--barra-linha); }
+.l3-parede::after, .l3-pilha::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.l3-parede.cima::after { background: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 70%); }
+.l3-parede.baixo::after { background: rgba(0, 0, 0, .3); }
+.l3-parede.esq::after, .l3-parede.dir::after { background: linear-gradient(90deg, rgba(0, 0, 0, .22), rgba(255, 255, 255, .08) 50%, rgba(0, 0, 0, .22)); }
+.l3-pilha.cima::after { background: linear-gradient(180deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, 0) 60%); }
+.l3-pilha.baixo::after { background: rgba(0, 0, 0, .26); }
+.l3-pilha.esq::after, .l3-pilha.dir::after { background: rgba(0, 0, 0, .1); }
+/* as argolas: arcos de metal de pé sobre a dobra (o plano x-z), visíveis dos dois lados */
+.l3 .l3-anel { position: absolute; border: 3px solid color-mix(in srgb, var(--barra-texto-suave) 78%, white); border-top: 0; border-radius: 0 0 999px 999px; box-shadow: 0 0 0 1px rgba(8, 3, 16, .45); backface-visibility: visible; -webkit-backface-visibility: visible; transform-origin: 0 0; opacity: 0; } /* a opacidade vem do JS, direto em cada argola (uma variável herdada mudando a cada quadro refazia o estilo de todo o 3D) */
+@media (prefers-reduced-motion: reduce) { .fich-folha, .l3-dentro, .l3-fora { transition: none; } }
+.fich-conteudo.borda-do-livro { cursor: grab; }
+.fich-conteudo.inclinando, .fich-conteudo.inclinando * { cursor: grabbing !important; }
+.fich-conteudo.inclinando .fich-livro * { pointer-events: none; }
+
+/* ---------- tirar a carta do bolso: o plástico do bolso cede (uma película clara que brilha e se achata um instante) ---------- */
+.enf-plastico { position: absolute; z-index: 3; pointer-events: none; opacity: 0; transform-origin: 50% 70%;
+  background: linear-gradient(118deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, .08) 45%, rgba(255, 255, 255, .02) 70%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .42), inset 0 2px 0 rgba(255, 255, 255, .5); }
+
+/* ---------- as dicas da primeira vez: uma mãozinha (cursor ou dedo) com rastro; sem texto, sem clique, só transform e opacity (WAAPI) ---------- */
+.fich-dica { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 40; pointer-events: none; color: var(--barra-texto); opacity: 0; }
+.fich-dica-mao { position: absolute; left: -4px; top: -3px; width: 30px; height: 30px; display: block; opacity: 0; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
+.fich-dica-mao svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.fich-dica.toque .fich-dica-mao { left: -15px; top: -15px; }
+.fich-dica-roda .fich-dica-mao, .fich-dica-clique .fich-dica-mao, .fich-dica-pinca .fich-dica-mao { left: 0; top: 0; }
+.fich-dica-roda .fich-dica-mao { left: -12px; top: -14px; }
+.fich-dica-pinca .fich-dica-mao { left: -15px; top: -15px; }
+.fich-dica-rastro { position: absolute; left: 0; top: -1.5px; height: 3px; border-radius: 3px; transform-origin: 0 50%; opacity: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent, #7C62DC) 55%, var(--barra-texto)) 55%, var(--barra-texto)); box-shadow: 0 0 6px color-mix(in srgb, var(--accent, #7C62DC) 55%, transparent); }
+.fich-dica-anel { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; opacity: 0; border: 2px solid var(--barra-texto); box-shadow: 0 0 10px color-mix(in srgb, var(--accent, #7C62DC) 60%, transparent), inset 0 0 8px color-mix(in srgb, var(--accent, #7C62DC) 40%, transparent); }
+.fich-dica-pulso .fich-dica-anel { left: -26px; top: -26px; width: 52px; height: 52px; }
+.fich-dica-clique .fich-dica-mao { left: -4px; top: -3px; }
+/* ---------- acabamento premium do fichário (direção de arte: cozy, material estilizado, tudo pré-gerado ou CSS estático, sem script por quadro; no zoom a escala é de verdade e as faces se refazem, custo ainda não medido) ----------
+   Bordas lisas no 3D: um contorno transparente de 1 px faz o Chromium suavizar a beirada das camadas transformadas (sem ele a quina da capa serrilha ao girar); não muda o tamanho nem o custo do giro.
+   Bisel: realce fino no alto, sombra de contato embaixo e uma vinheta suave que escurece as quinas e dá volume ao couro. A costura fica funda (filete de luz embaixo, sombra em cima) e mais legível. */
+.fich-face.frente, .fich-face.verso, .fich-faixa, .l3-fora, .l3-dentro, .l3-parede, .l3-pilha, .l3-capa-fora, .l3-capa-forro, .fich-capa, .l3-placa > *, .l3-capa > * { outline: 1px solid transparent; }
+.fich-face.frente, .fich-face.verso, .l3-fora { box-shadow: inset 0 0 0 8px rgba(0, 0, 0, .07), inset 0 1px 0 rgba(255, 255, 255, .24), inset 1px 0 0 rgba(255, 255, 255, .08), inset 0 -2px 3px rgba(0, 0, 0, .3), inset 0 0 16px rgba(0, 0, 0, .22); }
+.fich-capa, .l3-capa-fora { box-shadow: 0 10px 26px var(--barra-sombra), inset 0 0 0 7px rgba(0, 0, 0, .08), inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -2px 3px rgba(0, 0, 0, .3), inset 0 0 16px rgba(0, 0, 0, .22); }
+.l3-dentro { box-shadow: 0 8px 16px var(--barra-sombra), inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 0 30px rgba(0, 0, 0, .22); }
+.fich-face.frente::before, .fich-face.verso::before, .fich-capa::before, .l3-capa-fora::before, .l3-meia::before, .l3-forro::before { border-color: color-mix(in srgb, var(--barra-texto-suave) 62%, transparent); box-shadow: 0 1px 0 rgba(255, 255, 255, .1), inset 0 1px 0 rgba(0, 0, 0, .28); }
+/* a carta de verdade no bolso (`fichario-bolso-motor.ts`): o motor montado parado cobre a imagem parada (que fica por baixo, de reserva); a moldura é a da própria carta, então o filete de raridade do bolso sai.
+   Na ênfase o mesmo nó vai no voo (`com-bolso`) até o motor vivo aparecer. */
+.fich-motor { position: absolute; inset: 0; border-radius: 5cqw; overflow: hidden; pointer-events: none; }
+.fich-face.tem-motor { box-shadow: 0 3px 8px var(--barra-sombra); }
+.fich-face.tem-motor > .fich-face-img, .fich-face.tem-motor > .fich-rosto { visibility: hidden; }
+.enf-carta.com-bolso { overflow: visible; background: none; box-shadow: 0 12px 30px var(--barra-sombra); }
+.enf-carta.com-bolso:not(.com-imagem):not(.motor-pronto), .enf-carta.com-bolso.forma-fica { background: none; box-shadow: 0 12px 30px var(--barra-sombra); }
+.enf-carta.com-bolso > .fich-motor { z-index: 1; }
+.enf-carta.com-bolso.bolso-sai > .fich-motor { visibility: hidden; }
+.enf-carta.com-bolso > .enf-motor { z-index: 2; } /* a entrada própria (o buraco negro) toca POR CIMA da carta do bolso, que dá a moldura e os selos até ela acabar */
+.enf-carta.com-bolso .enf-img { display: none; }
+
+.fich-carta:has(.fich-face.tem-motor) .fich-rotulo, .fich-carta:has(.fich-face.pronta) .fich-rotulo, .fich-carta:has(.fich-face > .fich-motor) .fich-rotulo { display: none; } /* a carta de verdade já traz a etiqueta com o nome e o nível nos selos: o rótulo da grade não a repete por cima. O terceiro seletor cobre a carta pesada (a brilhante): o motor já está montado e VISÍVEL no bolso, mas `tem-motor` só vem quando a folha firma (até 6 s) e a imagem parada pode nem ter saído; nesse intervalo as duas etiquetas apareciam juntas */
+/* onde as cartas pré-montadas esperam, fora da tela, com o mesmo contêiner do bolso (os tamanhos da carta saem da largura dele) */
+.fich-espera { position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; contain: layout style; }
+.fich-espera-bolso { container: bolso / inline-size; position: relative; aspect-ratio: 1 / 1.4; border-radius: 5cqw; overflow: hidden; margin-bottom: 8px; }
+/* a ênfase: o fichário segue visível atrás e só desfoca e escurece, como a câmera focando na carta. O blur entra uma vez, na camada parada (will-change só durante a transição); no modo leve só escurece, sem blur */
+.fich-conteudo { transition: filter .38s var(--assenta, cubic-bezier(.22, .8, .25, 1)), transform .38s var(--assenta, cubic-bezier(.22, .8, .25, 1)); transform-origin: 50% 50%; }
+.fich-conteudo.em-foco { filter: blur(5px) brightness(.62); transform: scale(.98); }
+.fich-conteudo.em-foco.fundo-leve { filter: none; transform: none; transition: none; will-change: auto; }
+@media (prefers-reduced-motion: reduce) { .fich-conteudo { transition: none; } .fich-conteudo.em-foco { filter: none; transform: none; } }
+.enf-veu { background: color-mix(in srgb, var(--barra-fundo) 30%, transparent); }
+.enf.enf-leve .enf-veu { background: color-mix(in srgb, var(--barra-fundo) 62%, transparent); }
+/* a dica da roda: o mouse com a bolinha da roda que desce e sobe, as setas de rolar e o texto curto ao lado (o gesto é rolar, não clicar) */
+.fich-dica-rotulo { position: absolute; left: 24px; top: -16px; display: flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 999px; white-space: nowrap; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--barra-fundo, #1b1530) 88%, transparent); border: 1px solid var(--barra-linha, rgba(255, 255, 255, .16)); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.fich-dica-rotulo svg { width: 16px; height: 16px; flex: none; }
+/* a capa plana que voa até o objeto fechado se desenha como a face dele (medidas divididas pela escala do voo): a troca pelo objeto é no mesmo quadro, sem argolas, costura dobrada nem grão de outro tamanho */
+.fich-capa.voando { border-color: transparent; box-shadow: 0 10px 26px var(--barra-sombra), inset 0 0 0 calc(8px / var(--sx, 1)) rgba(0, 0, 0, .07); }
+.fich-capa.voando::before { inset: calc(14px / var(--sy, 1)) calc(14px / var(--sx, 1)); border-width: calc(2px / var(--sx, 1)); border-radius: calc(4px / var(--sx, 1)) var(--rrs, calc(14px / var(--sx, 1))) var(--rrs, calc(14px / var(--sx, 1))) calc(4px / var(--sx, 1)); }
+.fich-capa.voando::after { opacity: 0; transition: opacity .1s linear; }
+.fich-capa.voando { gap: calc(12px / var(--sy, 1)); }
+/* a fita do zíper: uma tira colorida (cor de destaque) ao lado dos dentes, com pesponto nas duas beiras, acompanhando a borda das três faces */
+.fich-faixa::before { content: ""; position: absolute; --fita: calc(var(--fd) * .1); background: color-mix(in srgb, var(--accent, #7C62DC) 52%, #140d26); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .35); }
+.fich-faixa[data-faixa="topo"]::before, .fich-faixa[data-faixa="base"]::before { left: 0; right: 0; height: var(--fita); background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .38) 0 3px, transparent 3px 6px), repeating-linear-gradient(90deg, rgba(255, 255, 255, .38) 0 3px, transparent 3px 6px); background-size: 100% 1px, 100% 1px; background-position: 0 22%, 0 78%; background-repeat: no-repeat; }
+.fich-faixa[data-faixa="topo"][data-meia="frente"]::before, .fich-faixa[data-faixa="base"][data-meia="tras"]::before { top: var(--dente, calc(var(--fd) * .055)); }
+.fich-faixa[data-faixa="topo"][data-meia="tras"]::before, .fich-faixa[data-faixa="base"][data-meia="frente"]::before { bottom: var(--dente, calc(var(--fd) * .055)); }
+.fich-faixa[data-faixa="lado"]::before { top: 0; bottom: 0; width: var(--fita); background-image: repeating-linear-gradient(180deg, rgba(255, 255, 255, .38) 0 3px, transparent 3px 6px), repeating-linear-gradient(180deg, rgba(255, 255, 255, .38) 0 3px, transparent 3px 6px); background-size: 1px 100%, 1px 100%; background-position: 22% 0, 78% 0; background-repeat: no-repeat; }
+.fich-faixa[data-faixa="lado"][data-meia="frente"]::before { right: var(--dente, calc(var(--fd) * .055)); } .fich-faixa[data-faixa="lado"][data-meia="tras"]::before { left: var(--dente, calc(var(--fd) * .055)); }
+/* o grão do couro, num filho estático (`i.fich-grao`) sob o conteúdo: a declaração com var(--couro-grao) (um data URL de MBs) só é resolvida uma vez, e o fundo da peça, que pode mudar de estilo, não a carrega mais */
+.fich-grao { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit; background: var(--couro-grao, linear-gradient(transparent, transparent)); }
+/* a lombada do fechado é só o couro liso da capa e a costura do contorno: os dois vincos com pesponto ao lado dela pareciam listras e defeito (o volume vem da espessura 3D e do estofo, não de enfeite) */
+/* a capa estofada: os cantos de fora arredondados e acolchoados (o couro estufa perto da beira: sombra grande e macia por dentro, luz no alto e sombra embaixo), como nos fichários de TCG de verdade. Fica no pseudo do grão: parado, sem custo por quadro. A capa que voa (.voando) usa a mesma conta com --u = 1 / escala */
+.fich-face.frente > .fich-grao::after, .fich-face.verso > .fich-grao::after, .fich-capa.voando > .fich-grao::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: inset 0 0 var(--pad) rgba(0, 0, 0, .42), inset 0 calc(3px * var(--u, 1)) calc(7px * var(--u, 1)) rgba(255, 255, 255, .13), inset 0 calc(-4px * var(--u, 1)) calc(9px * var(--u, 1)) rgba(0, 0, 0, .28); }
+/* a costura no contorno: o fio de pesponto segue a quina arredondada (raio da capa menos o recuo), tem a cor de destaque misturada ao fio claro e um segundo fio fino e pontilhado mais perto da beira, como nos fichários de verdade */
+.fich-face.frente::before, .fich-face.verso::before { border-radius: 4px calc(var(--rr, 14px) - 12px) calc(var(--rr, 14px) - 12px) 4px; border-color: color-mix(in srgb, var(--accent, #7C62DC) 38%, var(--barra-texto-suave)); outline: 1px dotted color-mix(in srgb, var(--barra-texto-suave) 38%, transparent); outline-offset: 6px; }
+.fich-capa.voando::before { border-color: color-mix(in srgb, var(--accent, #7C62DC) 38%, var(--barra-texto-suave)); outline: calc(1px / var(--sx, 1)) dotted color-mix(in srgb, var(--barra-texto-suave) 38%, transparent); outline-offset: calc(6px / var(--sx, 1)); }
+
+/* o livro ABERTO com o mesmo estofo do fechado: a capa de dentro acolchoada (a sombra interna dobra nos cantos), costura no contorno, as quatro paredes de couro com a borda enrolada (claro, escuro, claro), e a lombada com dois vincos costurados ao lado da dobra */
+/* UMA fonte de estilo para o aberto parado (2D) e inclinado (3D, `.l3-dentro`): o mesmo plano acolchoado, a mesma costura, as mesmas folhas e as mesmas dobras da lombada. Trocar de um para o outro não muda cor, borda, costura nem escala (os dois se desenhavam à parte e divergiam). Estas regras ficam por último e valem para os dois: não repita o estilo de um lado só */
+.fich-livro:not(.com-3d), .l3-dentro { border: 1px solid var(--barra-linha); box-shadow: 0 8px 16px var(--barra-sombra), inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 0 14px 3px rgba(0, 0, 0, .3), inset 0 0 0 5px rgba(255, 255, 255, .035); background: linear-gradient(150deg, var(--barra-fundo-hover), var(--barra-fundo)); }
+.fich-livro:not(.com-3d)::before, .l3-dentro::before { content: ""; position: absolute; inset: 5px; border-radius: 17px; border: 1.5px dashed color-mix(in srgb, var(--accent, var(--barra-texto-suave)) 55%, transparent); pointer-events: none; }
+.l3-parede.cima::after, .l3-parede.baixo::after { background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .03) 30%, rgba(0, 0, 0, .12) 62%, rgba(0, 0, 0, .34)); }
+.l3-parede.esq::after, .l3-parede.dir::after { background: linear-gradient(90deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .03) 30%, rgba(0, 0, 0, .12) 62%, rgba(0, 0, 0, .34)); }
+.l3-parede.dir::after, .l3-parede.baixo::after { transform: scale(-1, -1); }
+.l3-dobra::before, .l3-dobra::after, .fich-lombada::before, .fich-lombada::after { content: ""; position: absolute; top: 4px; bottom: 4px; width: 7px; pointer-events: none; }
+.l3-dobra::before, .fich-lombada::before { right: calc(100% + 9px); background: linear-gradient(270deg, rgba(0, 0, 0, .3), transparent); border-right: 1.5px dashed color-mix(in srgb, var(--accent, var(--barra-texto-suave)) 60%, transparent); }
+.l3-dobra::after, .fich-lombada::after { left: calc(100% + 9px); background: linear-gradient(90deg, rgba(0, 0, 0, .3), transparent); border-left: 1.5px dashed color-mix(in srgb, var(--accent, var(--barra-texto-suave)) 60%, transparent); }
+.fich-livro.com-3d .fich-lombada::before, .fich-livro.com-3d .fich-lombada::after { display: none; } /* no 3D as dobras são as da `.l3-dobra` */
+
+/* as folhas do aberto com corpo: no 3D, cada folha se curva para a lombada (o degrade escurece perto da dobra, como papel entrando no vao), joga sombra de contato no bloco embaixo e o bolso ganha borda de plastico com espessura */
+.fich-livro .fich-folha { box-shadow: 0 3px 5px rgba(0, 0, 0, .32), 0 0 0 1px rgba(255, 255, 255, .05) inset, 0 1px 0 rgba(255, 255, 255, .08) inset; }
+.fich-livro .fich-folha:has(~ .fich-lombada)::after { background: linear-gradient(270deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .08) 9%, transparent 22%), linear-gradient(120deg, rgba(255, 255, 255, .07), transparent 40%); }
+.fich-livro .fich-lombada ~ .fich-folha::after { background: linear-gradient(90deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .08) 9%, transparent 22%), linear-gradient(240deg, rgba(255, 255, 255, .07), transparent 40%); }
+.fich-livro .fich-bolso:not(.vazio):not(:has(> .fich-carta.aberta)):not(:has(> .fich-carta.voltando)) { box-shadow: 0 2px 3px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -2px 3px rgba(0, 0, 0, .22); }

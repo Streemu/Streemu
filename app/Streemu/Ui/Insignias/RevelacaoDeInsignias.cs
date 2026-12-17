@@ -85,6 +85,12 @@ public static class RevelacaoDeInsignias
     /// </summary>
     public static bool Leve(bool automatico, bool opcao) => automatico || opcao;
 
+    /// <summary>O modo leve das cartas na casca web (decisão de 2026-12-15): só a escolha da pessoa ("Animações leves" com as insígnias ligadas); nada automático (live, assistindo, Cinema, jogo em tela cheia, PC fraco).</summary>
+    public static bool LeveDaCascaWeb(bool insigniasLigadas, bool animacoesLeves) => insigniasLigadas && animacoesLeves;
+
+    /// <summary>O som do fichário web: o som que o app permite (sino, teste, modo silêncio) E fora da live (minha no ar, assistindo, Cinema, jogo em tela cheia). Regra de segurança do áudio: o corte é só de som.</summary>
+    public static bool SomDaCascaWeb(bool somDoApp, bool emLive) => somDoApp && !emLive;
+
     /// <summary>A revelação só encurta com a opção "Animações leves"; live, assistindo e jogo em tela cheia não a tocam (a pessoa abre a revelação quando quer).</summary>
     public static bool LeveNaRevelacao(bool opcao) => opcao;
 

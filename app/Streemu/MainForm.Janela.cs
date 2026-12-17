@@ -53,6 +53,7 @@ public sealed partial class MainForm : IStageHost
         _side.SelfClicked += ToggleMyLive; // MainForm.MinhaLive.cs
         _side.StopLiveClicked += () => EncerrarLive("barra lateral");
         _side.ToggleClicked += ToggleSidebar;
+        _side.CollapsedChanged += AoMudarRecolhidaDaBarra; // MainForm.BarraWeb.cs: a página sabe do estado novo na hora (depois do layout, nos caminhos que o refazem); sem a barra web ligada sai no primeiro if
         _side.FriendClicked += friend => ToggleWatchFriend(friend.Id);
         LigarMenuAmigo(_side); // MainForm.MenuAmigo.cs
         _stageCanvas.CaptionDragged += (from, at, done) => CaptionDragged?.Invoke(from, at, done);
@@ -70,6 +71,7 @@ public sealed partial class MainForm : IStageHost
         AdicionarMumu(); // aba da Mumu (MainForm.Mumu.cs)
         AdicionarFichario(); // fichário de insígnias, desligado sem a chave de teste (MainForm.Fichario.cs)
         AdicionarCascaWeb(); // casca WebView2 da interface, dormente: sem a chave não nasce nada (MainForm.CascaWeb.cs, spec 048)
+        AdicionarBarraWeb(); // barra lateral em WebView2 (F8b), também atrás da chave: o _side segue como régua do lugar e como fallback (MainForm.BarraWeb.cs)
         _hoverTimer.Tick += (_, _) => TickFlyout();
         _hoverTimer.Start();
         LocationChanged += (_, _) => _playerStage?.Relayout(); // os vídeos acompanham a janela
@@ -227,7 +229,7 @@ public sealed partial class MainForm : IStageHost
         if (!IsHandleCreated || WindowState == FormWindowState.Minimized || _fullscreenStage) return;
         int moldura = Height - ClientSize.Height, faixa = FaixasDoTopo.Where(f => f.Visible).Sum(f => f.Height);
         int teto = Screen.FromControl(this).WorkingArea.Height - 40;
-        int altura = Math.Min(teto, Math.Max(_baseMinHeight, _side.MinimumHeight() + moldura + faixa));
+        int altura = Math.Min(teto, Math.Max(_baseMinHeight, (BarraWebAtiva ? 0 : _side.MinimumHeight()) + moldura + faixa));
         if (MinimumSize.Height != altura) MinimumSize = new Size(MinimumSize.Width, altura);
     }
 
@@ -305,9 +307,27 @@ public sealed partial class MainForm : IStageHost
 
     // A troca de tela pinta uma vez só, no fim, e a barra muda de largura na hora junto com ela (sem deslizar): antes, ao sair das Configurações,
     // a barra reabria deslizando e a página nova aparecia ~0,3 s com pedaços da anterior (vídeo de 2026-11-16).
+    /// <summary>
+    /// A pausa da pintura na troca de tela. Web para web: nenhuma (veja abaixo). Com a barra lateral web à vista a janela NÃO pode ser segurada: a pausa tira toda WebView2 filha dela da composição até o Dispose e a barra
+    /// piscava a cada troca (7,7 quadros por troca, 33 na primeira; <c>--piscada-check --web</c>, 2026-12-13); então só os painéis das telas WinForms são seguros (a casca web fica de fora pelo mesmo motivo). Sem a barra
+    /// web, a janela inteira, como sempre.
+    /// </summary>
+    PinturaPausada? PausaDaTrocaDeTela()
+    {
+        if (TrocaDeCascaParaCasca()) return null;
+        if (!Visible) return null; // janela escondida (bandeja): não há pintura a segurar, e segurar filhos dela deixaria o estado do WS_VISIBLE por conta da pausa
+        if (!BarraWebAtiva) return new PinturaPausada(this);
+        return new PinturaPausada(Controls.Cast<Control>().Where(c => c.Dock == DockStyle.Fill && c != _cascaHost && c != _barraHost));
+    }
+
     void ApplyView()
     {
-        using var pausa = new PinturaPausada(this);
+        // Web para web (Configurações <-> Novidades): o host da casca já está à vista e só a página muda de tela, então não há pintura nativa a segurar. A pausa tirava a WebView2 da composição até o Dispose
+        // e a casca mostrava o fundo vazio por ~50 ms a cada troca (medido com `StreemuInterface --piscada-check --web --cheia`, 2026-12-14: Configurações para Novidades 2,9 quadros piscados por troca com a pausa, 0,0 sem ela; Novidades para Configurações ainda pisca ~7,5, veja DESCOBERTAS).
+        // A troca que muda a largura da barra (entrar/sair das Configurações) não precisa da pausa: o SnapCollapsed sem pausa não somou quadro na janela toda (medido igual ao conteúdo).
+        // Com a barra lateral web ligada, a pausa da janela inteira a tiraria da composição (ela piscava a cada troca): PausaDaTrocaDeTela segura só os painéis das telas.
+        using var pausa = PausaDaTrocaDeTela();
+        using var avisoAdiado = AdiarAvisoDaBarra(); // o SnapCollapsed abaixo muda a largura da régua antes do layout: a página só é avisada no fim (MainForm.BarraWeb.cs)
         _abertaPeloMouse = false; // trocar de tela pela barra aberta com o mouse: quem decide a largura agora é a tela nova
         if (_settingsView && !_settingsRailActive)
         {
@@ -335,10 +355,12 @@ public sealed partial class MainForm : IStageHost
         SincronizarFichario(); // MainForm.Fichario.cs: a página só existe com o fichário à vista
         _settingsHost.Visible = _settingsView; // antes da casca: com a tela de Configurações da web de pé (F6) é a casca que a esconde, como faz com o host das Novidades
         SincronizarCascaWeb(); // MainForm.CascaWeb.cs: o host da casca só aparece numa tela migrada (Novidades desde a F5, Configurações desde a F6)
+        SincronizarBarraWeb(); // MainForm.BarraWeb.cs: o navegador da barra lateral (F8b), por cima da régua _side
         _stageCanvas.Visible = _stageView;
         PlacePreparation();
         CorrigirOrdemDoEncaixe(); // mostrar um painel pela 1a vez cria o handle dele, e o WinForms pode trocar a ordem nessa hora
         PerformLayout();
+        PintarSuperficieDaCasca(); // MainForm.CascaWeb.cs: só com o layout refeito o host da casca tem o retângulo de agora
         RefreshSide();
         _playerStage?.Relayout();
         NotificarTela(); // MainForm.Telemetria.cs: só grava quando a tela mudou de fato
@@ -366,6 +388,7 @@ public sealed partial class MainForm : IStageHost
         _side.SetData(friends, _playerStage?.Count ?? 0, view, _groupStatus.Text, self);
         _flyout?.Panel.SetProfile(Nick, MyAvatarImage(), VisualProprio());
         _flyout?.Panel.SetData(friends, _playerStage?.Count ?? 0, view, _groupStatus.Text, self);
+        AtualizarBarraWeb(); // MainForm.BarraWeb.cs: só manda à página o que mudou
     }
 
     bool IsWatching(string friendId) => _links.Values.Any(l => !l.IAmSender && l.PeerId == friendId);
@@ -375,8 +398,16 @@ public sealed partial class MainForm : IStageHost
     {
         var existing = _links.Values.FirstOrDefault(l => !l.IAmSender && l.PeerId == friendId);
         if (existing != null) { Acompanhando.Parar(friendId); EndLink(existing.SessionId, tellPeer: true, why: null); return; } // fechei eu: não esperar de volta (spec 038)
-        if (_playerStage is { Full: true }) { Notify($"Já são {PlayerStage.MaxStreams} streams na janela. Feche uma para abrir outra."); return; }
+        if (PalcoCheioAvisou()) return;
         if (_room?.Find(friendId) is { Live: not null } member) _ = WatchAsync(member, "clique no amigo ao vivo (barra ou menu)");
+    }
+
+    /// <summary>O palco já tem o máximo de streams? Se sim, avisa a pessoa (o mesmo texto para a barra de sempre e para a barra web) e devolve verdadeiro: não abra outra live.</summary>
+    bool PalcoCheioAvisou()
+    {
+        if (_playerStage is not { Full: true }) return false;
+        Notify($"Já são {PlayerStage.MaxStreams} streams na janela. Feche uma para abrir outra.");
+        return true;
     }
 
     /// <summary>
@@ -444,6 +475,7 @@ public sealed partial class MainForm : IStageHost
     void TickFlyout()
     {
         if (!IsHandleCreated || _animandoBarra) return; // a barra flutuante está deslizando no lugar da encaixada (MainForm.BarraAnimada.cs)
+        if (BarraWebAtiva) { TickBarraWeb(); return; } // a barra web abre por cima do conteúdo no lugar da flutuante (MainForm.BarraWeb.cs)
         if (_settingsView) { TickBarraNasConfiguracoes(); return; }
         var cursor = Cursor.Position;
         bool canShow = FlutuantePermitida();
@@ -522,6 +554,7 @@ public sealed partial class MainForm : IStageHost
     void HideFlyout()
     {
         _hoverSince = DateTime.MinValue;
+        RecolherBarraWebPorCima(); // a barra web aberta por cima também fecha (MainForm.BarraWeb.cs)
         _flyout?.Dismiss();
     }
 
@@ -529,6 +562,7 @@ public sealed partial class MainForm : IStageHost
     void HideFlyoutNow()
     {
         _hoverSince = DateTime.MinValue;
+        RecolherBarraWebPorCima();
         _flyout?.HideNow();
     }
 

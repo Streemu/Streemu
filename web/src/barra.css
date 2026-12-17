@@ -1,0 +1,204 @@
+/* A barra lateral da casca (spec 047, seções 3 e 3.1; plano 048, F8a). Só tokens de tokens.css: o visual é a paleta da Mumu pelos --barra-* (dois temas). Largura aberta = --ui-sidebar-width (232); trilho = --ui-rail-width (64).
+   O .casca-trilho tem sempre a largura da coluna (64 recolhida, 232 aberta); com o hover a .barra cresce por cima do conteúdo (position absolute) e nunca empurra a tela.
+   Leve de propósito: nada de animação contínua nem de blur; as transições são curtas (só cor de fundo e texto, 120 ms) e só valem sem prefers-reduced-motion. */
+
+.casca { display: grid; grid-template-columns: auto minmax(0, 1fr); height: 100cqh; background: var(--surface); }
+.casca-conteudo { container: raiz / size; min-width: 0; min-height: 0; overflow: hidden; position: relative; }
+.casca-sem-tela { padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.casca-sem-tela[hidden], .casca-fichario[hidden] { display: none; }
+.casca-sem-titulo { margin: 0; font-size: var(--tipo-title); line-height: 32px; font-weight: 700; }
+.casca-fichario { height: 100%; padding: 24px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+
+.casca-trilho { position: relative; width: var(--ui-sidebar-width); height: 100%; z-index: 20; }
+.casca-trilho[data-estado="recolhida"], .casca-trilho[data-estado="hover"] { width: var(--ui-rail-width); }
+
+.barra { position: absolute; inset: 0 auto 0 0; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; overflow: hidden;
+  background: var(--barra-fundo); border-right: 1px solid var(--barra-linha); color: var(--barra-texto); }
+.casca-trilho[data-estado="hover"] .barra { width: var(--ui-sidebar-width); box-shadow: 8px 0 24px var(--barra-sombra); }
+@media (prefers-reduced-motion: no-preference) {
+  .barra { transition: width .12s ease; }
+  .barra :is(.barra-item, .barra-icone, .barra-amigo, .barra-mini, .barra-seletor, .barra-offline-cab, .barra-insignia) { transition: background-color .12s ease, color .12s ease; }
+}
+
+/* o que só existe com a barra à vista: rótulos, título "Amigos", o texto do logo, o grupo Offline */
+.casca-trilho[data-estado="recolhida"] :is(.barra-rotulo, .barra-secao, .barra-amigo-texto, .barra-assistir, .barra-eu-texto, .barra-insignia, .barra-offline-titulo) { display: none; }
+.barra-offline-n { display: none; }
+.casca-trilho[data-estado="recolhida"] .barra-offline-n { display: inline; }
+.casca-trilho[data-estado="recolhida"] .barra-offline-cab { flex-direction: column; justify-content: center; gap: 0; height: 40px; padding: 0; }
+/* o trilho: a lista rola sem barra e mostra sempre avatares INTEIROS (a altura da caixa é um múltiplo do passo de 46 px: 44 da linha + 2 de vão; o `round()` que o navegador não conhecer cai no 100% da linha de cima), e cada avatar fica centrado */
+.casca-trilho[data-estado="recolhida"] .barra-amigos-rolagem { scrollbar-width: none; height: 100%; height: max(46px, round(down, 100cqh, 46px)); }
+.casca-trilho[data-estado="recolhida"] .barra-amigo { justify-content: center; height: 44px; padding: 2px 0; }
+
+.barra-topo { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px; }
+.barra-logo { display: flex; align-items: center; flex: 1; min-width: 0; }
+/* o logo de verdade (gato dormindo + nome): cópia pequena de 336 px dentro do CSS (data:), uma por tema (web/gerar-logo-barra.mjs). Aberta: 164 x 33. Recolhida: o mesmo arquivo cortado no gato (46 x 30), sem animação. */
+.barra-logo-img { display: block; width: 164px; height: 33px; background: url("./logo-barra.png") left center / 164px 33px no-repeat; }
+:root[data-tema="claro"] .barra-logo-img { background-image: url("./logo-barra-claro.png"); }
+@media (prefers-color-scheme: light) { :root[data-tema="auto"] .barra-logo-img { background-image: url("./logo-barra-claro.png"); } }
+.casca-trilho[data-estado="recolhida"] .barra-logo-img { width: 46px; height: 30px; background-size: 150px 30px; }
+.casca-trilho[data-estado="recolhida"] .barra-topo { flex-direction: column; height: auto; gap: 8px; padding: 4px 0; }
+.casca-trilho[data-estado="recolhida"] .barra-logo { flex: none; }
+
+.barra-icone { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); cursor: pointer; }
+.barra-icone:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
+.barra-icone[aria-current="page"] { background: var(--barra-ativo); color: var(--barra-texto); }
+
+.barra-itens { display: flex; flex-direction: column; gap: 4px; }
+/* o item ativo leva a faixinha de realce à esquerda além do fundo: a cor sozinha não basta para quem não distingue os tons */
+.barra-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 11px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); text-align: left; cursor: pointer; }
+.barra-item:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
+.barra-item[aria-current="page"] { background: var(--barra-ativo); color: var(--barra-texto); font-family: var(--font-semibold); font-weight: 600; }
+.barra-item[aria-current="page"]::before { content: ""; position: absolute; left: 2px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--barra-realce); }
+.barra-item.destaque { background: var(--barra-destaque); color: var(--accent-text); font-family: var(--font-semibold); font-weight: 600; }
+.barra-item.destaque:hover { background: var(--barra-destaque-hover); }
+.barra-item.destaque[aria-current="page"]::before { display: none; }
+.barra-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.barra :is(button):focus-visible { outline: 2px solid var(--barra-foco); outline-offset: -2px; }
+
+/* a seção de amigos: o cabeçalho (seletor de grupo) fixo e, embaixo, a caixa da lista; só a lista rola. A rolagem é discreta (some até o mouse chegar) e no trilho some de vez, para os avatares terem a largura toda. */
+.barra-amigos { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--barra-linha); }
+.barra-amigos-caixa { flex: 1; min-height: 0; container-type: size; overflow: hidden; }
+.barra-amigos-rolagem { height: 100%; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.barra-amigos-rolagem:hover { scrollbar-color: var(--barra-realce) transparent; }
+.barra-secao { margin: 4px 8px; font-size: var(--tipo-note); font-weight: 700; letter-spacing: .06em; color: var(--barra-texto-suave); }
+.barra-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.barra-lista[hidden] { display: none; }
+.barra-amigo-item { position: relative; }
+.barra-amigo { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto); text-align: left; cursor: pointer; }
+.barra-amigo:hover { background: var(--barra-fundo-hover); }
+.barra-amigo.offline .moldurado, .barra-amigo.offline .nome { opacity: .6; }
+.barra-amigo-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.barra-amigo-nome { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.barra-amigo-apelido { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barra .barra-amigo-estado { min-height: 20px; line-height: 20px; color: var(--barra-texto-suave); }
+.barra-amigo-estado.online::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: 1px; border-radius: 50%; background: var(--ok); }
+.barra .etiqueta-nv { flex: none; padding: 0 6px; border-radius: 999px; background: var(--barra-chip-fundo); color: var(--barra-chip-texto); font-size: var(--tipo-note); font-weight: 700; line-height: 16px; }
+/* o chip fica sobre a linha de status (20 px), à direita do avatar de 36 px + 4 de respiro e 8 de espaço */
+.barra-assistir { position: absolute; left: 52px; bottom: 4px; height: 20px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--barra-vivo); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; cursor: pointer; }
+.barra-assistir:hover { filter: brightness(1.12); }
+.barra-offline-cab { margin-top: 4px; display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); font-size: var(--tipo-note); font-weight: 700; cursor: pointer; }
+.barra-offline-cab:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
+
+.barra-rodape { display: flex; align-items: center; gap: 6px; padding: 8px 0 0; border-top: 1px solid var(--barra-linha); }
+.barra-eu-avatar { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+.barra-eu-texto { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; } /* o nome fica com a largura que sobra e só se corta se for mesmo longo */
+.barra-xp { position: relative; height: 5px; border-radius: 999px; background: var(--barra-xp-trilho); overflow: hidden; }
+.barra-xp-cheio { display: block; height: 100%; border-radius: inherit; background: var(--barra-xp-cheio); }
+.barra-insignia { display: grid; flex: none; padding: 0; border: 0; border-radius: var(--ui-radius); background: none; cursor: pointer; }
+.barra-insignia:hover { background: var(--barra-fundo-hover); }
+.barra-eu-vazio { flex: 1; }
+.casca-trilho[data-estado="recolhida"] .barra-rodape { flex-direction: column; padding-top: 8px; }
+
+.barra-ponto { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--barra-fundo); }
+.barra-ponto.falha { background: var(--error); }
+.barra-ponto.novidade { background: var(--barra-xp-cheio); }
+
+/* ---- F8b: o que a barra ganhou (Sua transmissão, Assistindo, selos, seletor de grupo, fileira de ícones) e o modo do app ---- */
+
+/* No app a página é só a barra: a janelinha tem a largura que o app dá (236, 64 ou, com o cartão aberto, 236 + o cartão) e a barra enche a altura. Aberta ou recolhida, o app diz; o hover é por cima do conteúdo. */
+.casca-trilho[data-pelo-app="1"] { width: 100%; height: 100vh; }
+/* A coluna da barra NUNCA segue a largura do viewport: com o clique na foto/insígnia o app alarga a janelinha para barra + cartão ANTES de a página marcar data-largo, e com `width: 100%` o rodapé se espalhava pela largura nova (a barra de XP esticava, a bandeira, os ajustes e a insígnia sumiam por ~200 ms; vídeo de 2026-12-16). Aberta ou por cima, a barra tem a largura fixa dela em todos os estados. */
+.casca-trilho[data-pelo-app="1"]:not([data-estado="recolhida"]) .barra { width: var(--ui-sidebar-width); }
+.casca-trilho[data-pelo-app="1"][data-largo="1"] { background: var(--surface); }
+.casca-trilho[data-pelo-app="1"][data-estado="recolhida"] .barra { width: var(--ui-rail-width); } /* com o cartão ao lado do trilho a janelinha é larga e a barra continua do tamanho do trilho */
+.casca-trilho[data-pelo-app="1"] .barra { transition: none; }
+.casca-trilho[data-pelo-app="1"][data-estado="hover"] .barra { box-shadow: 8px 0 24px var(--barra-sombra); }
+
+/* selo: retângulo de cantos suaves (a etiqueta Nv é pílula): formas diferentes para coisas diferentes */
+.barra-selo { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; background: var(--barra-selo-fundo); color: var(--barra-selo-texto); font-size: var(--tipo-note); font-weight: 700; line-height: 16px; }
+.barra-item.ao-vivo { background: var(--barra-vivo); }
+.barra-item.ao-vivo:hover { background: var(--barra-vivo); filter: brightness(1.12); }
+.barra-transmissao { display: flex; flex-direction: column; gap: 4px; }
+.barra .barra-detalhe { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tipo-note); color: var(--barra-texto-suave); }
+.barra-minis { display: flex; gap: 4px; }
+.barra-mini { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--barra-linha); border-radius: var(--ui-radius); background: none; color: var(--barra-texto); font-size: var(--tipo-note); cursor: pointer; }
+.barra-mini:hover { background: var(--barra-fundo-hover); }
+.barra-mini[aria-pressed="true"] { background: var(--barra-ativo); border-color: var(--barra-realce); }
+.barra-mini.perigo { color: var(--barra-perigo); }
+.barra-mini-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.barra-amigos-cab { display: flex; align-items: center; gap: 4px; }
+.barra-amigos-cab .barra-secao { flex: 1; margin: 4px 8px; }
+.barra-seletor { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); font-size: var(--tipo-note); font-weight: 700; letter-spacing: .03em; cursor: pointer; }
+.barra-seletor:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
+.barra-seletor-texto { display: flex; gap: 4px; flex: 1; min-width: 0; white-space: nowrap; } /* "Amigos" e a seta nunca cortam; só o nome do grupo leva as reticências */
+.barra-seletor-amigos { flex: none; }
+.barra-seletor-grupo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.barra-seletor > .icone { flex: none; }
+.barra-grupos { width: 28px; height: 28px; }
+
+.barra-assistir.vendo { background: var(--barra-destaque); }
+.barra-fileira { display: flex; align-items: center; justify-content: space-around; gap: 4px; padding: 4px 0; border-top: 1px solid var(--barra-linha); }
+.barra .barra-atualizar { color: var(--barra-realce); }
+
+.cartao-pe { display: flex; flex-direction: column; gap: 8px; }
+.cartao-acao { width: 100%; }
+
+/* trilho: só ícones (a fileira e os botões da live empilham; o texto, o detalhe e o seletor somem) */
+.casca-trilho[data-estado="recolhida"] :is(.barra-detalhe, .barra-mini-rotulo, .barra-selo, .barra-seletor-texto, .barra-amigos-cab .barra-secao) { display: none; }
+.casca-trilho[data-estado="recolhida"] .barra-minis { flex-direction: column; }
+.casca-trilho[data-estado="recolhida"] .barra-fileira { flex-direction: column; }
+.casca-trilho[data-estado="recolhida"] .barra-amigos-cab { flex-direction: column; }
+.casca-trilho[data-estado="recolhida"] .barra-seletor { justify-content: center; padding: 0; flex: none; width: 32px; }
+
+/* janela baixa (notebook com o app em 1100x700): o trilho se compacta (sem o gato do topo, itens de 32 px, vãos menores) para sobrar lugar para a lista de amigos; sem isso ela ficava com uma fresta de avatar */
+@media (max-height: 640px) {
+  .casca-trilho[data-estado="recolhida"] .barra { gap: 4px; padding: 8px; }
+  .casca-trilho[data-estado="recolhida"] .barra-logo { display: none; }
+  .casca-trilho[data-estado="recolhida"] .barra-topo { min-height: 0; padding: 0; gap: 0; }
+  .casca-trilho[data-estado="recolhida"] .barra-itens { gap: 2px; }
+  .casca-trilho[data-estado="recolhida"] .barra-item { height: 32px !important; } /* o !important vence a altura que a peça grava no style (Transmitir 42, os outros 36) */
+  .casca-trilho[data-estado="recolhida"] .barra-amigos { padding-top: 6px; }
+  .casca-trilho[data-estado="recolhida"] .barra-fileira { gap: 0; padding: 2px 0; }
+  .casca-trilho[data-estado="recolhida"] .barra-rodape { gap: 2px; padding-top: 4px; }
+}
+
+/* janela mais baixa ainda (1100x700 a 120 dpi dá ~467 px de CSS): a lista do trilho anda de 46 em 46 e, com ~90 px livres, o arredondamento deixava 1 avatar só. Os ícones do rodapé e da fileira baixam de 32 para 26 px e o vão da fileira some, o bastante para 2 avatares inteiros, sem tirar nenhum botão.
+   Limite com folga (560, não os 500 justos): a medida varia com o dpi e com a barra de título, e um limite colado deixava janelas um pouco mais altas de volta ao caso de 1 avatar só. */
+@media (max-height: 560px) {
+  .casca-trilho[data-estado="recolhida"] :is(.barra-fileira, .barra-rodape) .barra-icone { width: 26px; height: 26px; }
+  .casca-trilho[data-estado="recolhida"] .barra-fileira { padding: 0; }
+  .casca-trilho[data-estado="recolhida"] .barra-itens { gap: 0; }
+  .casca-trilho[data-estado="recolhida"] .barra-item { height: 30px !important; }
+}
+
+/* ---- o cartão aberto pela barra (cartao-perfil.ts com daBarra): as mesmas cores da barra; o cartão do Perfil das Configurações não leva a classe e não muda. Largura 360 é do cartão, não daqui. ---- */
+.cartao-da-barra { border-color: var(--barra-linha); border-radius: 12px; background: var(--barra-fundo); color: var(--barra-texto); box-shadow: 0 12px 32px var(--barra-sombra); scrollbar-color: var(--barra-realce) transparent; }
+.cartao-da-barra :is(.t-apoio, .cartao-insignia-nome, .tile-rotulo) { color: var(--barra-texto-suave); }
+.cartao-da-barra .cartao-nome { font-family: var(--font-semibold); font-weight: 600; }
+.cartao-da-barra .cartao-presenca { border-color: var(--barra-fundo); background: var(--barra-texto-suave); }
+.cartao-da-barra .cartao-presenca.online { background: var(--ok); }
+.cartao-da-barra .cartao-presenca.ao-vivo { background: var(--barra-vivo); }
+.cartao-da-barra .cartao-estado { color: var(--barra-texto-suave); }
+.cartao-da-barra .cartao-estado.online { color: var(--ok); }
+.cartao-da-barra .cartao-estado.ao-vivo { color: var(--barra-texto); }
+.cartao-da-barra .cartao-nivel { background: var(--barra-chip-fundo); color: var(--barra-chip-texto); }
+.cartao-da-barra .cartao-secao { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--barra-linha); font-size: var(--tipo-caption); letter-spacing: .06em; color: var(--barra-texto-suave); }
+.cartao-da-barra .cartao-xp-barra { background: var(--barra-xp-trilho); }
+.cartao-da-barra .cartao-xp-cheio { background: var(--barra-xp-cheio); }
+.cartao-da-barra .tile-insignia { border-radius: var(--ui-radius); }
+.cartao-da-barra .cartao-avatar-moldura { border-color: var(--barra-fundo); background: var(--barra-realce); color: var(--barra-fundo); }
+.cartao-da-barra .cartao-moldura-painel { border-color: var(--barra-linha); background: var(--barra-fundo-hover); }
+.cartao-da-barra .cartao-moldura-opcao { border-color: var(--barra-linha); background: none; color: var(--barra-texto-suave); }
+.cartao-da-barra .cartao-moldura-opcao:hover { background: var(--barra-fundo-hover); }
+.cartao-da-barra .cartao-moldura-opcao.marcada { background: var(--barra-ativo); border-color: var(--barra-realce); color: var(--barra-texto); }
+.cartao-da-barra :is(.cartao-avatar-botao, .cartao-moldura-opcao):focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 2px; }
+.cartao-da-barra .tile-insignia:hover:not(.so-ver) { background: var(--barra-fundo-hover); }
+.cartao-da-barra .tile-insignia.em-uso { border-color: var(--barra-realce); background: var(--barra-fundo-hover); }
+.cartao-da-barra .tile-insignia.selecionada { background: var(--barra-ativo); border-color: var(--barra-realce); }
+.cartao-da-barra .botao { border-radius: var(--ui-radius); background: var(--barra-chip-fundo); color: var(--barra-chip-texto); font-weight: 600; transition: none; }
+.cartao-da-barra .botao:hover { background: var(--barra-ativo); color: var(--barra-texto); }
+.cartao-da-barra .cartao-fichario { background: none; border: 1px solid var(--barra-linha); color: var(--barra-texto); }
+.cartao-da-barra .cartao-fichario:hover { background: var(--barra-fundo-hover); }
+.cartao-da-barra :is(button):focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 2px; }
+.cartao-da-barra .detalhe { background: var(--barra-fundo-hover); border-color: var(--barra-linha); }
+.cartao-da-barra .detalhe-legenda { color: var(--barra-texto-suave); }
+.cartao-da-barra :is(.moldura-fixa, .moldura-opcao) { background: none; border-color: var(--barra-linha); color: var(--barra-texto); }
+.cartao-da-barra :is(.moldura-fixa, .moldura-opcao):hover:not(.futura) { background: var(--barra-fundo-hover); }
+.cartao-da-barra :is(.moldura-fixa.marcada, .moldura-opcao.marcada) { background: var(--barra-ativo); border-color: var(--barra-realce); }
+.cartao-da-barra .moldura-opcao-rotulo { color: var(--barra-texto-suave); }
+
+/* o cartão da barra usa o mesmo trilho e preenchimento do Perfil com as cores da barra (o brilho da subida de nível anda no trilho, nivel-xp.ts) */
+.cartao-da-barra .nivel-barra { background: var(--barra-xp-trilho); }
+.cartao-da-barra .nivel-cheio { background: var(--barra-xp-cheio); }

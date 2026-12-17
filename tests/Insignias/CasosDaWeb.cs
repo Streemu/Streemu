@@ -373,8 +373,10 @@ static class CasosDaWeb
             foreach (var (motivo, codigo) in esperados) Exige(InterfaceWebFallback.Codigo(motivo) == codigo, $"{motivo} deveria ter o código {codigo}");
             Exige(InterfaceWebFallback.Tipo == "interface_web_fallback", "o tipo do evento");
             var campos = InterfaceWebFallback.Evento(MotivoDoFallbackWeb.CriarDemorou, 1).Select(p => p.Key).OrderBy(k => k).ToArray();
-            Exige(campos.SequenceEqual(["motivo", "quedas"]), "campos do evento: " + string.Join(",", campos));
-            Exige(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 2).ToJsonString() == "{\"motivo\":\"processo_caiu\",\"quedas\":2}", "o corpo exato do evento");
+            Exige(campos.SequenceEqual(["motivo", "quedas", "superficie"]), "campos do evento: " + string.Join(",", campos));
+            Exige(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 2).ToJsonString() == "{\"motivo\":\"processo_caiu\",\"quedas\":2,\"superficie\":\"casca\"}", "o corpo exato do evento");
+            Exige(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 1, SuperficieWeb.Barra).ToJsonString() == "{\"motivo\":\"processo_caiu\",\"quedas\":1,\"superficie\":\"barra\"}", "a falha da barra leva a superfície barra");
+            Exige(Enum.GetValues<SuperficieWeb>().Length == 2, "a lista de superfícies é fechada: duas");
         });
         caso("web-casca-teclas-do-app", () =>
         {
@@ -417,7 +419,7 @@ static class CasosDaWeb
                     Exige(!Esperar(() => casca.IniciarAsync()), "sem o runtime a casca não sobe");
                     Exige(avisado == MotivoDoFallbackWeb.RuntimeAusente && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.RuntimeAusente, $"o motivo deveria ser runtime_ausente, veio {avisado}");
                     Exige(criacoes == 0 && painel.Controls.Count == 0, "sem runtime nada é criado (nem o ambiente, nem o navegador)");
-                    Exige(eventos.Count == 1 && eventos[0].Tipo == "interface_web_fallback" && eventos[0].Json == "{\"motivo\":\"runtime_ausente\",\"quedas\":0}", "a telemetria leva só o motivo e as quedas: " + string.Join(";", eventos));
+                    Exige(eventos.Count == 1 && eventos[0].Tipo == "interface_web_fallback" && eventos[0].Json == "{\"motivo\":\"runtime_ausente\",\"quedas\":0,\"superficie\":\"casca\"}", "a telemetria leva só o motivo, as quedas e a superfície: " + string.Join(";", eventos));
                     Exige(!CascaWeb.Sessao.PodeAbrir && !CascaWeb.Sessao.Pegajoso && !CascaWeb.Sessao.PodeEntrar(false) && !CascaWeb.Sessao.PodeEntrar(true), "sem runtime a casca não é tentada de novo na sessão (não é pegajoso: é só inútil)");
                 });
             }
@@ -443,7 +445,7 @@ static class CasosDaWeb
                         Exige(!Esperar(() => casca.IniciarAsync()) && avisado == MotivoDoFallbackWeb.CriarFalhou, $"o ambiente que lança deveria dar criar_falhou, veio {avisado}");
                         Exige(painel.Controls.Count == 0 && !casca.EmPe, "nenhum navegador sobra");
                     }
-                    Exige(eventos.SequenceEqual(["{\"motivo\":\"criar_falhou\",\"quedas\":0}"]), "telemetria: " + string.Join(";", eventos));
+                    Exige(eventos.SequenceEqual(["{\"motivo\":\"criar_falhou\",\"quedas\":0,\"superficie\":\"casca\"}"]), "telemetria: " + string.Join(";", eventos));
                     Exige(!CascaWeb.Sessao.PodeAbrir, "enquanto o fallback vale, a casca não tenta de novo");
                     using (var painel = new Panel())
                     using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
@@ -470,7 +472,7 @@ static class CasosDaWeb
                         Exige(criacoes == antes + 1, "o ambiente que travou foi esquecido: a próxima abertura recria");
                         nunca.TrySetException(new InvalidOperationException("tarde demais")); // a criação que volta depois do prazo não pode virar exceção sem dono nem navegador
                     }
-                    Exige(eventos.Count == 2 && eventos[1] == "{\"motivo\":\"criar_demorou\",\"quedas\":0}", "telemetria: " + string.Join(";", eventos));
+                    Exige(eventos.Count == 2 && eventos[1] == "{\"motivo\":\"criar_demorou\",\"quedas\":0,\"superficie\":\"casca\"}", "telemetria: " + string.Join(";", eventos));
                     // repetir o mesmo motivo na sessão não enche a fila de telemetria
                     Exige(!CascaWeb.Sessao.PodeAbrir && !CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.CriarDemorou), "criar_demorou sai uma vez por sessão");
                     Exige(CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.ProcessoCaiu) && CascaWeb.Sessao.DeveRelatar(MotivoDoFallbackWeb.ProcessoCaiu), "cada queda de processo (no máximo duas) sai");
@@ -502,7 +504,7 @@ static class CasosDaWeb
                 using (var casca = new CascaWeb(painel, () => "", () => 1, Color.Black))
                     casca.AoCair(CoreWebView2ProcessFailedKind.RenderProcessUnresponsive);
                 Exige(sessao.Quedas == 2 && sessao.Pegajoso && !sessao.PodeEntrar(false) && !sessao.PodeEntrar(true), "duas quedas: pegajoso até reabrir o app");
-                Exige(eventos.SequenceEqual(["{\"motivo\":\"processo_caiu\",\"quedas\":1}", "{\"motivo\":\"processo_caiu\",\"quedas\":2}"]), "a telemetria leva a contagem de quedas: " + string.Join(";", eventos));
+                Exige(eventos.SequenceEqual(["{\"motivo\":\"processo_caiu\",\"quedas\":1,\"superficie\":\"casca\"}", "{\"motivo\":\"processo_caiu\",\"quedas\":2,\"superficie\":\"casca\"}"]), "a telemetria leva a contagem de quedas: " + string.Join(";", eventos));
             }
             finally { CascaWeb.ReiniciarParaTeste(); }
         });

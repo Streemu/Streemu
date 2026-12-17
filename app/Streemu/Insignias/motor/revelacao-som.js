@@ -6,7 +6,9 @@
      SomRevelacao.planejar(raridade)                           { espera, inicio }: quanto a insignia espera no verso e quando a música começa
      SomRevelacao.revelar(raridade, atraso)                    a progressão da raridade, agendada para resolver no momento da frente
      SomRevelacao.ambiente(atraso) / pararAmbiente()           só na única: "nuvens passando"
+     SomRevelacao.buracoNegro(atraso) / pararBuracoNegro()     só a carta em ênfase da Mumu brilhante: o sussurro gravitacional sob a cama (veja o bloco "O buraco negro")
      SomRevelacao.parar()                                      tudo (a janela vai fechar)
+   Também usado por web/src/carta-motor.ts (a carta do fichário): GIRO, planejar, ambiente, pararAmbiente, parar, virar e revelar são contrato; não mude a assinatura sem ajustar lá.
    O momento em que a frente aparece vem do motor (MotorInsignia.momentoDaFrente), nunca de um número solto aqui. */
 (function (global) {
   "use strict";
@@ -14,23 +16,29 @@
   const GIRO = 0.22; // s: o verso gira até o motor assumir (a transição .virando de revelacao.css)
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
-  let ac = null, mestre = null, eco = null, antecipacao = null, amb = null;
+  let ac = null, mestre = null, eco = null, antecipacao = null, amb = null, bn = null;
+
+  // o mixer único (mestre, compressor, agudos cortados e o eco): separado para a prova offline montar o mesmo em um OfflineAudioContext
+  function montarMixer(a) {
+    const m = a.createGain(); m.gain.value = 0.22; // teto baixo: o app nunca grita
+    const comp = a.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
+    const lp = a.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 6000; // tira o brilho agudo
+    m.connect(lp).connect(comp).connect(a.destination);
+    // eco curto e escuro: dá a "sala aconchegante"
+    const e = a.createDelay(); e.delayTime.value = 0.23;
+    const fb = a.createGain(); fb.gain.value = 0.28;
+    const ef = a.createBiquadFilter(); ef.frequency.value = 2200;
+    e.connect(ef).connect(fb).connect(e);
+    const ew = a.createGain(); ew.gain.value = 0.35; ef.connect(ew).connect(m);
+    return { mestre: m, eco: e };
+  }
 
   function ctx() {
     if (!ac) {
       ac = new (global.AudioContext || global.webkitAudioContext)();
-      mestre = ac.createGain(); mestre.gain.value = 0.22; // teto baixo: o app nunca grita
-      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
-      const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 6000; // tira o brilho agudo
-      mestre.connect(lp).connect(comp).connect(ac.destination);
-      // eco curto e escuro: dá a "sala aconchegante"
-      eco = ac.createDelay(); eco.delayTime.value = 0.23;
-      const fb = ac.createGain(); fb.gain.value = 0.28;
-      const ef = ac.createBiquadFilter(); ef.frequency.value = 2200;
-      eco.connect(ef).connect(fb).connect(eco);
-      const ew = ac.createGain(); ew.gain.value = 0.35; ef.connect(ew).connect(mestre);
+      ({ mestre, eco } = montarMixer(ac));
     }
-    if (ac.state === "suspended") ac.resume();
+    if (ac.state === "suspended" && typeof ac.startRendering !== "function") ac.resume(); // o offline da prova não retoma
     return ac;
   }
 
@@ -183,7 +191,7 @@
 
   /* Só na única: ambiente etéreo bem baixo enquanto a insígnia está na tela, "nuvens passando" (escolhido em 2026-12-02): continua o final com os mesmos acordes em seno
      (D6/9 -> Sib#11 -> D6/9 -> Sol#11, 8 s cada, cruzando devagar, abertos no estéreo), com um filtro que respira e brilhos esparsos de celesta (Ré pentatônica). */
-  function ambiente(atraso) {
+  function ambiente(atraso, prova) {
     if (amb) return;
     ctx();
     const t0 = ac.currentTime + (atraso == null ? 4 : atraso);
@@ -202,8 +210,14 @@
     });
     const D69 = [50, 57, 59, 64, 66, 69], Sib = [46, 58, 62, 64, 69], Sol = [43, 55, 59, 61, 66];
     const PENTA = [74, 76, 78, 81, 83, 86, 88, 90]; // Ré pentatônica: sempre consonante com o D6/9
-    const brilho = (vol) => sino(hz(PENTA[Math.floor(Math.random() * PENTA.length)]), ac.currentTime + 0.02, vol);
+    const brilho = (vol, t) => sino(hz(PENTA[Math.floor(Math.random() * PENTA.length)]), t == null ? ac.currentTime + 0.02 : t, vol);
     const seq = [D69, Sib, D69, Sol], d = 8; let k = 0;
+    if (prova) { // só a prova offline (`renderizarParaProva`): agenda tudo de uma vez, sem relógio
+      for (; t0 + k * d * 0.8 < prova.ate; k++) nuvem(seq[k % 4], t0 + k * d * 0.8, d + 2, 0.028);
+      for (let s = t0 + 4; s < prova.ate; s += 6) brilho(0.011, s);
+      amb = { g, vivos, timers };
+      return;
+    }
     const laco = () => { nuvem(seq[k % 4], t0 + k * d * 0.8, d + 2, 0.028); k++; timers.push(setTimeout(laco, d * 800)); };
     laco();
     const espalhar = () => { try { brilho(0.011); } catch (_) { /* áudio fechado */ } timers.push(setTimeout(espalhar, (4 + Math.random() * 4) * 1000)); };
@@ -212,6 +226,7 @@
   }
 
   function pararAmbiente() {
+    try { pararBuracoNegro(); } catch (_) { /* o buraco negro nunca fica sem a cama dele */ }
     if (!amb) return;
     const t = ac.currentTime, a = amb; amb = null;
     a.timers.forEach(clearTimeout);
@@ -219,9 +234,185 @@
     a.vivos.forEach((o) => { try { o.stop(t + 1.4); } catch (_) { /* já parou */ } });
   }
 
+  /* ---- O buraco negro da Mumu brilhante (ela o segura no centro da carta): um sussurro gravitacional por baixo das "nuvens passando", nunca por cima delas. Só a carta em ênfase o liga
+     (web/src/carta-motor.ts, junto com o ambiente); a revelação de insígnia nova não o usa. Nenhum arquivo: tudo sintetizado, no mesmo mixer e na mesma sala (eco) do ambiente.
+     Camadas: (1) um "hum" grave e morno: Ré2 duas vezes, afinadas 0,2 a 0,55 Hz uma da outra (o batimento é a respiração lenta) mais o 2º harmônico baixinho; (2) poeira sendo puxada: ruído
+     filtrado em duas faixas (~190 e ~620 Hz) que gira no estéreo em sentidos opostos (~13 s por volta) e pulsa ao passar; (3) o "grão de luz engolido": um seno agudo e tênue que cai num glide
+     e fecha o filtro, sumindo no centro, a cada 20 a 45 s (sorteado: nunca em padrão). Os parâmetros derivam sozinhos (faixas, velocidade da órbita, batimento): sem laço perceptível.
+     Reage: (a) à cama: um analisador lê a energia do ambiente e o buraco "respira" com ela (ganho e passa-baixas seguem o nível, não acima dela); (b) aos outros sons da carta: `puxar` dá um
+     glide curto para baixo, fecha o filtro (sucção) e abaixa um pouco o nível, voltando devagar; (c) ao ponteiro: `perto(p)`, p de 0 a 1 (1 = em cima do buraco): o filtro abre, o grave
+     entorta para baixo (mais ainda enquanto se aproxima: doppler), o estéreo estreita e o nível sobe um pouco; parado o mouse, p volta a 0 em ~2,5 s. */
+  const D2 = 73.42; // Ré2: a tônica das nuvens (D6/9, Sib e Sol maiores a contêm)
+  const NIVEL_BURACO = 0.018; // o buraco todo, em relação ao que a prova mediu: ~10 dB abaixo da cama (ver web/conferir-buraco-negro.mjs)
+
+  function montarBuraco(a, destino, envio, cama, t0, vivo) {
+    const R = (x, y) => x + Math.random() * (y - x);
+    const lim = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+    const fontes = [];
+    const ligar = (o) => { o.start(t0); fontes.push(o); return o; };
+    const saida = a.createGain(); saida.gain.setValueAtTime(0, t0); saida.gain.linearRampToValueAtTime(1, t0 + 5); // entra devagar, como a cama
+    saida.connect(destino);
+    const eco2 = a.createGain(); eco2.gain.value = 0.55; saida.connect(eco2); eco2.connect(envio);
+    const duck = a.createGain(), resp = a.createGain(), perto = a.createGain(), geral = a.createBiquadFilter();
+    resp.gain.value = 0.7; geral.type = "lowpass"; geral.frequency.value = 420; geral.Q.value = 0.4;
+    const nivel = a.createGain(); nivel.gain.value = NIVEL_BURACO;
+    geral.connect(resp); resp.connect(perto); perto.connect(duck); duck.connect(nivel); nivel.connect(saida);
+    // os deslocamentos (em cents): um do ponteiro, outro da "sucção" dos outros sons; somam nas mesmas entradas de `detune`
+    const const_ = () => { const c = a.createConstantSource(); c.offset.value = 0; ligar(c); return c; };
+    const bendPerto = const_(), bendPuxa = const_(), abrePerto = const_(), abrePuxa = const_();
+    // (1) o hum
+    const sub1 = ligar(a.createOscillator()), sub2 = ligar(a.createOscillator()), har = ligar(a.createOscillator());
+    sub1.type = sub2.type = "sine"; har.type = "triangle";
+    sub1.frequency.value = D2; sub2.frequency.value = D2 + 0.35; har.frequency.value = D2 * 2;
+    const humG = a.createGain(); humG.gain.value = 0.5;
+    const harLp = a.createBiquadFilter(); harLp.type = "lowpass"; harLp.frequency.value = 200; const harG = a.createGain(); harG.gain.value = 0.18;
+    sub1.connect(humG); sub2.connect(humG); humG.connect(geral);
+    har.connect(harLp); harLp.connect(harG); harG.connect(geral);
+    [sub1, sub2, har].forEach((o) => { bendPerto.connect(o.detune); bendPuxa.connect(o.detune); });
+    // (2) a poeira
+    const buf = a.createBuffer(1, Math.ceil(a.sampleRate * 3), a.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const poeira = a.createBufferSource(); poeira.buffer = buf; poeira.loop = true; fontes.push(poeira); poeira.start(t0, Math.random() * 2);
+    const faixa = (f, q, vol) => {
+      const bp = a.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = q;
+      const g = a.createGain(), p = a.createStereoPanner(); g.gain.value = vol;
+      poeira.connect(bp); bp.connect(g); g.connect(p); p.connect(geral);
+      return { bp, g, p };
+    };
+    const f1 = faixa(190, 2.5, 3.2), f2 = faixa(620, 2, 1.1);
+    const orb = ligar(a.createOscillator()); orb.frequency.value = 0.075;
+    const larg1 = a.createGain(), larg2 = a.createGain(); larg1.gain.value = 0.55; larg2.gain.value = -0.45;
+    orb.connect(larg1); larg1.connect(f1.p.pan); orb.connect(larg2); larg2.connect(f2.p.pan);
+    const am = ligar(a.createOscillator()), amG = a.createGain(); am.frequency.value = 0.15; amG.gain.value = 0.7; am.connect(amG); amG.connect(f1.g.gain); // pulsa ao passar
+    const escalaAbre = a.createGain(); escalaAbre.gain.value = 0.35;
+    abrePerto.connect(geral.detune); abrePuxa.connect(geral.detune);
+    abrePerto.connect(escalaAbre); abrePuxa.connect(escalaAbre); escalaAbre.connect(f1.bp.detune); escalaAbre.connect(f2.bp.detune);
+
+    // a deriva: sem laço (faixas, órbita, pulso e batimento andam sozinhos, devagar)
+    function derivar(t) {
+      f1.bp.frequency.setTargetAtTime(R(150, 260), t, 2.5);
+      f2.bp.frequency.setTargetAtTime(R(480, 820), t, 2.5);
+      orb.frequency.setTargetAtTime(R(0.055, 0.1), t, 3);
+      am.frequency.setTargetAtTime(R(0.1, 0.22), t, 3);
+      sub2.frequency.setTargetAtTime(D2 + R(0.2, 0.55), t, 3);
+    }
+    // respira com a cama: `env` de 0 a 1
+    function seguir(env, t) {
+      resp.gain.setTargetAtTime(0.55 + 0.5 * env, t, 0.6);
+      geral.frequency.setTargetAtTime(300 + 500 * env, t, 0.6);
+    }
+    // o ponteiro: p de 0 a 1 e a velocidade com que p muda (por segundo; doppler)
+    function irPerto(p, dpdt, t) {
+      bendPerto.offset.setTargetAtTime(-p * 140 - lim(dpdt, -2, 2) * 45, t, 0.25);
+      abrePerto.offset.setTargetAtTime(p * 1000, t, 0.3);
+      larg1.gain.setTargetAtTime(0.55 * (1 - 0.65 * p), t, 0.4); larg2.gain.setTargetAtTime(-0.45 * (1 - 0.65 * p), t, 0.4);
+      perto.gain.setTargetAtTime(1 + 0.3 * p, t, 0.4);
+    }
+    // a sucção quando outro som da carta toca: glide curto para baixo, filtro que fecha e um respiro no nível; volta devagar
+    function puxar(f, t) {
+      bendPuxa.offset.setTargetAtTime(-250 * f, t, 0.1); bendPuxa.offset.setTargetAtTime(0, t + 0.3, 0.45);
+      abrePuxa.offset.setTargetAtTime(-500 * f, t, 0.08); abrePuxa.offset.setTargetAtTime(0, t + 0.25, 0.4);
+      duck.gain.setTargetAtTime(1 - 0.22 * f, t, 0.06); duck.gain.setTargetAtTime(1, t + 0.25, 0.5);
+    }
+    // o grão de luz engolido: um seno tênue que desce em glide, fecha o filtro e some no centro, com um sopro de poeira que também cai
+    function grao(t) {
+      const f0 = [1175, 1319, 1568, 1760][Math.floor(Math.random() * 4)] * R(0.99, 1.01), dur = R(1.5, 2.1);
+      const o = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter(), p = a.createStereoPanner();
+      o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 0.17, t + dur);
+      lp.type = "lowpass"; lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(380, t + dur);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.008, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0002, t + dur);
+      const lado = Math.random() < 0.5 ? -1 : 1; p.pan.setValueAtTime(lado * R(0.45, 0.7), t); p.pan.linearRampToValueAtTime(0, t + dur);
+      o.connect(lp); lp.connect(g); g.connect(p); p.connect(saida);
+      o.start(t); o.stop(t + dur + 0.1);
+      const s = a.createBufferSource(), bp = a.createBiquadFilter(), sg = a.createGain();
+      s.buffer = buf; bp.type = "bandpass"; bp.Q.value = 4; bp.frequency.setValueAtTime(1300, t); bp.frequency.exponentialRampToValueAtTime(150, t + dur * 0.9);
+      sg.gain.setValueAtTime(0, t); sg.gain.linearRampToValueAtTime(0.0035, t + 0.2); sg.gain.exponentialRampToValueAtTime(0.0002, t + dur * 0.9);
+      s.connect(bp); bp.connect(sg); sg.connect(p); s.start(t, Math.random() * 2, dur); s.stop(t + dur + 0.1);
+    }
+
+    // ao vivo: um relógio de 120 ms lê a cama e o ponteiro (barato: um analisador de 1024 amostras)
+    let an = null, buffer = null, ref = 1e-4, pAlvo = 0, pAnt = 0, tPerto = 0, tTick = 0, ultimoP = -1, ultimoEnv = -1;
+    if (vivo && cama) { an = a.createAnalyser(); an.fftSize = 1024; cama.connect(an); buffer = new Float32Array(an.fftSize); }
+    function tick(ms) {
+      const t = a.currentTime, dt = tTick ? Math.max(0.05, (ms - tTick) / 1000) : 0.12; tTick = ms;
+      let env = 0.5 + 0.5 * Math.sin(ms / 9000); // sem cama (ainda não nasceu): respira sozinho
+      if (an) {
+        an.getFloatTimeDomainData(buffer);
+        let s = 0; for (let i = 0; i < buffer.length; i++) s += buffer[i] * buffer[i];
+        const rms = Math.sqrt(s / buffer.length);
+        ref = Math.max(rms, ref * Math.pow(0.98, dt), 1e-4);
+        env = lim((rms / ref - 0.5) * 2, 0, 1);
+      }
+      if (Math.abs(env - ultimoEnv) > 0.02) { seguir(env, t); ultimoEnv = env; } // sem agendar à toa: a linha do tempo do áudio não cresce parada
+      if (tPerto && ms - tPerto > 500 && pAlvo > 0.001) pAlvo *= Math.exp(-dt / 2.5); // parou o mouse: volta devagar
+      if (pAlvo < 0.001) pAlvo = 0;
+      if (Math.abs(pAlvo - ultimoP) > 0.004) { irPerto(pAlvo, (pAlvo - pAnt) / dt, t); ultimoP = pAlvo; }
+      pAnt = pAlvo;
+    }
+    function irAo(p, ms) { pAlvo = lim(p, 0, 1); tPerto = ms; }
+    function parar(fade) {
+      const t = a.currentTime;
+      saida.gain.cancelScheduledValues(t); saida.gain.setValueAtTime(saida.gain.value, t); saida.gain.linearRampToValueAtTime(0, t + fade);
+      fontes.forEach((o) => { try { o.stop(t + fade + 0.2); } catch (_) { /* já parou */ } });
+      if (an) { try { cama.disconnect(an); } catch (_) { /* a cama já saiu */ } }
+    }
+    derivar(t0);
+    return { derivar, seguir, irPerto, puxar, grao, tick, irAo, parar };
+  }
+
+  function buracoNegro(atraso) {
+    if (bn) return;
+    ctx();
+    const t0 = ac.currentTime + (atraso == null ? 4 : atraso);
+    const c = montarBuraco(ac, mestre, eco, amb ? amb.g : null, t0, true), timers = [];
+    const guardar = (fn, s) => timers.push(setTimeout(() => { try { fn(); } catch (_) { /* áudio fechado */ } }, s * 1000));
+    const rodarDeriva = () => { c.derivar(ac.currentTime); guardar(rodarDeriva, R_(3, 7)); };
+    const rodarGrao = () => { if (ac.currentTime - bn.ultimaPuxada > 4) c.grao(ac.currentTime + 0.05); guardar(rodarGrao, R_(20, 45)); }; // não no meio de uma sucção
+    const iv = setInterval(() => { try { c.tick(performance.now()); } catch (_) { /* áudio fechado */ } }, 120);
+    bn = { c, timers, iv, ultimaPuxada: -99 };
+    guardar(rodarDeriva, R_(3, 7)); guardar(rodarGrao, R_(12, 25)); // o primeiro grão vem cedo, os outros de 20 a 45 s, sorteados
+  }
+  const R_ = (x, y) => x + Math.random() * (y - x);
+
+  function pararBuracoNegro() {
+    if (!bn) return;
+    const b = bn; bn = null;
+    b.timers.forEach(clearTimeout); clearInterval(b.iv);
+    if (ac) b.c.parar(1.2);
+  }
+  const buracoNegroPerto = (p) => { if (bn) bn.c.irAo(p, performance.now()); };
+  function buracoNegroPuxa(f) { // `f` de 0 a 1: o quanto o som que tocou o puxa; no máximo uma vez a cada 0,7 s
+    if (!bn || ac.currentTime - bn.ultimaPuxada < 0.7) return;
+    bn.ultimaPuxada = ac.currentTime; bn.c.puxar(lim_(f == null ? 1 : f), ac.currentTime);
+  }
+  const lim_ = (x) => Math.max(0, Math.min(1, x));
+  function buracoNegroGrao() { if (bn) bn.c.grao(ac.currentTime + 0.02); }
+
+  /* Só a prova (web/conferir-buraco-negro.mjs e a página `?tela=fichario&sons=1`): renderiza a cama, com o buraco ou sem, num OfflineAudioContext, sem relógio nem som.
+     `perto`: [[segundo, p], ...]; `puxar`: [[segundo, força], ...]; `graos`: [segundo, ...]; `env`: (segundo) => 0..1 no lugar do analisador. Devolve { esq, dir, taxa }. */
+  async function renderizarParaProva(seg, opc) {
+    opc = opc || {};
+    const taxa = 44100, a = new OfflineAudioContext(2, Math.ceil(taxa * seg), taxa);
+    const salvo = [ac, mestre, eco, amb];
+    try {
+      ac = a; ({ mestre, eco } = montarMixer(a)); amb = null;
+      if (opc.cama !== false) ambiente(0, { ate: seg });
+      if (opc.buraco !== false) {
+        const c = montarBuraco(a, mestre, eco, null, 0, false);
+        for (let s = 4; s < seg; s += 4) c.derivar(s);
+        for (let s = 0; s < seg; s += 0.25) c.seguir(opc.env ? opc.env(s) : 0.5 + 0.5 * Math.sin(s / 3), s);
+        (opc.perto || []).forEach(([s, p], i, l) => c.irPerto(p, i > 0 ? (p - l[i - 1][1]) / Math.max(0.05, s - l[i - 1][0]) : 0, s));
+        (opc.puxar || []).forEach(([s, f]) => c.puxar(f, s));
+        (opc.graos || []).forEach((s) => c.grao(s));
+      }
+    } finally { [ac, mestre, eco, amb] = salvo; }
+    const buffer = await a.startRendering();
+    return { esq: buffer.getChannelData(0), dir: buffer.getChannelData(1), taxa };
+  }
+
   // a janela vai fechar (ou a pessoa passou para a grade): corta tudo, inclusive a música da revelação já agendada
   function parar() {
-    try { pararAntecipacao(); pararAmbiente(); } catch (_) { /* nada a parar */ }
+    try { pararAntecipacao(); pararAmbiente(); pararBuracoNegro(); } catch (_) { /* nada a parar */ }
     if (ac) { const velho = ac; ac = mestre = eco = null; try { velho.close(); } catch (_) { /* já fechado */ } }
   }
 
@@ -231,5 +422,8 @@
     comecarAntecipacao: seguro(comecarAntecipacao), pararAntecipacao: seguro(pararAntecipacao),
     virar: seguro(virar), revelar: seguro(revelar), ambiente: seguro(ambiente), pararAmbiente: seguro(pararAmbiente), parar,
     planejar: seguro(planejar), resolucao: seguro((r) => resolucaoDe(progressao(r))),
+    // o buraco negro da Mumu brilhante (só a carta em ênfase o usa; parar/pararAmbiente o desligam junto)
+    buracoNegro: seguro(buracoNegro), pararBuracoNegro: seguro(pararBuracoNegro), buracoNegroPerto: seguro(buracoNegroPerto),
+    buracoNegroPuxa: seguro(buracoNegroPuxa), buracoNegroGrao: seguro(buracoNegroGrao), renderizarParaProva,
   };
 })(window);

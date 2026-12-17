@@ -15,10 +15,20 @@ public enum MotivoDoFallbackWeb
     ProcessoCaiu,
 }
 
+/// <summary>Qual das duas WebView2 do app caiu (spec 048, F8b): a da casca das telas ou a da barra lateral. Lista fechada: sem isto, a falha da barra e a das telas cairiam juntas no mesmo evento.</summary>
+public enum SuperficieWeb
+{
+    /// <summary>A casca das telas (Novidades, Configurações).</summary>
+    Casca,
+    /// <summary>A barra lateral.</summary>
+    Barra,
+}
+
 /// <summary>
 /// O evento <c>interface_web_fallback</c> (spec 048, 3.2): a interface web não abriu ou caiu e o app ficou na interface de sempre. Só observa: nada aqui muda decisão.
-/// Dois campos, os dois fechados: <c>motivo</c> (código da lista) e <c>quedas</c> (inteiro: quantas quedas de processo a sessão já teve). Nada de texto da exceção, do caminho
-/// do runtime nem da versão (a versão do runtime já está no perfil). Sai pela mesma <c>SessaoLocal.Evento</c> dos outros eventos, então diagnóstico desligado e modo anônimo valem igual.
+/// Três campos, todos fechados: <c>motivo</c> (código da lista), <c>quedas</c> (inteiro: quantas quedas de processo a sessão daquela superfície já teve) e <c>superficie</c> (<c>casca</c> ou <c>barra</c>).
+/// Nada de texto da exceção, do caminho do runtime nem da versão (a versão do runtime já está no perfil). Sai pela mesma <c>SessaoLocal.Evento</c> dos outros eventos, então diagnóstico desligado e modo
+/// anônimo valem igual, e o texto passa pela <c>Higiene</c> no envio como o de todo evento.
 /// </summary>
 public static class InterfaceWebFallback
 {
@@ -34,7 +44,15 @@ public static class InterfaceWebFallback
         _ => throw new ArgumentOutOfRangeException(nameof(motivo)),
     };
 
+    /// <summary>O código da superfície, exatamente o da doc: <c>casca</c> ou <c>barra</c>.</summary>
+    public static string Codigo(SuperficieWeb superficie) => superficie switch
+    {
+        SuperficieWeb.Casca => "casca",
+        SuperficieWeb.Barra => "barra",
+        _ => throw new ArgumentOutOfRangeException(nameof(superficie)),
+    };
+
     /// <summary>Os campos do evento (sem os que a sessão acrescenta: tipo, eid, hora).</summary>
-    public static JsonObject Evento(MotivoDoFallbackWeb motivo, int quedas) =>
-        new() { ["motivo"] = Codigo(motivo), ["quedas"] = Math.Clamp(quedas, 0, 99) };
+    public static JsonObject Evento(MotivoDoFallbackWeb motivo, int quedas, SuperficieWeb superficie = SuperficieWeb.Casca) =>
+        new() { ["motivo"] = Codigo(motivo), ["quedas"] = Math.Clamp(quedas, 0, 99), ["superficie"] = Codigo(superficie) };
 }

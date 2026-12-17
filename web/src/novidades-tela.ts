@@ -31,7 +31,7 @@ function faixaVersao(instalada: string, podeProcurar: boolean): HTMLElement {
   return el("div", "faixa", undefined, [el("span", "faixa-texto", `Versão ${instalada}`), el("div", "faixa-lado", undefined, lado)]);
 }
 
-function chavesNovas(r: RespostaNovidades): Set<string> {
+export function chavesNovas(r: RespostaNovidades): Set<string> {
   const vistas = new Set(r.vistas ?? []);
   // vistas === null é a primeira abertura: o motor ainda não registrou nada, então nada é "novo".
   if (r.vistas === null) return new Set();

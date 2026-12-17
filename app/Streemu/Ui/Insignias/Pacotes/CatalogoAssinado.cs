@@ -11,7 +11,7 @@ namespace Streemu.Ui.Insignias.Pacotes;
 /// </summary>
 internal sealed record EntradaDoCatalogo(
     string Id, CatalogoDeInsignias.RaridadeDaInsignia? Raridade, string Nome, string Frase, bool ExigeBilhete, bool Especial, string? Dica,
-    string PacoteSha, int PacoteTamanho, string? MiniaturaSha);
+    string PacoteSha, int PacoteTamanho, string? MiniaturaSha, bool Secreta = false);
 
 /// <summary>O catálogo já conferido: <see cref="Versao"/> só cresce no servidor (segundos desde 1970 na montagem).</summary>
 internal sealed record CatalogoDePacotes(long Versao, IReadOnlyList<EntradaDoCatalogo> Insignias);
@@ -99,7 +99,8 @@ internal static partial class CatalogoAssinado
         string? miniatura = o["miniatura"] is JsonObject m && Texto(m["sha256"], 64) is { } ms && ShaValido().IsMatch(ms) ? ms : null;
         bool bilhete = Texto(o["acesso"], 20) != "livre"; // acesso ausente ou desconhecido conta como "bilhete": o lado seguro (sem bilhete o pacote só não baixa)
         bool especial = o["especial"] is JsonValue e && e.TryGetValue<bool>(out var b) && b;
-        return new EntradaDoCatalogo(id, ParaRaridade(Texto(o["raridade"], 20)), nome, frase, bilhete, especial, Texto(o["dica"], 160), sha, (int)tamanho, miniatura);
+        bool secreta = o["secreta"] is JsonValue sc && sc.TryGetValue<bool>(out var sb) && sb; // opcional; ausente ou torto = falso (catálogo antigo segue válido)
+        return new EntradaDoCatalogo(id, ParaRaridade(Texto(o["raridade"], 20)), nome, frase, bilhete, especial, Texto(o["dica"], 160), sha, (int)tamanho, miniatura, secreta);
     }
 
     /// <summary>

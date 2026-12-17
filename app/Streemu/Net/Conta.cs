@@ -51,9 +51,14 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 /// <see cref="Novas"/> são as insígnias que a conta recebeu e a pessoa ainda não viu virar (spec 042, 14); nulo = a resposta não trouxe o campo (servidor antigo, ou nenhuma nova).
 /// Os cinco últimos são do Perfil da interface web (spec 048, F7) e todos tolerantes: <see cref="Niveis"/> (insígnia → nível da moldura, de <c>niveis</c>), <see cref="NivelConta"/> e <see cref="FracaoConta"/> (0 a 1),
 /// <see cref="Copias"/> (quantas vezes a conta ganhou cada insígnia) e <see cref="Molduras"/> (insígnia → moldura que a pessoa escolheu mostrar; ausente na insígnia = acompanha o nível). Servidor sem o campo = nulo.
+/// <see cref="Desde"/> (fichário web; campo <c>desde</c>, insígnia → quando a conta a ganhou, em UTC) também é tolerante: relay que ainda não o manda = nulo.
+/// <see cref="Progresso"/> (barra de XP; campo <c>xp_conta</c>) só vem na leitura (GET) e só para a conta liberada; servidor antigo ou conta sem a chave = nulo (a barra não aparece).
+/// <see cref="Destaque"/> (spec 042, 7.8; campo <c>destaque</c>): as até 3 insígnias que a pessoa pôs em destaque, na ordem; nulo = servidor sem o campo ou sem escolha (o cartão mostra as 3 de maior nível).
+/// <see cref="FicharioVisual"/> (spec 042, 7.9; campo <c>visual</c>): tipo, cor e nome do fichário que a pessoa escolheu; nulo = servidor sem o campo ou sem escolha (couro, a cor do tema, sem nome).
 /// </summary>
 public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false,
-    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null)
+    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null,
+    IReadOnlyDictionary<string, DateTimeOffset>? Desde = null, ProgressoDeNivel? Progresso = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? FicharioVisual = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -63,7 +68,7 @@ public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, 
 /// o nível da conta (<c>nc</c>) e a moldura que ela mostra por insígnia (<c>mol</c>). Os três últimos são novos no servidor (spec 048, F7): ausentes = nulo, e o cartão mostra só o que veio.
 /// </summary>
 public sealed record ResultadoFichario(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Insignias = null, string? EmUso = null,
-    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, IReadOnlyDictionary<string, int>? Molduras = null)
+    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, IReadOnlyDictionary<string, int>? Molduras = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -375,6 +380,13 @@ public sealed partial class Conta : IDisposable
     }
 
     /// <summary>
+    /// Grava o destaque (<c>POST /conta/destaque</c>, spec 042, 7.8): até 3 ids de insígnia da conta, na ordem; lista vazia limpa. A resposta traz o que o servidor guardou em <see cref="ResultadoVisual.Destaque"/>.
+    /// Servidor sem a rota (404) = <see cref="FalhaDoVisual.SemRota"/>; insígnia que a conta não tem (403) = <see cref="FalhaDoVisual.ItemIndisponivel"/>.
+    /// </summary>
+    public Task<ResultadoVisual> DefinirDestaqueAsync(IEnumerable<string> ids) =>
+        ChamarVisualAsync(HttpMethod.Post, new JsonObject { ["insignias"] = new JsonArray(ids.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()) }, "/conta/destaque");
+
+    /// <summary>
     /// O fichário de uma conta do grupo (<c>GET /conta/&lt;id&gt;/fichario</c>, spec 043, 7.1; vale a própria conta ou uma de um grupo em comum). Um id que não tem a forma de conta (<c>c-</c> e 12 letras minúsculas ou números)
     /// nunca vai ao servidor. Nada é guardado aqui. Os campos novos (<c>niveis</c>, <c>nc</c>, <c>mol</c>) são lidos com tolerância: servidor sem eles devolve o resultado só com as insígnias.
     /// </summary>
@@ -425,7 +437,7 @@ public sealed partial class Conta : IDisposable
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
             return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]),
-                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]));
+                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -448,13 +460,17 @@ public sealed partial class Conta : IDisposable
     public static IReadOnlyList<string>? NovasDoJson(JsonNode? no) =>
         no is JsonArray lista ? lista.Select(TextoDoJson).OfType<string>().Distinct().Take(64).ToList() : null;
 
+    /// <summary>O destaque (<c>destaque</c>): até 3 ids de insígnia (formato do catálogo), sem repetir, na ordem. Ausente, vazio ou de outro tipo = nulo (sem escolha).</summary>
+    public static IReadOnlyList<string>? DestaqueDoJson(JsonNode? no) =>
+        no is JsonArray lista && lista.Select(TextoDoJson).OfType<string>().Where(i => System.Text.RegularExpressions.Regex.IsMatch(i, "^[a-z0-9][a-z0-9._-]{0,47}$")).Distinct().Take(3).ToList() is { Count: > 0 } ids ? ids : null;
+
     /// <summary>O fichário como o relay manda: <c>{ insignias, em_uso, niveis: {id: n}, nc, mol }</c>. <c>mol</c> é UM número (a moldura da insígnia em uso, só quando escolhida), não um mapa; sem <c>em_uso</c> ele não vale.</summary>
     internal static ResultadoFichario FicharioDoJson(JsonObject j, JsonArray lista)
     {
         string? emUso = TextoDoJson(j["em_uso"]);
         var molduras = emUso != null && InteiroDoJson(j["mol"]) is { } mol && mol is >= 0 and <= 99 ? new Dictionary<string, int> { [emUso] = mol } : null;
         return new(FalhaDoVisual.Nenhuma, null, lista.Select(x => TextoDoJson(x)).OfType<string>().Distinct().Take(256).ToList(), emUso,
-            InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nc"]) is { } nc && nc > 0 ? nc : null, molduras);
+            InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nc"]) is { } nc && nc > 0 ? nc : null, molduras, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]));
     }
 
     internal static int? InteiroDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
@@ -478,8 +494,25 @@ public sealed partial class Conta : IDisposable
         return saida.Count == 0 ? null : saida;
     }
 
+    /// <summary>
+    /// O <c>desde</c> da leitura da própria conta: <c>{ id: "&lt;ISO 8601&gt;" }</c>. Só entram id de insígnia (mesma regra do <see cref="InteirosPorIdDoJson"/>) e data legível entre 2020 e 2200 (em UTC);
+    /// o resto é ignorado, nunca lança. Campo ausente (relay antigo) ou sem nenhuma data válida = nulo.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, DateTimeOffset>? DatasPorIdDoJson(JsonNode? no)
+    {
+        if (no is not JsonObject o) return null;
+        var saida = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+        foreach (var (id, valor) in o)
+        {
+            if (saida.Count >= 256 || id.Length is 0 or > 48 || !id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '-' or '_')) continue;
+            if (TextoDoJson(valor) is { Length: <= 40 } t && DateTimeOffset.TryParse(t, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var quando)
+                && quando.Year is >= 2020 and <= 2200) saida[id] = quando;
+        }
+        return saida.Count == 0 ? null : saida;
+    }
+
     /// <summary>Texto de um campo do JSON, ou nulo se não é texto ou está vazio (servidor novo ou antigo nunca derruba a leitura).</summary>
-    static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
+    internal static string? TextoDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;
 
     // ------------------------------------------------------------------ denúncia (spec 029, E3)
 

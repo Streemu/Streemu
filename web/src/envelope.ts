@@ -3,7 +3,7 @@
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
 import type {
-  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, EscolhaDoPerfil, ModoDoDiagnostico, NomeDeTela, PessoaDoPerfil, QuemMudou,
+  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, IdDeTipoDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, PessoaDoPerfil, QuemMudou, RetanguloCss,
   RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio,
 } from "./contrato";
 
@@ -56,6 +56,8 @@ export interface IniciarSaida {
   readonly tema: NomeDoTema;
   /** A tela da casca que está à vista agora (F6, PROPOSTA ao dono do Motor): a página abre nela, sem depender de um `tela.aberta` que já passou. Ausente quando nenhuma. */
   readonly tela?: string;
+  /** F2 (PROPOSTA): a pessoa da tela à vista (o `fichario`); ausente = a própria. */
+  readonly telaId?: string;
 }
 
 /**
@@ -83,9 +85,26 @@ export interface Comandos {
   /** F7 (`Ui/Web/Ponte.Perfil.cs`, CONTRATO 3.9): o Perfil. A arte vai como `data:` PNG pequeno (nunca endereço nem bilhete). */
   "conta.visual.obter": { entrada: Record<string, never>; saida: RespostaPerfilProprio };
   "conta.visual.escolher": { entrada: EscolhaDoPerfil; saida: RespostaPerfilProprio };
+  /** Spec 042, 7.8 (PROPOSTA): grava o destaque (até 3 insígnias da conta) e devolve o fichário próprio. */
+  "conta.destaque.definir": { entrada: { readonly insignias: readonly string[] }; saida: RespostaFichario };
+  /** Spec 042, 7.9 (PROPOSTA): grava o fichário personalizado (tipo, cor e nome; `null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
+  "fichario.visual.definir": { entrada: { readonly tipo: IdDeTipoDeFichario | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null }; saida: RespostaFichario };
   "sala.membros": { entrada: Record<string, never>; saida: { readonly membros: readonly PessoaDoPerfil[] } };
   "perfil.fichario": { entrada: { readonly id: string }; saida: RespostaFichario };
+  /** F2 (PROPOSTA): grava a ordem das insígnias obtidas e devolve o fichário próprio. */
+  "fichario.ordem": { entrada: { readonly ordem: readonly string[] }; saida: RespostaFichario };
+  /** T2 (PROPOSTA): o item que o motor da carta monta na carta em ênfase (`carta: null` = sem insígnia interativa). */
+  "insignia.carta": { entrada: { readonly id: string; readonly dono?: string }; saida: { readonly carta: ItemDaCarta | null; readonly leve?: boolean; readonly som?: boolean } };
   "perfil.molduras": { entrada: Record<string, never>; saida: { readonly molduras: Readonly<Record<string, string>> } };
+  /** F8b (`Ui/Web/Ponte.Barra.cs`, CONTRATO 3.11): a barra lateral no app. */
+  "barra.obter": { entrada: Record<string, never>; saida: EstadoDaBarra };
+  "barra.ir": { entrada: { readonly destino: DestinoDoApp; readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil" }; saida: Record<string, never> };
+  "barra.recolher": { entrada: { readonly recolhida: boolean }; saida: { readonly recolhida: boolean } };
+  "barra.hover": { entrada: { readonly aberta: boolean; readonly retangulo?: RetanguloCss }; saida: { readonly aberta: boolean } };
+  "barra.pronta": { entrada: Record<string, never>; saida: Record<string, never> };
+  "sala.assistir": { entrada: { readonly id: string; readonly abrir: boolean }; saida: Record<string, never> };
+  "sala.convidar": { entrada: { readonly id: string }; saida: Record<string, never> };
+  "arquivo.enviar": { entrada: { readonly id: string }; saida: Record<string, never> };
 }
 
 /** Os eventos que existem, com os dados de cada um. */
@@ -96,9 +115,11 @@ export interface Eventos {
   /** F6 (PROPOSTA): as opções mudaram (pela página, pela tela WinForms ou por outra parte do app); os dados são os do `config.obter`. */
   "config.mudou": RespostaConfig;
   /** F6 (PROPOSTA): a pessoa entrou numa tela da casca; a página mostra a tela certa. O `novidades.aberta` segue valendo (compatibilidade da F5). */
-  "tela.aberta": { readonly tela: string };
+  "tela.aberta": { readonly tela: string; readonly id?: string };
   /** F9 (PROPOSTA): o modo, o resumo, o interruptor da série ou o histórico do diagnóstico mudaram; os dados são os do `diag.obter`. */
   "diag.mudou": RespostaDiagnostico;
   /** F7 (PROPOSTA): algo do Perfil mudou (`quem`: `eu`, `sala` ou `fichario` com o `id`); a página pergunta de novo o que corresponde. */
-  "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string };
+  "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string; readonly leve?: boolean; readonly som?: boolean };
+  /** F8b (PROPOSTA): algo da barra mudou; os dados são os do `barra.obter` (só sai quando o estado muda de fato). */
+  "barra.mudou": EstadoDaBarra;
 }

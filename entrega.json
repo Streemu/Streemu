@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "9335826040a1eb6377311eec105bf84029490841",
-    "notas":  "- Corrige os achados da revisao do Perfil na casca web (F7)\n- Declara o lado padrao da moldura no CSS do Perfil (F7)\n- Adiciona a tela do Perfil na casca web (F7, lado web)\n- Adiciona a fonte do Perfil na ponte da casca web (F7, lado C#)",
+    "privado":  "3eceae6ebbd9951ef75cf58d266ce091d67fe00b",
+    "notas":  "- Troca nomes reais e IPs de exemplo que paravam o espelho publico\n- Garante o item do fichario antes de abrir pelo clique na Mumu\n- Da folga ao trilho de janela baixa (560 px, icones de 26 px)\n- Cartao da barra sem espaco a direita nao cai sobre a barra\n- Devolve o espaco da barra se o cartao nao chega em 1,5 s\n- Recalcula o selo da Mumu quando a chave das insignias muda\n- Compacta o rodape do trilho em janela baixa para caberem 2 amigos inteiros\n- Fixa a largura da coluna da barra web aberta, sem seguir a janelinha\n- Mantem a tela de entrada por cima do navegador da barra web\n- Poe o cartao da barra a direita da barra inteira, nao da ancora\n- Esconde o rotulo da grade assim que o motor da carta esta montado\n- Alinha as miniaturas de moldura e o icone grande no painel da carta\n- Registra so o tipo da excecao quando a suspensao da WebView2 nao vale\n- Atualiza comentarios do recorte da janelinha da barra\n- Marca a falha da releitura so se a conta nao mudou",
     "obrigatoria":  false
 }

@@ -1,4 +1,4 @@
-import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, RespostaConfig, RespostaDiagnostico, RespostaNovidades, VersaoNovidades } from "./contrato";
+import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, MotorDaBarra, RespostaConfig, RespostaDiagnostico, RespostaNovidades, VersaoNovidades } from "./contrato";
 import gerado from "./novidades.gerado.json";
 import { criarPerfilFalso } from "./perfil-falso";
 
@@ -32,7 +32,7 @@ function vistasDe(modo: string | null): readonly string[] | null {
   return VERSOES.flatMap((v) => v.itens.map((i) => i.chave)).filter((_, n) => n % 2 === 0);
 }
 
-export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTema = "escuro", configInicial: RespostaConfig = CONFIG_PADRAO, diagInicial: RespostaDiagnostico = DIAGNOSTICO_PADRAO): Motor {
+export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTema = "escuro", configInicial: RespostaConfig = CONFIG_PADRAO, diagInicial: RespostaDiagnostico = DIAGNOSTICO_PADRAO, barra?: MotorDaBarra): Motor {
   let vistas = vistasDe(modoVistas);
   let tema = temaInicial;
   let config = configInicial;
@@ -44,6 +44,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
   const avisarDiag = (): void => { for (const aoMudar of [...ouvintesDiag]) aoMudar(diag); };
   return {
     perfil: criarPerfilFalso(), // F7: dados fictícios ricos (perfil-falso.ts)
+    ...(barra === undefined ? {} : { barra }), // F8b: a barra de mentira (barra-falsa.ts), só quando a página de prova a pede
     async novidadesObter(): Promise<RespostaNovidades> {
       return { versaoInstalada: VERSAO_INSTALADA, versoes: VERSOES, vistas };
     },

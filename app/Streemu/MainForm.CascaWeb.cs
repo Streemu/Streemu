@@ -30,7 +30,7 @@ public sealed partial class MainForm
     string? TelaDaCasca() =>
         PaginaDeTesteDaCasca ? "teste"
         : NovidadesNaCasca && PacoteWebEmbutido ? "novidades"
-        : ConfiguracoesNaCasca && PacoteWebEmbutido ? "configuracoes"
+        : ConfiguracoesNaCasca && PacoteWebEmbutido ? NomeDaTelaDasConfiguracoes // "fichario" (F7b) ou "configuracoes": MainForm.FicharioWeb.cs
         : null;
 
     /// <summary>Build dev sem a pasta <c>web/</c> não embute a página: a casca abriria em branco, então a Novidades fica no WinForms (o aviso STREEMU_WEB do build já diz isso).</summary>
@@ -50,17 +50,19 @@ public sealed partial class MainForm
     void AdicionarCascaWeb()
     {
         TelasDaCasca.Registrar("novidades"); // F5: a primeira tela migrada. Só vale com a chave ligada: sem ela a casca nem nasce
+        TelasDaCasca.Registrar("fichario"); // F7b: o fichário do Perfil (MainForm.FicharioWeb.cs), na mesma vista das Configurações
         TelasDaCasca.Registrar("configuracoes"); // F6: Configurações por categoria (as opções que ainda não editam na web aparecem só leitura)
         CascaWeb.Telemetria = (tipo, dados) => _teleSessao?.Evento(tipo, dados); // Telemetria/InterfaceWebFallback.cs; a sessão local respeita diagnóstico desligado e modo anônimo
         _aoMudarChaveWeb = () => Ui(ApplyView); // a chave vem da thread da leitura da conta. ApplyView (que chama o SincronizarCascaWeb) e não só ele: mostrar/esconder o host da Novidades precisa passar pelo CorrigirOrdemDoEncaixe do fim dele
         ChaveInterfaceWeb.Mudou += _aoMudarChaveWeb;
         UiScale.Changed += AtualizarEscalaDaCasca;
+        Theme.Changed += AoMudarOTemaDaCasca; // o fundo do host e da WebView2 não é um Theme.Surface: o ThemeSwitch não o troca sozinho
         LigarAvisosDeConfigWeb(); // config.mudou também para as opções de Live, Assistir e Sistema (MainForm.ConfigWeb.cs)
-        Disposed += (_, _) => { ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
+        Disposed += (_, _) => { ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; Theme.Changed -= AoMudarOTemaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
         DpiChanged += (_, _) => BeginInvoke(AtualizarEscalaDaCasca); // outro monitor: a compensação de 1,12 (UiScale.Factor) pode mudar
         VisibleChanged += (_, _) => AtualizarOlharDaCasca();
         SizeChanged += (_, _) => AtualizarOlharDaCasca(); // minimizar muda WindowState
-        Shown += (_, _) => SincronizarCascaWeb();
+        Shown += (_, _) => { SincronizarCascaWeb(); PintarSuperficieDaCasca(); };
     }
 
     /// <summary>Chamado a cada <see cref="ApplyView"/> e quando a chave muda: mostra o host só se a tela atual é migrada e a casca pode abrir; cria a casca ao precisar e a descarta com a chave desligada.</summary>
@@ -78,16 +80,17 @@ public sealed partial class MainForm
         if (quer && !_cascaNoLugar)
         {
             _cascaNoLugar = true;
-            _cascaHost.BackColor = Theme.Surface;
+            _cascaHost.BackColor = FundoDaTelaDaCasca;
             Controls.Add(_cascaHost);
             CorrigirOrdemDoEncaixe();
         }
+        if (quer && tela != _telaNaCasca && IsHandleCreated) _pintarSuperficieDaCasca = true; // a cada entrada numa tela da casca (também de uma para outra: o vão acontece na troca de página); a pintura sai depois do layout
         _cascaHost.Visible = quer;
         // a tela Novidades do WinForms fica escondida enquanto a da casca está de pé; se a casca cair, o ApplyView mostra a de sempre (CaiuParaWinForms)
         bool novidadesAgora = quer && tela == "novidades";
         if (tela == "novidades" || _cascaNoLugar) _novidadesHost.Visible = NovidadesNaCasca && !novidadesAgora;
         // o mesmo para as Configurações: o ApplyView já deixou o _settingsHost como a vista pede, e a casca só o esconde enquanto a página é a tela
-        if (_cascaNoLugar) _settingsHost.Visible = _settingsView && !(quer && tela == "configuracoes");
+        if (_cascaNoLugar) _settingsHost.Visible = _settingsView && !(quer && tela is "configuracoes" or "fichario");
         // entrou numa tela da casca com a página já de pé (voltou, ou trocou de uma para outra): ela precisa saber qual é e, nas Novidades, perguntar de novo o que foi marcado ao sair.
         // Na primeira entrada ela mesma pergunta ao carregar (o app.iniciar devolve a tela de agora)
         string? agora = quer ? tela : null;
@@ -96,16 +99,51 @@ public sealed partial class MainForm
         if (agora != "configuracoes") _paginaNaCasca = ""; // a categoria da web só vale com as Configurações na casca; a página avisa de novo ao voltar
         if (quer && _cascaWeb == null && !_cascaIniciando && IsHandleCreated) IniciarCascaWeb();
         AtualizarOlharDaCasca(); // antes do aviso: o navegador tem de estar retomado quando a mensagem chegar
-        if (entrou && agora is "novidades" or "configuracoes")
+        if (entrou && agora is "novidades" or "configuracoes" or "fichario")
         {
-            _cascaWeb?.EmitirTelaAberta(agora!);
+            _cascaWeb?.EmitirTelaAberta(agora!, agora == "fichario" ? _ficharioDeQuem : null);
             if (novidadesAgora) _cascaWeb?.EmitirEvento(Ponte.EventoNovidadesAberta, new System.Text.Json.Nodes.JsonObject()); // mantido da F5 (compatibilidade): quem só escuta as Novidades continua funcionando
         }
     }
 
+    /// <summary>A entrada numa tela da casca pediu a pintura da superfície; sai no <see cref="PintarSuperficieDaCasca"/>, depois do layout (antes dele o host pode ter o retângulo velho).</summary>
+    bool _pintarSuperficieDaCasca;
+
+    /// <summary>
+    /// O fundo que as telas da casca desenham de verdade: o <c>--tela-fundo</c> (web/src/telas.css liga <c>--surface</c> a ele), que é só da web e difere do <see cref="Theme.Surface"/> do WinForms. Pintar o vão de
+    /// <see cref="Theme.Surface"/> deixaria um retângulo de outra cor aparecendo no vão da troca de página. Os valores são os de <c>CoresDaTela</c> em tests/WebTokens (mude os dois juntos).
+    /// </summary>
+    static Color FundoDaTelaDaCasca => FundoDasTelas.De(Theme.IsLight);
+
+    /// <summary>O tema mudou: o host e a WebView2 da casca (que nascem com o fundo das telas) acompanham, como o fichário faz em <c>AoMudarOTemaDoFichario</c>.</summary>
+    void AoMudarOTemaDaCasca()
+    {
+        _cascaHost.BackColor = FundoDaTelaDaCasca;
+        _cascaWeb?.DefinirFundo(FundoDaTelaDaCasca);
+    }
+
+    /// <summary>
+    /// Pinta de <see cref="FundoDaTelaDaCasca"/>, na superfície sob o host da casca, o que ficou pedido pelo <see cref="SincronizarCascaWeb"/>. Chamado DEPOIS do <c>PerformLayout</c> (ApplyView, Shown): o host oculto não entra no
+    /// layout, então o <c>Bounds</c> dele só vale com o host visível e a janela já refeita (ex.: janela larga, Novidades para Configurações: a barra recolhe e o conteúdo alarga). Os filhos da janela (WS_CLIPCHILDREN) ficam fora de
+    /// qualquer pintura do pai, então sob a WebView2 sobrava o último pixel que o Início do WinForms deixou ali; quando ela trocava de página e deixava de compor por ~100 ms, esse pixel velho aparecia (quadro salvo do
+    /// <c>--piscada-check --par-novidades</c>: o "Ninguém está transmitindo" com a barra em trilho entre Novidades e Configurações). Com a superfície já na cor da tela, o mesmo vão mostra o fundo liso.
+    /// <para>Pinta pelo DC do próprio host, <b>sem</b> recorte de filhos (<c>DCX_CLIPSIBLINGS</c> só, para não passar por cima da barra ou de outro irmão): janela e host dividem a mesma superfície do DWM, e o pixel velho está
+    /// justo sob a WebView2, filha do host. Assim não se mexe no estilo da janela (que dispararia WM_STYLECHANGING/CHANGED e repintaria os filhos GDI).</para>
+    /// </summary>
+    void PintarSuperficieDaCasca()
+    {
+        if (!_pintarSuperficieDaCasca) return;
+        if (!_cascaHost.Visible || !_cascaHost.IsHandleCreated || _cascaHost.Width <= 0 || _cascaHost.Height <= 0) return; // fica pedido para o próximo ApplyView
+        _pintarSuperficieDaCasca = false;
+        var dc = Native.GetDCEx(_cascaHost.Handle, IntPtr.Zero, Native.DCX_CACHE | Native.DCX_CLIPSIBLINGS);
+        if (dc == IntPtr.Zero) return;
+        try { using var g = Graphics.FromHdc(dc); using var b = new SolidBrush(FundoDaTelaDaCasca); g.FillRectangle(b, _cascaHost.ClientRectangle); }
+        finally { Native.ReleaseDC(_cascaHost.Handle, dc); }
+    }
+
     void IniciarCascaWeb()
     {
-        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), Theme.Surface, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca, FonteDeDiagnosticoDaCasca(), FonteDePerfilDaCasca());
+        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), FundoDaTelaDaCasca, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca, FonteDeDiagnosticoDaCasca(), FonteDePerfilDaCasca(), telaIdAtual: () => _telaNaCasca == "fichario" ? _ficharioDeQuem : null);
         // o mesmo guard do ScaleKeyFilter: a tecla só vale com a janela principal ativa
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };
         casca.AoEscalaPadrao = () => { if (Form.ActiveForm == this) ApplyUserScale(1, save: true); };
@@ -130,7 +168,9 @@ public sealed partial class MainForm
           + "window.mensagens=[];chrome.webview.addEventListener('message',function(e){window.mensagens.push(e.data)});</script></body></html>" // mensagens: o que a ponte devolve (--ponte-check)
         : RecursosWeb.PaginaDaCasca(Theme.IsLight ? "claro" : "escuro"); // a página real do pacote web (F5), com o raiz marcado data-casca="app" e já no tema de agora (sem piscar)
 
-    void AtualizarEscalaDaCasca() => _cascaWeb?.AtualizarEscala();
+    bool TrocaDeCascaParaCasca() => ChaveInterfaceWeb.Ligada && _cascaNoLugar && _cascaHost.Visible && CascaWeb.Sessao.PodeAbrir && TelasDaCasca.EstaMigrada(TelaDaCasca());
+
+    void AtualizarEscalaDaCasca() { _cascaWeb?.AtualizarEscala(); _barraWeb?.AtualizarEscala(); }
 
     /// <summary>A página está à vista? Janela visível e não minimizada, com o host da casca aparecendo: senão, a política de suspensão conta 5 s e suspende o navegador.</summary>
     void AtualizarOlharDaCasca() => _cascaWeb?.DefinirOlhando(Visible && WindowState != FormWindowState.Minimized && _cascaHost.Visible);

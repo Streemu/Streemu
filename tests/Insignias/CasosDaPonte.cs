@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Telemetria;
+using Streemu.Ui.Insignias;
 using Streemu.Ui.Web;
 using Streemu.Util;
 
@@ -699,6 +700,7 @@ static class CasosDaPonte
         });
 
         RegistrarPerfil(caso);
+        RegistrarBarra(caso);
     }
 
     // ---------------------------------------------------------------- o Perfil da casca (F7): comandos, escolha otimista, fichário e leitura do servidor
@@ -709,14 +711,20 @@ static class CasosDaPonte
     sealed class ContaDoPerfilDoCaso : IContaDoPerfil
     {
         public bool TemConta { get; set; } = true;
-        public string? ContaId => MeuId;
+        public string? ContaId { get; set; } = MeuId;
         public ResultadoVisual Visual = new(FalhaDoVisual.Nenhuma, Itens: ["mumu-convencida", "mumu-shiny"], Insignia: "mumu-convencida", Insignias07: true,
             Niveis: new Dictionary<string, int> { ["mumu-convencida"] = 7, ["mumu-shiny"] = 12 }, NivelConta: 7, FracaoConta: 0.42, Molduras: new Dictionary<string, int> { ["mumu-shiny"] = 8 });
         public ResultadoVisual? RespostaDaEscolha; // nulo = devolve o Visual com a escolha aplicada
         public ResultadoFichario Fichario = new(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny"], EmUso: "mumu-shiny", Niveis: new Dictionary<string, int> { ["mumu-shiny"] = 14 }, NivelConta: 11);
         public int Leituras, LeiturasDeFichario;
         public readonly List<(string Corpo, int? Moldura, string? De)> Escolhas = [];
-        public Task<ResultadoVisual> ObterVisualAsync() { Leituras++; return Task.FromResult(Visual); }
+        public TaskCompletionSource<ResultadoVisual>? LeituraEmVoo; // se posto, a PRÓXIMA leitura fica esperando por ele (leitura em voo na hora do envio recusado)
+        public Task<ResultadoVisual> ObterVisualAsync()
+        {
+            Leituras++;
+            if (LeituraEmVoo is { } voo) { LeituraEmVoo = null; return voo.Task; }
+            return Task.FromResult(Visual);
+        }
         public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura, string? molduraDe)
         {
             Escolhas.Add((corpo.ToJsonString(), moldura, molduraDe));
@@ -733,6 +741,88 @@ static class CasosDaPonte
             return Task.FromResult(Visual);
         }
         public Task<ResultadoFichario> ObterFicharioAsync(string contaId) { LeiturasDeFichario++; return Task.FromResult(Fichario); }
+        public readonly List<string[]> Destaques = [];
+        public ResultadoVisual? RespostaDoDestaque; // nulo = o servidor aceita e guarda
+        public TaskCompletionSource<ResultadoVisual>? DestaqueEmVoo; // se posto, o envio do destaque fica esperando por ele (corrida entre contas)
+        public Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids)
+        {
+            Destaques.Add(ids.ToArray());
+            if (DestaqueEmVoo != null) return DestaqueEmVoo.Task;
+            if (RespostaDoDestaque != null) return Task.FromResult(RespostaDoDestaque);
+            Visual = Visual with { Destaque = ids.Count > 0 ? ids : null };
+            return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Destaque: Visual.Destaque));
+        }
+        public readonly List<VisualDoFichario?> VisuaisDoFichario = [];
+        public ResultadoVisual? RespostaDoVisualDoFichario; // nulo = o servidor aceita e guarda
+        public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual)
+        {
+            VisuaisDoFichario.Add(visual);
+            if (RespostaDoVisualDoFichario != null) return Task.FromResult(RespostaDoVisualDoFichario);
+            Visual = Visual with { FicharioVisual = visual is { Vazio: false } ? visual : null };
+            return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, FicharioVisual: Visual.FicharioVisual));
+        }
+    }
+
+    /// <summary>Uma fonte de insígnias para o fichário web: duas que a conta de mentira tem, uma sem dona e com dica, e uma secreta.</summary>
+    sealed class FonteDoFicharioWeb : IFonteDeInsignias
+    {
+        public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+        [
+            new("mumu-convencida", "Mumu convencida", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Rara, "Dica da convencida."),
+            new("mumu-shiny", "Mumu brilhante", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Unica),
+            new("mumu-miojo", "Mumu Miojo", "Frase.", null, "Abra três lives.", RaridadeDoCatalogo: Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Incomum),
+            new("mumu-secreta", "Mumu secreta", "Frase.", null, "Não conte.", Secreta: true, RaridadeDoCatalogo: Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Rara),
+            new("mumu-especial", "Nome que a especial não entrega", "Frase.", null, "Só em festa.", RaridadeDoCatalogo: Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Rara, Especial: true),
+        ];
+        public string? Manifesto(string id) => null;
+        public byte[]? Arquivo(string id, string nome) => null;
+    }
+
+    /// <summary>Uma fonte com uma secreta com manifesto e camada, uma comum com manifesto que não é JSON e uma com manifesto que é texto vazio.</summary>
+    sealed class FonteComSecretaEManifestoRuim : IFonteDeInsignias
+    {
+        public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+        [
+            new("mumu-shiny", "Mumu brilhante", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Unica),
+            new("mumu-secreta", "Mumu secreta", "Frase secreta.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Rara, "Não conte.", Secreta: true),
+            new("mumu-torta", "Mumu torta", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Comum),
+        ];
+        public int LeiturasDoManifestoRuim;
+        public string? Manifesto(string id)
+        {
+            if (id == "mumu-torta") { LeiturasDoManifestoRuim++; return "{isto nao e json"; }
+            return id is "mumu-shiny" or "mumu-secreta" ? "{\"camadas\":[{\"arquivo\":\"fundo.webp\"}]}" : null;
+        }
+        public byte[]? Arquivo(string id, string nome) => nome == "fundo.webp" && id is "mumu-shiny" or "mumu-secreta" ? [1, 2, 3, 4] : null;
+    }
+
+    /// <summary>Uma fonte com a Mumu brilhante com camadas (e uma que só acende) e a convencida só com a miniatura.</summary>
+    sealed class FonteComCamadas : IFonteDeInsignias
+    {
+        public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+        [
+            new("mumu-convencida", "Mumu convencida", "Frase.", null),
+            new("mumu-shiny", "Mumu brilhante", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Unica),
+        ];
+        public string? Manifesto(string id) => id == "mumu-shiny" ? "{\"camadas\":[{\"arquivo\":\"fundo.webp\"},{\"arquivo\":\"mumu.webp\"},{\"arquivo\":\"luz.webp\",\"aceso\":true}]}" : null;
+        public byte[]? Arquivo(string id, string nome) => id == "mumu-shiny" && nome == "fundo.webp" ? [1, 2, 3, 4] : id == "mumu-convencida" && nome == "miniatura.png" ? [9, 9] : null;
+    }
+
+    /// <summary>Uma fonte com a Mumu brilhante de 14 camadas: a carta do fichário corta em 12 (Ponte.MaxCamadasDaCarta).</summary>
+    sealed class FonteCom14Camadas : IFonteDeInsignias
+    {
+        public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("mumu-shiny", "Mumu brilhante", "Frase.", Streemu.Ui.Insignias.CatalogoDeInsignias.RaridadeDaInsignia.Unica)];
+        public string? Manifesto(string id) => id == "mumu-shiny" ? "{\"camadas\":[" + string.Join(",", Enumerable.Range(1, 14).Select(n => "{\"arquivo\":\"c" + n.ToString("00") + ".webp\"}")) + "]}" : null;
+        public byte[]? Arquivo(string id, string nome) => id == "mumu-shiny" ? [1, 2, 3, 4] : null;
+    }
+
+    /// <summary>Uma fonte com uma insígnia só (sem arte embutida) cuja miniatura o caso troca no meio.</summary>
+    sealed class FonteDeArte : IFonteDeInsignias
+    {
+        public byte[] Png = [];
+        public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("arte-teste-x", "Arte teste", "Frase.", null)];
+        public string? Manifesto(string id) => null;
+        public byte[]? Arquivo(string id, string nome) => id == "arte-teste-x" && nome == "miniatura.png" ? Png : null;
     }
 
     sealed class SalaDoCaso
@@ -740,6 +830,7 @@ static class CasosDaPonte
         public List<PessoaDaSala> Pessoas = [new(AmigoId, "Lia", new VisualPublico("mumu-shiny", null, 14, null, 16), true), new("c-cccccccccccc", "Ana", null, false), new("c-dddddddddddd", "Bia", null, true)];
         public readonly List<string> Avisos = [];
         public DateTime Agora = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
+        public readonly Dictionary<string, IReadOnlyList<string>> Ordens = new();
     }
 
     static (PerfilDaCasca Perfil, ContaDoPerfilDoCaso Conta, SalaDoCaso Sala) NovoPerfil(bool liberado = true)
@@ -747,15 +838,21 @@ static class CasosDaPonte
         var conta = new ContaDoPerfilDoCaso();
         var sala = new SalaDoCaso();
         var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", id => id == null ? "data:image/png;base64,AAAA" : null,
-            () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => liberado, (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false));
+            () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => liberado, (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false,
+            id => sala.Ordens.TryGetValue(id, out var o) ? o : [], (id, o) => sala.Ordens[id] = o));
         return (perfil, conta, sala);
     }
+
+    /// <summary>O modo leve que a ponte de teste informa (o app de verdade usa o <c>IModoLeveDaInsignia</c>).</summary>
+    static Func<bool>? ModoLeve;
+    /// <summary>O som que a ponte de teste informa (o app de verdade usa o <c>SomDaInsignia</c>: sino e teste automático calam).</summary>
+    static Func<bool>? Som;
 
     static Ponte PonteComPerfil(PerfilDaCasca perfil, Func<string?>? tela = null) =>
         new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
         {
             TelaAtual = tela ?? (() => "configuracoes"),
-            Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario),
+            Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, perfil.Ordenar, perfil.Carta, perfil.Destacar, ModoLeve == null ? null : () => ModoLeve!(), Som == null ? null : () => Som!(), perfil.DefinirVisualDoFichario),
         };
 
     static void RegistrarPerfil(Action<string, Action> caso)
@@ -883,6 +980,109 @@ static class CasosDaPonte
             static JsonNode shinyDe(JsonNode d) => d["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-shiny")!;
         });
 
+        caso("web-perfil-escolher-no-fichario", () =>
+        {
+            // o fichário aberto pela barra é tela própria da casca ("fichario"), não as Configurações: escolher moldura e usar insígnia vale nas duas
+            var (perfil, conta, _) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")))["dados"]!;
+            Exige((string)r["eu"]!["insignia"]! == "mumu-shiny" && conta.Escolhas.Count == 1, "usar a insígnia no fichário vale e vai ao servidor: " + r.ToJsonString());
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":3}")));
+            Exige(conta.Escolhas.Count == 2 && conta.Escolhas[1].Moldura == 3, "escolher a moldura no fichário vale");
+            ExigeErro(PonteComPerfil(perfil, () => "sala").Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "requisicao_invalida");
+            Exige(conta.Escolhas.Count == 2, "fora do fichário e das Configurações segue recusado");
+        });
+
+        caso("web-arte-ajustada-chega-depois-de-invalidar", () =>
+        {
+            // a arte por id fica guardada a vida toda: sem Invalidar, uma miniatura ajustada num pacote novo nunca chegava à página
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                var fonte = new FonteDeArte { Png = PngDe(Color.Red) };
+                FonteDeInsignias.Atual = fonte;
+                ArteParaAPagina.Invalidar();
+                var antes = ArteParaAPagina.DaInsignia("arte-teste-x");
+                Exige(antes != null && antes.StartsWith("data:image/png;base64,"), "a miniatura da fonte vira data: PNG");
+                fonte.Png = PngDe(Color.Blue);
+                Exige(ArteParaAPagina.DaInsignia("arte-teste-x") == antes, "guardada: a arte nova não aparece sozinha");
+                ArteParaAPagina.Invalidar();
+                var depois = ArteParaAPagina.DaInsignia("arte-teste-x");
+                Exige(depois != null && depois != antes, "depois de Invalidar a arte ajustada chega");
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+
+            static byte[] PngDe(Color cor)
+            {
+                using var b = new Bitmap(8, 8);
+                using (var g = Graphics.FromImage(b)) g.Clear(cor);
+                using var m = new MemoryStream();
+                b.Save(m, System.Drawing.Imaging.ImageFormat.Png);
+                return m.ToArray();
+            }
+        });
+
+        caso("web-arte-do-pacote-real-chega-e-sem-pacote-cai-na-embutida", () =>
+        {
+            // o pacote real não tem miniatura.png: a arte do rosto é o arquivo do campo "insignia" do manifesto (fallback insignia-128.png)
+            var original = FonteDeInsignias.Atual;
+            var pasta = Path.Combine(Path.GetTempPath(), "streemu-arte-pacote-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var (privada, publica) = PacotesDeTeste.NovoPar();
+                var vermelho = PngDe(Color.FromArgb(255, 220, 20, 20));
+                var azul = PngDe(Color.FromArgb(255, 20, 20, 220));
+                byte[] Pacote(string manifesto, params (string, byte[])[] a) => PacotesDeTeste.MontarPacote([("manifest.json", Encoding.UTF8.GetBytes(manifesto)), .. a]);
+                var comCampo = Pacote("{\"id\":\"mumu-shiny\",\"insignia\":\"rosto-especial.png\"}", ("rosto-especial.png", vermelho), ("insignia-128.png", azul));
+                var semCampo = Pacote("{\"id\":\"mumu-convencida\"}", ("insignia-128.png", azul));
+                var carga = PacotesDeTeste.Carga(3, PacotesDeTeste.Entrada("mumu-shiny", "única", comCampo), PacotesDeTeste.Entrada("mumu-convencida", "rara", semCampo));
+                var cache = new Streemu.Ui.Insignias.Pacotes.CacheDePacotes(pasta);
+                var fonte = new Streemu.Ui.Insignias.Pacotes.FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), cache, Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.ChaveDe(publica));
+                FonteDeInsignias.Atual = fonte;
+                ArteParaAPagina.Invalidar();
+                var embutida = ArteParaAPagina.DaInsignia("mumu-shiny");
+                Exige(embutida != null && embutida.StartsWith("data:image/png;base64,"), "sem pacote nenhum cai na arte embutida");
+
+                Exige(fonte.AplicarCatalogo(PacotesDeTeste.Assinar(carga, privada)), "catálogo de teste aplicado");
+                Exige(cache.Gravar(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(comCampo), comCampo) && fonte.CarregarPacote(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(comCampo)), "pacote carregado");
+                ArteParaAPagina.Invalidar();
+                var doPacote = ArteParaAPagina.DaInsignia("mumu-shiny");
+                Exige(doPacote != null && Corte(doPacote).R > 150 && Corte(doPacote).B < 100, "a arte do pacote vem do arquivo do campo insignia (vermelho), reduzida à página");
+
+                Exige(cache.Gravar(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(semCampo), semCampo) && fonte.CarregarPacote(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(semCampo)), "segundo pacote carregado");
+                ArteParaAPagina.Invalidar();
+                var padrao = ArteParaAPagina.DaInsignia("mumu-convencida");
+                Exige(padrao != null && Corte(padrao).B > 150 && Corte(padrao).R < 100, "sem o campo no manifesto vale insignia-128.png (azul)");
+
+                // pacote sem nenhum arquivo de rosto: cai na embutida, sem quebrar
+                var vazio = Pacote("{\"id\":\"mumu-shiny\"}");
+                var cargaVazia = PacotesDeTeste.Carga(4, PacotesDeTeste.Entrada("mumu-shiny", "única", vazio));
+                Exige(fonte.AplicarCatalogo(PacotesDeTeste.Assinar(cargaVazia, privada)), "catálogo 4 aplicado");
+                Exige(cache.Gravar(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(vazio), vazio) && fonte.CarregarPacote(Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(vazio)), "pacote vazio carregado");
+                ArteParaAPagina.Invalidar();
+                var voltou = ArteParaAPagina.DaInsignia("mumu-shiny");
+                Exige(voltou == embutida, "pacote sem arquivo de rosto: a embutida");
+                privada.Dispose();
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); try { Directory.Delete(pasta, true); } catch { /* o Windows às vezes demora a soltar */ } }
+
+            static Color Corte(string data)
+            {
+                using var m = new MemoryStream(Convert.FromBase64String(data["data:image/png;base64,".Length..]));
+                using var b = new Bitmap(m);
+                return b.GetPixel(b.Width / 2, b.Height / 2);
+            }
+            static byte[] PngDe(Color cor)
+            {
+                using var b = new Bitmap(8, 8);
+                using (var g = Graphics.FromImage(b)) g.Clear(cor);
+                using var m = new MemoryStream();
+                b.Save(m, System.Drawing.Imaging.ImageFormat.Png);
+                return m.ToArray();
+            }
+        });
+
         caso("web-perfil-sem-conta-e-sem-insignias", () =>
         {
             var (perfil, conta, _) = NovoPerfil();
@@ -896,9 +1096,70 @@ static class CasosDaPonte
 
             var (perfil2, conta2, _) = NovoPerfil(liberado: false);
             var d2 = Resp(PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
-            Exige(((JsonArray)d2["insignias"]!).Count == 0 && (int)d2["eu"]!["nivelConta"]! == 7, "com as insígnias desligadas a lista vem vazia, mas o cartão ainda tem nome e nível");
+            Exige(((JsonArray)d2["insignias"]!).Count == 0 && d2["eu"]!["nivelConta"] == null && (double)d2["fracaoConta"]! == 0 && d2["xp"] == null, "com as insígnias desligadas a lista vem vazia e a página não recebe nível nem XP, só nome e avatar");
             ExigeErro(PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "valor_invalido");
             Exige(conta2.Escolhas.Count == 0, "desligado nada é gravado");
+        });
+
+        caso("web-perfil-xp-so-da-propria-conta-liberada", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            conta.Visual = conta.Visual with { Progresso = new ProgressoDeNivel(7, 28, 45, 238) };
+            var ponte = PonteComPerfil(perfil);
+            var d = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            var xp = d["xp"] ?? throw new Exception("conta liberada com xp_conta: a página recebe o xp: " + d.ToJsonString());
+            Exige((int)xp["nivel"]! == 7 && (int)xp["atual"]! == 28 && (int)xp["proximo"]! == 45 && (int)xp["total"]! == 238 && (string)xp["texto"]! == "Nível 7 · 28/45 XP" && Math.Abs((double)xp["fracao"]! - 28 / 45.0) < 1e-3, "campos do xp: " + xp.ToJsonString());
+            // amigo nunca leva XP numérico, só o nível
+            var m = Resp(ponte.Receber(Origem + "/", Cmd("sala.membros", dados: "{}")))["dados"]!.ToJsonString();
+            Exige(!m.Contains("\"xp\"") && !m.Contains("atual") && !m.Contains("total"), "a lista de amigos não leva XP: " + m);
+            var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!.ToJsonString();
+            Exige(!f.Contains("\"xp\"") && !f.Contains("238"), "o fichário alheio não leva XP");
+            // servidor antigo ou conta sem a chave (sem xp_conta): sem o campo, o resto igual
+            conta.Visual = conta.Visual with { Progresso = null };
+            var (perfil2, conta2, _) = NovoPerfil();
+            var d2 = Resp(PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige(d2["xp"] == null && (int)d2["eu"]!["nivelConta"]! == 7, "sem xp_conta: sem o campo xp");
+            // chave das insígnias desligada: mesmo que a conta tenha mandado o XP, a página não o recebe
+            var (perfil3, conta3, _) = NovoPerfil(liberado: false);
+            conta3.Visual = conta3.Visual with { Progresso = new ProgressoDeNivel(7, 28, 45, 238) };
+            var d3 = Resp(PonteComPerfil(perfil3).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige(d3["xp"] == null && d3["eu"]!["nivelConta"] == null && (double)d3["fracaoConta"]! == 0, "sem Insignias07: sem xp, sem nível, sem fração");
+        });
+
+        caso("web-perfil-releitura-do-xp-le-a-conta-e-avisa-a-pagina", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            conta.Visual = conta.Visual with { Progresso = new ProgressoDeNivel(7, 28, 45, 238) };
+            perfil.Obter(); // a primeira leitura (a conta de mentira responde na hora)
+            int leiturasAntes = conta.Leituras, avisosAntes = sala.Avisos.Count(a => a.StartsWith("eu:"));
+            conta.Visual = conta.Visual with { Progresso = new ProgressoDeNivel(7, 29, 45, 239) }; // o servidor creditou 1 minuto depois do pulso
+            perfil.LerAgora(); // o que a MainForm chama 20 s depois do pulso
+            Exige(conta.Leituras == leiturasAntes + 1, "a releitura lê a conta uma vez");
+            Exige(sala.Avisos.Count(a => a.StartsWith("eu:")) == avisosAntes + 1, "e avisa a página (perfil.mudou, quem eu)");
+            var xp = Resp(PonteComPerfil(perfil).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["xp"]!;
+            Exige((int)xp["atual"]! == 29 && (int)xp["total"]! == 239, "a página vê o XP novo: " + xp.ToJsonString());
+        });
+
+        caso("web-perfil-xp-de-teste-do-ambiente", () =>
+        {
+            Exige(PerfilDaCasca.TentarXpDeTeste("7,28", out var p) && p == ProgressoDeNivel.DeTeste(7, 28) && p!.Proximo == 80, "nível,XP pela curva da spec 044");
+            Exige(PerfilDaCasca.TentarXpDeTeste(" SEM ", out var nenhum) && nenhum == null, "sem = nenhum XP");
+            Exige(!PerfilDaCasca.TentarXpDeTeste(null, out _) && !PerfilDaCasca.TentarXpDeTeste("", out _) && !PerfilDaCasca.TentarXpDeTeste("7", out _) && !PerfilDaCasca.TentarXpDeTeste("a,b", out _) && !PerfilDaCasca.TentarXpDeTeste("-1,3", out _), "texto torto ou ausente não vale");
+            var conta = new ContaDoPerfilDoCaso();
+            var sala = new SalaDoCaso();
+            string? texto = "9,4";
+            var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", _ => null, () => null, () => true, (q, i) => sala.Avisos.Add(q + ":" + i), () => sala.Agora, () => false, XpDeTeste: () => texto));
+            var xp = Resp(PonteComPerfil(perfil).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["xp"];
+            Exige(xp != null && (int)xp["nivel"]! == 9 && (int)xp["atual"]! == 4 && (int)xp["proximo"]! == 96, "o XP de teste vale no lugar do da conta: " + xp?.ToJsonString());
+            var eu = Resp(PonteComPerfil(perfil).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["eu"]!;
+            Exige((int)eu["nivelConta"]! == 9, "o Nv do cabeçalho segue o nível de teste, não o da conta (7)");
+            // leitura da conta falha (sem servidor): a vitrine ainda mostra o XP de teste, e "sem" tira
+            conta.Visual = new ResultadoVisual(FalhaDoVisual.SemRede, "sem servidor");
+            var perfilSemServidor = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", _ => null, () => null, () => true, (q, i) => sala.Avisos.Add(q + ":" + i), () => sala.Agora, () => false, XpDeTeste: () => texto));
+            var xp2 = Resp(PonteComPerfil(perfilSemServidor).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["xp"];
+            Exige(xp2 != null && (int)xp2["nivel"]! == 9, "sem servidor o XP de teste ainda aparece: " + xp2?.ToJsonString());
+            texto = "sem";
+            Exige(Resp(PonteComPerfil(perfilSemServidor).Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["xp"] == null, "sem = nenhum XP");
         });
 
         caso("web-perfil-servidor-sem-os-campos-novos", () =>
@@ -935,6 +1196,560 @@ static class CasosDaPonte
             Exige(conta.LeiturasDeFichario == 3, "o fichário bom vale 60 s");
         });
 
+        caso("web-fichario-web-campos-da-propria-e-do-amigo", () =>
+        {
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteDoFicharioWeb();
+                var (perfil, conta, sala) = NovoPerfil();
+                conta.Visual = conta.Visual with { Copias = new Dictionary<string, int> { ["mumu-shiny"] = 3 }, Desde = new Dictionary<string, DateTimeOffset> { ["mumu-shiny"] = new(2026, 12, 1, 15, 30, 0, TimeSpan.Zero) } };
+                var ponte = PonteComPerfil(perfil);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                foreach (var quem in new[] { MeuId, "eu" })
+                {
+                    var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + quem + "\"}")))["dados"]!;
+                    Exige((string)f["id"]! == MeuId && (bool)f["eu"]!, "o fichário próprio (pelo id ou por \"eu\") traz eu e o id de verdade: " + f.ToJsonString());
+                    var shiny = f["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-shiny")!;
+                    Exige((int)shiny["copias"]! == 3 && (string)shiny["desde"]! == "2026-12-01T15:30:00.000Z" && shiny["dica"] == null, "cópias e data da primeira obtenção: " + shiny.ToJsonString());
+                    var conv = f["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-convencida")!;
+                    Exige(conv["copias"] == null && conv.AsObject().ContainsKey("desde") && conv["desde"] == null && (string)conv["dica"]! == "Dica da convencida.", "sem cópia nem data o app não chuta: desde nulo, e a dica vem do catálogo");
+                    var faltando = f["faltando"]!.AsArray();
+                    Exige(faltando.Count == 2 && (string)faltando[0]!["id"]! == "mumu-miojo" && (string)faltando[0]!["nome"]! == "Mumu Miojo" && (string)faltando[0]!["raridade"]! == "incomum" && (string)faltando[0]!["dica"]! == "Abra três lives." && faltando[0]!["arte"] == null, "falta só a que não é secreta e não tem: " + faltando.ToJsonString());
+                    var especial = faltando[1]!.AsObject();
+                    Exige((string)especial["id"]! == "especial-1" && !especial.ContainsKey("nome") && !especial.ContainsKey("raridade") && (string)especial["dica"]! == "Só em festa.", "a especial que falta vai com id opaco, sem nome e sem raridade (a regra do fichário de sempre), só com a dica: " + especial.ToJsonString());
+                    Exige(!f.ToJsonString().Contains("mumu-especial") && !f.ToJsonString().Contains("Nome que a especial não entrega") && !f.ToJsonString().Contains("mumu-secreta") && f["ordem"]!.AsArray().Count == 0, "a secreta que não tenho nunca vai na resposta; sem ordem guardada a ordem vem vazia");
+                }
+                // o amigo: sem cópias, data nem ordem; as que faltam são calculadas com base nas dele
+                Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+                var a = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+                var txt = a.ToJsonString();
+                Exige(!(bool)a["eu"]! && !txt.Contains("\"copias\"") && !txt.Contains("\"desde\"") && a["ordem"] == null, "o amigo não recebe cópias, data nem ordem: " + txt);
+                Exige(a["faltando"] == null && !txt.Contains("faltando"), "o amigo não recebe 'faltando': a página só o usa no fichário da própria pessoa: " + txt);
+                // a dica de uma secreta que o amigo tem só vai a quem a tem também
+                sala.Agora += TimeSpan.FromSeconds(61);
+                conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny", "mumu-secreta"], EmUso: "mumu-shiny");
+                Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+                var semMinha = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!["insignias"]!.AsArray();
+                var secretaDele = semMinha.First(x => (string)x!["id"]! == "mumu-secreta")!;
+                Exige(secretaDele["dica"] == null && (string)semMinha.First(x => (string)x!["id"]! == "mumu-shiny")!["id"]! == "mumu-shiny", "o amigo tem a secreta e eu não: vai sem dica: " + secretaDele.ToJsonString());
+                conta.Visual = conta.Visual with { Itens = ["mumu-convencida", "mumu-shiny", "mumu-secreta"] };
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}"))); // a conta relida passa a ter a secreta
+                var comMinha = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!["insignias"]!.AsArray();
+                Exige((string?)comMinha.First(x => (string)x!["id"]! == "mumu-secreta")!["dica"] == "Não conte.", "se a minha conta também tem a secreta, a dica vai");
+                // desligado: nada de faltando
+                var (perfil2, _, _) = NovoPerfil(liberado: false);
+                Exige(!PonteComPerfil(perfil2).Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}"))!.Contains("mumu-miojo"), "com as insígnias desligadas o fichário não lista o catálogo");
+            }
+            finally { FonteDeInsignias.Atual = original; }
+        });
+
+        caso("web-fichario-sem-catalogo-assinado-tudo-que-falta-e-anonimo", () =>
+        {
+            // primeira execução com o Worker fora: a fonte de pacotes existe, mas sem catálogo assinado; nada do que falta entrega nome nem raridade
+            var original = FonteDeInsignias.Atual;
+            var pasta = Path.Combine(Path.GetTempPath(), "streemu-sem-catalogo-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var (privada, publica) = PacotesDeTeste.NovoPar();
+                privada.Dispose();
+                FonteDeInsignias.Atual = new Streemu.Ui.Insignias.Pacotes.FonteDePacotesDeInsignias(new FonteDoFicharioWeb(), new Streemu.Ui.Insignias.Pacotes.CacheDePacotes(pasta), Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.ChaveDe(publica));
+                var (perfil, _, _) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
+                var faltando = f["faltando"]!.AsArray();
+                Exige(faltando.Count == 2 && faltando.All(q => !q!.AsObject().ContainsKey("nome") && !q.AsObject().ContainsKey("raridade")), "sem catálogo assinado toda insígnia que falta vai anônima: " + faltando.ToJsonString());
+                Exige(faltando.Select(q => (string)q!["id"]!).SequenceEqual(["especial-1", "especial-2"]) && !f.ToJsonString().Contains("mumu-miojo"), "com id opaco, sem o real: " + f.ToJsonString());
+            }
+            finally { FonteDeInsignias.Atual = original; try { Directory.Delete(pasta, true); } catch { /* ignora */ } }
+        });
+
+        caso("web-fichario-id-opaco-da-especial-nao-renumera", () =>
+        {
+            // o id opaco é dado na primeira vez que a insígnia aparece e não é reaproveitado: ganhar a especial-1 não faz a outra virar especial-1
+            var original = FonteDeInsignias.Atual;
+            var pasta = Path.Combine(Path.GetTempPath(), "streemu-id-opaco-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var (privada, publica) = PacotesDeTeste.NovoPar();
+                privada.Dispose();
+                FonteDeInsignias.Atual = new Streemu.Ui.Insignias.Pacotes.FonteDePacotesDeInsignias(new FonteDoFicharioWeb(), new Streemu.Ui.Insignias.Pacotes.CacheDePacotes(pasta), Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.ChaveDe(publica));
+                var (perfil, conta, sala) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                string[] Ids() => Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!["faltando"]!.AsArray().Select(q => (string)q!["id"]!).ToArray();
+                Exige(Ids().SequenceEqual(["especial-1", "especial-2"]), "de início, as duas anônimas pela ordem em que aparecem");
+                conta.Visual = conta.Visual with { Itens = ["mumu-convencida", "mumu-shiny", "mumu-miojo"] }; // ganha a primeira (a que era especial-1)
+                conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny", "mumu-miojo"], EmUso: "mumu-shiny", Niveis: new Dictionary<string, int> { ["mumu-shiny"] = 14, ["mumu-miojo"] = 1 });
+                sala.Agora += TimeSpan.FromSeconds(61);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                var depois = Ids();
+                Exige(depois.SequenceEqual(["especial-2"]), "a que sobrou segue com o id que tinha, não vira especial-1: " + string.Join(",", depois));
+            }
+            finally { FonteDeInsignias.Atual = original; try { Directory.Delete(pasta, true); } catch { /* ignora */ } }
+        });
+
+        caso("web-arte-rosto-do-pacote-invalido-cai-na-embutida", () =>
+        {
+            var original = FonteDeInsignias.Atual;
+            var pasta = Path.Combine(Path.GetTempPath(), "streemu-arte-rosto-ruim-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var (privada, publica) = PacotesDeTeste.NovoPar();
+                var ruim = PacotesDeTeste.MontarPacote([("manifest.json", Encoding.UTF8.GetBytes("{\"id\":\"mumu-shiny\",\"insignia\":\"rosto.png\"}")), ("rosto.png", Encoding.UTF8.GetBytes("isto não é um PNG"))]);
+                var cache = new Streemu.Ui.Insignias.Pacotes.CacheDePacotes(pasta);
+                var fonte = new Streemu.Ui.Insignias.Pacotes.FonteDePacotesDeInsignias(new FonteEmbutidaDeInsignias(), cache, Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.ChaveDe(publica));
+                FonteDeInsignias.Atual = fonte;
+                ArteParaAPagina.Invalidar();
+                var embutida = ArteParaAPagina.DaInsignia("mumu-shiny");
+                Exige(embutida != null, "a embutida existe");
+                Exige(fonte.AplicarCatalogo(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(3, PacotesDeTeste.Entrada("mumu-shiny", "única", ruim)), privada)), "catálogo aplicado");
+                var sha = Streemu.Ui.Insignias.Pacotes.PacoteDeInsignia.Sha256(ruim);
+                Exige(cache.Gravar(sha, ruim) && fonte.CarregarPacote(sha), "pacote com o rosto inválido carregado");
+                ArteParaAPagina.Invalidar();
+                var r = ArteParaAPagina.DaInsignia("mumu-shiny");
+                Exige(r == embutida, "o rosto do pacote não decodifica: a embutida, sem exceção");
+                Exige(ArteParaAPagina.DaInsignia("mumu-shiny") == embutida, "e a segunda leitura repete o resultado guardado");
+                privada.Dispose();
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); try { Directory.Delete(pasta, true); } catch { /* o Windows às vezes demora a soltar */ } }
+        });
+
+        caso("web-fichario-reserva-embutida-marca-as-duas-como-especiais", () =>
+        {
+            Exige(new FonteEmbutidaDeInsignias().Catalogo().All(i => i.Especial), "a reserva marca as duas insígnias como especiais (padrão seguro)");
+        });
+
+        caso("web-fichario-ordem", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            string Ordenar(string ordem) => ponte.Receber(Origem + "/", Cmd("fichario.ordem", dados: "{\"ordem\":" + ordem + "}"))!;
+            ExigeErro(Ordenar("[\"mumu-shiny\"]"), "valor_invalido"); // ainda não leu a conta
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            var r = Resp(Ordenar("[\"mumu-shiny\",\"mumu-convencida\"]"))["dados"]!;
+            Exige((bool)r["eu"]! && r["ordem"]!.AsArray().Select(x => (string)x!).SequenceEqual(["mumu-shiny", "mumu-convencida"]), "responde o fichário próprio já com a ordem nova: " + r.ToJsonString());
+            Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-shiny", "mumu-convencida"]), "e guarda no estado, por conta");
+            r = Resp(Ordenar("[\"mumu-convencida\",\"nao-tenho-esta\"]"))["dados"]!;
+            Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-convencida"]) && r["ordem"]!.AsArray().Count == 1, "só se guardam as insígnias que a conta tem");
+            var proprio = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
+            Exige(proprio["ordem"]!.AsArray().Count == 1, "o perfil.fichario seguinte já traz a ordem guardada");
+            Exige(Resp(Ordenar("[]"))["dados"]!["ordem"]!.AsArray().Count == 0 && sala.Ordens[MeuId].Count == 0, "lista vazia limpa a ordem");
+            var antes = sala.Ordens[MeuId];
+            string muitos = "[" + string.Join(",", Enumerable.Range(0, 501).Select(i => "\"ins-" + i + "\"")) + "]";
+            foreach (var ruim in new[] { "{}", "[]", "{\"ordem\":\"x\"}", "{\"ordem\":[5]}", "{\"ordem\":[\"Ruim Id\"]}", "{\"ordem\":[\"mumu-shiny\",\"mumu-shiny\"]}", "{\"ordem\":" + muitos + "}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("fichario.ordem", dados: ruim)), "requisicao_invalida");
+            Exige(ReferenceEquals(sala.Ordens[MeuId], antes), "pedido malformado nunca grava");
+            string quinhentos = "[" + string.Join(",", Enumerable.Range(0, 500).Select(i => "\"ins-" + i + "\"")) + "]";
+            Exige((bool)Resp(Ordenar(quinhentos))["ok"]!, "500 ids é o teto e vale");
+            ExigeErro(PonteComPerfil(perfil, () => "inicio").Receber(Origem + "/", Cmd("fichario.ordem", dados: "{\"ordem\":[]}")), "requisicao_invalida");
+            Exige((bool)Resp(PonteComPerfil(perfil, () => "configuracoes").Receber(Origem + "/", Cmd("fichario.ordem", dados: "{\"ordem\":[]}")))["ok"]!, "vale também com as Configurações à vista");
+            // sem a fonte do Perfil o comando não existe; com a fonte e sem o Ordenar, também não
+            ExigeErro(Nova().Receber(Origem + "/", Cmd("fichario.ordem", dados: "{\"ordem\":[]}")), "comando_desconhecido");
+            var semOrdenar = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario", Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario) };
+            ExigeErro(semOrdenar.Receber(Origem + "/", Cmd("fichario.ordem", dados: "{\"ordem\":[]}")), "comando_desconhecido");
+            // outra conta nunca herda a ordem desta
+            conta.TemConta = false;
+            ExigeErro(Ordenar("[]"), "valor_invalido");
+        });
+
+        caso("web-fichario-visual", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            string Definir(string dados, Ponte? p = null) => (p ?? ponte).Receber(Origem + "/", Cmd("fichario.visual.definir", dados: dados))!;
+            JsonNode Eu() => Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"eu\"}")))["dados"]!;
+            ExigeErro(Definir("{\"tipo\":\"tecido\"}"), "valor_invalido"); // ainda não leu a conta
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            Exige(Eu()["visual"] == null, "sem escolha a chave nem vai: a página usa couro, a cor do tema e sem nome");
+            var r = Resp(Definir("{\"tipo\":\"tecido\",\"cor\":\"menta\",\"nome\":\"  Meus   tesouros \"}"))["dados"]!;
+            Exige((bool)r["eu"]! && (string?)r["visual"]?["tipo"] == "tecido" && (string?)r["visual"]?["cor"] == "menta" && (string?)r["visual"]?["nome"] == "Meus tesouros", "responde o fichário próprio já com o visual (nome normalizado): " + r.ToJsonString());
+            Exige((string?)Eu()["visual"]?["cor"] == "menta", "o perfil.fichario seguinte traz o mesmo");
+            var lido = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!; // a leitura do servidor, que já guardou, não desfaz a escolha
+            Exige((string?)lido["visual"]?["nome"] == "Meus tesouros", "o conta.visual.obter também traz o visual");
+            Exige(conta.VisuaisDoFichario.Count == 1 && conta.VisuaisDoFichario[0] == new VisualDoFichario("tecido", "menta", "Meus tesouros"), "e vai ao servidor, uma vez, já normalizado");
+            // pedido torto ou fora da regra: nada vai ao servidor
+            foreach (var ruim in new[] { "[]", "{\"tipo\":7}", "{\"cor\":[\"menta\"]}", "{\"tipo\":\"ouro\"}", "{\"cor\":\"verde-limao\"}", "{\"nome\":\"abcdefghijklmnopqrstuvwxy\"}", "{\"nome\":\"a\\nb\"}", "{\"nome\":\"a\\tb\"}", "{\"nome\":5}", "{\"nome\":\"\\u00a0\"}", "{\"nome\":\"a\\u202eb\"}", "{\"nome\":\"a\\u200bb\"}", "{\"nome\":\"\\ufeffa\"}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("fichario.visual.definir", dados: ruim)), "requisicao_invalida");
+            // nome com cara de IP ou chave: recusado com a frase de o que fazer (senão o filtro de saída derrubaria o fichário inteiro)
+            foreach (var parece in new[] { "203.0.113.4", "Bearer x", "sa1.abc", "eyJhbGci.eyJzdWIi.abc", "Café.1.2.3", "\U0001F338.1.2.3", "ã.1.2.3", "\uFF11.\uFF12.\uFF13.\uFF14" })
+            {
+                var e = JsonNode.Parse(Definir("{\"nome\":\"" + parece + "\"}"))!;
+                Exige(!(bool)e["ok"]! && (string?)e["erro"]?["codigo"] == "valor_invalido" && ((string?)e["erro"]?["frase"] ?? "").Contains("Escolha outro nome"), "\"" + parece + "\" deveria ser recusado com a frase: " + e.ToJsonString());
+            }
+            Exige(conta.VisuaisDoFichario.Count == 1 && (string?)Eu()["visual"]?["tipo"] == "tecido", "recusa não grava nem muda o que valia");
+            Exige((bool)Resp(Definir("{\"nome\":\"Coleção da Zé 1.2\"}"))["ok"]!, "nome com acento e número que não é IP passa");
+            // invisíveis e de direção (lista fechada) fora, igual ao JS; ZWJ e tags ficam, para os emoji compostos (a contagem é por ponto de código, como no JS)
+            Exige(VisualDoFichario.NomeValido("Zé ñ", out _) && !VisualDoFichario.NomeValido("a\u202Eb", out _) && !VisualDoFichario.NomeValido("a\u200Bb", out _) && !VisualDoFichario.NomeValido("\uFEFF", out _) && !VisualDoFichario.NomeValido(" \uFEFFa", out _), "invisíveis fora, igual ao JS");
+            foreach (var emoji in new[] { "\U0001F3F3\uFE0F\u200D\U0001F308", "\U0001F469\u200D\U0001F4BB", "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F" })
+                Exige((bool)Resp(Definir("{\"nome\":\"" + emoji + "\"}"))["ok"]!, "emoji composto passa: " + emoji.Length);
+            // 24 caracteres cabem (contados por caractere, não por byte)
+            Exige((bool)Resp(Definir("{\"nome\":\"" + new string('é', 24) + "\"}"))["ok"]!, "24 cabem");
+            // tudo nulo ou só espaços limpa e a chave some
+            r = Resp(Definir("{\"tipo\":null,\"cor\":null,\"nome\":\"   \"}"))["dados"]!;
+            Exige(r["visual"] == null && conta.VisuaisDoFichario[^1] == null, "vazio limpa e a chave some");
+            // a tela à vista: Configurações e fichário valem; o resto, não
+            Exige((bool)Resp(Definir("{\"cor\":\"noite\"}", PonteComPerfil(perfil, () => "configuracoes")))["ok"]!, "vale com as Configurações à vista");
+            ExigeErro(Definir("{}", PonteComPerfil(perfil, () => "inicio")), "requisicao_invalida");
+            ExigeErro(Definir("{}", PonteComPerfil(perfil, () => null)), "requisicao_invalida");
+            // sem a fonte do Perfil o comando não existe; com a fonte e sem o DefinirVisual, também não
+            ExigeErro(Nova().Receber(Origem + "/", Cmd("fichario.visual.definir", dados: "{}")), "comando_desconhecido");
+            var semVisual = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario", Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario) };
+            ExigeErro(semVisual.Receber(Origem + "/", Cmd("fichario.visual.definir", dados: "{}")), "comando_desconhecido");
+            // o fichário do amigo traz o visual dele, com tolerância (id que o app não conhece e nome torto somem)
+            conta.Fichario = conta.Fichario with { Visual = new VisualDoFichario("fosco", "rosa", "Do Teo") };
+            Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}"))); // a primeira resposta é 'carregando' e a leitura sai de fundo
+            var amigo = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige((string?)amigo["visual"]?["tipo"] == "fosco" && (string?)amigo["visual"]?["nome"] == "Do Teo" && amigo["eu"]!.GetValue<bool>() == false, "o amigo vem com o visual dele: " + amigo.ToJsonString());
+            // nome antigo com cara de IP ou chave (gravado antes da regra) não derruba a resposta: só o campo nome some, o resto do visual fica
+            var (perfil2, conta2, _) = NovoPerfil(); // perfil novo: o do amigo acima já ficou em cache
+            var ponte2 = PonteComPerfil(perfil2, () => "fichario");
+            conta2.Fichario = conta2.Fichario with { Visual = new VisualDoFichario("fosco", "rosa", "10.0.0.7") };
+            Resp(ponte2.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+            var antigo = Resp(ponte2.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige((string?)antigo["visual"]?["tipo"] == "fosco" && (string?)antigo["visual"]?["cor"] == "rosa" && antigo["visual"]?["nome"] == null, "só o nome some: " + (string?)antigo["visual"]?.ToJsonString());
+            // o nome escapado no JSON também forma IP ("Café.1.2.3" vira Caf\u00E9 seguido de ".1.2.3", e o escape termina em dígito, o que casa): some só o nome, o resto da resposta sai
+            foreach (var escapado in new[] { "Café.1.2.3", "\U0001F338.1.2.3", "ã.1.2.3" })
+            {
+                var (perfil3, conta3, _) = NovoPerfil();
+                var ponte3 = PonteComPerfil(perfil3, () => "fichario");
+                conta3.Fichario = conta3.Fichario with { Visual = new VisualDoFichario("tecido", "menta", escapado) };
+                Resp(ponte3.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+                var lidoEsc = Resp(ponte3.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+                Exige((string?)lidoEsc["visual"]?["tipo"] == "tecido" && (string?)lidoEsc["visual"]?["cor"] == "menta" && lidoEsc["visual"]?["nome"] == null, "nome escapado omitido, o resto fica: " + escapado.Length);
+            }
+            var tolerante = VisualDoFichario.DoJson(JsonNode.Parse("{\"tipo\":\"ouro\",\"cor\":\"lavanda\",\"nome\":\"a\\nb\"}"));
+            Exige(tolerante == new VisualDoFichario(null, "lavanda", null), "o relay de uma versão futura: só o que este app conhece");
+            Exige(VisualDoFichario.DoJson(JsonNode.Parse("{}")) == null && VisualDoFichario.DoJson(JsonValue.Create("x")) == null, "sem nada válido = nulo");
+        });
+
+        caso("web-destaque", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            string Destacar(string ids, Ponte? p = null) => (p ?? ponte).Receber(Origem + "/", Cmd("conta.destaque.definir", dados: "{\"insignias\":" + ids + "}"))!;
+            JsonNode Eu() => Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"eu\"}")))["dados"]!;
+            ExigeErro(Destacar("[\"mumu-shiny\"]"), "valor_invalido"); // ainda não leu a conta
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            Exige(Eu()["destaque"] == null, "sem escolha a chave nem vai: a página mostra as 3 de maior nível");
+            var r = Resp(Destacar("[\"mumu-shiny\",\"mumu-convencida\"]"))["dados"]!;
+            Exige((bool)r["eu"]! && r["destaque"]!.AsArray().Select(x => (string)x!).SequenceEqual(["mumu-shiny", "mumu-convencida"]), "responde o fichário próprio já com o destaque na ordem pedida: " + r.ToJsonString());
+            Exige(Eu()["destaque"]!.AsArray().Count == 2, "o perfil.fichario seguinte traz o mesmo");
+            var lido = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!; // a leitura do servidor, que já guardou, não desfaz a escolha
+            Exige(lido["destaque"]!.AsArray().Select(x => (string)x!).SequenceEqual(["mumu-shiny", "mumu-convencida"]), "o conta.visual.obter também traz o destaque (o cartão e a barra leem dele)");
+            Exige(conta.Destaques.Count == 1 && conta.Destaques[0].SequenceEqual(["mumu-shiny", "mumu-convencida"]), "e vai ao servidor, uma vez");
+            // pedido torto ou fora da regra: nada vai ao servidor
+            foreach (var ruim in new[] { "{}", "{\"insignias\":\"x\"}", "{\"insignias\":[5]}", "{\"insignias\":[\"Ruim Id\"]}", "{\"insignias\":[\"mumu-shiny\",\"mumu-shiny\"]}", "{\"insignias\":[\"a\",\"b\",\"c\",\"d\"]}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("conta.destaque.definir", dados: ruim)), "requisicao_invalida");
+            ExigeErro(Destacar("[\"nao-tenho-esta\"]"), "valor_invalido");
+            Exige(conta.Destaques.Count == 1 && Eu()["destaque"]!.AsArray().Count == 2, "recusa não grava nem muda o que valia");
+            // lista vazia limpa
+            r = Resp(Destacar("[]"))["dados"]!;
+            Exige(r["destaque"] == null && conta.Destaques[^1].Length == 0, "lista vazia limpa e a chave some");
+            // a tela à vista: Configurações e fichário valem; o resto, não
+            Exige((bool)Resp(Destacar("[\"mumu-shiny\"]", PonteComPerfil(perfil, () => "configuracoes")))["ok"]!, "vale com as Configurações à vista");
+            ExigeErro(Destacar("[]", PonteComPerfil(perfil, () => "inicio")), "requisicao_invalida");
+            ExigeErro(Destacar("[]", PonteComPerfil(perfil, () => null)), "requisicao_invalida");
+            // sem a fonte do Perfil o comando não existe; com a fonte e sem o Destacar, também não
+            ExigeErro(Nova().Receber(Origem + "/", Cmd("conta.destaque.definir", dados: "{\"insignias\":[]}")), "comando_desconhecido");
+            var semDestacar = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario", Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario) };
+            ExigeErro(semDestacar.Receber(Origem + "/", Cmd("conta.destaque.definir", dados: "{\"insignias\":[]}")), "comando_desconhecido");
+        });
+
+        caso("web-destaque-servidor-recusa-ou-nao-tem", () =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            conta.RespostaDoDestaque = new ResultadoVisual(FalhaDoVisual.SemRota, "O servidor ainda não tem esta escolha. Tente de novo mais tarde.");
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.destaque.definir", dados: "{\"insignias\":[\"mumu-shiny\"]}")));
+            var p = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige((bool)p["notaDeErro"]! && ((string)p["nota"]!).Contains("servidor"), "relay antigo: a nota diz o motivo: " + p.ToJsonString());
+            var eu = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"eu\"}")))["dados"]!;
+            Exige(eu["destaque"] == null, "e a escolha volta ao que o servidor guardou (nada)");
+            Exige(sala.Avisos.Contains("eu:"), "o perfil.mudou avisa");
+        });
+
+        caso("web-destaque-recusado-com-leitura-em-voo-nao-fica-carregando", () =>
+        {
+            // na thread do pool: a thread do caso tem o contexto do WinForms (sem bomba de mensagens), onde a continuação depois do Task.Delay do app nunca rodaria.
+            // Todas as continuações do app (a leitura em voo, o Task.Delay do relê) voltam a UMA bomba própria, que só anda quando o caso a bombeia: sem corrida entre o pool e o caso (o resultado dependia de quem chegava antes)
+            Task.Run(() =>
+            {
+                var bomba = new BombaDoCaso();
+                var contextoAntigo = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(bomba);
+                try
+                {
+                var (perfil, conta, sala) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil, () => "fichario");
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                sala.Agora = sala.Agora.AddHours(2);
+                var voo = conta.LeituraEmVoo = new TaskCompletionSource<ResultadoVisual>();
+                perfil.Obter(); // a leitura periódica sai e fica esperando o servidor (_lendo)
+                conta.RespostaDoDestaque = new ResultadoVisual(FalhaDoVisual.SemRota, "O servidor ainda não tem esta escolha. Tente de novo mais tarde.");
+                Exige(perfil.Destacar(["mumu-shiny"]).Erro == null, "o destaque sai com a leitura em voo");
+                voo.SetResult(conta.Visual); // a leitura em voo termina (a da escolha que falhou)
+                bomba.Bombear(() => !perfil.Obter().Carregando, TimeSpan.FromSeconds(5));
+                var p = perfil.Obter();
+                Exige(!p.Carregando && p.Insignias.Count > 0, $"o perfil sai de 'carregando' e relê a conta depois da recusa (carregando={p.Carregando}, insígnias={p.Insignias.Count}, leituras={conta.Leituras})");
+                }
+                finally { SynchronizationContext.SetSynchronizationContext(contextoAntigo); }
+            }).GetAwaiter().GetResult();
+        });
+
+        caso("web-destaque-do-amigo", () =>
+        {
+            var (perfil, conta, _) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny", "mumu-convencida"], EmUso: "mumu-shiny", Niveis: new Dictionary<string, int> { ["mumu-shiny"] = 14, ["mumu-convencida"] = 3 }, NivelConta: 11,
+                Destaque: ["mumu-convencida", "mumu-que-ele-nao-tem", "mumu-shiny"]);
+            string pedir() => ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}"))!;
+            Resp(pedir());
+            var f = Resp(pedir())["dados"]!;
+            Exige(f["destaque"]!.AsArray().Select(x => (string)x!).SequenceEqual(["mumu-convencida", "mumu-shiny"]), "o destaque do amigo vai na ordem dele, só com o que ele tem e o app conhece: " + f.ToJsonString());
+            Exige((bool)f["eu"]! == false, "e não é o próprio");
+        });
+
+        caso("web-barra-escolhe-visual-e-destaque", () =>
+        {
+            var (perfil, conta, _) = NovoPerfil();
+            var f = new FonteDaBarraDoCaso();
+            // a barra é a segunda WebView2: sem tela atual, com a fonte da barra. Só ela pode escolher sem a tela da casca à vista
+            Ponte DaBarra() => new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
+            {
+                Barra = new FonteDeBarra(f.Obter, f.Ir, f.Recolher, f.Hover, f.ProntaFeita, f.Assistir, f.Convidar, f.Enviar),
+                Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, perfil.Ordenar, Destacar: perfil.Destacar),
+            };
+            var barra = DaBarra();
+            ExigeErro(barra.Receber(Origem, Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "valor_invalido"); // ainda não leu a conta: passa do gate e para na regra
+            Resp(barra.Receber(Origem, Cmd("conta.visual.obter", dados: "{}")));
+            var r = Resp(barra.Receber(Origem, Cmd("conta.visual.escolher", dados: "{\"molduraDe\":\"mumu-shiny\",\"moldura\":0}")))["dados"]!;
+            Exige(r["insignias"]!.AsArray().Any(i => (string)i!["id"]! == "mumu-shiny" && (int)i["moldura"]! == 0), "a barra troca a moldura da foto (sem moldura)");
+            Resp(barra.Receber(Origem, Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")));
+            Exige((bool)Resp(barra.Receber(Origem, Cmd("conta.destaque.definir", dados: "{\"insignias\":[\"mumu-shiny\"]}")))["ok"]!, "e o destaque");
+            Exige(conta.Destaques.Count == 1, "chegou ao servidor");
+            // o gate não se abre para o resto: a ordem do fichário e a carta continuam só da casca
+            ExigeErro(barra.Receber(Origem, Cmd("fichario.ordem", dados: "{\"ordem\":[]}")), "requisicao_invalida");
+            ExigeErro(barra.Receber(Origem, Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")), "comando_desconhecido");
+            // a ponte da casca sem a tela (nem fonte da barra) continua recusando
+            ExigeErro(new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, Destacar: perfil.Destacar) }
+                .Receber(Origem, Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "requisicao_invalida");
+        });
+
+        caso("web-fichario-tela-aberta-com-id-e-iniciar", () =>
+        {
+            var ponte = Nova();
+            Exige(ponte.EventoDeTela("fichario", AmigoId)!.Contains("\"id\":\"" + AmigoId + "\"") && !ponte.EventoDeTela("fichario", "10.0.0.1")!.Contains("\"id\"") && !ponte.EventoDeTela("fichario")!.Contains("\"id\""), "o id do tela.aberta só vale no formato de conta");
+            ponte.TelaAtual = () => "fichario"; ponte.TelaIdAtual = () => AmigoId;
+            var d = Resp(ponte.Receber(Origem + "/", Cmd()))["dados"]!;
+            Exige((string)d["tela"]! == "fichario" && (string)d["telaId"]! == AmigoId, "o app.iniciar devolve a tela e o telaId: " + d.ToJsonString());
+            ponte.TelaIdAtual = () => null;
+            Exige(Resp(ponte.Receber(Origem + "/", Cmd()))["dados"]!["telaId"] == null, "a própria pessoa: sem telaId");
+        });
+
+        caso("web-fichario-carta-camadas-e-artes-da-casca", () =>
+        {
+            // T1: a carta do fichário leva os NOMES das camadas (as "aceso" ficam de fora) e se é só o rosto; a casca serve as camadas e o motor, e nada além disso
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteComCamadas();
+                ArteParaAPagina.Invalidar();
+                var (perfil, _, _) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
+                var shiny = f["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-shiny")!["carta"]!;
+                Exige(string.Join(",", shiny["camadas"]!.AsArray().Select(c => (string)c!)) == "fundo.webp,mumu.webp" && !(bool)shiny["solo"]!, "as camadas da carta, sem a que só acende: " + shiny.ToJsonString());
+                var conv = f["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-convencida")!["carta"]!;
+                Exige((bool)conv["solo"]! && (string)conv["camadas"]!.AsArray()[0]! == "miniatura.png", "sem camadas, a carta é o rosto da miniatura: " + conv.ToJsonString());
+                var obtido = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!.ToJsonString();
+                Exige(!obtido.Contains("\"carta\""), "a leitura do perfil (cartão, barra) não carrega as camadas: só o fichário");
+                // o que a casca serve
+                Exige(ArtesDaCasca.Ler("insignia/mumu-shiny/fundo.webp") is { Length: 4 }, "a camada de uma insígnia que o app conhece sai da fonte");
+                Exige(ArtesDaCasca.Ler("insignia/mumu-shiny/nao-existe.webp") == null, "arquivo que a fonte não tem: 404");
+                Exige(ArtesDaCasca.Ler("insignia/desconhecida/fundo.webp") == null, "insígnia que o app não conhece: 404");
+                Exige(ArtesDaCasca.Ler("insignia/mumu-shiny/../mumu-convencida/fundo.webp") == null && ArtesDaCasca.Ler("insignia/mumu-shiny/..%2Ffundo.webp") == null && ArtesDaCasca.Ler("insignia/mumu-shiny/a..b.webp") == null, "caminho com .. nunca passa");
+                Exige(ArtesDaCasca.Ler("insignia/Mumu-Shiny/fundo.webp") == null && ArtesDaCasca.Ler("insignia/mumu-shiny/sub/fundo.webp") == null && ArtesDaCasca.Ler("insignia/mumu-shiny/") == null, "só /insignia/<id>/<arquivo> em minúsculas");
+                Exige(ArtesDaCasca.Ler("motor/motor-costura.js") is { Length: > 1000 } && ArtesDaCasca.Ler("motor/revelacao-insignia.js") is { Length: > 1000 } && ArtesDaCasca.Ler("motor/verso-mumu.png") is { Length: > 100 }, "o motor da ênfase e o verso da abertura saem do exe");
+                Exige(ArtesDaCasca.Ler("motor/fichario.js") == null && ArtesDaCasca.Ler("motor/pagina.html") == null && ArtesDaCasca.Ler("motor/../Program.cs") == null, "do motor só a lista fechada; as páginas da insígnia interativa não");
+                // a casca de verdade passa pelo mesmo caminho (pacote da interface primeiro, depois as artes)
+                Exige(CascaWeb.LerRecursoPadrao("insignia/mumu-shiny/fundo.webp") is { Length: 4 } && CascaWeb.LerRecursoPadrao("index.html") is { Length: > 100 }, "a casca serve as camadas e continua servindo o pacote da interface");
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-fichario-carta-teto-de-12-camadas", () =>
+        {
+            // a Maga tem 9 camadas e o teto antigo (8) tirava as pétalas da frente; o teto novo é 12: uma carta com mais camadas é cortada em 12, a ordem se mantém
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteCom14Camadas();
+                ArteParaAPagina.Invalidar();
+                var (perfil, _, _) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil);
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
+                var cam = f["insignias"]!.AsArray().First(x => (string)x!["id"]! == "mumu-shiny")!["carta"]!["camadas"]!.AsArray().Select(c => (string)c!).ToArray();
+                Exige(cam.Length == 12 && cam[0] == "c01.webp" && cam[11] == "c12.webp", "a carta leva no máximo 12 camadas, em ordem: " + string.Join(",", cam));
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-fichario-insignia-carta-para-a-enfase", () =>
+        {
+            // T2: o item do motor da carta (manifesto + base das camadas) só sai com o fichário na tela e só de insígnia que o app conhece e a conta já abriu
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteComCamadas();
+                ArteParaAPagina.Invalidar();
+                var (perfil, _, _) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil, () => "fichario");
+                var ok = Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["carta"]!;
+                Exige((string)ok["id"]! == "mumu-shiny" && (string)ok["base"]! == "/insignia/mumu-shiny/" && ok["manifest"]!["camadas"]!.AsArray().Count == 3 && (string)ok["raridade"]! == "unica", "o item da carta: id, base das camadas, manifesto e raridade: " + ok.ToJsonString());
+                var sem = Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-convencida\"}")))["dados"]!;
+                Exige(sem["carta"] == null, "sem manifesto (só o rosto): nulo, a ênfase fica com a imagem parada");
+                var desconhecida = Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"nao-existe\"}")))["dados"]!;
+                Exige(desconhecida["carta"] == null, "insígnia que o app não conhece: nulo");
+                var torta = ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"../x\"}"));
+                Exige(!(bool)JsonNode.Parse(torta)!["ok"]!, "id fora do formato é recusado");
+                var fora = PonteComPerfil(perfil, () => "inicio");
+                Exige(!(bool)JsonNode.Parse(fora.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["ok"]!, "com outra tela na vista o pedido é recusado");
+                var dentro = PonteComPerfil(perfil, () => "configuracoes"); // o fichário dentro da aba Perfil (como o fichario.ordem)
+                Exige((bool)JsonNode.Parse(dentro.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))!["ok"]!, "o fichário dentro das Configurações também pede a carta");
+                Exige(Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["leve"] == null, "sem fonte do modo leve a resposta não traz o campo");
+                try
+                {
+                    ModoLeve = () => true;
+                    var leve = PonteComPerfil(perfil, () => "fichario");
+                    Exige((bool)Resp(leve.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["leve"]!, "com o app em modo leve a carta já vem leve (live no ar, assistindo, Cinema, jogo em tela cheia, Animações leves)");
+                    ModoLeve = () => false;
+                    Exige(!(bool)Resp(leve.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["leve"]!, "e volta ao normal quando o app sai do modo leve");
+                    var ev = JsonNode.Parse(leve.EventoDePerfil("leve", null, true)!)!;
+                    Exige((string)ev["tipo"]! == "perfil.mudou" && (string)ev["dados"]!["quem"]! == "leve" && (bool)ev["dados"]!["leve"]!, "o evento do modo leve leva o valor: " + ev.ToJsonString());
+                    Exige(leve.EventoDePerfil("leve") == null && leve.EventoDePerfil("outro", null, true) == null, "leve sem valor e quem desconhecido não saem");
+                    // o som do app (sino, teste automático) vai junto: na carta, no fichário que abre e no aviso
+                    Exige(Resp(leve.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["som"] == null, "sem fonte do som a resposta não traz o campo");
+                    Som = () => false;
+                    var calado = PonteComPerfil(perfil, () => "fichario");
+                    Exige(!(bool)Resp(calado.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["dados"]!["som"]!, "com o sino ou o teste automático o app manda som falso na carta");
+                    var abertura = Resp(calado.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+                    Exige((bool)abertura["leve"]! == false && !(bool)abertura["som"]!, "o fichário já abre com o modo leve e o som de agora");
+                    var primeira = Resp(calado.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+                    Exige((bool)primeira["leve"]! == false && !(bool)primeira["som"]!, "a primeira leitura do perfil já traz o modo leve e o som (a abertura do fichário nasce no modo certo)");
+                    Som = () => true;
+                    var comSom = PonteComPerfil(perfil, () => "fichario");
+                    Exige((bool)Resp(comSom.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!["som"]!, "e com o app liberado o som vai verdadeiro");
+                    var evSom = JsonNode.Parse(comSom.EventoDePerfil("leve", null, false, true)!)!;
+                    Exige((bool)evSom["dados"]!["som"]! && !(bool)evSom["dados"]!["leve"]!, "o aviso do modo leve leva o som: " + evSom.ToJsonString());
+                    Exige(JsonNode.Parse(leve.EventoDePerfil("leve", null, true)!)!["dados"]!["som"] == null, "sem som informado o aviso não leva o campo");
+                }
+                finally { ModoLeve = null; Som = null; }
+                var semPerfil = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario" };
+                Exige(!(bool)JsonNode.Parse(semPerfil.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["ok"]!, "sem perfil ligado o comando não existe");
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-fichario-carta-secreta-so-de-quem-tem-e-manifesto-ruim", () =>
+        {
+            // uma secreta que esta conta não tem não entrega nome, frase, manifesto nem camada (nem a que vem do fichário de um amigo); com ela, entrega
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteComSecretaEManifestoRuim();
+                ArteParaAPagina.Invalidar();
+                var (perfil, conta, _) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil, () => "fichario");
+                ArtesDaCasca.Possui = perfil.Tem;
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                Exige(perfil.Carta("mumu-secreta") == null, "a secreta que a conta não tem: sem carta");
+                Exige(ArtesDaCasca.Ler("insignia/mumu-secreta/fundo.webp") == null, "a secreta que a conta não tem: sem camada");
+                Exige(ArtesDaCasca.Ler("insignia/mumu-shiny/fundo.webp") is { Length: 4 } && perfil.Carta("mumu-shiny") != null, "a comum que a conta tem sai normalmente");
+                Exige(!Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-secreta\"}")))["dados"]!.ToJsonString().Contains("Frase secreta"), "nem pela ponte");
+                conta.Visual = conta.Visual with { Itens = ["mumu-convencida", "mumu-shiny", "mumu-secreta"] };
+                perfil.LerAgora();
+                Exige(perfil.Tem("mumu-secreta"), "a conta relida tem a secreta");
+                Exige(perfil.Carta("mumu-secreta") is { } c && (string)c["frase"]! == "Frase secreta.", "com a secreta na conta, a carta sai: " + perfil.Carta("mumu-secreta")?.ToJsonString());
+                Exige(ArtesDaCasca.Ler("insignia/mumu-secreta/fundo.webp") is { Length: 4 }, "e a camada também");
+                // manifesto que não é JSON: nulo, sem exceção, e o nulo é guardado (não relê o manifesto a cada pedido)
+                var fonte = (FonteComSecretaEManifestoRuim)FonteDeInsignias.Atual;
+                Exige(ArteParaAPagina.DaCarta("mumu-torta") == null && ArteParaAPagina.DaCarta("mumu-torta") == null, "manifesto ruim: sem camadas, sem exceção");
+                Exige(fonte.LeiturasDoManifestoRuim == 1, "o nulo fica guardado: " + fonte.LeiturasDoManifestoRuim);
+                Exige(perfil.Carta("mumu-torta") == null, "e a carta dele também fica sem item");
+            }
+            finally { ArtesDaCasca.Possui = null; FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-fichario-carta-secreta-do-amigo-aparece-de-verdade", () =>
+        {
+            // Responsavel: no fichario de um amigo, a secreta que ELE tem abre em enfase (carta e camadas); a que ninguem dos dois tem continua fechada
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteComSecretaEManifestoRuim();
+                ArteParaAPagina.Invalidar();
+                var (perfil, conta, sala) = NovoPerfil();
+                var ponte = PonteComPerfil(perfil, () => "fichario");
+                ArtesDaCasca.Possui = perfil.PodeVerAArte;
+                Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                Exige(!perfil.Tem("mumu-secreta"), "a minha conta nao tem a secreta");
+                // o amigo ainda nao foi lido: nada sai
+                Exige(perfil.Carta("mumu-secreta", AmigoId) == null && ArtesDaCasca.Ler("insignia/mumu-secreta/fundo.webp") == null, "sem o fichario do amigo lido, a secreta segue fechada");
+                conta.Fichario = new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-shiny", "mumu-secreta"], EmUso: "mumu-shiny");
+                Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+                Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")));
+                Exige(perfil.Carta("mumu-secreta", AmigoId) is { } c && (string)c["frase"]! == "Frase secreta.", "o amigo tem: a carta sai");
+                Exige(ArtesDaCasca.Ler("insignia/mumu-secreta/fundo.webp") is { Length: 4 }, "e a camada tambem");
+                var pela = Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-secreta\",\"dono\":\"" + AmigoId + "\"}")))["dados"]!;
+                Exige(pela["carta"] != null && pela["carta"]!["frase"]!.ToString() == "Frase secreta.", "pela ponte, com o dono: " + pela.ToJsonString());
+                Exige(Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-secreta\"}")))["dados"]!["carta"] == null, "sem o dono (ou na tela da propria pessoa) a secreta que nao tenho segue fechada");
+                Exige(perfil.Carta("mumu-secreta", "c-cccccccccccc") == null && perfil.Carta("mumu-secreta", "dono-torto") == null, "outro dono (que nao tem) ou dono torto: fechada");
+                Exige(!Resp(ponte.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-secreta\",\"dono\":\"" + "x\\u0000" + "\"}")))["dados"]!.ToJsonString().Contains("Frase secreta"), "dono fora do formato nao abre");
+            }
+            finally { ArtesDaCasca.Possui = null; FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-perfil-troca-de-conta-nao-solta-a-trava-da-nova", () =>
+        {
+            // o envio do destaque da conta antiga termina depois da troca: o finally dele não pode zerar a trava da conta nova (senão sairia um segundo envio ao mesmo tempo) e a leitura de 60 s não pode correr com um destaque em voo
+            var a = new ContaDoPerfilDoCaso();
+            var b = new ContaDoPerfilDoCaso { ContaId = AmigoId };
+            var sala = new SalaDoCaso();
+            IContaDoPerfil atual = a;
+            var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => atual, () => sala.Pessoas, () => "Mimi", id => null, () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => true,
+                (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false, id => [], (id, o) => { }));
+            perfil.Obter();
+            a.DestaqueEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            Exige(perfil.Destacar(["mumu-shiny"]).Erro == null, "o destaque da conta A sai e fica esperando o servidor");
+            atual = b;
+            perfil.Obter(); // troca de conta: lê a B
+            b.DestaqueEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            Exige(perfil.Destacar(["mumu-shiny"]).Erro == null && b.Destaques.Count == 1, "o destaque da conta B sai");
+            a.DestaqueEmVoo.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Destaque: ["mumu-shiny"])); // a resposta velha da A chega agora
+            Exige(perfil.Destacar(["mumu-convencida"]).Erro == null && b.Destaques.Count == 1, "a trava da B continua: o segundo pedido espera na fila em vez de abrir outro envio: " + b.Destaques.Count);
+            int leituras = b.Leituras;
+            sala.Agora = sala.Agora.AddHours(2);
+            perfil.Obter();
+            Exige(b.Leituras == leituras, "com o destaque a caminho a leitura periódica espera (como com o envio da escolha)");
+            b.DestaqueEmVoo.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Destaque: ["mumu-convencida"]));
+            Exige(b.Destaques.Count == 2, "terminado o primeiro, sai só o último pedido da fila");
+        });
+
+        caso("web-catalogo-secreta-opcional", () =>
+        {
+            var (privada, publica) = PacotesDeTeste.NovoPar();
+            using var chave = Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.ChaveDe(publica)!;
+            var secreta = PacotesDeTeste.Entrada("coisa-secreta", "rara", null); secreta["secreta"] = true;
+            var torta = PacotesDeTeste.Entrada("coisa-torta", "rara", null); torta["secreta"] = "sim";
+            var cat = Streemu.Ui.Insignias.Pacotes.CatalogoAssinado.Ler(PacotesDeTeste.Assinar(PacotesDeTeste.Carga(1, PacotesDeTeste.Entrada("coisa-comum", "comum", null), secreta, torta), privada), chave, out var motivo) ?? throw new Exception(motivo);
+            Exige(!cat.Insignias[0].Secreta && cat.Insignias[1].Secreta && !cat.Insignias[2].Secreta, "catálogo sem o campo continua válido (falso); true vale; valor torto vira falso");
+        });
+
         caso("web-perfil-trocou-de-conta", () =>
         {
             var (perfil, conta, _) = NovoPerfil();
@@ -945,6 +1760,196 @@ static class CasosDaPonte
             conta.TemConta = true;
             var volta = perfil.Obter();
             Exige(volta.ComConta && volta.Insignias.Count == 2 && conta.Leituras == 2, "entrou de novo: lê outra vez");
+        });
+    }
+
+    // ---------------------------------------------------------------- a barra lateral web (F8b): lista fechada, formato dos pedidos e o que sai (Ui/Web/Ponte.Barra.cs)
+
+    /// <summary>Contexto de sincronização de uma thread só: as continuações caem numa fila e rodam quando o caso chama <see cref="Bombear"/>, na ordem em que chegaram.</summary>
+    sealed class BombaDoCaso : SynchronizationContext
+    {
+        readonly System.Collections.Concurrent.BlockingCollection<(SendOrPostCallback Cb, object? Estado)> _fila = new();
+        public override void Post(SendOrPostCallback d, object? state) => _fila.Add((d, state));
+        public override void Send(SendOrPostCallback d, object? state) => d(state);
+        public void Bombear(Func<bool> pronto, TimeSpan limite)
+        {
+            var fim = DateTime.UtcNow + limite;
+            while (!pronto() && DateTime.UtcNow < fim)
+                if (_fila.TryTake(out var item, 20)) item.Cb(item.Estado);
+        }
+    }
+
+    sealed class FonteDaBarraDoCaso
+    {
+        public EstadoDaBarraParaAPagina Estado = new("inicio", false, false, true, null, 0, true, true, true, true, null, 0, false, null, false, "Notificações", false, false, null, "iniciar");
+        public readonly List<PedidoDeIr> Pedidos = [];
+        public readonly List<string> Acoes = [];
+        public bool Pronta, Aceita = true;
+        public string? ErroDaAcao;
+        public EstadoDaBarraParaAPagina Obter() => Estado;
+        public string? Ir(PedidoDeIr p) { Pedidos.Add(p); return null; }
+        public bool Recolher(bool r) { Acoes.Add("recolher:" + r); Estado = Estado with { Recolhida = r }; return r; }
+        public RetanguloDaPagina? UltimoRetangulo;
+        public bool Hover(bool a, RetanguloDaPagina? r) { Acoes.Add("hover:" + a); UltimoRetangulo = r; return a && Aceita; }
+        public void ProntaFeita() => Pronta = true;
+        public string? Assistir(string id, bool abrir) { Acoes.Add("assistir:" + id + ":" + abrir); return ErroDaAcao; }
+        public string? Convidar(string id) { Acoes.Add("convidar:" + id); return ErroDaAcao; }
+        public string? Enviar(string id) { Acoes.Add("enviar:" + id); return ErroDaAcao; }
+    }
+
+    static (Ponte Ponte, FonteDaBarraDoCaso Fonte) ComBarra()
+    {
+        var f = new FonteDaBarraDoCaso();
+        var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { Barra = new FonteDeBarra(f.Obter, f.Ir, f.Recolher, f.Hover, f.ProntaFeita, f.Assistir, f.Convidar, f.Enviar) };
+        return (ponte, f);
+    }
+
+    static void RegistrarBarra(Action<string, Action> caso)
+    {
+        caso("web-ponte-barra-sem-fonte", () =>
+        {
+            var ponte = Nova();
+            foreach (var tipo in new[] { "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar" })
+                ExigeErro(ponte.Receber(Origem, Cmd(tipo, "c1", "{}")), "comando_desconhecido");
+            Exige(ponte.EventoDeBarra(new FonteDaBarraDoCaso().Estado) == null, "sem a fonte da barra não sai evento");
+        });
+
+        caso("web-ponte-barra-obter-e-evento", () =>
+        {
+            var (ponte, f) = ComBarra();
+            f.Estado = f.Estado with
+            {
+                Vista = "assistindo", Sua = new SuaTransmissaoParaAPagina("Jogo de teste", 2, true), Assistindo = 2, SeloArquivos = 3, SeloMumu = true, FiltroGrupo = "Todos os grupos", Silenciado = true,
+                TextoAvisos = "Silenciadas até 15:30", AtividadeNova = true, Atualizacao = true, Engrenagem = "falha", Convite = null,
+            };
+            var r = Resp(ponte.Receber(Origem, Cmd("barra.obter", "c1", "{}")));
+            var d = (JsonObject)r["dados"]!;
+            Exige((bool)r["ok"]! && (string)d["vista"]! == "assistindo" && (string)d["suaTransmissao"]!["jogo"]! == "Jogo de teste" && (int)d["suaTransmissao"]!["espectadores"]! == 2 && (bool)d["suaTransmissao"]!["minhaLiveAberta"]!, "a própria live vai no estado");
+            Exige((int)d["assistindo"]! == 2 && (int)d["selos"]!["arquivos"]! == 3 && (bool)d["selos"]!["mumu"]! && (string)d["filtroGrupo"]! == "Todos os grupos" && (bool)d["atualizacao"]! && (string)d["engrenagem"]! == "falha" && d["convite"] == null, "itens, selos, filtro, atualização, engrenagem e convite");
+            Exige((bool)d["avisos"]!["silenciado"]! && (string)d["avisos"]!["texto"]! == "Silenciadas até 15:30" && (bool)d["avisos"]!["atividadeNova"]!, "avisos: sino e atividade juntos");
+            f.Estado = f.Estado with { Vista = "fora-da-lista", Engrenagem = "x", Convite = "y", Assistindo = 500 };
+            var d2 = (JsonObject)Resp(ponte.Receber(Origem, Cmd("barra.obter", "c2", "{}")))["dados"]!;
+            Exige(d2["vista"] == null && d2["engrenagem"] == null && d2["convite"] == null && (int)d2["assistindo"]! == 99, "vista e valores fora da lista fechada não saem; os números têm teto");
+            var ev = JsonNode.Parse(ponte.EventoDeBarra(f.Estado)!)!;
+            Exige((string)ev["tipo"]! == "barra.mudou" && (int)ev["v"]! == 1, "o evento barra.mudou existe e sai com o mesmo formato");
+            string longo = new string('a', 400);
+            f.Estado = f.Estado with { Sua = new SuaTransmissaoParaAPagina(longo, 1, false), TextoAvisos = longo, FiltroGrupo = longo };
+            var d3 = (JsonObject)Resp(ponte.Receber(Origem, Cmd("barra.obter", "c3", "{}")))["dados"]!;
+            Exige(((string)d3["suaTransmissao"]!["jogo"]!).Length == 80 && ((string)d3["avisos"]!["texto"]!).Length == 80 && ((string)d3["filtroGrupo"]!).Length == 60, "os textos têm teto");
+            f.Estado = f.Estado with { Sua = new SuaTransmissaoParaAPagina("Jogo em 192.168.0.10", 1, false) };
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.obter", "c4", "{}")), "dado_recusado", "c4");
+        });
+
+        caso("web-ponte-barra-ir-lista-fechada", () =>
+        {
+            var (ponte, f) = ComBarra();
+            foreach (var destino in new[] { "inicio", "transmitir", "assistindo", "cinema", "arquivos", "mumu", "grupos", "configuracoes", "encerrarLive", "minhaLive", "atualizar", "marcarProblema" })
+                Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", $"{{\"destino\":\"{destino}\"}}")))["ok"]!, $"o destino {destino} vale");
+            Exige(f.Pedidos.Count == 12 && f.Pedidos[0].Destino == "inicio", "cada destino chegou à fonte");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"apoiar\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"inicio\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida"); // retângulo só onde há menu
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\"}")), "requisicao_invalida"); // menu sem o retângulo
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"filtroGrupo\",\"retangulo\":{\"x\":-1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":99999,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":\"2\",\"altura\":2}}")), "requisicao_invalida");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\",\"retangulo\":{\"x\":4,\"y\":5,\"largura\":32,\"altura\":32}}")))["ok"]!, "avisos com o retângulo vale");
+            Exige(f.Pedidos[^1] is { Destino: "avisos", X: 4, Y: 5, Largura: 32, Altura: 32 }, "o retângulo chega em px CSS");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-ABC\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"inicio\",\"id\":\"c-bbbbbbbbbbbb\"}")), "requisicao_invalida");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-bbbbbbbbbbbb\"}")))["ok"]! && f.Pedidos[^1].Id == "c-bbbbbbbbbbbb", "menuAmigo com o id de conta vale");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"configuracoes\",\"categoria\":\"perfil\"}")))["ok"]! && f.Pedidos[^1].Categoria == "perfil", "configuracoes com a categoria perfil vale");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"configuracoes\",\"categoria\":\"live\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"mumu\",\"categoria\":\"perfil\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":7}")), "requisicao_invalida");
+        });
+
+        caso("web-ponte-barra-ir-fichario", () =>
+        {
+            var (ponte, f) = ComBarra();
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\"}")))["ok"]! && f.Pedidos[^1] is { Destino: "fichario", Id: null }, "fichario sem id = a própria pessoa");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"id\":\"c-bbbbbbbbbbbb\"}")))["ok"]! && f.Pedidos[^1] is { Destino: "fichario", Id: "c-bbbbbbbbbbbb" }, "fichario com o id de conta");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"id\":\"c-ABC\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"categoria\":\"perfil\"}")), "requisicao_invalida");
+            Exige(Ponte.DestinosDaBarra.Contains("fichario") && !Ponte.VistasDaBarra.Contains("fichario"), "a lista fechada de destinos ganhou o fichário; as vistas da barra não");
+        });
+
+        caso("web-ponte-barra-recolher-hover-pronta", () =>
+        {
+            var (ponte, f) = ComBarra();
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.recolher", "c1", "{\"recolhida\":true}")))["dados"]!["recolhida"]!, "recolher devolve o estado como ficou");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.recolher", "c1", "{\"recolhida\":\"sim\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.recolher", "c1", "{}")), "requisicao_invalida");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true}")))["dados"]!["aberta"]!, "o app aceita abrir por cima");
+            f.Aceita = false;
+            Exige(!(bool)Resp(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true}")))["dados"]!["aberta"]!, "o app recusa (vídeo na tela): a página usa o menu do amigo");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":1}")), "requisicao_invalida");
+            // o retângulo do cartão: só com aberta:true, só números de 0 a 20000; sem ele o pedido de sempre vale
+            f.Aceita = true;
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true,\"retangulo\":{\"x\":221,\"y\":253,\"largura\":360,\"altura\":262}}")))["ok"]! && f.UltimoRetangulo is { X: 221, Y: 253, Largura: 360, Altura: 262 }, "o retângulo do cartão chega em px CSS");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true}")))["ok"]! && f.UltimoRetangulo == null, "sem retângulo o pedido de sempre vale");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":false,\"retangulo\":{\"x\":1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true,\"retangulo\":{\"x\":-1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true,\"retangulo\":{\"x\":1,\"y\":1,\"largura\":99999,\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true,\"retangulo\":{\"x\":1,\"y\":1,\"largura\":\"2\",\"altura\":2}}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.hover", "c1", "{\"aberta\":true,\"retangulo\":{\"x\":1,\"y\":1}}")), "requisicao_invalida");
+            Exige(!f.Pronta, "ainda não está pronta");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.pronta", "c1", "{}")))["ok"]! && f.Pronta, "barra.pronta avisa o app");
+        });
+
+        caso("web-ponte-sala-assistir-convidar-enviar", () =>
+        {
+            var (ponte, f) = ComBarra();
+            foreach (var tipo in new[] { "sala.assistir", "sala.convidar", "arquivo.enviar" })
+            {
+                string extra = tipo == "sala.assistir" ? ",\"abrir\":true" : "";
+                Exige((bool)Resp(ponte.Receber(Origem, Cmd(tipo, "c1", "{\"id\":\"c-bbbbbbbbbbbb\"" + extra + "}")))["ok"]!, $"{tipo} com um id de conta vale");
+                foreach (var ruim in new[] { "{}", "{\"id\":5", "{\"id\":\"alguem\"", "{\"id\":\"c-BBBBBBBBBBBB\"", "{\"id\":\"c-bbbbbbbbbbbb\\n\"", "{\"id\":\"c-bbbbbbbbbbbbb\"" })
+                    ExigeErro(ponte.Receber(Origem, Cmd(tipo, "c1", ruim == "{}" ? ruim : ruim + extra + "}")), "requisicao_invalida");
+            }
+            // a intenção é obrigatória e booleana em sala.assistir, e proibida nos outros
+            ExigeErro(ponte.Receber(Origem, Cmd("sala.assistir", "c1", "{\"id\":\"c-bbbbbbbbbbbb\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("sala.assistir", "c1", "{\"id\":\"c-bbbbbbbbbbbb\",\"abrir\":\"sim\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("sala.convidar", "c1", "{\"id\":\"c-bbbbbbbbbbbb\",\"abrir\":true}")), "requisicao_invalida");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("sala.assistir", "c1", "{\"id\":\"c-bbbbbbbbbbbb\",\"abrir\":false}")))["ok"]!, "fechar vale");
+            Exige(f.Acoes.SequenceEqual(["assistir:c-bbbbbbbbbbbb:True", "convidar:c-bbbbbbbbbbbb", "enviar:c-bbbbbbbbbbbb", "assistir:c-bbbbbbbbbbbb:False"]), "só os pedidos de formato certo chegaram à fonte");
+            f.ErroDaAcao = "Essa pessoa não está na sala agora. Espere ela entrar e tente de novo.";
+            ExigeErro(ponte.Receber(Origem, Cmd("sala.assistir", "c1", "{\"id\":\"c-dddddddddddd\",\"abrir\":true}")), "valor_invalido"); // id de fora da sala: a fonte recusa com a frase
+        });
+
+        caso("web-ponte-chip-assistir-so-age-se-a-intencao-bate-com-o-estado", () =>
+        {
+            // abrir: só se não está vendo e não há abertura a caminho
+            Exige(RegraDoChip.Decidir(abrir: true, vendo: true, abrindo: false) == AcaoDoChip.Nada, "abrir com a live já aberta: nada");
+            Exige(RegraDoChip.Decidir(abrir: true, vendo: false, abrindo: true) == AcaoDoChip.Nada, "abrir com a abertura a caminho: nada");
+            Exige(RegraDoChip.Decidir(abrir: true, vendo: false, abrindo: false) == AcaoDoChip.Abrir, "abrir de verdade: abre");
+            // fechar: só se está vendo (o segundo clique do chip ainda dizendo Assistir não chega aqui como fechar)
+            Exige(RegraDoChip.Decidir(abrir: false, vendo: false, abrindo: false) == AcaoDoChip.Nada, "fechar sem live aberta: nada");
+            Exige(RegraDoChip.Decidir(abrir: false, vendo: false, abrindo: true) == AcaoDoChip.Nada, "fechar com a abertura só a caminho: nada (não fecha a live recém-aberta)");
+            Exige(RegraDoChip.Decidir(abrir: false, vendo: true, abrindo: false) == AcaoDoChip.Fechar, "fechar de verdade: fecha");
+            // a abertura em andamento vence em 30 s, para o chip não ficar morto se o preparo travar
+            Exige(RegraDoChip.AindaAbrindo(1_000, 1_000) && RegraDoChip.AindaAbrindo(1_000, 30_999), "dentro do prazo ainda está abrindo");
+            Exige(!RegraDoChip.AindaAbrindo(1_000, 31_000) && !RegraDoChip.AindaAbrindo(1_000, 90_000), "passado o prazo o pedido vence");
+            Exige(!RegraDoChip.AindaAbrindo(5_000, 1_000), "relógio que anda para trás não segura o chip");
+        });
+
+        caso("web-ponte-barra-sala-membros-e-comandos-do-perfil", () =>
+        {
+            // com a fonte do Perfil e sem a da barra, sala.assistir não existe; com a da barra e sem a do Perfil, sala.membros não existe
+            var (perfil, _, sala) = NovoPerfil();
+            var soPerfil = PonteComPerfil(perfil);
+            ExigeErro(soPerfil.Receber(Origem, Cmd("sala.assistir", "c1", "{\"id\":\"c-bbbbbbbbbbbb\",\"abrir\":true}")), "comando_desconhecido");
+            Exige((bool)Resp(soPerfil.Receber(Origem, Cmd("sala.membros", "c1", "{}")))["ok"]!, "sala.membros segue valendo com a fonte do Perfil");
+            var (soBarra, _) = ComBarra();
+            ExigeErro(soBarra.Receber(Origem, Cmd("sala.membros", "c1", "{}")), "comando_desconhecido");
+            // o campo aoVivo e assistindo saem em sala.membros
+            sala.Pessoas = [new(AmigoId, "Lia", null, true, AoVivo: true, Assistindo: true), new("c-dddddddddddd", "Bia", null, true)];
+            var membros = (JsonArray)Resp(soPerfil.Receber(Origem, Cmd("sala.membros", "c1", "{}")))["dados"]!["membros"]!;
+            var lia = membros.OfType<JsonObject>().First(m => (string)m["apelido"]! == "Lia");
+            var bia = membros.OfType<JsonObject>().First(m => (string)m["apelido"]! == "Bia");
+            Exige((bool)lia["aoVivo"]! && (bool)lia["assistindo"]! && !(bool)bia["aoVivo"]! && !(bool)bia["assistindo"]!, "quem está ao vivo e quem eu estou assistindo saem na lista da sala");
         });
     }
 }

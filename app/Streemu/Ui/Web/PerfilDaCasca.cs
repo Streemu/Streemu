@@ -13,10 +13,12 @@ internal interface IContaDoPerfil
     Task<ResultadoVisual> ObterVisualAsync();
     Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura, string? molduraDe);
     Task<ResultadoFichario> ObterFicharioAsync(string contaId);
+    Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids);
+    Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual);
 }
 
 /// <summary>Uma pessoa da sala como o app a conhece: o apelido na tela (já com o apelido local) e o visual que o servidor difunde. <see cref="Online"/> falso = guardada no grupo, com o app fechado.</summary>
-internal sealed record PessoaDaSala(string Id, string Apelido, VisualPublico? Visual, bool Online);
+internal sealed record PessoaDaSala(string Id, string Apelido, VisualPublico? Visual, bool Online, bool AoVivo = false, bool Assistindo = false);
 
 /// <summary>
 /// O Perfil da casca web (spec 048, F7), sem janela nem navegador: lê a conta e o fichário dos amigos em segundo plano, guarda o que leu, aplica a escolha da pessoa NA HORA (otimista, como o cartão do WinForms) e
@@ -32,10 +34,15 @@ internal sealed class PerfilDaCasca
     /// <param name="Avatar">O avatar como <c>data:</c> PNG de quem tem id (nulo = a própria pessoa), ou nulo se não tem.</param>
     /// <param name="MeuVisualDaSala">O que a sala difunde de mim (traz o <c>nc</c> antes de a leitura da conta voltar).</param>
     /// <param name="Liberado">As insígnias da 0.7.0 estão ligadas para esta conta (<see cref="Insignias07.Ligado"/>); desligado, a página só mostra o cartão sem insígnias.</param>
+    /// <param name="OrdemDe">A ordem que a pessoa deu ao fichário desta conta (fichário web, F7b; guardada no estado do app, só neste PC); nulo = sem ordem guardada.</param>
+    /// <param name="GuardarOrdem">Guarda a ordem da conta (id da conta, ids). Nulo = não guarda.</param>
+    /// <param name="XpDeTeste">O texto de <c>STREEMU_TEST_XP</c> (<c>nível,XP</c> ou <c>sem</c>), só em Debug ou teste: troca o XP lido pelo de mentira, para ver a barra sem o servidor. Nulo ou vazio = o da conta.</param>
     /// <param name="Avisar">Manda o <c>perfil.mudou</c> (<c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id).</param>
     public sealed record Ligacoes(
         Func<IContaDoPerfil?> Conta, Func<IReadOnlyList<PessoaDaSala>> Sala, Func<string> MeuApelido, Func<string?, string?> Avatar,
-        Func<VisualPublico?> MeuVisualDaSala, Func<bool> Liberado, Action<string, string?> Avisar, Func<DateTime> Agora, Func<bool> Encerrado);
+        Func<VisualPublico?> MeuVisualDaSala, Func<bool> Liberado, Action<string, string?> Avisar, Func<DateTime> Agora, Func<bool> Encerrado,
+        Func<string, IReadOnlyList<string>>? OrdemDe = null, Action<string, IReadOnlyList<string>>? GuardarOrdem = null,
+        Func<string?>? XpDeTeste = null);
 
     static readonly TimeSpan Reler = TimeSpan.FromSeconds(60), TentarDeNovo = TimeSpan.FromSeconds(15);
     const string FraseSemInsignia = "Essa insígnia não está na sua conta. Escolha outra.";
@@ -43,6 +50,8 @@ internal sealed class PerfilDaCasca
     const string FraseLendo = "Ainda estou lendo a sua conta. Tente de novo em um instante.";
     const string FraseSemConta = "Entre na sua conta para escolher a insígnia e a moldura.";
     const string FraseSalvando = "Salvando...", FraseSalvo = "Salvo. Seus amigos já veem assim.";
+    /// <summary>Quantas insígnias cabem no destaque (a mesma do relay, <c>DESTAQUE_MAX</c>).</summary>
+    internal const int DestaqueMax = 3;
 
     readonly Ligacoes _ligar;
     PerfilDaCasca(Ligacoes ligar) { _ligar = ligar; }
@@ -59,6 +68,8 @@ internal sealed class PerfilDaCasca
         public Task<ResultadoVisual> ObterVisualAsync() => conta.ObterVisualAsync();
         public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura, string? molduraDe) => conta.EscolherVisualAsync(corpo, moldura, molduraDe);
         public Task<ResultadoFichario> ObterFicharioAsync(string contaId) => conta.ObterFicharioAsync(contaId);
+        public Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids) => conta.DefinirDestaqueAsync(ids);
+        public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) => conta.DefinirFicharioVisualAsync(visual);
     }
 
     // ------------------------------------------------------------------ o que a conta tem (lido) e o que a pessoa quer (escolhido)
@@ -74,11 +85,23 @@ internal sealed class PerfilDaCasca
     IReadOnlyDictionary<string, int> _niveis = new Dictionary<string, int>();
     Dictionary<string, int> _molduras = new();
     int? _nivelConta;
+    IReadOnlyDictionary<string, int> _copias = new Dictionary<string, int>();
+    IReadOnlyDictionary<string, DateTimeOffset> _desde = new Dictionary<string, DateTimeOffset>();
     double _fracao;
+    ProgressoDeNivel? _progresso;
     string? _nota;
     bool _notaDeErro;
     readonly Queue<(JsonObject Corpo, int? Moldura, string? De)> _fila = new();
     bool _enviando;
+    /// <summary>O destaque da conta (até 3 ids, na ordem; vazio = sem escolha). <see cref="_destaquePedido"/>: o último que a pessoa pediu e ainda não foi ao servidor (só o último vale).</summary>
+    IReadOnlyList<string> _destaque = [];
+    List<string>? _destaquePedido;
+    bool _destacando;
+    /// <summary>O fichário personalizado da conta (spec 042, 7.9; nulo = padrão). <see cref="_visualPendente"/>: há um pedido (<see cref="_visualPedido"/>, nulo = limpar) que ainda não foi ao servidor; só o último vale. <see cref="_definindoVisual"/>: a fila está enviando.</summary>
+    VisualDoFichario? _ficharioVisual, _visualPedido;
+    bool _visualPendente, _definindoVisual;
+    /// <summary>Sobe a cada troca de conta: o <c>finally</c> de um envio ou leitura antigo só solta a trava se a conta ainda é a dele (senão zeraria a trava da conta nova).</summary>
+    int _epoca;
     readonly Dictionary<string, (ResultadoFichario Resultado, DateTime Quando)> _fichas = new(StringComparer.Ordinal);
     readonly HashSet<string> _buscando = new(StringComparer.Ordinal);
 
@@ -88,9 +111,13 @@ internal sealed class PerfilDaCasca
         string? id = conta is { TemConta: true } ? conta.ContaId ?? "?" : null;
         if (id == _daConta) return;
         _daConta = id;
+        _epoca++; // os envios e leituras em voo da conta anterior não soltam as travas desta
         _lido = _lendo = _falhou = false; _enviando = false; _lidoEm = default; _geracao++;
-        _itens = []; _novas = []; _insignia = _cor = null; _esconder = false; _niveis = new Dictionary<string, int>(); _molduras = new(); _nivelConta = null; _fracao = 0;
+        _itens = []; _novas = []; _insignia = _cor = null; _esconder = false; _niveis = new Dictionary<string, int>(); _molduras = new(); _nivelConta = null; _fracao = 0; _progresso = null;
+        _copias = new Dictionary<string, int>(); _desde = new Dictionary<string, DateTimeOffset>();
         _nota = null; _fila.Clear(); _fichas.Clear(); _buscando.Clear();
+        _destaque = []; _destaquePedido = null; _destacando = false;
+        _ficharioVisual = _visualPedido = null; _visualPendente = _definindoVisual = false;
     }
 
     EstadoDoVisual Estado => new(_itens, _insignia, _cor, _esconder);
@@ -100,7 +127,7 @@ internal sealed class PerfilDaCasca
         var conta = _ligar.Conta();
         if (conta is not { TemConta: true } || _lendo) return;
         var daConta = _daConta;
-        int geracao = _geracao;
+        int geracao = _geracao, epoca = _epoca;
         _lendo = true;
         try
         {
@@ -113,14 +140,49 @@ internal sealed class PerfilDaCasca
             _lido = true;
             _itens = r.Itens; _novas = r.Novas ?? [];
             if (forcar || !_enviando) { _insignia = r.Insignia; _cor = r.Cor; _esconder = r.Esconder; _molduras = new(r.Molduras ?? new Dictionary<string, int>()); } // há clique por salvar: a escolha dele vale; só o que o servidor sabe sozinho se renova
+            if (forcar || !_destacando) _destaque = r.Destaque ?? []; // há destaque a caminho: a escolha dele vale; o servidor antigo não manda o campo
+            if (forcar || !_definindoVisual) _ficharioVisual = r.FicharioVisual; // idem para o visual do fichário (nulo = padrão ou relay sem o campo)
             _niveis = r.Niveis ?? new Dictionary<string, int>();
             foreach (var (id, m) in _molduras.ToList()) if (m > NivelDe(id)) _molduras.Remove(id); // o nível pode ter caído: moldura acima do alcançado não vale
-            _nivelConta = r.NivelConta; _fracao = r.FracaoConta ?? 0;
+            _nivelConta = r.NivelConta; _fracao = r.FracaoConta ?? 0; _progresso = r.Progresso;
+            _copias = r.Copias ?? new Dictionary<string, int>(); _desde = r.Desde ?? new Dictionary<string, DateTimeOffset>(); // fichário web: do GET /conta/insignia; relay sem o `desde` = sem data
             if (forcar || !_enviando) _nota = null; // o "Salvo" e a frase da falha anterior já cumpriram o papel; a releitura de 60 s as tira
             _ligar.Avisar("eu", null);
         }
-        finally { _lendo = false; }
+        finally { if (epoca == _epoca) _lendo = false; }
     }
+
+    /// <summary>
+    /// Depois de um envio recusado (escolha, destaque, visual): relê a conta para voltar ao que o servidor guardou. O <see cref="LerAsync"/> sai calado se já há uma leitura em voo (<c>_lendo</c>), e as travas de envio
+    /// seguram o <see cref="Obter"/> até o fim: com <c>_lido</c> falso e ninguém lendo, o perfil e o fichário ficavam em "Lendo..." para sempre (campo de 2026-12-16, destaque recusado). Por isso espera a leitura em voo
+    /// (que é da escolha que falhou e se descarta), lê, e se mesmo assim não leu marca a falha: a página sai de "carregando" e o <see cref="Obter"/> tenta de novo depois.
+    /// </summary>
+    async Task RelerDepoisDaFalhaAsync()
+    {
+        var daConta = _daConta; int epoca = _epoca; // saiu da conta (ou trocou) durante a espera: a marca de falha não é desta conta
+        for (int i = 0; i < 100 && _lendo; i++) await Task.Delay(50);
+        try { await LerAsync(forcar: true); }
+        catch (Exception) { /* a conta não respondeu: cai na marca de falha abaixo */ }
+        if (daConta == _daConta && epoca == _epoca && !_lido && !_falhou) _falhou = true;
+    }
+
+    /// <summary>
+    /// <c>STREEMU_TEST_XP</c> (só Debug ou teste; <see cref="Ligacoes.XpDeTeste"/>): <c>nível,XP no nível</c> (a curva da spec 044) ou <c>sem</c> (nenhum XP). Texto fora do formato ou ausente: não mexe. Devolve se o texto valeu.
+    /// </summary>
+    public static bool TentarXpDeTeste(string? texto, out ProgressoDeNivel? valor)
+    {
+        valor = null;
+        texto = texto?.Trim();
+        if (string.IsNullOrEmpty(texto)) return false;
+        if (texto.Equals("sem", StringComparison.OrdinalIgnoreCase)) return true;
+        var partes = texto.Split(',');
+        if (partes.Length != 2 || !int.TryParse(partes[0], out int nivel) || !int.TryParse(partes[1], out int xp) || nivel is < 0 or > 9999 || xp < 0) return false;
+        valor = ProgressoDeNivel.DeTeste(nivel, xp);
+        return true;
+    }
+
+    /// <summary>O XP que a página recebe: o de teste (vale mesmo sem leitura da conta, para a vitrine) ou, na falta dele, o lido, que só existe depois de uma leitura boa.</summary>
+    ProgressoDeNivel? XpDeTesteOu(ProgressoDeNivel? daConta) => TentarXpDeTeste(_ligar.XpDeTeste?.Invoke(), out var teste) ? teste : daConta;
 
     // ------------------------------------------------------------------ o perfil da própria pessoa
 
@@ -139,14 +201,19 @@ internal sealed class PerfilDaCasca
         var conta = _ligar.Conta();
         ConferirConta(conta);
         bool comConta = conta is { TemConta: true };
-        if (comConta && !_lendo && !_enviando && (!_lido && !_falhou || _ligar.Agora() - _lidoEm > (_falhou ? TentarDeNovo : Reler))) _ = LerAsync();
+        if (comConta && !_lendo && !_enviando && !_destacando && !_definindoVisual && (!_lido && !_falhou || _ligar.Agora() - _lidoEm > (_falhou ? TentarDeNovo : Reler))) _ = LerAsync();
         var daSala = _ligar.MeuVisualDaSala();
         string? emUso = _lido ? EscolhaDeVisual.InsigniaMarcada(Estado) : daSala?.Insignia;
         string? cor = _lido ? EscolhaDeVisual.CorMarcada(Estado) : daSala?.Cor;
         int? nivel = emUso == null ? null : _lido ? MolduraEfetiva(emUso) : daSala?.NivelDaMoldura;
-        var eu = new PessoaParaAPagina(conta?.ContaId ?? "", _ligar.MeuApelido(), _ligar.Avatar(null), emUso, cor, nivel > 0 ? nivel : null, _nivelConta ?? daSala?.NivelConta, true, Eu: true);
-        var lista = comConta && _lido && _ligar.Liberado() ? Escolheveis.Select(DaInsignia).ToList() : [];
-        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, _fracao, lista);
+        // Sem a chave das insígnias da 0.7.0 a página não recebe nível nem XP da conta: o app fica como era antes (o relay também só manda o XP para a conta liberada)
+        bool liberado = _ligar.Liberado();
+        var xp = liberado ? XpDeTesteOu(comConta && _lido ? _progresso : null) : null;
+        // o "Nv N" do cabeçalho e a barra saem do mesmo XP (o de teste inclusive): os dois nunca divergem
+        var eu = new PessoaParaAPagina(conta?.ContaId ?? "", _ligar.MeuApelido(), _ligar.Avatar(null), emUso, cor, nivel > 0 ? nivel : null, liberado ? xp?.Nivel ?? _nivelConta ?? daSala?.NivelConta : null, true, Eu: true);
+        var lista = comConta && _lido && liberado ? Escolheveis.Select(DaInsignia).ToList() : [];
+        var destaque = _destaque.Where(d => lista.Any(i => i.Id == d)).ToList();
+        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, liberado ? xp?.Fracao ?? _fracao : 0, lista, xp, destaque.Count > 0 ? destaque : null, comConta && _lido && liberado ? _ficharioVisual : null);
     }
 
     // ------------------------------------------------------------------ escolher (otimista, em fila)
@@ -191,6 +258,7 @@ internal sealed class PerfilDaCasca
         var conta = _ligar.Conta();
         var daConta = _daConta;
         if (conta == null) return;
+        int epoca = _epoca;
         _enviando = true;
         try
         {
@@ -204,7 +272,7 @@ internal sealed class PerfilDaCasca
                     _fila.Clear();
                     _geracao++; // uma leitura em voo é da escolha que falhou
                     _lido = false; _falhou = false; // relê: volta ao que o servidor guardou (e a página não escolhe nada enquanto isso: FraseLendo); _enviando só cai no fim, para não abrir dois envios ao mesmo tempo
-                    await LerAsync(forcar: true);
+                    await RelerDepoisDaFalhaAsync();
                     if (_ligar.Encerrado() || daConta != _daConta) return;
                     _nota = r.Falha switch
                     {
@@ -228,7 +296,7 @@ internal sealed class PerfilDaCasca
             _nota = FraseSalvo; _notaDeErro = false;
             _ligar.Avisar("eu", null);
         }
-        finally { _enviando = false; }
+        finally { if (epoca == _epoca) _enviando = false; }
     }
 
     // ------------------------------------------------------------------ a sala e o fichário
@@ -241,19 +309,184 @@ internal sealed class PerfilDaCasca
         lista.AddRange(_ligar.Sala().OrderByDescending(p => p.Online).ThenBy(p => p.Apelido, StringComparer.CurrentCultureIgnoreCase)
             .Select(p => liberado
                 ? new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), p.Visual?.Insignia, p.Visual?.Cor,
-                    p.Visual?.Insignia == null || p.Visual.NivelDaMoldura <= 0 ? null : p.Visual.NivelDaMoldura, p.Visual?.NivelConta, p.Online)
-                : new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), null, null, null, null, p.Online)));
+                    p.Visual?.Insignia == null || p.Visual.NivelDaMoldura <= 0 ? null : p.Visual.NivelDaMoldura, p.Visual?.NivelConta, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo)
+                : new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), null, null, null, null, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo)));
         return lista;
+    }
+
+    /// <summary>A insígnia da própria pessoa no fichário web: com cópias, a data da primeira obtenção (nula até o relay mandar) e a dica do catálogo.</summary>
+    InsigniaParaAPagina DaInsigniaPropria(string id) => DaInsignia(id) with
+    {
+        Propria = true, Copias = _copias.TryGetValue(id, out int c) ? c : null, Desde = _desde.TryGetValue(id, out var d) ? d : null, Dica = CatalogoDeInsignias.Dica(id),
+        Camadas = ArteParaAPagina.DaCarta(id)?.Camadas, Solo = ArteParaAPagina.DaCarta(id)?.Solo ?? false,
+    };
+
+    /// <summary>
+    /// As insígnias do catálogo que a pessoa não tem e que não são secretas (sem arte), na ordem do catálogo. Quem tem a insígnia ainda não revelada não a vê aqui: <paramref name="tem"/> leva tudo o que a conta tem.
+    /// A <c>especial</c> que falta vai SEM nome e SEM raridade (a regra do fichário de sempre, <c>CatalogoDoFichario.TextoEspecial</c>; decisão pendente do responsável, plano 048 F7b): a página mostra um bolso "Especial" anônimo.
+    /// </summary>
+    static IReadOnlyList<InsigniaQueFalta> QueFaltam(IEnumerable<string> tem)
+    {
+        var set = tem.ToHashSet(StringComparer.Ordinal);
+        // sem catálogo assinado (primeira execução, Worker fora) o app não sabe o que é especial: o seguro é não entregar nome nem raridade de nada que falta
+        bool semCatalogo = FonteDeInsignias.Atual is Streemu.Ui.Insignias.Pacotes.FonteDePacotesDeInsignias { CatalogoAtual: null };
+        return CatalogoDeInsignias.InsigniasConhecidas.Where(i => !set.Contains(i) && !CatalogoDeInsignias.Secreta(i))
+            .Select(i => semCatalogo || CatalogoDeInsignias.Especial(i)
+                ? new InsigniaQueFalta(i, null, null, CatalogoDeInsignias.Dica(i))
+                : new InsigniaQueFalta(i, CatalogoDeInsignias.Nome(i), RevelacaoDeInsignias.NomeDaRaridade(CatalogoDeInsignias.RaridadeParaLista(i)), CatalogoDeInsignias.Dica(i))).ToList();
+    }
+
+    /// <summary>
+    /// Spec 042, 7.8, <c>conta.destaque.definir</c>: grava o destaque (até 3 insígnias da conta, na ordem, sem repetir; lista vazia limpa). Vale na hora (otimista) e vai ao servidor num pedido por vez, só o último;
+    /// se o servidor recusar (ou for antigo e não tiver a rota), relê a conta, a escolha volta ao que ele guardou e a nota diz o motivo. Devolve o fichário próprio como ficou.
+    /// </summary>
+    public ResultadoDaOrdem Destacar(IReadOnlyList<string> ids)
+    {
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is not { TemConta: true, ContaId: { } contaId }) return new(null, FraseSemConta);
+        if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
+        if (!_lido) return new(null, FraseLendo);
+        var tem = Escolheveis;
+        if (ids.Count > DestaqueMax || ids.Distinct().Count() != ids.Count || ids.Any(i => !tem.Contains(i))) return new(null, FraseSemInsignia);
+        _destaque = ids.ToList();
+        _geracao++; // uma leitura em voo traz o destaque antigo
+        _destaquePedido = ids.ToList();
+        if (!_destacando) _ = EnviarDestaqueAsync();
+        return new(Fichario(contaId), null);
+    }
+
+    async Task EnviarDestaqueAsync()
+    {
+        var conta = _ligar.Conta();
+        var daConta = _daConta;
+        if (conta == null) return;
+        int epoca = _epoca;
+        _destacando = true;
+        try
+        {
+            while (_destaquePedido is { } ids)
+            {
+                _destaquePedido = null;
+                var r = await conta.DefinirDestaqueAsync(ids);
+                if (_ligar.Encerrado() || daConta != _daConta) return;
+                if (!r.Ok)
+                {
+                    _destaquePedido = null;
+                    _geracao++;
+                    _lido = false; _falhou = false; // relê: volta ao que o servidor guardou
+                    await RelerDepoisDaFalhaAsync();
+                    if (_ligar.Encerrado() || daConta != _daConta) return;
+                    _nota = r.Falha switch
+                    {
+                        FalhaDoVisual.SemRede => "Sem conexão com o servidor. O destaque não foi salvo; tente de novo.",
+                        FalhaDoVisual.Sessao => "Sua sessão expirou. Entre na conta de novo.",
+                        FalhaDoVisual.ItemIndisponivel => "Essa insígnia não está mais na sua conta.",
+                        _ => r.Texto ?? "O servidor não aceitou o destaque. Tente de novo em instantes.",
+                    };
+                    _notaDeErro = true;
+                    _ligar.Avisar("eu", null);
+                    return;
+                }
+                if (_destaquePedido == null) _destaque = r.Destaque ?? []; // o que o servidor guardou vale, se a pessoa não mexeu de novo no meio
+            }
+            _ligar.Avisar("eu", null);
+        }
+        finally { if (epoca == _epoca) _destacando = false; }
+    }
+
+    const string FraseSemTipo = "Esse tipo de fichário ainda não é seu. Escolha outro.";
+
+    /// <summary>
+    /// Spec 042, 7.9, <c>fichario.visual.definir</c>: grava o tipo, a cor e o nome do fichário da pessoa (o pedido TROCA tudo; nulo = padrão; tudo nulo limpa). A ponte já conferiu a forma e o nome; aqui confere se o tipo está liberado para a conta.
+    /// Vale na hora (otimista) e vai ao servidor num pedido por vez, só o último; se o servidor recusar (ou for antigo e não tiver a rota), relê a conta, o visual volta ao que ele guardou e a nota diz o motivo. Devolve o fichário próprio como ficou.
+    /// </summary>
+    public ResultadoDaOrdem DefinirVisualDoFichario(VisualDoFichario? visual)
+    {
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is not { TemConta: true, ContaId: { } contaId }) return new(null, FraseSemConta);
+        if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
+        if (!_lido) return new(null, FraseLendo);
+        if (visual is { Tipo: { } tipo } && !VisualDoFichario.TipoLiberado(tipo)) return new(null, FraseSemTipo);
+        visual = visual is { Vazio: false } ? visual : null;
+        _ficharioVisual = visual;
+        _geracao++; // uma leitura em voo traz o visual antigo
+        _visualPedido = visual; _visualPendente = true;
+        if (!_definindoVisual) _ = EnviarVisualDoFicharioAsync();
+        return new(Fichario(contaId), null);
+    }
+
+    async Task EnviarVisualDoFicharioAsync()
+    {
+        var conta = _ligar.Conta();
+        var daConta = _daConta;
+        if (conta == null) return;
+        int epoca = _epoca;
+        _definindoVisual = true;
+        try
+        {
+            while (_visualPendente)
+            {
+                var pedido = _visualPedido;
+                _visualPendente = false; _visualPedido = null;
+                var r = await conta.DefinirFicharioVisualAsync(pedido);
+                if (_ligar.Encerrado() || daConta != _daConta) return;
+                if (!r.Ok)
+                {
+                    _visualPendente = false; _visualPedido = null;
+                    _geracao++;
+                    _lido = false; _falhou = false; // relê: volta ao que o servidor guardou
+                    await RelerDepoisDaFalhaAsync();
+                    if (_ligar.Encerrado() || daConta != _daConta) return;
+                    _nota = r.Falha switch
+                    {
+                        FalhaDoVisual.SemRede => "Sem conexão com o servidor. O fichário não foi salvo; tente de novo.",
+                        FalhaDoVisual.Sessao => "Sua sessão expirou. Entre na conta de novo.",
+                        _ => r.Texto ?? "O servidor não aceitou a escolha do fichário. Tente de novo em instantes.",
+                    };
+                    _notaDeErro = true;
+                    _ligar.Avisar("eu", null);
+                    return;
+                }
+                if (!_visualPendente) _ficharioVisual = r.FicharioVisual; // o que o servidor guardou vale, se a pessoa não mexeu de novo no meio
+            }
+            _ligar.Avisar("eu", null);
+        }
+        finally { if (epoca == _epoca) _definindoVisual = false; }
+    }
+
+    /// <summary>A ordem guardada desta conta, só com o que ela tem agora e sem repetir.</summary>
+    IReadOnlyList<string> OrdemDaConta(string contaId, IReadOnlyCollection<string> tem) =>
+        (_ligar.OrdemDe?.Invoke(contaId) ?? []).Where(tem.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
+
+    /// <summary>F7b, <c>fichario.ordem</c>: guarda a ordem das insígnias da própria pessoa (só as que ela tem; neste PC) e devolve o fichário próprio como ficou.</summary>
+    public ResultadoDaOrdem Ordenar(IReadOnlyList<string> ordem)
+    {
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is not { TemConta: true, ContaId: { } contaId }) return new(null, FraseSemConta);
+        if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
+        if (!_lido) return new(null, FraseLendo);
+        var tem = Escolheveis;
+        var guardar = ordem.Where(tem.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
+        _ligar.GuardarOrdem?.Invoke(contaId, guardar);
+        return new(Fichario(contaId), null);
     }
 
     public FicharioParaAPagina Fichario(string id)
     {
         var conta = _ligar.Conta();
         ConferirConta(conta);
-        if (conta is { TemConta: true } && id == conta.ContaId)
+        if (conta is { TemConta: true } && (id == conta.ContaId || id == "eu"))
         {
+            string meuId = conta.ContaId ?? id;
             var eu = Obter();
-            return new(id, eu.Carregando, null, eu.Insignias, eu.Eu.Insignia, eu.Eu.NivelConta);
+            bool pronto = _lido && _ligar.Liberado();
+            var lista = pronto ? Escolheveis.Select(DaInsigniaPropria).ToList() : [];
+            return new(meuId, eu.Carregando, null, lista, eu.Eu.Insignia, eu.Eu.NivelConta, Eu: true,
+                Ordem: pronto ? OrdemDaConta(meuId, lista.Select(i => i.Id).ToList()) : [], Faltando: pronto ? QueFaltam(_itens) : null,
+                Destaque: pronto && _destaque.Where(d => lista.Any(i => i.Id == d)).ToList() is { Count: > 0 } meu ? meu : null, Visual: pronto ? _ficharioVisual : null);
         }
         if (!_ligar.Liberado()) return new(id, false, null, [], null, null); // desligado: nada de rede nem de insígnia alheia
         var agora = _ligar.Agora();
@@ -264,12 +497,51 @@ internal sealed class PerfilDaCasca
         if (!tem) return new(id, conta is { TemConta: true }, conta is { TemConta: true } ? null : FraseSemConta, [], null, DoVisualDaSala(id)?.NivelConta);
         var r = guardado.Resultado!;
         if (!r.Ok) return new(id, false, r.Texto ?? "Não deu para ler o fichário agora.", [], null, DoVisualDaSala(id)?.NivelConta);
+        var minhas = _itens.ToHashSet(StringComparer.Ordinal); // a dica de uma secreta que o amigo tem só vai a quem a tem também: quem não tem ainda não pode saber que ela existe
         var insignias = (r.Insignias ?? []).Where(CatalogoDeInsignias.Conhece).Select(i => new InsigniaParaAPagina(i, CatalogoDeInsignias.Nome(i),
             RevelacaoDeInsignias.NomeDaRaridade(CatalogoDeInsignias.Raridade(i)), ArteParaAPagina.DaInsignia(i), r.Niveis != null && r.Niveis.TryGetValue(i, out int n) ? n : 0,
-            r.Molduras != null && r.Molduras.TryGetValue(i, out int m) ? m : null)).ToList();
+            r.Molduras != null && r.Molduras.TryGetValue(i, out int m) ? m : null, Dica: CatalogoDeInsignias.Secreta(i) && !minhas.Contains(i) ? null : CatalogoDeInsignias.Dica(i),
+            Camadas: ArteParaAPagina.DaCarta(i)?.Camadas, Solo: ArteParaAPagina.DaCarta(i)?.Solo ?? false)).ToList();
         string? emUso = r.EmUso != null && CatalogoDeInsignias.Conhece(r.EmUso) ? r.EmUso : null;
-        return new(id, false, null, insignias, emUso, r.NivelConta ?? DoVisualDaSala(id)?.NivelConta);
+        var destaque = (r.Destaque ?? []).Where(d => insignias.Any(i => i.Id == d)).Take(DestaqueMax).ToList(); // só o que ele tem e este app conhece; vazio = sem escolha (a página mostra as 3 de maior nível)
+        return new(id, false, null, insignias, emUso, r.NivelConta ?? DoVisualDaSala(id)?.NivelConta, Destaque: destaque.Count > 0 ? destaque : null, Visual: r.Visual); // o amigo não leva "faltando": a página só o usa no fichário da própria pessoa
     }
+
+    /// <summary>
+    /// T2, <c>insignia.carta</c>: o item que o motor Costura monta na carta em ênfase (nome, frase, raridade, manifesto e a <c>base</c> das camadas em <c>/insignia/&lt;id&gt;/</c>, servidas da memória pela casca).
+    /// Nulo se o app não conhece a insígnia, se ela ainda é nova (a de uma conta que ainda não a virou: sem spoiler) ou se não tem insígnia interativa. Só lê o que já está na fonte: nada de rede.
+    /// </summary>
+    public JsonObject? Carta(string id, string? dono = null)
+    {
+        if (!CatalogoDeInsignias.Conhece(id) || RevelacaoDeInsignias.NovasConhecidas(_novas).Contains(id)) return null;
+        if (!PodeVerACarta(id, dono)) return null; // uma secreta que nem esta conta nem o dono do fichário à vista têm não entrega nome, frase nem manifesto
+        try
+        {
+            if (CatalogoDeInsignias.Insignia(id) is not { } dados || JsonNode.Parse(dados.ManifestoJson) is not { } manifesto) return null;
+            return new JsonObject
+            {
+                ["id"] = id, ["nome"] = CatalogoDeInsignias.Nome(id), ["frase"] = CatalogoDeInsignias.Frase(id), ["raridade"] = RevelacaoDeInsignias.NomeDaRaridade(dados.Raridade),
+                ["base"] = $"/insignia/{id}/", ["manifest"] = manifesto,
+            };
+        }
+        catch (System.Text.Json.JsonException) { return null; } // manifesto ruim do pacote: a carta fica só com a imagem parada
+    }
+
+    /// <summary>Esta conta tem a insígnia? (a fonte de <see cref="ArtesDaCasca.Possui"/>: secreta que ela não tem não sai da casca.)</summary>
+    public bool Tem(string id) => _itens.Contains(id, StringComparer.Ordinal);
+
+    bool PodeVerACarta(string id, string? dono) => !CatalogoDeInsignias.Secreta(id) || Tem(id) || TemNoFichario(dono, id);
+
+    /// <summary>O fichário já lido de <paramref name="dono"/> (um amigo) tem a insígnia? Uma secreta que o amigo tem aparece de verdade no fichário dele (abre em ênfase e dá zoom); a que ninguém dos dois tem, não.</summary>
+    bool TemNoFichario(string? dono, string id) =>
+        dono is { Length: > 0 } && _fichas.TryGetValue(dono, out var g) && g.Resultado is { Ok: true, Insignias: { } l } && l.Contains(id, StringComparer.Ordinal);
+
+    /// <summary>
+    /// A fonte de <see cref="ArtesDaCasca.Possui"/>: a conta tem a insígnia OU algum fichário de amigo já lido a tem. As camadas chegam sem dizer de quem é a carta; ficam abertas só ao que um fichário lido
+    /// do relay confirma (a secreta que ninguém dos dois tem continua sem camada). O nome, a frase e o manifesto são mais estritos: só saem por <see cref="Carta"/>, com o dono.
+    /// </summary>
+    public bool PodeVerAArte(string id) =>
+        Tem(id) || _fichas.Values.Any(g => g.Resultado is { Ok: true, Insignias: { } l } && l.Contains(id, StringComparer.Ordinal));
 
     VisualPublico? DoVisualDaSala(string id) => _ligar.Sala().FirstOrDefault(p => p.Id == id)?.Visual;
 

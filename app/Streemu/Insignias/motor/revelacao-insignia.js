@@ -47,6 +47,8 @@
     if (m.insignia) us.push(m.insignia);
     if (m.foil && m.foil.arquivo) us.push(m.foil.arquivo);
     if (m.relevo && m.relevo.arquivo) us.push(m.relevo.arquivo);
+    // foil de camada que usa imagem (textura, irid): o arquivo e a máscara (motor Costura; `foil` pode ser objeto ou lista)
+    for (const c of m.camadasCostura || m.camadas || []) for (const f of Array.isArray(c && c.foil) ? c.foil : [c && c.foil]) if (f && typeof f === "object") for (const a of [f.arquivo, f.mascara]) if (typeof a === "string" && a) us.push(a);
     if (m.mascaras && typeof m.mascaras === "object") for (const v of Object.values(m.mascaras)) if (typeof v === "string" && v) us.push(v);
     return [...new Set(us.filter((a) => typeof a === "string"))].map((a) => (/^(data:|blob:|https?:)/i.test(a) ? a : b + a));
   }

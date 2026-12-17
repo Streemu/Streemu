@@ -55,9 +55,10 @@ internal sealed partial class Ponte
         "app.iniciar", "novidades.obter", "novidades.vistas",
         "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
-        "conta.visual.obter", "conta.visual.escolher", "sala.membros", "perfil.fichario", "perfil.molduras", // F7 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
+        "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
+        "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
     };
-    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoDiagMudou, EventoPerfilMudou };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
 
     /// <summary>
     /// A pessoa voltou à tela Novidades com a página já de pé (F5): a página pergunta <c>novidades.obter</c> de novo para refletir o que foi marcado ao sair. Existe porque o <c>visibilityState</c> da
@@ -154,7 +155,8 @@ internal sealed partial class Ponte
         if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null)
             || ((tipo.StartsWith("config.", StringComparison.Ordinal) || tipo == "tela.abrir") && _config == null)
             || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null)
-            || ((tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal)) && Perfil == null))
+            || (ComandoDaBarra(tipo) && Barra == null)
+            || (!ComandoDaBarra(tipo) && (tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal) || tipo.StartsWith("fichario.", StringComparison.Ordinal) || tipo.StartsWith("insignia.", StringComparison.Ordinal)) && Perfil == null))
             return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
         JsonElement dados = default;
         if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
@@ -175,9 +177,19 @@ internal sealed partial class Ponte
             "diag.acao" => DiagAcao(id, dados),
             "conta.visual.obter" => VisualObter(id),
             "conta.visual.escolher" => VisualEscolher(id, dados),
+            "conta.destaque.definir" => DestaqueDefinir(id, dados),
+            "fichario.visual.definir" => FicharioVisualDefinir(id, dados),
             "sala.membros" => SalaMembros(id),
             "perfil.fichario" => PerfilFichario(id, dados),
             "perfil.molduras" => PerfilMolduras(id),
+            "fichario.ordem" => FicharioOrdem(id, dados),
+            "insignia.carta" => InsigniaCarta(id, dados),
+            "barra.obter" => BarraObter(id),
+            "barra.ir" => BarraIr(id, dados),
+            "barra.recolher" => BarraRecolher(id, dados),
+            "barra.hover" => BarraHover(id, dados),
+            "barra.pronta" => BarraPronta(id),
+            "sala.assistir" or "sala.convidar" or "arquivo.enviar" => BarraSobrePessoa(id, tipo, dados),
             _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
         };
     }
@@ -204,6 +216,7 @@ internal sealed partial class Ponte
             ["bloqueadas"] = new JsonObject(),
             ["tema"] = _tema(),
         };
+        if (TelaIdAtual?.Invoke() is { } telaId && IdDeConta().IsMatch(telaId)) saida["telaId"] = telaId; // F7b: de quem é o fichário à vista (ausente = a própria)
         if (TelaAtual?.Invoke() is { Length: > 0 } tela) saida["tela"] = tela; // F6: a tela da casca à vista (a página pode abrir depois do aviso; o evento tela.aberta cobre as trocas)
         return Ok(id, saida);
     }

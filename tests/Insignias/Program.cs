@@ -1271,6 +1271,43 @@ Caso("fichario-lugares-nome-e-raridade-vem-da-fonte", () =>
     finally { FonteDeInsignias.Atual = antiga; }
 });
 
+Caso("fichario-legado-nao-conta-a-secreta-que-falta", () =>
+{
+    var antiga = FonteDeInsignias.Atual;
+    try
+    {
+        FonteDeInsignias.Atual = new FonteComSecretaDoCatalogo();
+        var semSecreta = FicharioDeInsignias.Bolsos([], null, null);
+        var comSecreta = FicharioDeInsignias.Bolsos(["so-secreta"], null, null);
+        Exige(comSecreta.Count == semSecreta.Count + 1, $"a secreta só ocupa um bolso para quem a tem ({semSecreta.Count} sem, {comSecreta.Count} com)");
+        Exige(comSecreta.Count(b => b.Estado == EstadoDoBolso.Especial) == semSecreta.Count(b => b.Estado == EstadoDoBolso.Especial) && comSecreta.Count(b => b.Estado == EstadoDoBolso.Coletada) == 1, "a secreta que falta não vira bolso Especial; a comum que falta continua");
+        Exige(comSecreta.Any(b => b is { Estado: EstadoDoBolso.Coletada, Id: "so-secreta" }), "quem tem a secreta a vê guardada");
+    }
+    finally { FonteDeInsignias.Atual = antiga; }
+});
+
+Caso("fichario-secreta-no-meio-nao-desloca-o-indice-do-clique", () =>
+{
+    var antiga = FonteDeInsignias.Atual;
+    try
+    {
+        FonteDeInsignias.Atual = new FonteComSecretaNoMeioDoCatalogo();
+        var bolsos = FicharioDeInsignias.Bolsos(["no-fim"], ["no-fim"], null);
+        var i = bolsos.ToList().FindIndex(b => b.Estado == EstadoDoBolso.Nova);
+        Exige(i >= 0, "a insígnia nova tem bolso");
+        var alvos = FicharioDeInsignias.NovasParaVirar(["no-fim"], ["no-fim"], null, i);
+        Exige(alvos.Count == 1 && alvos[0].Id == "no-fim" && alvos[0].Posicao == i, $"o clique no bolso {i} vira a insígnia certa, não a secreta que ficou no meio do catálogo ({string.Join(",", alvos.Select(a => a.Id))})");
+        var todas = FicharioDeInsignias.NovasParaVirar(["no-fim"], ["no-fim"], null, -1);
+        Exige(todas.Count == 1 && todas[0].Id == "no-fim" && todas[0].Posicao == i, "\"virar todas\" também aponta o mesmo bolso");
+        // quem tem a secreta a vê no lugar dela, e o índice continua batendo
+        var com = FicharioDeInsignias.Bolsos(["no-fim", "no-meio-secreta"], ["no-fim"], null);
+        var j = com.ToList().FindIndex(b => b.Estado == EstadoDoBolso.Nova);
+        var alvosCom = FicharioDeInsignias.NovasParaVirar(["no-fim", "no-meio-secreta"], ["no-fim"], null, j);
+        Exige(alvosCom.Count == 1 && alvosCom[0].Id == "no-fim" && j == i + 1, "com a secreta possuída o bolso da nova anda um lugar e o clique ainda acerta");
+    }
+    finally { FonteDeInsignias.Atual = antiga; }
+});
+
 Caso("fichario-conquista-tem-dica", () =>
 {
     foreach (var x in CatalogoDoFichario.Entradas)
@@ -1331,6 +1368,9 @@ Caso("fichario-texto-da-barra-e-miniaturas", () =>
     Exige(FicharioDeInsignias.TextoDoItem(0) == "Insígnias" && FicharioDeInsignias.TextoDoItem(1) == "Insígnias · 1 nova" && FicharioDeInsignias.TextoDoItem(3) == "Insígnias · 3 novas", "texto do item da barra: insígnia(s) nova(s), nunca insígnia");
     var shiny = FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuBrilhante)!;
     Exige(!shiny["solo"]!.GetValue<bool>() && shiny["urls"]!.AsArray().Count > 0 && shiny["urls"]!.AsArray().All(u => u!.GetValue<string>().StartsWith("/mumu-shiny/")), "a miniatura com insígnia empilha as camadas dela");
+    var arqsShiny = shiny["urls"]!.AsArray().Select(u => u!.GetValue<string>()).ToArray();
+    Exige(arqsShiny.Any(u => u.EndsWith("/fundo.webp")) && arqsShiny.Any(u => u.EndsWith("/mumu.webp")), "a miniatura da Mumu brilhante é a primeira fase: o fundo e a Mumu de mãos fechadas");
+    Exige(!arqsShiny.Any(u => u.EndsWith("/mumu-b.webp") || u.EndsWith("/mini-buraco.webp") || u.EndsWith("/fundo-leve.webp")), "a miniatura não leva a segunda fase (estado B), o mini-buraco nem a imagem estática da lente");
     var conv = FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuConvencida)!;
     Exige(!conv["solo"]!.GetValue<bool>() && conv["urls"]!.AsArray().Count > 0 && conv["urls"]!.AsArray().All(u => u!.GetValue<string>().StartsWith("/mumu-convencida/")), "a convencida, rara com camadas desde a spec 042, também empilha as dela; o rosto pequeno só serve a quem não tem camadas (teste da fonte falsa abaixo)");
     Exige(FicharioDeInsignias.Miniatura("nao-existe") == null, "id desconhecido: sem miniatura");
@@ -1350,7 +1390,13 @@ Caso("fichario-fonte-de-insignias", () =>
         FonteDeInsignias.Atual = new FonteFalsa();
         Exige(FicharioDeInsignias.Miniatura(CatalogoDeInsignias.MumuConvencida)!["urls"]![0]!.GetValue<string>() == "/mumu-convencida/miniatura.png", "o fichário pede os bytes pela interface, não pelo recurso");
         FonteDeInsignias.Atual = new FonteComLuzApagada();
-        Exige(FicharioDeInsignias.Miniatura("com-luz")!["urls"]!.AsArray().Select(u => u!.GetValue<string>()).SequenceEqual(["/com-luz/fundo.webp"]), "a camada que só acende com a luz apagada (\"aceso\") fica fora da miniatura");
+        Exige(FicharioDeInsignias.Miniatura("com-luz")!["urls"]!.AsArray().Select(u => u!.GetValue<string>()).SequenceEqual(["/com-luz/fundo.webp", "/com-luz/laco.webp"]), "a camada que só acende com a luz apagada (\"aceso\") fica fora da miniatura, salvo se o manifesto diz naParada");
+        FonteDeInsignias.Atual = new FonteDaMaga();
+        var camadasDaMaga = FicharioDeInsignias.Miniatura("mumu-maga")!["urls"]!.AsArray().Select(u => u!.GetValue<string>()).ToArray();
+        Exige(camadasDaMaga.SequenceEqual(new[] { "fundo", "livros", "particulas-longe", "mumu", "lacos", "miolo", "anel", "fios", "particulas-perto" }.Select(n => $"/mumu-maga/{n}.webp")), "a imagem parada da Maga leva as 9 camadas na ordem do manifesto, com miolo e laços: " + string.Join(",", camadasDaMaga));
+        // a regra da primeira fase, pelo manifesto (sem caso por id): camada com estado "b" (qualquer caixa) e a imagem estática da lente (lente.leve) ficam fora, o resto segue na ordem
+        FonteDeInsignias.Atual = new FonteDeDuasFases();
+        Exige(FicharioDeInsignias.Miniatura("duas-fases")!["urls"]!.AsArray().Select(u => u!.GetValue<string>()).SequenceEqual(["/duas-fases/fundo.webp", "/duas-fases/mao-a.webp"]), "a miniatura leva só a primeira fase: fora o estado \"b\" (também \"B\"), a imagem estática da lente e a camada que só acende");
     }
     finally { FonteDeInsignias.Atual = antiga; }
 });
@@ -1613,10 +1659,12 @@ Caso("pacotes-fonte-usa-o-pacote-e-cai-na-embutida-sem-ele", () => ComPasta(past
     Exige(fonte.AplicarCatalogo(PacotesDeTeste.Assinar(carga, privada)), "catálogo aplicado");
     var embutidoFundo = embutida.Arquivo("mumu-shiny", "fundo.webp")!;
     Exige(fonte.Arquivo("mumu-shiny", "fundo.webp")!.SequenceEqual(embutidoFundo), "sem o pacote no cache, a arte é a embutida");
+    Exige(fonte.ImpressaoDaArte() == "", "sem pacote aberto a impressão da arte é vazia");
     Exige(!fonte.CarregarPacote(PacoteDeInsignia.Sha256(pacote)), "pacote que não está no cache: falso");
     cache.Gravar(PacoteDeInsignia.Sha256(pacote), pacote);
     Exige(fonte.CarregarPacote(PacoteDeInsignia.Sha256(pacote)) && fonte.TemNaMemoria(PacoteDeInsignia.Sha256(pacote)), "pacote do cache carrega");
     Exige(fonte.Arquivo("mumu-shiny", "fundo.webp")!.SequenceEqual(Marcado(50, 9)), "agora a arte vem do pacote");
+    Exige(fonte.ImpressaoDaArte().Contains("mumu-shiny=" + PacoteDeInsignia.Sha256(pacote)) && !fonte.ImpressaoDaArte().Contains("mumu-convencida"), "a impressão da arte (o que faz a página reler) tem o hash do pacote aberto e só dos que têm pacote");
     Exige(fonte.Manifesto("mumu-shiny")!.Contains("\"marca\":9"), "o manifesto também");
     Exige(fonte.Arquivo("mumu-shiny", "nao-existe.webp") == null, "arquivo que o pacote não tem: nulo (não mistura com a arte velha)");
     Exige(fonte.Arquivo("mumu-convencida", "arte.png") == null ? embutida.Arquivo("mumu-convencida", "arte.png") == null : fonte.Arquivo("mumu-convencida", "arte.png")!.SequenceEqual(embutida.Arquivo("mumu-convencida", "arte.png")!), "insígnia sem pacote válido continua na embutida");
@@ -1858,6 +1906,15 @@ Caso("pacotes-compasso-login-pede-releitura-sem-martelar-o-servidor", () =>
     c.Pedir(lida + TimeSpan.FromMinutes(5)); // o Perfil leu muito depois: lê já no tique seguinte
     Exige(c.Devida(lida + TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1), false, oito, quinze), "pedido depois do mínimo lê logo");
 });
+Caso("leve-da-casca-web-so-manual-e-som-calado-na-live", () =>
+{
+    Exige(RevelacaoDeInsignias.LeveDaCascaWeb(true, true), "com a opção ligada o leve vale");
+    Exige(!RevelacaoDeInsignias.LeveDaCascaWeb(true, false), "sem a opção nada liga o leve (nem live, nem PC fraco)");
+    Exige(!RevelacaoDeInsignias.LeveDaCascaWeb(false, true), "sem as insígnias ligadas a opção não vale");
+    Exige(RevelacaoDeInsignias.SomDaCascaWeb(true, false), "fora da live o som que o app permite toca");
+    Exige(!RevelacaoDeInsignias.SomDaCascaWeb(true, true), "na live o som do fichário web cala (segurança do áudio)");
+    Exige(!RevelacaoDeInsignias.SomDaCascaWeb(false, false), "o app não permitindo, cala");
+});
 Caso("pacotes-compasso-nao-le-na-live-e-le-ao-acabar", () =>
 {
     var c = new CompassoDeLeituras();
@@ -1926,11 +1983,52 @@ sealed class FonteFalsaDoCatalogo : IFonteDeInsignias
     public byte[]? Arquivo(string id, string nome) => null;
 }
 
+// um catálogo com uma insígnia comum e uma secreta
+sealed class FonteComSecretaDoCatalogo : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+    [
+        new("so-cartao", "Só cartão", "Frase.", null),
+        new("so-secreta", "Só secreta", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Rara, null, Secreta: true),
+    ];
+    public string? Manifesto(string id) => null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}
+
+// um catálogo com a secreta NO MEIO (entre uma comum e uma ultrarara), para provar que o índice dos bolsos e o do clique andam juntos
+sealed class FonteComSecretaNoMeioDoCatalogo : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() =>
+    [
+        new("no-comeco", "No começo", "Frase.", null),
+        new("no-meio-secreta", "No meio", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Rara, null, Secreta: true),
+        new("no-fim", "No fim", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara),
+    ];
+    public string? Manifesto(string id) => null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}
+
 // uma carta do motor Costura com uma camada que só aparece no escuro
 sealed class FonteComLuzApagada : IFonteDeInsignias
 {
     public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("com-luz", "Com luz", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara)];
-    public string? Manifesto(string id) => id == "com-luz" ? "{\"id\":\"com-luz\",\"camadas\":[{\"arquivo\":\"fundo.webp\"},{\"arquivo\":\"olhos.webp\",\"aceso\":true}]}" : null;
+    public string? Manifesto(string id) => id == "com-luz" ? "{\"id\":\"com-luz\",\"camadas\":[{\"arquivo\":\"fundo.webp\"},{\"arquivo\":\"olhos.webp\",\"aceso\":true},{\"arquivo\":\"laco.webp\",\"aceso\":true,\"naParada\":true}]}" : null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}
+
+// o manifesto de verdade da Mumu Maga (insignias-pacotes/proximas/mumu-maga, ligado ao teste pelo csproj): a imagem parada do fichário tem de levar miolo e laços
+sealed class FonteDaMaga : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("mumu-maga", "Mumu Maga", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara)];
+    public string? Manifesto(string id) => id == "mumu-maga" ? File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "mumu-maga-manifest.json")) : null;
+    public byte[]? Arquivo(string id, string nome) => null;
+}
+
+// uma carta de duas fases: o manifesto traz camada do estado B (em duas caixas), a imagem estática da lente e uma camada só de luz apagada
+sealed class FonteDeDuasFases : IFonteDeInsignias
+{
+    public IReadOnlyList<InsigniaDoCatalogo> Catalogo() => [new("duas-fases", "Duas fases", "Frase.", CatalogoDeInsignias.RaridadeDaInsignia.Ultrarara)];
+    public string? Manifesto(string id) => id == "duas-fases" ? "{\"id\":\"duas-fases\",\"camadas\":[{\"arquivo\":\"fundo.webp\"},{\"arquivo\":\"mao-a.webp\",\"estado\":\"a\"},{\"arquivo\":\"mao-b.webp\",\"estado\":\"b\"},{\"arquivo\":\"brilho-b.webp\",\"estado\":\"B\"},{\"arquivo\":\"fundo-leve.webp\"},{\"arquivo\":\"olhos.webp\",\"aceso\":true}],\"lente\":{\"leve\":\"fundo-leve.webp\"}}" : null;
     public byte[]? Arquivo(string id, string nome) => null;
 }
 

@@ -112,6 +112,7 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
     opcoes: [
       { id: "versao", rotulo: "Versão instalada", controle: { tipo: "versao" } },
       { id: "novidades", rotulo: "Novidades", controle: { tipo: "botao", rotulo: "Ver novidades", acao: { tela: "novidades" } } },
+      { id: "apoiar", rotulo: "Apoiar o Streemu", dica: "Abre a tela do Apoiar. O apoio é anônimo e não pede conta.", controle: { tipo: "botao", rotulo: "Apoiar", acao: { tela: "apoiar" } } },
       {
         id: "canal", rotulo: "Canal de atualização", controle: { tipo: "valor", chave: "canalAtualizacao" },
         dica: "Stable recebe as versões compiladas no repositório público, que qualquer pessoa pode conferir. Nightly recebe as versões de teste primeiro. Por enquanto os dois recebem as mesmas atualizações.",

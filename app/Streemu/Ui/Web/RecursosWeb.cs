@@ -38,12 +38,19 @@ internal static class RecursosWeb
     /// Com <paramref name="tema"/> (<c>claro</c> ou <c>escuro</c>, o do app agora) o raiz já sai com <c>data-tema</c>: sem isso o tema claro piscaria escuro até o <c>app.iniciar</c> responder.
     /// Qualquer outro valor é ignorado (o texto vai para dentro de um atributo HTML). Vazio se o pacote não foi embutido.
     /// </summary>
-    public static string PaginaDaCasca(string? tema = null)
+    public static string PaginaDaCasca(string? tema = null) => Marcar(PaginaInicial(), tema, null);
+
+    /// <summary>
+    /// A página da SEGUNDA WebView2, só da barra lateral (F8b, plano 048): o mesmo pacote e o mesmo <c>index.html</c>, com o raiz marcado <c>data-casca="app"</c> e <c>data-tela="barra"</c>. A página, ao ver a marca,
+    /// monta só a barra (<c>barra-app.ts</c>). Mesma regra do tema: o raiz já sai com <c>data-tema</c>.
+    /// </summary>
+    public static string PaginaDaBarra(string? tema = null) => Marcar(PaginaInicial(), tema, "barra");
+
+    static string Marcar(string html, string? tema, string? tela)
     {
-        string html = PaginaInicial();
         int i = html.IndexOf("<html", StringComparison.Ordinal);
         if (i < 0) return html;
-        string marcas = " data-casca=\"app\"" + (tema is "claro" or "escuro" ? $" data-tema=\"{tema}\"" : "");
+        string marcas = " data-casca=\"app\"" + (tela == "barra" ? " data-tela=\"barra\"" : "") + (tema is "claro" or "escuro" ? $" data-tema=\"{tema}\"" : "");
         return html.Insert(i + "<html".Length, marcas);
     }
 }

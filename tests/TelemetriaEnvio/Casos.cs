@@ -362,12 +362,13 @@ static partial class Casos
         try
         {
             using var _ = CifraLigada();
-            string[] segredos = { "NICK-SECRETO", "CONTA-NOME-SECRETO", "DISCORD-SECRETO", "123456789012345678", "conta-secreta-1", "dispositivo-secreto-1", "INSTALL-SECRETO", "ANONIMO-SECRETO", "100.90.1.2", "GRUPO-SECRETO", "APELIDO-SECRETO", "amigo-silenciado-x" };
+            string[] segredos = { "NICK-SECRETO", "CONTA-NOME-SECRETO", "DISCORD-SECRETO", "123456789012345678", "conta-secreta-1", "dispositivo-secreto-1", "INSTALL-SECRETO", "ANONIMO-SECRETO", "100.90.1.2", "GRUPO-SECRETO", "APELIDO-SECRETO", "amigo-silenciado-x", "insignia-da-ordem-x" };
             var e = new Streemu.Util.AppState
             {
                 Nick = segredos[0], ContaNome = segredos[1], DiscordNome = segredos[2], DiscordId = segredos[3], ContaId = segredos[4], DispositivoId = segredos[5], InstallId = segredos[6],
                 TelemetriaIdAnonimo = segredos[7], AltEndpoint = segredos[8], Grupos = { new Streemu.Util.GrupoSalvo { Id = "g-secreto", Nome = segredos[9] } },
                 ApelidosLocais = { ["amigo1"] = segredos[10] }, AmigosSilenciados = { segredos[11] },
+                FicharioOrdem = { [segredos[4]] = [segredos[12]] },
                 TemaClaro = true, InterfaceScale = 1.25, PlayerVolumePercent = 42,
             };
             e.Save();
@@ -379,6 +380,7 @@ static partial class Casos
             Exigir(v.Nick == segredos[0] && v.ContaNome == segredos[1] && v.DiscordNome == segredos[2] && v.DiscordId == segredos[3] && v.ContaId == segredos[4]
                    && v.DispositivoId == segredos[5] && v.InstallId == segredos[6] && v.TelemetriaIdAnonimo == segredos[7] && v.AltEndpoint == segredos[8], "a identidade não voltou depois de reiniciar");
             Exigir(v.Grupos.Count == 1 && v.Grupos[0].Nome == segredos[9] && v.ApelidosLocais["amigo1"] == segredos[10] && v.AmigosSilenciados.SequenceEqual(new[] { segredos[11] }), "grupos, apelidos ou silenciados não voltaram");
+            Exigir(v.FicharioOrdem[segredos[4]].SequenceEqual(new[] { segredos[12] }), "a ordem do fichário web (cifrada com a identidade) não voltou");
             Exigir(v.TemaClaro && v.InterfaceScale == 1.25 && v.PlayerVolumePercent == 42, "as preferências não voltaram");
 
             // estado de antes da A8: lido em claro e regravado cifrado, e a RelaySenha antiga vai embora
@@ -2652,8 +2654,10 @@ static partial class Casos
         foreach (var m in motivos)
         {
             var campos = InterfaceWebFallback.Evento(m, 1).Select(p => p.Key).OrderBy(k => k).ToArray();
-            Exigir(campos.SequenceEqual(new[] { "motivo", "quedas" }), "campos do evento: " + string.Join(",", campos));
+            Exigir(campos.SequenceEqual(new[] { "motivo", "quedas", "superficie" }), "campos do evento: " + string.Join(",", campos));
         }
+        Exigir(Enum.GetValues<SuperficieWeb>().Length == 2 && InterfaceWebFallback.Codigo(SuperficieWeb.Casca) == "casca" && InterfaceWebFallback.Codigo(SuperficieWeb.Barra) == "barra", "a lista de superfícies é fechada: casca e barra");
+        Exigir(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 1, SuperficieWeb.Barra)["superficie"]!.GetValue<string>() == "barra", "a falha da barra leva a superfície barra");
         Exigir(InterfaceWebFallback.Evento(MotivoDoFallbackWeb.ProcessoCaiu, 500)["quedas"]!.GetValue<int>() == 99, "quedas limitadas a um número pequeno");
         // pela sessão: o evento é gravado com tipo, eid e hora, e os dois campos
         var s = Sessao(5, 1);
@@ -2661,7 +2665,7 @@ static partial class Casos
         Gravador.Descarregar(TimeSpan.FromSeconds(10));
         var linha = File.ReadAllLines(Path.Combine(s.Dir, SessaoLocal.Eventos)).Select(l => JsonNode.Parse(l)!.AsObject()).Single(o => o["tipo"]?.GetValue<string>() == InterfaceWebFallback.Tipo);
         var gravados = linha.Select(p => p.Key).Where(k => k is not ("tipo" or "eid" or "hora" or "hora_utc" or "sessao")).OrderBy(k => k).ToArray();
-        Exigir(gravados.SequenceEqual(new[] { "motivo", "quedas" }) && linha["motivo"]!.GetValue<string>() == "criar_demorou", "evento gravado: " + linha.ToJsonString());
+        Exigir(gravados.SequenceEqual(new[] { "motivo", "quedas", "superficie" }) && linha["motivo"]!.GetValue<string>() == "criar_demorou", "evento gravado: " + linha.ToJsonString());
     }
 
     static void LoginCorpoESinal()

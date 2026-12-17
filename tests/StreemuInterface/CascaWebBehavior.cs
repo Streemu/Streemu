@@ -163,7 +163,7 @@ static class CascaWebBehavior
         await Ate(() => Campo<object?>(form, "_cascaWeb") == null, 20_000, "com o navegador morto a casca deveria cair para o WinForms");
         Check(!host.Visible && casca.Navegador == null, "o host some e o navegador é descartado");
         Check(CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.ProcessoCaiu && CascaWeb.Sessao.Quedas == 1 && !CascaWeb.Sessao.Pegajoso, "uma queda de navegador: processo_caiu, não pegajoso");
-        lock (eventos) Check(eventos.SequenceEqual(["interface_web_fallback {\"motivo\":\"processo_caiu\",\"quedas\":1}"]), "telemetria: " + string.Join(" | ", eventos));
+        lock (eventos) Check(eventos.SequenceEqual(["interface_web_fallback {\"motivo\":\"processo_caiu\",\"quedas\":1,\"superficie\":\"casca\"}"]), "telemetria: " + string.Join(" | ", eventos));
         Check(Application.OpenForms.Count == aberturas && !form.IsDisposed, "o fallback não abre janela de erro e o app continua de pé");
         Pump(500);
         Check(Campo<object?>(form, "_cascaWeb") == null, "a casca não tenta subir de novo sozinha");

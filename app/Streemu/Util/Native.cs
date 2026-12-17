@@ -52,6 +52,10 @@ internal static partial class Native
     [StructLayout(LayoutKind.Sequential)]
     public struct WINDOWPLACEMENT { public int length, flags, showCmd; public POINT ptMinPosition, ptMaxPosition; public RECT rcNormalPosition; }
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int index, IntPtr value);
+    /// <summary>DC da janela com as flags dadas (sem <c>DCX_USESTYLE</c>, o estilo da janela não manda no recorte). Ex.: <c>GetDCEx(h, IntPtr.Zero, DCX_CACHE | DCX_CLIPSIBLINGS)</c>; solte com <see cref="ReleaseDC"/>.</summary>
+    [DllImport("user32.dll")] public static extern IntPtr GetDCEx(IntPtr hWnd, IntPtr clip, uint flags);
+    [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hWnd, IntPtr dc);
+    public const uint DCX_CACHE = 0x2, DCX_CLIPSIBLINGS = 0x10;
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);

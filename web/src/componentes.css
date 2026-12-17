@@ -36,7 +36,7 @@
 .campo:focus-visible { outline-offset: 0; border-color: var(--accent); }
 .campo[aria-invalid="true"] { border-color: var(--error); }
 .rotulo { display: block; margin-bottom: 4px; font-size: var(--tipo-caption); font-weight: 600; }
-.erro-texto { margin-top: 4px; color: var(--error); font-size: var(--tipo-caption); }
+.erro-texto { margin-top: 4px; color: var(--tela-erro-texto); font-size: var(--tipo-caption); }
 
 /* Interruptor (role="switch"): 44x24, como UiMetrics.ToggleWidth/Height */
 .interruptor { position: relative; flex: none; width: var(--ui-toggle-width); height: var(--ui-toggle-height); padding: 0; border: 1px solid var(--toggle-track-border); border-radius: 999px;
@@ -58,10 +58,10 @@
 .cartao.selecionado { background: var(--card-selected); border-color: var(--card-selected-border); }
 .aviso-ambar { padding: 12px 14px; border: 1px solid var(--warn-border); border-radius: var(--ui-radius); background: var(--warn-surface); color: var(--warn); }
 .estado { display: flex; align-items: center; gap: 8px; }
-.estado.ok { color: var(--ok); } .estado.aviso { color: var(--warn); } .estado.erro { color: var(--error); } .estado.pendente { color: var(--text-muted); }
-.selo { display: inline-block; padding: 2px 8px; border-radius: var(--selo-raio, 6px); font-size: var(--selo-fonte, 11px); font-weight: 700; letter-spacing: .04em; background: var(--accent); color: var(--accent-text); }
-.selo.ao-vivo { background: var(--error); }
-.selo.nivel { background: var(--accent-muted); }
+.estado.ok { color: var(--ok); } .estado.aviso { color: var(--warn); } .estado.erro { color: var(--tela-erro-texto); } .estado.pendente { color: var(--text-muted); }
+.selo { display: inline-block; padding: 2px 8px; border-radius: var(--selo-raio, 6px); font-size: var(--selo-fonte, 11px); font-weight: 700; letter-spacing: .04em; background: var(--tela-selo-fundo); color: var(--tela-selo-texto); }
+.selo.ao-vivo { background: var(--error); color: var(--accent-text); }
+.selo.nivel { background: var(--accent-muted); color: var(--accent-text); }
 .ponto-vivo { width: 8px; height: 8px; border-radius: 50%; background: var(--error); box-shadow: 0 0 0 4px var(--live-halo); }
 
 /* Cartão de live: o palco é preto nos dois temas (Theme.VideoMargin) e o texto sobre ele é o do escuro (Theme.StageText) */

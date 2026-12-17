@@ -115,6 +115,11 @@ public sealed class AppState
     public int AcompanharPrazoPadraoMinutos { get; set; } = 10;
     /// <summary>Último volume (0 a 100) usado com cada amigo, para a live dele abrir no volume que a pessoa deixou (spec 038, D5). Sem entrada, vale <see cref="PlayerVolumePercent"/>. Só no PC.</summary>
     public Dictionary<string, int> VolumePorAmigo { get; set; } = new();
+    /// <summary>
+    /// A ordem que a pessoa deu às próprias insígnias no fichário da interface web (spec 048, F7b): id da conta → ids das insígnias, na ordem escolhida (até 500; só as que a conta tinha ao gravar).
+    /// Por conta, para uma conta nunca herdar a ordem de outra no mesmo PC. Só neste PC (não sincroniza; amigo vê a ordem padrão) e vai cifrada junto da identidade (a chave é o id da conta).
+    /// </summary>
+    public Dictionary<string, List<string>> FicharioOrdem { get; set; } = new();
     /// <summary>Telemetria (spec 009): ligada por padrão; a pessoa desliga em Ajustes > Diagnóstico.</summary>
     public bool TelemetriaDesligada { get; set; }
     /// <summary>
@@ -192,30 +197,31 @@ public sealed class AppState
         public List<GrupoSalvo>? Grupos { get; set; }
         public Dictionary<string, string>? ApelidosLocais { get; set; }
         public List<string>? AmigosSilenciados { get; set; }
+        public Dictionary<string, List<string>>? FicharioOrdem { get; set; }
     }
 
     CamposDeIdentidade TirarIdentidade() => new()
     {
         Nick = Nick, ContaNome = ContaNome, DiscordNome = DiscordNome, DiscordId = DiscordId, DiscordAvatar = DiscordAvatar, AltEndpoint = AltEndpoint,
         InstallId = InstallId, ContaId = ContaId, DispositivoId = DispositivoId, TelemetriaIdAnonimo = TelemetriaIdAnonimo,
-        Grupos = Grupos, ApelidosLocais = ApelidosLocais, AmigosSilenciados = AmigosSilenciados,
+        Grupos = Grupos, ApelidosLocais = ApelidosLocais, AmigosSilenciados = AmigosSilenciados, FicharioOrdem = FicharioOrdem,
     };
 
     void ZerarIdentidade()
     {
         Nick = ContaNome = DiscordNome = DiscordId = DiscordAvatar = AltEndpoint = InstallId = ContaId = DispositivoId = TelemetriaIdAnonimo = null;
-        Grupos = new(); ApelidosLocais = new(); AmigosSilenciados = new();
+        Grupos = new(); ApelidosLocais = new(); AmigosSilenciados = new(); FicharioOrdem = new();
     }
 
     bool TemIdentidadeEmClaro() =>
         new[] { Nick, ContaNome, DiscordNome, DiscordId, DiscordAvatar, AltEndpoint, InstallId, ContaId, DispositivoId, TelemetriaIdAnonimo }.Any(x => !string.IsNullOrEmpty(x))
-        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0;
+        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0 || FicharioOrdem.Count > 0;
 
     void AplicarIdentidade(CamposDeIdentidade i)
     {
         Nick = i.Nick; ContaNome = i.ContaNome; DiscordNome = i.DiscordNome; DiscordId = i.DiscordId; DiscordAvatar = i.DiscordAvatar; AltEndpoint = i.AltEndpoint;
         InstallId = i.InstallId; ContaId = i.ContaId; DispositivoId = i.DispositivoId; TelemetriaIdAnonimo = i.TelemetriaIdAnonimo;
-        Grupos = i.Grupos ?? new(); ApelidosLocais = i.ApelidosLocais ?? new(); AmigosSilenciados = i.AmigosSilenciados ?? new();
+        Grupos = i.Grupos ?? new(); ApelidosLocais = i.ApelidosLocais ?? new(); AmigosSilenciados = i.AmigosSilenciados ?? new(); FicharioOrdem = i.FicharioOrdem ?? new();
     }
 
     /// <summary>Só os testes: troca o arquivo do estado (e liga a leitura e a gravação mesmo com STREEMU_NOSTATE=1) para provar o que fica no disco sem tocar no estado.json do usuário.</summary>

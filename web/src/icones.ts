@@ -41,6 +41,7 @@ export const ICONES = {
   pessoa: [["circle", { cx: 12, cy: 8, r: 4 }], linha("M4 21 A8 7 0 0 1 20 21")],
   novidades: [linha("M10 5 L12 11 L18 13 L12 15 L10 21 L8 15 L2 13 L8 11 Z"), linha("M19 2.5 V7.5"), linha("M16.5 5 H21.5")],
   coracao: [cheio("path", { d: "M12 20.5 C12 20.5 3 14.5 3 8.5 C3 5.5 5.4 3.5 8 3.5 C9.7 3.5 11.2 4.4 12 5.8 C12.8 4.4 14.3 3.5 16 3.5 C18.6 3.5 21 5.5 21 8.5 C21 14.5 12 20.5 12 20.5 Z" })],
+  estrela: [linha("M12 3.5 L14.6 9 L20.5 9.7 L16.1 13.8 L17.3 19.7 L12 16.8 L6.7 19.7 L7.9 13.8 L3.5 9.7 L9.4 9 Z")], // o "Destaque" do fichário (a fatia do perfil o liga)
   linkExterno: [linha("M14 4 H20 V10"), linha("M20 4 L11 13"), linha("M10 6 H5 L4 7 V19 L5 20 H17 L18 19 V14")],
   falha: [linha("M6 6 L18 18 M18 6 L6 18")],
   pendente: [["circle", { cx: 12, cy: 12, r: 7 }]],
@@ -57,6 +58,7 @@ export const ICONES = {
   aviso: [linha("M12 3 L22 20 H2 Z"), linha("M12 9 V14"), linha("M12 17 V17.5")],
   mais: [cheio("circle", { cx: 5, cy: 12, r: 1.6 }), cheio("circle", { cx: 12, cy: 12, r: 1.6 }), cheio("circle", { cx: 19, cy: 12, r: 1.6 })],
   somar: [linha("M12 5 V19 M5 12 H19")],
+  menos: [linha("M5 12 H19")], // o "+" do zoom vira "−" quando ampliado
   atividade: [linha("M2 12 H7 L10 5 L14 19 L17 12 H22")],
   relogio: [["circle", { cx: 12, cy: 12, r: 8.5 }], linha("M12 7.5 V12 L15.5 14")],
   voltar: [linha("M11 5 L4 12 L11 19"), linha("M4 12 H21")],
@@ -64,6 +66,8 @@ export const ICONES = {
   setaDireita: [linha("M9 5 L16 12 L9 19")],
   setaEsquerda: [linha("M15 5 L8 12 L15 19")],
   insignias: [["g", { transform: "rotate(-8 12 12)" }, [["rect", { x: 6, y: 3, width: 12, height: 18, rx: 3 }], ["circle", { cx: 12, cy: 10.5, r: 2.5 }]]]],
+  leve: [linha("M5 19 C4 11 9 5 20 4 C20 14 15 20 5 19 Z"), linha("M5 19 L13 11")], // a folha: o modo leve das cartas (menos efeito, mais sossego)
+  fecharLivro: [["rect", { x: 5, y: 3, width: 14, height: 18, rx: 2 }], linha("M9 3 V21"), linha("M12.5 10 H16")], // o fichário fechado: capa com lombada e uma gravação
   janela: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M3 8 H21")],
   monitor: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M12 18 V21 M8 21 H16")],
 } as const satisfies Record<string, readonly Parte[]>;

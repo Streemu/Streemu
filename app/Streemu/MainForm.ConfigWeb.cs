@@ -18,7 +18,17 @@ public sealed partial class MainForm
     /// A pessoa pediu a tela WinForms de Configurações (<c>config.abrirNoApp</c>), ou entrou pelo Perfil, que a web ainda não tem: a casca fica escondida até sair das Configurações
     /// (<c>SincronizarCascaWeb</c> zera ao sair). Sem a chave da interface web nada disso muda: a tela de sempre é a única.
     /// </summary>
-    bool _ajustesNoWinForms;
+    bool _ajustesNoWinFormsValor;
+
+    /// <summary>
+    /// Atribuir (a qualquer valor) também zera o pedido do fichário web (<c>MainForm.FicharioWeb.cs</c>): ele é uma forma de mostrar as Configurações, e engrenagem, aba, "tela de sempre" ou sair das Configurações
+    /// (o <c>SincronizarCascaWeb</c> zera ao sair) já atribuem aqui antes de abrir a tela, então nenhum deles precisa saber do fichário.
+    /// </summary>
+    bool _ajustesNoWinForms
+    {
+        get => _ajustesNoWinFormsValor;
+        set { _ajustesNoWinFormsValor = value; _ficharioNaWeb = false; _ficharioDeQuem = null; }
+    }
 
     /// <summary>Só o Perfil ainda tem a frase "chega na próxima fatia" na web (F7): quem chega por ele vai direto à tela de sempre, que tem tudo. O Diagnóstico chegou à web na F9 (MainForm.DiagnosticoWeb.cs).</summary>
     static bool SecaoSoDoWinForms(string section) => section is "Perfil";
@@ -122,12 +132,12 @@ public sealed partial class MainForm
         });
     }
 
-    /// <summary>A página pediu outra tela da casca (hoje só Novidades, o botão de Sistema). Adiado, como acima, e com o mesmo descarte: sem tela da casca à vista ou com um pedido de tela pendente, o pedido é ignorado.</summary>
+    /// <summary>A página pediu outra tela da casca (Novidades e Apoiar, os botões de Sistema; o Apoiar ainda é a tela WinForms). Adiado, como acima, e com o mesmo descarte: sem tela da casca à vista ou com um pedido de tela pendente, o pedido é ignorado.</summary>
     void AbrirTelaDaCasca(string tela)
     {
-        if (!IsHandleCreated || tela != "novidades" || _telaNaCasca == null || _pedidoDeTelaPendente) return;
+        if (!IsHandleCreated || tela is not ("novidades" or "apoiar") || _telaNaCasca == null || _pedidoDeTelaPendente) return;
         _pedidoDeTelaPendente = true;
-        BeginInvoke(() => { _pedidoDeTelaPendente = false; if (!IsDisposed) MostrarNovidades(); });
+        BeginInvoke(() => { _pedidoDeTelaPendente = false; if (IsDisposed) return; if (tela == "apoiar") MostrarApoiar(); else MostrarNovidades(); });
     }
 
     /// <summary>Há um <c>config.abrirNoApp</c>, <c>tela.abrir</c> ou <c>diag.acao</c> já na fila da janela (o pedido que chega com um pendente, ou com a página fora da vista, é descartado; não há contagem por tempo).</summary>

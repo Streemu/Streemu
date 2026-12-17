@@ -1,18 +1,19 @@
 import "./estilo.css";
-import { montarConfiguracoes } from "./config-tela";
+import { montarCasca } from "./casca-web";
 import type { ModoDeTema, Motor, VersaoNovidades } from "./contrato";
-import { el } from "./dom";
 import { armazemDoNavegador } from "./armazem-web";
+import { criarBarraFalsa } from "./barra-falsa";
+import { montarBarraNoApp } from "./barra-app";
 import { criarMotorFalso } from "./motor-falso";
 import { criarMotorWeb } from "./motor-web";
 import gerado from "./novidades.gerado.json";
 import { iniciarMotorPonte } from "./motor-ponte";
-import { montarNovidades } from "./novidades-tela";
-import { ErroDaPonte, criarPonte, transporteWebview2 } from "./ponte";
+import { criarPonte, transporteWebview2 } from "./ponte";
+import { mostrarFalha, montarTelasDaCasca } from "./telas-casca";
 import { montarVitrine } from "./vitrine";
 
 // Parâmetros só para a prova no navegador (motor falso): ?tema=claro|escuro|auto, ?vistas=pares|nenhuma (pares = o mesmo estado das fotos do app),
-// ?tela=novidades|configuracoes|vitrine (a vitrine dos componentes é a F4; as Configurações, a F6) e ?casca=app (o que a casca do app já marca no HTML que entrega: nunca arranjo de celular).
+// ?tela=novidades|configuracoes|vitrine|casca (a vitrine dos componentes é a F4; as Configurações, a F6; a casca com a barra lateral, a F8a) e ?casca=app (o que a casca do app já marca no HTML que entrega: nunca arranjo de celular).
 function lerParametros(): { tema: ModoDeTema | null; vistas: string | null; tela: string; casca: string | null } {
   const q = new URLSearchParams(location.search);
   const tema = q.get("tema");
@@ -38,15 +39,8 @@ function dentroDoApp(): boolean {
   return document.documentElement.dataset["casca"] === "app" && (globalThis as { chrome?: { webview?: unknown } }).chrome?.webview !== undefined;
 }
 
-function mostrarFalha(raiz: HTMLElement, titulo: string, erro: unknown): void {
-  const frase = erro instanceof ErroDaPonte ? erro.frase : "Não consegui falar com o app. Saia e volte para esta tela; se continuar, reabra o Streemu.";
-  const aviso = el("p", "pagina-apoio", `Não deu para abrir ${titulo}. ${frase}`);
-  aviso.setAttribute("role", "alert");
-  raiz.replaceChildren(aviso);
-}
-
 /** O que a tela monta depois do início: o motor, a versão que o app disse e a tela da casca à vista (nula = Novidades, a primeira da casca). */
-type Seguir = (motor: Motor, versaoApp: string, tela: string | null) => Promise<void>;
+type Seguir = (motor: Motor, versaoApp: string, tela: string | null, telaId: string | null) => Promise<void>;
 
 /**
  * Dentro do app: o `app.iniciar` pode falhar (o app ainda subindo, prazo). Os ouvintes de `novidades.aberta` e de `tela.aberta` entram ANTES dele e, enquanto a página está no aviso de falha, voltar a
@@ -60,9 +54,9 @@ async function iniciarNoApp(raiz: HTMLElement, seguir: Seguir): Promise<void> {
     if (tentando) return;
     tentando = true;
     try {
-      const { motor, versaoApp, tela } = await iniciarMotorPonte(ponte, VERSAO_UI);
+      const { motor, versaoApp, tela, telaId } = await iniciarMotorPonte(ponte, VERSAO_UI);
       falhou = false;
-      await seguir(motor, versaoApp, tela);
+      await seguir(motor, versaoApp, tela, telaId);
     } catch (e) {
       falhou = true;
       mostrarFalha(raiz, "esta tela", e);
@@ -80,17 +74,33 @@ async function iniciar(): Promise<void> {
   if (!raiz) throw new Error("Elemento #raiz ausente no index.html; esperado <div id=\"raiz\">.");
   const noApp = dentroDoApp(); // antes de ler o ?casca=app da prova: só a marca do HTML da casca vale
   if (casca === "app") document.documentElement.dataset["casca"] = "app";
+  if (noApp && document.documentElement.dataset["tela"] === "barra") {
+    // F8b: a segunda WebView2 do app, só da barra lateral (RecursosWeb.PaginaDaBarra marca o HTML). Mesmo pacote, só esta tela.
+    await iniciarNoApp(raiz, async (motor) => {
+      document.documentElement.dataset["tema"] = motor.tema();
+      motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+      await montarBarraNoApp(raiz, motor);
+    });
+    return;
+  }
   if (noApp) {
     // No app o tema é o da Aparência (já resolvido pelo C#, sem "auto") e a casca já marcou data-casca="app" no HTML.
-    await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp) => montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades"));
+    await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp, telaId) => montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades", telaId));
     return;
   }
   if (motorWebPedido()) { // o navegador de verdade (T12 do plano 045): a página do site marca data-motor="web"; ?motor=web serve para tentar localmente
     await montarTela(raiz, criarMotorWeb({ armazem: armazemDoNavegador(), versoes: gerado as unknown as readonly VersaoNovidades[] }), VERSAO_UI, tela);
     return;
   }
+  if (new URLSearchParams(location.search).get("sons") === "1") { // a página de prova dos sons (só aqui, no servidor de prova; o app nunca a monta)
+    const { montarProvaDeSons } = await import("./sons-prova");
+    montarProvaDeSons(raiz);
+    return;
+  }
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
-  await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro")), VERSAO_DE_PROVA, tela);
+  // ?barra=ao-vivo mostra a barra com a própria live, "Assistindo (N)", selos, seletor de grupo e versão nova (só na casca de prova)
+  const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra")) : undefined;
+  await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), undefined, undefined, barra), VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
 }
 
 /** Motor do navegador em vez do falso. O falso continua o padrão: as fotos e as provas (`capturar.ps1`, `comparar-motores.mjs`) dependem dele. */
@@ -98,33 +108,21 @@ function motorWebPedido(): boolean {
   return document.documentElement.dataset["motor"] === "web" || new URLSearchParams(location.search).get("motor") === "web";
 }
 
-async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, tela: string): Promise<void> {
+async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, tela: string, telaId: string | null = null): Promise<void> {
   const raizDoc = document.documentElement;
   raizDoc.dataset["tema"] = motor.tema();
   motor.aoMudarTema((modo) => { raizDoc.dataset["tema"] = modo; });
   if (tela === "vitrine") { montarVitrine(raiz, motor); return; }
 
-  // A casca tem duas telas na mesma página (F6): cada uma é montada na primeira vez que o app a abre e depois só se mostra e se esconde (as Novidades se refazem sozinhas por `novidades.aberta`,
-  // as Configurações por `tela.aberta`). Nome de tela que a página não conhece (a de teste da casca) deixa tudo como está.
-  const novidades = el("div", "pagina");
-  const configuracoes = el("div", "config-pagina");
-  novidades.hidden = configuracoes.hidden = true;
-  raiz.replaceChildren(novidades, configuracoes);
-  const montadas = new Set<string>();
-  const abrir = async (nome: string): Promise<void> => {
-    const alvo = nome === "novidades" ? novidades : nome === "configuracoes" ? configuracoes : null;
-    if (alvo === null) return;
-    novidades.hidden = alvo !== novidades;
-    configuracoes.hidden = alvo !== configuracoes;
-    if (montadas.has(nome)) return; // já montada: ela mesma se refaz ao voltar (e tenta de novo se a primeira leitura falhou)
-    montadas.add(nome);
-    try {
-      if (alvo === novidades) await montarNovidades(alvo, motor);
-      else await montarConfiguracoes(alvo, motor, versaoApp);
-    } catch (e) { mostrarFalha(alvo, alvo === novidades ? "as Novidades" : "as Configurações", e); } // dentro da página: ao voltar à tela, a nova tentativa desenha por cima do aviso
-  };
-  motor.aoAbrirTela((nome) => { void abrir(nome); });
-  await abrir(tela === "configuracoes" ? "configuracoes" : "novidades");
+  // F8a: a casca com a barra lateral (só no navegador/motor falso: dentro do app a barra ainda não aparece, vem na F8b).
+  if (tela === "casca" && !dentroDoApp()) { await montarCasca(raiz, motor, versaoApp); return; }
+  // A casca tem duas telas na mesma página (F6): cada uma é montada na primeira vez que o app a abre e depois só se mostra e se esconde (telas-casca.ts). Nome de tela que a página não conhece
+  // (a de teste da casca) deixa tudo como está.
+  raiz.replaceChildren();
+  const telas = montarTelasDaCasca(raiz, motor, versaoApp);
+  motor.aoAbrirTela((nome, id) => { void telas.abrir(nome, id); });
+  if (!dentroDoApp()) (window as unknown as { __abrirTela?: (nome: string, id?: string) => Promise<boolean> }).__abrirTela = (nome, id) => telas.abrir(nome, id); // gancho só das provas no navegador (conferir-fichario.mjs: trocar de fichário no meio da corrida do zíper)
+  await telas.abrir(tela === "configuracoes" || tela === "fichario" ? tela : "novidades", telaId ?? undefined);
 }
 
 void iniciar();

@@ -2,8 +2,9 @@
 // Sem DOM (testável em Node). Regras: o app é quem decide (a escolha vale na resposta dele); leitura que saiu antes de um estado mais novo não desenha por cima (as leituras se cruzam: o aviso do app,
 // a resposta da escolha e a primeira leitura); uma falha da ponte vira a frase dela em `erro`, nunca exceção solta.
 
-import type { EscolhaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaFichario, RespostaPerfilProprio } from "./contrato";
+import type { EscolhaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
 import { ErroDaPonte } from "./ponte";
+import { visualConhecido } from "./fichario-visual-modelo";
 
 export interface EstadoDoPerfil {
   readonly proprio: RespostaPerfilProprio | null;
@@ -22,10 +23,24 @@ export interface ArmazemDoPerfil {
   recarregar(): Promise<void>;
   /** Pede a escolha ao app. Verdadeiro se valeu; falso com a frase em `erro` (o perfil volta ao que o app tem). */
   escolher(escolha: EscolhaDoPerfil): Promise<boolean>;
+  /** Spec 042, 7.8: grava o destaque (até 3 ids; vazio limpa). Vale na hora na tela (o estado já traz o novo) e o app confirma; falso com a frase em `erro` se recusar (o perfil volta ao que o app tem). */
+  destacar(insignias: readonly string[]): Promise<boolean>;
+  /** Spec 042, 7.9: grava o fichário personalizado (tipo, cor e nome; o pedido troca tudo, campo ausente = padrão). Vale na hora na tela (`estado().proprio.visual` já traz o novo) e o app confirma; falso com a frase em `erro` se recusar (volta ao que o app tem). */
+  personalizar(visual: VisualDoFichario): Promise<boolean>;
   /** O fichário de alguém da sala (a primeira resposta pode vir `carregando`; o aviso `aoFichario` diz quando chega). */
   fichario(id: string): Promise<RespostaFichario>;
   /** Chama `aoMudar` a cada mudança do estado (leitura, escolha, aviso do app). Devolve a função que cancela. */
   aoMudar(aoMudar: () => void): () => void;
+  /** Chama `aoMudar` quando o app avisa que o modo leve ou o som mudou (live no ar, assistindo, Cinema, jogo em tela cheia, "Animações leves", sino). `som` ausente = o aviso não diz (fica o que já se sabe). */
+  aoModoLeve(aoMudar: (leve: boolean, som?: boolean) => void): () => void;
+  /** O que o app já disse do modo leve e do som (pela resposta do fichário ou da carta, ou por aviso); `sabido` falso = ainda não disse, e os sons ficam mudos. Vive mais que a tela do fichário. */
+  modoDoApp(): { readonly leve: boolean; readonly som: boolean; readonly sabido: boolean };
+  /** O botão "leve" existe? (o motor sabe gravar a opção; o navegador sem app não) */
+  podeDefinirLeve(): boolean;
+  /** Liga ou desliga o modo leve das cartas, que só a pessoa muda e o app lembra para sempre. Vale na hora na tela; se o app recusar, volta ao que ele tem. Devolve o valor que ficou. */
+  definirLeve(leve: boolean): Promise<boolean>;
+  /** Chama `aoFalhar` com o motivo e a próxima ação quando o app não conseguiu gravar o modo leve (o valor já voltou ao que estava). */
+  aoFalharOLeve(aoFalhar: (aviso: string) => void): () => void;
   /** Chama `aoChegar` quando o app avisa que o fichário de `id` chegou. */
   aoFichario(aoChegar: (id: string) => void): () => void;
   encerrar(): void;
@@ -39,6 +54,10 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
   let atual: EstadoDoPerfil = { proprio: null, membros: [], molduras: {}, erro: "", leu: false };
   const ouvintes = new Set<() => void>();
   const ouvintesFichario = new Set<(id: string) => void>();
+  const ouvintesLeve = new Set<(leve: boolean, som?: boolean) => void>();
+  const ouvintesFalhaLeve = new Set<(aviso: string) => void>();
+  let sequenciaLeve = 0; // só a última chamada de definirLeve aplica a resposta: um clique duplo não deixa a resposta velha desfazer o novo
+  let modo = { leve: false, som: false, sabido: false };
   let saidasEu = 0, aplicadaEu = 0, saidasSala = 0, aplicadaSala = 0;
   let moldurasLidas = false;
   let encerrado = false;
@@ -70,8 +89,13 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
     try { const molduras = await motor.perfilMolduras(); moldurasLidas = true; mudar({ molduras }); } catch { /* sem moldura a tela mostra só a arte; tenta de novo na próxima leitura */ }
   }
 
-  const parar = motor.aoMudarPerfil((quem, id) => {
-    if (quem === "eu") void lerProprio();
+  const parar = motor.aoMudarPerfil((quem, id, leve, som) => {
+    if (quem === "leve") {
+      if (leve === undefined) return;
+      modo = { leve, som: som ?? modo.som, sabido: true }; // o armazém guarda: a tela do fichário nasce já sabendo
+      for (const aoMudar of [...ouvintesLeve]) { try { aoMudar(leve, som); } catch { /* idem */ } }
+    }
+    else if (quem === "eu") void lerProprio();
     else if (quem === "sala") void lerMembros();
     else if (id !== undefined) for (const aoChegar of [...ouvintesFichario]) { try { aoChegar(id); } catch { /* idem */ } }
   });
@@ -95,9 +119,59 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
         return false;
       }
     },
+    async destacar(insignias) {
+      const proprio = atual.proprio;
+      if (proprio === null) return false;
+      const minha = ++saidasEu; // vale na hora e uma leitura que saiu antes não a desfaz
+      aplicadaEu = minha;
+      const { destaque: _antigo, ...resto } = proprio;
+      mudar({ proprio: insignias.length > 0 ? { ...resto, destaque: [...insignias] } : resto, erro: "" });
+      try { await motor.perfilDestacar(insignias); return true; }
+      catch (e) {
+        const motivo = frase(e);
+        await lerProprio(); // volta ao que o app tem
+        mudar({ erro: motivo });
+        return false;
+      }
+    },
+    async personalizar(visual) {
+      const proprio = atual.proprio;
+      if (proprio === null) return false;
+      const minha = ++saidasEu; // vale na hora e uma leitura que saiu antes dela não a desfaz
+      aplicadaEu = minha;
+      const { visual: _antigo, ...resto } = proprio;
+      const novo = visualConhecido(visual); // só o que o app conhece; tudo no padrão limpa a chave
+      mudar({ proprio: novo === undefined ? resto : { ...resto, visual: novo }, erro: "" });
+      try { await motor.ficharioVisualDefinir(visual); return true; }
+      catch (e) {
+        const motivo = frase(e);
+        await lerProprio(); // volta ao que o app tem
+        mudar({ erro: motivo });
+        return false;
+      }
+    },
     fichario: (id) => motor.perfilFichario(id),
     aoMudar(aoMudar) { ouvintes.add(aoMudar); return () => { ouvintes.delete(aoMudar); }; },
+    modoDoApp: () => modo,
+    podeDefinirLeve: () => motor.leveDefinir !== undefined,
+    async definirLeve(leve) {
+      const antes = modo.leve;
+      const aplicar = (v: boolean): void => { modo = { ...modo, leve: v, sabido: true }; for (const aoMudar of [...ouvintesLeve]) { try { aoMudar(v, undefined); } catch { /* idem */ } } };
+      if (motor.leveDefinir === undefined) return antes;
+      const minha = ++sequenciaLeve;
+      if (leve !== antes) aplicar(leve); // vale na hora; o aviso do app confirma
+      try { const ficou = await motor.leveDefinir(leve); if (minha === sequenciaLeve && ficou !== modo.leve) aplicar(ficou); return minha === sequenciaLeve ? ficou : modo.leve; }
+      catch (e) {
+        if (minha !== sequenciaLeve) return modo.leve;
+        if (modo.leve !== antes) aplicar(antes);
+        const aviso = `Não consegui guardar o modo leve. ${frase(e)}`;
+        for (const aoFalhar of [...ouvintesFalhaLeve]) { try { aoFalhar(aviso); } catch { /* idem */ } }
+        return antes;
+      }
+    },
+    aoFalharOLeve(aoFalhar) { ouvintesFalhaLeve.add(aoFalhar); return () => { ouvintesFalhaLeve.delete(aoFalhar); }; },
+    aoModoLeve(aoMudar) { ouvintesLeve.add(aoMudar); return () => { ouvintesLeve.delete(aoMudar); }; },
     aoFichario(aoChegar) { ouvintesFichario.add(aoChegar); return () => { ouvintesFichario.delete(aoChegar); }; },
-    encerrar() { encerrado = true; parar(); ouvintes.clear(); ouvintesFichario.clear(); },
+    encerrar() { encerrado = true; parar(); ouvintes.clear(); ouvintesFichario.clear(); ouvintesLeve.clear(); ouvintesFalhaLeve.clear(); },
   };
 }

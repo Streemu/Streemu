@@ -5,8 +5,11 @@ namespace Streemu.Ui.Insignias;
 /// <summary>
 /// Uma insígnia do catálogo da fonte: id, o nome da dica, a frase do cartão (spec 042, 8.1) e a raridade da insígnia interativa. Raridade nula = a insígnia não tem insígnia grande
 /// (nem manifesto): usa só o cartão em GDI.
+/// <see cref="Dica"/> (como obter, só se o catálogo diz), <see cref="Secreta"/> (o fichário não a mostra a quem não a tem; padrão falso) e <see cref="RaridadeDoCatalogo"/> (a raridade que o catálogo
+/// declara, mesmo sem pacote baixado e sem insígnia grande) e <see cref="Especial"/> (dada só em ocasiões especiais: quem não a tem a vê sem nome nem raridade) são opcionais: catálogo antigo e a reserva embutida não os trazem.
 /// </summary>
-internal sealed record InsigniaDoCatalogo(string Id, string Nome, string Frase, CatalogoDeInsignias.RaridadeDaInsignia? Raridade);
+internal sealed record InsigniaDoCatalogo(string Id, string Nome, string Frase, CatalogoDeInsignias.RaridadeDaInsignia? Raridade,
+    string? Dica = null, bool Secreta = false, CatalogoDeInsignias.RaridadeDaInsignia? RaridadeDoCatalogo = null, bool Especial = false);
 
 /// <summary>
 /// De onde vêm as insígnias (spec 043, seção 9, passo 3): a lista, o nome, a frase, a raridade, o manifesto e os bytes de cada arquivo (camadas, máscaras, texturas, miniatura).
@@ -54,8 +57,8 @@ internal sealed class FonteEmbutidaDeInsignias : IFonteDeInsignias
 
     static readonly InsigniaDoCatalogo[] Lista =
     [
-        new(CatalogoDeInsignias.MumuConvencida, UiBrand.NomeDaInsigniaMumuConvencida, UiBrand.FraseDaInsigniaMumuConvencida, CatalogoDeInsignias.RaridadeDaInsignia.Rara),
-        new(CatalogoDeInsignias.MumuBrilhante, UiBrand.NomeDaInsigniaMumuBrilhante, UiBrand.FraseDaInsigniaMumuBrilhante, CatalogoDeInsignias.RaridadeDaInsignia.Unica),
+        new(CatalogoDeInsignias.MumuConvencida, UiBrand.NomeDaInsigniaMumuConvencida, UiBrand.FraseDaInsigniaMumuConvencida, CatalogoDeInsignias.RaridadeDaInsignia.Rara, Especial: true),
+        new(CatalogoDeInsignias.MumuBrilhante, UiBrand.NomeDaInsigniaMumuBrilhante, UiBrand.FraseDaInsigniaMumuBrilhante, CatalogoDeInsignias.RaridadeDaInsignia.Unica, Especial: true), // as duas são especiais no catálogo assinado; sem ele, o padrão seguro é não entregar nome nem raridade
     ];
 
     readonly Dictionary<string, string?> _manifestos = new();

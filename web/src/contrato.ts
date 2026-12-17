@@ -42,7 +42,7 @@ export type CategoriaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "
 export type AbaDeConfig = Exclude<CategoriaDeConfig, "firewall">;
 
 /** As telas que o app deixa a página abrir (`tela.abrir`). */
-export type NomeDeTela = "novidades";
+export type NomeDeTela = "novidades" | "apoiar";
 
 export interface RespostaConfig {
   readonly valores: Readonly<Partial<Record<ChaveDeConfig, boolean | string>>>;
@@ -101,6 +101,74 @@ export interface PessoaDoPerfil {
   readonly nivelConta: number | null;
   readonly online: boolean;
   readonly eu: boolean;
+  /** F8b: está transmitindo agora (a barra lateral mostra o chip "Assistir"). Ausente vale falso (o motor do navegador não o manda). */
+  readonly aoVivo?: boolean;
+  /** F8b: a pessoa já está aberta no palco (o chip vira "Assistindo" e clicar a fecha). Ausente vale falso. */
+  readonly assistindo?: boolean;
+}
+
+// ---- Barra lateral no app (F8b; docs/CONTRATO-INTERFACE.md, 3.11). PROPOSTA ao dono do Motor: a segunda WebView2 do app mostra só a barra; o app decide e a página desenha.
+
+/** Para onde a barra pode levar (lista fechada do `barra.ir`). */
+export type DestinoDoApp =
+  | "inicio" | "transmitir" | "assistindo" | "cinema" | "arquivos" | "mumu" | "grupos" | "configuracoes"
+  | "encerrarLive" | "minhaLive" | "atualizar" | "marcarProblema" | "avisos" | "filtroGrupo" | "menuAmigo" | "fichario";
+
+/** A vista que está à frente (marca o item da barra); nulo quando a tela não é um item da barra. */
+export type VistaDaBarra = "inicio" | "transmitir" | "assistindo" | "cinema" | "arquivos" | "mumu" | "grupos" | "configuracoes";
+
+export interface EstadoDaBarra {
+  readonly vista: VistaDaBarra | null;
+  /** Largura de trilho (64) em vez de 236, sem contar o hover. */
+  readonly recolhida: boolean;
+  /** A barra está aberta POR CIMA do conteúdo (hover do mouse ou cartão aberto). */
+  readonly hover: boolean;
+  /** O app aceita abrir por cima agora? Falso com vídeo na tela, em menu aberto ou janela minimizada: o cartão cai no menu do amigo. */
+  readonly hoverPermitido: boolean;
+  /** O app deu à janelinha da barra o espaço do cartão de perfil (vale enquanto o `barra.hover` aberto vale). Quando volta a falso (menu aberto, vídeo...), a página fecha o cartão. */
+  readonly cartao: boolean;
+  /** A própria live no ar: o item Transmitir vira "Sua transmissão". Nulo = sem live. */
+  readonly suaTransmissao: { readonly jogo: string; readonly espectadores: number; readonly minhaLiveAberta: boolean } | null;
+  /** Quantas lives estão abertas no palco (o item "Assistindo (N)" só existe com N > 0). */
+  readonly assistindo: number;
+  readonly itens: { readonly cinema: boolean; readonly arquivos: boolean; readonly mumu: boolean; readonly grupos: boolean };
+  /** O texto do item Cinema quando o app o muda (filme em andamento); nulo = "Cinema". */
+  readonly rotuloCinema: string | null;
+  readonly selos: { readonly arquivos: number; readonly mumu: boolean };
+  /** O texto do seletor de grupo ("Todos os grupos" ou o nome); nulo = só um grupo, sem seletor. */
+  readonly filtroGrupo: string | null;
+  /** O sino de silenciar e a Atividade recente juntos: `silenciado`, o texto curto e o ponto de atividade nova. */
+  readonly avisos: { readonly silenciado: boolean; readonly texto: string; readonly atividadeNova: boolean };
+  /** Há versão nova (o botão Atualizar só existe então). */
+  readonly atualizacao: boolean;
+  /** O ponto da engrenagem: vermelho (falha no Diagnóstico), roxo (novidade não vista) ou nenhum. */
+  readonly engrenagem: "falha" | "novidade" | null;
+  /** O que o botão de convidar do cartão faz: `iniciar` (abre a Transmitir com a pessoa marcada), `enviar` (convida para a live privada no ar) ou nulo (live pública: não há o que convidar). */
+  readonly convite: "iniciar" | "enviar" | null;
+}
+
+/** O retângulo da peça clicada em px CSS (o app converte para a tela e posiciona o menu nativo). */
+export interface RetanguloCss { readonly x: number; readonly y: number; readonly largura: number; readonly altura: number }
+
+/** A barra sobre o motor. Só o motor da ponte e o falso a têm; sem ela a barra usa o estado de sempre (todos os itens, sem live). */
+export interface MotorDaBarra {
+  barraObter(): Promise<EstadoDaBarra>;
+  /** Chama `aoMudar` com o estado novo quando algo da barra muda (só quando muda de fato). */
+  aoMudarBarra(aoMudar: (e: EstadoDaBarra) => void): () => void;
+  /** Vai para o destino; `retangulo` vale para `avisos` e `filtroGrupo` (menus nativos), `id` para `menuAmigo` e `fichario` (a pessoa; ausente = a própria), `categoria` para `configuracoes`. */
+  barraIr(destino: DestinoDoApp, extra?: { readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil" }): Promise<void>;
+  barraRecolher(recolhida: boolean): Promise<void>;
+  /**
+   * Pede ao app para abrir a barra por cima do conteúdo (cartão aberto). Devolve se o app aceitou. `retangulo` (só com `aberta: true`, px CSS) diz onde o cartão está: o app deixa à vista, dentro da janelinha
+   * larga, só a barra e o cartão, e a tela de baixo aparece no resto. Repetido quando o cartão muda de tamanho.
+   */
+  barraHover(aberta: boolean, retangulo?: RetanguloCss): Promise<boolean>;
+  /** A página desenhou a barra pela primeira vez: o app mostra o navegador no lugar da barra de sempre. */
+  barraPronta(): Promise<void>;
+  /** `abrir`: a intenção da pessoa (true = abrir a live, false = fechar). O app recusa o que não bate com o estado dele. */
+  salaAssistir(id: string, abrir: boolean): Promise<void>;
+  salaConvidar(id: string): Promise<void>;
+  arquivoEnviar(id: string): Promise<void>;
 }
 
 /** `nivel`: moldura alcançada (0 = nenhuma ainda). `moldura`: a que a pessoa escolheu mostrar (0 = nenhuma; nulo = acompanha o nível). */
@@ -112,6 +180,42 @@ export interface InsigniaDoPerfil {
   readonly arte: string | null;
   readonly nivel: number;
   readonly moldura: number | null;
+  /** Fichário (F2): quantas cópias a pessoa tem. Só a própria; ausente = o app não disse. */
+  readonly copias?: number;
+  /** Fichário: a primeira vez que a conta a obteve (ISO). Só a própria; nulo/ausente = ainda sem a data. */
+  readonly desde?: string | null;
+  /** Fichário: o texto de como se obtém (do catálogo); nulo/ausente = sem texto. */
+  readonly dica?: string | null;
+  /**
+   * Fichário de cartas: as imagens da carta, empilhadas de baixo para cima (nomes de arquivo; a página as pede em `/insignia/<id>/<arquivo>`, servidas da memória do app). `solo` = uma arte pequena do rosto
+   * (a carta sem camadas), mostrada inteira em vez de cortada. Ausente = o app não disse: a página usa só a `arte`.
+   */
+  readonly carta?: { readonly camadas: readonly string[]; readonly solo: boolean };
+}
+
+/**
+ * Uma insígnia do catálogo que a conta ainda não tem e que não é secreta (sem arte: a página mostra um verso neutro). A insígnia `especial` que falta vem SEM `nome` e SEM `raridade`
+ * (a regra do fichário de sempre; decisão pendente do responsável): a página mostra um bolso "Especial" anônimo. O `id` dela é opaco (`especial-1`, `especial-2`... na ordem em que cada uma aparece pela primeira vez, sem reaproveitar número na sessão do app), nunca o id real: serve
+ * só para a lista (chave do bolso, abrir o detalhe) e não é aceito em nenhum comando.
+ */
+export interface InsigniaQueFalta {
+  readonly id: string;
+  readonly nome?: string;
+  readonly raridade?: InsigniaDoPerfil["raridade"];
+  readonly dica: string | null;
+}
+
+/**
+ * O XP da própria conta, em minutos (1 XP = 1 minuto de uso). Só vem com as insígnias da 0.7.0 ligadas e o servidor novo; sem ele a página mostra só o nível. Amigo nunca tem: só o nível (`nivelConta`).
+ * `fracao` (0 a 1, sempre abaixo de 1) e `texto` ("Nível 7 · 28/72 XP") já vêm prontos do app.
+ */
+export interface XpDaConta {
+  readonly nivel: number;
+  readonly atual: number;
+  readonly proximo: number;
+  readonly total: number;
+  readonly fracao: number;
+  readonly texto: string;
 }
 
 export interface RespostaPerfilProprio {
@@ -126,6 +230,26 @@ export interface RespostaPerfilProprio {
   /** "Salvando...", "Salvo..." ou a frase de uma falha (`notaDeErro`). */
   readonly nota?: string;
   readonly notaDeErro?: boolean;
+  /** O modo leve do app e se ele deixa tocar som, já na primeira leitura (o fichário desenha a abertura no modo certo). Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
+  readonly leve?: boolean;
+  readonly som?: boolean;
+  /** O XP da própria conta (ver `XpDaConta`); ausente = sem número (chave desligada, servidor antigo ou ainda lendo). */
+  readonly xp?: XpDaConta;
+  /** O destaque da própria pessoa (spec 042, 7.8): até 3 ids de insígnia na ordem escolhida. Ausente = ela não escolheu (a página mostra as 3 de maior nível). */
+  readonly destaque?: readonly string[];
+  /** O fichário personalizado da própria pessoa (spec 042, 7.9); ausente = sem escolha. */
+  readonly visual?: VisualDoFichario;
+}
+
+/** Os ids de tipo e de cor do fichário personalizado (spec 042, 7.9); as listas, os nomes e os valores de cor estão em `fichario-visual-modelo.ts`. */
+export type IdDeTipoDeFichario = "couro" | "tecido" | "fosco";
+export type IdDeCorDeFichario = "ameixa" | "lavanda" | "menta" | "pessego" | "areia" | "noite" | "rosa" | "musgo";
+
+/** O fichário personalizado (spec 042, 7.9): cada campo ausente é o padrão (couro, a cor do tema, sem nome). `nome`: até 24 caracteres; vai à tela só como texto. */
+export interface VisualDoFichario {
+  readonly tipo?: IdDeTipoDeFichario;
+  readonly cor?: IdDeCorDeFichario;
+  readonly nome?: string;
 }
 
 export interface RespostaFichario {
@@ -135,6 +259,33 @@ export interface RespostaFichario {
   readonly insignias: readonly InsigniaDoPerfil[];
   readonly emUso: string | null;
   readonly nivelConta: number | null;
+  /** F2: este é o fichário da própria pessoa (tem cópias, data, ordem e as que faltam). Ausente = de um amigo. */
+  readonly eu?: boolean;
+  /** F2: as do catálogo que a conta não tem e não são secretas. Só a própria. */
+  readonly faltando?: readonly InsigniaQueFalta[];
+  /** F2: a ordem salva das obtidas (ids). Só a própria; as que não estão nela vão ao fim. */
+  readonly ordem?: readonly string[];
+  /** O destaque da pessoa (spec 042, 7.8): até 3 ids na ordem que ela escolheu. Ausente = sem escolha (ou app/relay sem o recurso): a página mostra as 3 de maior nível. */
+  readonly destaque?: readonly string[];
+  /** O fichário personalizado da pessoa (spec 042, 7.9): tipo, cor e nome que ela escolheu. Ausente = sem escolha (ou app/relay sem o recurso): couro, a cor do tema, sem nome. */
+  readonly visual?: VisualDoFichario;
+  /** O modo leve do app e se ele deixa tocar som, no instante da resposta: o fichário nasce no modo certo (o voo da 1ª carta e o som dela), antes de qualquer aviso. Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
+  readonly leve?: boolean;
+  readonly som?: boolean;
+}
+
+/** O que o motor da carta (Costura) monta na carta em ênfase: o item da insígnia interativa. `base`: onde estão as camadas (`/insignia/<id>/`, servidas da memória do app); `manifest` é o JSON do motor, opaco para a página. */
+export interface ItemDaCarta {
+  readonly id: string;
+  readonly nome: string;
+  readonly frase: string;
+  readonly raridade: string;
+  readonly base: string;
+  readonly manifest: Readonly<Record<string, unknown>>;
+  /** O modo leve do app quando a carta foi pedida (sem foil, efeitos animados nem partículas); depois dele, o aviso `perfil.mudou` com `quem: "leve"`. Ausente = a página só segue o movimento reduzido do Windows. */
+  readonly leve?: boolean;
+  /** O app deixa a página tocar som (não é teste automático e o sino não está calado). Ausente = a página fica muda: tocar sem saber seria pior que não tocar. */
+  readonly som?: boolean;
 }
 
 /** O que a pessoa escolhe: a insígnia em uso (`null` = "Nenhuma") e/ou a moldura de uma insígnia (`moldura`: 0 = sem moldura, `null` = acompanhar o nível). */
@@ -145,7 +296,8 @@ export interface EscolhaDoPerfil {
 }
 
 /** O que mudou: `eu` (releia o perfil), `sala` (releia os membros) ou `fichario` (releia o de `id`). */
-export type QuemMudou = "eu" | "sala" | "fichario";
+/** `leve` não pede leitura: carrega o modo leve das cartas, que a carta em ênfase segue. Só a pessoa o liga (o botão do fichário ou "Animações leves"): nada o liga sozinho. `som` falso cala os sons (sino, teste, live no ar, assistindo, Cinema, jogo em tela cheia). */
+export type QuemMudou = "eu" | "sala" | "fichario" | "leve";
 
 /** O Perfil sobre o motor. Só o motor da ponte e o falso o têm (o navegador usa `perfil-web.ts`, que não passa por aqui); a tela do Perfil não aparece sem ele. */
 export interface MotorDePerfil {
@@ -155,9 +307,19 @@ export interface MotorDePerfil {
   /** Quem está no grupo: a própria pessoa primeiro, depois quem está online e quem está offline. */
   salaMembros(): Promise<readonly PessoaDoPerfil[]>;
   perfilFichario(id: string): Promise<RespostaFichario>;
+  /** F2: grava a ordem das insígnias obtidas (só neste PC) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app recusar. */
+  ficharioOrdenar(ordem: readonly string[]): Promise<RespostaFichario>;
+  /** Spec 042, 7.8: grava o destaque (até 3 ids da conta, na ordem; lista vazia limpa) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app ou o servidor recusar. */
+  perfilDestacar(insignias: readonly string[]): Promise<RespostaFichario>;
+  /** Spec 042, 7.9: grava o fichário personalizado (tipo, cor e nome; o pedido TROCA tudo, campo ausente = padrão, vazio limpa) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app ou o servidor recusar. */
+  ficharioVisualDefinir(visual: VisualDoFichario): Promise<RespostaFichario>;
+  /** T2: o que o motor da carta precisa para montar a carta em ênfase; nulo = a carta não tem insígnia interativa (a página fica com a imagem parada). `dono` (opcional): o id da conta do fichário à vista, quando não é a própria; uma secreta que ELE tem abre de verdade (o app confere no fichário dele lido do relay). */
+  perfilCarta(id: string, dono?: string): Promise<ItemDaCarta | null>;
   /** As molduras de 1 a 17 (quadrado de 72 px; a arte da insígnia ocupa 28/36 dele), como `data:` PNG. Imutáveis: peça uma vez. */
   perfilMolduras(): Promise<Readonly<Record<number, string>>>;
-  aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string) => void): () => void;
+  aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string, leve?: boolean, som?: boolean) => void): () => void;
+  /** O botão "leve" do fichário: o app grava a opção "Animações leves" (neste PC, dura para sempre) e devolve o valor que ficou. Ausente = sem o botão. */
+  leveDefinir?(leve: boolean): Promise<boolean>;
 }
 
 /** Tema da interface: "auto" segue o sistema (`prefers-color-scheme`), como o modo Automático do Android. O app do PC só usa "escuro" e "claro". */
@@ -167,6 +329,8 @@ export type ModoDeTema = "escuro" | "claro" | "auto";
 export interface Motor {
   /** F7 (PROPOSTA): o Perfil (cartão, fichário, molduras). Ausente no motor do navegador; sem ele a categoria Perfil mostra só a frase de que o Perfil ainda não está nesta tela. */
   readonly perfil?: MotorDePerfil;
+  /** F8b (PROPOSTA): a barra lateral no app. Ausente no motor do navegador. */
+  readonly barra?: MotorDaBarra;
   novidadesObter(): Promise<RespostaNovidades>;
   novidadesVistas(chaves: readonly string[]): Promise<void>;
   /** O "Procurar atualização" funciona neste motor? Na casca do app ainda não há comando de atualização na ponte: a tela desabilita o botão e diz o motivo (CONTRATO: "a tela desabilita, com o motivo"). */
@@ -195,8 +359,8 @@ export interface Motor {
   diagAcao(acao: AcaoDoDiagnostico): Promise<void>;
   /** PROPOSTA (F9). Chama `aoMudar` quando o modo, o resumo, o interruptor da série ou o histórico mudam; devolve a função que cancela. */
   aoMudarDiag(aoMudar: (r: RespostaDiagnostico) => void): () => void;
-  /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. */
-  aoAbrirTela(aoAbrir: (tela: string) => void): () => void;
+  /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. `id` (F2): a pessoa de quem a tela mostra algo (o `fichario`; ausente = a própria). */
+  aoAbrirTela(aoAbrir: (tela: string, id?: string) => void): () => void;
   /** Tema de agora. O motor falso o guarda; o motor da ponte o segue pelo evento `app.tema` (F5), sempre `claro` ou `escuro` (o app resolve o `auto`). */
   tema(): ModoDeTema;
   definirTema(modo: ModoDeTema): void;

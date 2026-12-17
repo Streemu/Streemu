@@ -88,6 +88,7 @@ public sealed partial class MainForm
         AplicarNovas(_novasDoServidor);
         NotificarConfigWeb(); // a opção "Animações leves" entra e sai da página das Configurações com a chave
         AdicionarFichario(); // MainForm.Fichario.cs: o item "Insígnias" da barra entra e sai com a chave
+        AtualizarSeloMumu(RecadosSalvos()); // o selo "NOVO" depende de MumuViraFichario, que muda com a chave: sem recalcular ele ficava aceso ou apagado do jeito antigo até o próximo recado
         if (_cartaoAnimacoes != null && _cartaoAnimacoes.Visible != Insignias07.Ligado)
         {
             _cartaoAnimacoes.Visible = Insignias07.Ligado;

@@ -13,6 +13,9 @@ public sealed class MumuRecadosCartao : MumuCartaoBase
 {
     readonly record struct Item(RecadoDaMumu? Recado, Rectangle Cabecalho, Rectangle Texto, Rectangle Bloco);
 
+    /// <summary>O selo e a data cabem por medida (mais uma folga): com a reticência do <c>Linha</c> o arredondamento do texto os cortava ("NO…", "2…") em DPI quebrado. Só o título, que ocupa o resto da linha, mantém a reticência.</summary>
+    const TextFormatFlags SemReticencias = TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.NoClipping;
+
     IReadOnlyList<RecadoDaMumu> _recados = [];
     bool _primeiroNovo;
     List<Item> _itens = [];
@@ -94,8 +97,8 @@ public sealed class MumuRecadosCartao : MumuCartaoBase
             if (data.Length > 0)
             {
                 // folga: a medida exata cortava a data com reticência ("2…") por arredondamento do texto
-                int wData = TextRenderer.MeasureText(g, data, FontePequena, Size.Empty, Linha).Width + D(6);
-                TextRenderer.DrawText(g, data, FontePequena, new Rectangle(x, it.Cabecalho.Y, wData, it.Cabecalho.Height), Theme.TextMuted, Linha | TextFormatFlags.VerticalCenter);
+                int wData = TextRenderer.MeasureText(g, data, FontePequena, Size.Empty, SemReticencias).Width + D(6);
+                TextRenderer.DrawText(g, data, FontePequena, new Rectangle(x, it.Cabecalho.Y, wData, it.Cabecalho.Height), Theme.TextMuted, SemReticencias | TextFormatFlags.VerticalCenter);
                 x += wData + D(10);
             }
             TextRenderer.DrawText(g, r.Titulo ?? "Recado da Mumu", FonteForte, new Rectangle(x, it.Cabecalho.Y, Math.Max(0, it.Cabecalho.Right - x), it.Cabecalho.Height), Theme.Text, Linha | TextFormatFlags.VerticalCenter);
@@ -116,13 +119,13 @@ public sealed class MumuRecadosCartao : MumuCartaoBase
     int PintarSelo(Graphics g, int x, Rectangle linha)
     {
         const string texto = "NOVO";
-        var tam = TextRenderer.MeasureText(g, texto, FonteLegenda, Size.Empty, Linha);
+        var tam = TextRenderer.MeasureText(g, texto, FonteLegenda, Size.Empty, SemReticencias);
         var r = new Rectangle(x, linha.Y + (linha.Height - tam.Height - D(4)) / 2, tam.Width + D(12), tam.Height + D(4));
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var path = Theme.RoundedPath(r, r.Height / 2))
         using (var b = new SolidBrush(Theme.Accent)) g.FillPath(b, path);
         g.SmoothingMode = SmoothingMode.None;
-        TextRenderer.DrawText(g, texto, FonteLegenda, r, Theme.AccentText, Linha | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, texto, FonteLegenda, r, Theme.AccentText, SemReticencias | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         return r.Right;
     }
 }

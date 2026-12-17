@@ -140,7 +140,8 @@ const overHtml=(t,m)=>({vies:'<div class="fo f-vi"><i class="fb rb"></i><i class
  tingido:`<div class="fo f-ti${m?"":" fx"}"><i class="fb"></i></div>`,
  moire:'<div class="fo f-ml"><i class="fb m1"></i><i class="fb m2"></i></div><div class="fo f-ml f-mb fx"><i class="fb"></i></div>',
  paete:`<div class="fo f-pa">${[0,1,2,3].map(n=>`<i class="fb g${n}"></i>`).join("")}</div>`,
- textura:'<div class="fo f-tx"><i class="fb t0"></i><i class="fb t1"></i><i class="fb t2"></i></div>'}[t]||"");
+ textura:'<div class="fo f-tx"><i class="fb t0"></i><i class="fb t1"></i><i class="fb t2"></i></div>',
+ irid:'<div class="fo f-ir"><i class="fb"></i></div>'}[t]||"");
 // matelassê: a luz já vem pré-calculada em 5 versões (centro, leste, oeste, norte, sul); a inclinação só mistura a opacidade delas
 const LVS=["c","e","w","n","s"],lvHtml=()=>LVS.map(k=>`<i class="fb lv l-${k}"></i>`).join("");
 // cache de resultados de canvas: no máximo 24 chaves (as mais antigas saem) e promessa rejeitada não fica guardada (a próxima carta tenta de novo)
@@ -224,7 +225,9 @@ function fio(c){const h=q(".frente .mgh",c);if(!h)return null;
 const aplicaLuz=(ov,us)=>{if(!us||!us[0]||!us.every(Boolean))throw new Error("sem imagem");ov.querySelectorAll("i.lv").forEach((e,i)=>{e.style.backgroundImage=`url(${us[i]})`});ov.classList.add("en")};
 // O tamanho da carta na tela só é lido dentro da tarefa (ler offsetWidth no montar() forçaria o layout da carta inteira antes do primeiro quadro)
 const tamanho=c=>({cw:c.offsetWidth||440,sc:Math.min(devicePixelRatio||1,1.5)});
-const relevo=(c,nome,ovs,hk,u,op,esp,bw,bh,fr,mk)=>agenda(c,nome,async P=>{const{cw,sc}=tamanho(c),s=fr(cw,sc),W=Math.round(bw*s),H=Math.round(bh*s),hc=await P.fora(alturaMat(u,op,esp,W,H,s,P)),us=await P.fora(luzes(hk,hc,W,H,mk(s,W),P));await P.fora(vez());ovs.forEach(ov=>aplicaLuz(ov,us))});
+// c._rv conta os relevos desta carta ainda por fazer: relevoPronto (na carta) resolve quando todos acabaram (ou falharam). c._aq = a carta está "aquecendo" (noApp.abrir, escondida): os relevos andam já, sem esperar a abertura nem a vez dos foils (nada aparece ainda), para a ênfase trocar a imagem parada por uma carta COMPLETA, moldura junto com a arte
+const relevo=(c,nome,ovs,hk,u,op,esp,bw,bh,fr,mk)=>{const R=c._rv||(c._rv={n:0,pr:null,ok:null});if(!R.n)R.pr=new Promise(r=>{R.ok=r});R.n++;
+ agenda(c,nome,async P=>{try{const{cw,sc}=tamanho(c),s=fr(cw,sc),W=Math.round(bw*s),H=Math.round(bh*s),hc=await P.fora(alturaMat(u,op,esp,W,H,s,P)),us=await P.fora(luzes(hk,hc,W,H,mk(s,W),P));if(!c._aq)await P.fora(vez());ovs.forEach(ov=>aplicaLuz(ov,us))}finally{if(!--R.n)R.ok()}},false,()=>!document.hidden&&!!(c._aq||(c._livre&&c._livre())))};
 /* Foil "textura": uma imagem de brilhos desenhada à mão (arquivo da própria carta) repetida em 3 camadas de tamanho e profundidade diferentes, que só andam por transform com a inclinação e trocam de opacidade (cintilam).
    Sem canvas e sem luz que segue o mouse. "arquivo" = a textura (PNG/WebP com alfa); "mascara" = arquivo opcional em luminância (branco recebe o foil; sem ele vale o alfa da camada, e camada opaca recebe tudo);
    Na camada "fundo" a máscara não é preciso: a Mumu é outra camada, por cima, e já tapa o foil. Use "mascara" quando o foil fica na mesma camada da arte e precisa de buraco próprio (a luminância só vale na 1ª máscara do contêiner).
@@ -240,11 +243,22 @@ function textura(c,el,f,u,op,resolver){const o=q(".f-tx",el);if(!o||!f.arquivo)r
  const fbs=[...o.querySelectorAll(".fb")],cf=(Array.isArray(f.camadas)&&f.camadas.length?f.camadas:TEX_CAMADAS).slice(0,3);
  fbs.forEach((b,i)=>{const k=cf[i]||TEX_CAMADAS[i],d=k.desloc||[0,0];b.style.cssText=`--t:${lim(+k.tile||.5,.1,3)*100};--ox:${+d[0]||0};--oy:${+d[1]||0};--fo:${lim(k.opacidade==null?.8:+k.opacidade,0,1)};--pm:${+k.mov||0};${k.espelho?"scale:-1 1;":""}`});
  agenda(c,"textura",async P=>{await P.fora(carrega(img));await P.fora(vez());fbs.forEach(b=>b.style.backgroundImage=`url("${img}")`);o.classList.add("en")})}
+/* foil "irid" (iridescente): troca só o MATIZ da arte e guarda a luz da pintura (mix-blend-mode:color; modo "hue" é mais sutil). É a exceção à regra de que foil nunca muda a cor: serve à ultrarara.
+   Uma textura de FASE (arquivo) maior que a camada, com o centro em "centro" (fração da camada) e o lado "tam" (cqw); a inclinação só a desloca (mov [x,y], cqw) e a gira (giro [por px, por py], graus): só transform.
+   mascara (luminância) limita a região (faces ou dobras); sem ela vale o alfa da própria camada. base = opacidade parada, forca = intensidade. fino:true = opcional: o nível econômico/leve o corta (as demais seguem). */
+function irid(c,el,f,u,resolver,n){const o=el.querySelectorAll(".f-ir")[n];if(!o||!f.arquivo)return;const img=resolver(f.arquivo),fb=q(".fb",o);
+ o.style.setProperty("--m",f.mascara?`url("${resolver(f.mascara)}")`:`url("${u}")`);o.style.setProperty("--pp","linear-gradient(#000,#000)");o.style.setProperty("--ar","linear-gradient(#000,#000)");
+ if(f.forca!=null)o.style.setProperty("--kf",f.forca);if(f.mascara)o.classList.add("lum");if(f.modo=="hue")o.classList.add("m-hue");if(f.fino)o.classList.add("fn");
+ const ct=f.centro||[.5,.5],mv=f.mov||[0,0],gi=f.giro||[0,0];
+ fb.style.cssText=`--cx:${+ct[0]*100};--cy:${+ct[1]*140};--s:${+f.tam||200};--pm:${+mv[0]||0};--pn:${+mv[1]||0};--rx:${+gi[0]||0};--ry:${+gi[1]||0};--fo:${f.base??.7}`;
+ // As faces (sem "fino") são a cor da carta: vão para a frente da fila e entram sem esperar a vez() dos outros foils (cada um custava ~450 ms; com 11 foils o anel só ganhava cor depois de ~2,7 s). São poucas, então entram juntas; só as "fino" (e os demais foils) seguem a fila de sempre
+ agenda(c,"irid",async P=>{await P.fora(carrega(img));if(f.fino)await P.fora(vez());fb.style.backgroundImage=`url("${img}")`;o.classList.add("en");if(!f.fino)VEZ=Math.max(VEZ,performance.now()+450)},!f.fino)}
 function prep(c,C,cams,resolver,M,mf,sfm){
  const X={pena:fio(c)},alvos=[...c.querySelectorAll(".cam[data-k]")].map(el=>({el,cm:cams[+el.dataset.k]})),mo=q(".frente .mold[data-mf]",c),foco=M.foco||[.5,.42];
  if(mo)alvos.push({el:mo,cm:{arq:"@moldura",opaca:true,moldura:true,foil:mf}});
  for(const{el,cm}of alvos)for(const f of lista(cm.foil)){const u=cm.moldura?"":resolver(cm.arq),op=opaca(cm),T=f.tipo;
   if(T=="textura"){textura(c,el,f,u,op,resolver);continue} // tem máscara e variáveis próprias (a camada pode ter outros foils)
+  if(T=="irid"){irid(c,el,f,u,resolver,lista(cm.foil).filter(x=>x.tipo=="irid").indexOf(f));continue} // idem; n = o índice entre os irid desta camada (pode ter dois: faces e dobras)
   // poupa: [[x,y,w,h]] elipses (como momento.limpo) onde a intensidade cai para 25% (rosto e pele); o preset poupa o foco da carta. area: [x,y,w,h] limita o foil a uma elipse de borda suave
   const pd=f.poupa??(op||cm.moldura||T=="vies"?[]:[[foco[0],foco[1]-.04,.2,.17]]),pp=pd.map(([x,y,w,h])=>`radial-gradient(ellipse ${w*100}% ${h*100}% at ${x*100}% ${y*100}%,rgba(0,0,0,.25) 55%,#000)`),ar=f.area?`radial-gradient(ellipse ${f.area[2]*100}% ${f.area[3]*100}% at ${f.area[0]*100}% ${f.area[1]*100}%,#000 55%,transparent 100%)`:"linear-gradient(#000,#000)";
   el.style.setProperty("--pp",pp.length?pp.join(","):"linear-gradient(#000,#000)");el.style.setProperty("--ar",ar);el.style.setProperty("--m",op?"linear-gradient(#000,#000)":`url("${u}")`);if(f.forca!=null)el.style.setProperty("--kf",f.forca);
@@ -258,7 +272,7 @@ function prep(c,C,cams,resolver,M,mf,sfm){
  if(sfm){const o={kd:.7,ks:sfm.brilho??.45,cor:sfm.luz||"#fff6e0"};
   relevo(c,"selos",[...c.querySelectorAll(".sel")],"selo c","selo c","c",26,160,160,(cw,sc)=>lim(cw*sc*.16/160,.3,1),(s,W)=>({...o,ss:12*s,forma:"c",alt:sfm.altura?sfm.altura*s:Math.round(W*.46)}));
   const e=q(".et .f-mm",c);if(e)relevo(c,"etiqueta",[e],"selo t","selo t",true,20,300,80,(cw,sc)=>lim(cw*sc*.5/300,.3,1),(s,W)=>({...o,ss:12*s,forma:"r",alt:sfm.altura?sfm.altura*s:Math.round(W*.46)}))}
- // a luz do relevo e a faixa dos foils não passam mais pelo JS: só --px/--py/--d no CSS. O JS cuida só do facho do fio mágico
+ // a luz do relevo e a faixa dos foils não passam mais pelo JS: só --cs-px/--cs-py/--cs-d no CSS. O JS cuida só do facho do fio mágico
  X.quadro=(x,y,pa,part)=>pa||!X.pena?false:X.pena.quadro(x,y,part);
  X.ativo=!!X.pena; // carta sem fio mágico não paga nada por quadro
  return X}
@@ -266,16 +280,19 @@ function prep(c,C,cams,resolver,M,mf,sfm){
    A janela da arte (.jan) é o retângulo arredondado em 5,2% / 3,9% / 89,6% da carta; a arte só aparece dentro dela. Aqui a Mumu passa um trecho pequeno da borda, como momento, sem esconder a costura.
    1) "sai" na camada (true ou {alcance (cqw que a cópia anda), escala (quanto cresce), forca (opacidade máxima), acima}): uma CÓPIA da camada, não recortada, num contêiner de máscara FIXA que só deixa ver
       o anel de fora da janela, por baixo da costura (acima:true a põe por cima de TODA a costura: pontos, reflexos, lados e o fio mágico, logo depois do fio e do fosfN; só as camadas soltas, as nuvens da frente e a etiqueta ficam acima dela; os selos redondos ficam abaixo). Parada a cópia some (opacidade 0); ao inclinar ela anda para o lado OPOSTO à inclinação e cresce um pouco, e o que passa da janela aparece
-      sobre o tecido. Só transform/opacity por quadro (--px, --py, --d), a mesma <img> já decodificada, nada de canvas */
+      sobre o tecido. Só transform/opacity por quadro (--cs-px, --cs-py, --cs-d), a mesma <img> já decodificada, nada de canvas */
 const JAN={x:52,y:54.6,w:896,h:1254.4,r:34};
 const ANEL=url(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -180 1360 1760" preserveAspectRatio="none"><path fill-rule="evenodd" d="M-180-180H1180V1580H-180Z M${JAN.x+JAN.r} ${JAN.y}H${JAN.x+JAN.w-JAN.r}A${JAN.r} ${JAN.r} 0 0 1 ${JAN.x+JAN.w} ${JAN.y+JAN.r}V${JAN.y+JAN.h-JAN.r}A${JAN.r} ${JAN.r} 0 0 1 ${JAN.x+JAN.w-JAN.r} ${JAN.y+JAN.h}H${JAN.x+JAN.r}A${JAN.r} ${JAN.r} 0 0 1 ${JAN.x} ${JAN.y+JAN.h-JAN.r}V${JAN.y+JAN.r}A${JAN.r} ${JAN.r} 0 0 1 ${JAN.x+JAN.r} ${JAN.y}Z"/></svg>`);
 // O avanço (translate/scale) é o MESMO na camada de dentro (classe .av) e na cópia de fora (.sai .cam): as duas são uma imagem só, cortada pela janela (dentro) e pelo anel (fora), sem borda dupla.
 // A cópia mora num contêiner 18 cqw maior que a carta em cada lado (o que sai passa da borda da carta); .sai-f devolve o referencial da carta para a janela
+// kd / ku (camada): fração do deslocamento que a camada faz para a DIREITA (kd) e para CIMA (ku) ao inclinar; (vale com z>0 e sai.alcance<0; com o sinal invertido o limite age do lado oposto); 1 = inteiro, 0 = não anda nesse lado. Os outros lados ficam inteiros; um sem o outro vale, e o que faltar é 1. Evita o anel cobrir a bola do cajado
+const temLimite=c=>c.kd!=null||c.ku!=null,limite=c=>temLimite(c)?`--kd:${c.kd==null?1:+c.kd};--ku:${c.ku==null?1:+c.ku};`:""; // um sem o outro vale: o que faltar é 1 (anda inteiro)
 const avanco=c=>{const o=typeof c.sai=="object"?c.sai:(c.sai={});return`--ax:${+o.alcance||8};--bs:${o.escala??.1};`};
 const saida=(c,resolver,fil="")=>{const o=typeof c.sai=="object"?c.sai:(c.sai={}),m=`${ANEL} 0 0/100% 100% no-repeat`;
  // por cima da costura só saem topete, cabelo, mão e ombros: a máscara some aos poucos entre 70% e 78% da altura da janela (63,2% a 68,9% do contêiner), e abaixo disso o corpo é cortado só pela borda da janela, como na carta parada. Sem isso a manga cobriria a moldura e terminaria num corte reto
- const mm=o.acima?`${m},linear-gradient(#000 63.2%,transparent 68.9%)`:m,mc=o.acima?"-webkit-mask-composite:source-in;mask-composite:intersect;":"";
- return`<div class="sai${o.acima?" ac":""}"${c.estado?` data-estado="${esc(c.estado)}"`:""} style="${avanco(c)}--ks:${o.forca??1};-webkit-mask:${mm};mask:${mm};${mc}"><div class="sai-f"><div class="jan sai-j"><div class="cam av" style="--z:${c.z};${c.escala?`--e:${c.escala};--oy:100%`:""}"><img alt="" src="${resolver(c.arq)}">${fil}</div></div></div></div>`};
+ // a camada do degradê leva tamanho, posição e sem-repetição explícitos: com o padrão (auto + repeat) a composição por interseção cortava o topete reto na borda de cima da carta quando ela estava inclinada
+ const mm=o.acima?`${m},linear-gradient(#000 63.2%,transparent 68.9%) 0 0/100% 100% no-repeat`:m,mc=o.acima?"-webkit-mask-composite:source-in;mask-composite:intersect;":"";
+ return`<div class="sai${o.acima?" ac":""}"${c.estado?` data-estado="${esc(c.estado)}"`:""} style="${avanco(c)}--ks:${o.forca??1};-webkit-mask:${mm};mask:${mm};${mc}"><div class="sai-f"><div class="jan sai-j"><div class="cam av${temLimite(c)?" kd":""}" style="--z:${c.z};${limite(c)}${c.escala?`--e:${c.escala};--oy:100%`:""}"><img alt="" src="${resolver(c.arq)}">${fil}</div></div></div></div>`};
 /* 2) "escapam" na raiz ({qtd, cor, alcance}): poucas estrelinhas que nascem na borda da janela e sobem para fora da carta, em laço de CSS (transform/opacity), sem seguir o mouse, por baixo da costura.
       Só textura (sem mistura, pequenas, esparsas). Econômico: nenhuma; leve e movimento reduzido: o laço para e elas ficam invisíveis */
 const faiscas=C=>{const o=typeof C.escapam=="object"?C.escapam:{},R=rnd(hash(C.id||"carta")),n=lim(Math.round(o.qtd??12),1,16),cor=/^#[0-9a-f]{6}$/i.test(o.cor)?o.cor:"#fffbe0",al=+o.alcance||10;
@@ -285,6 +302,41 @@ const faiscas=C=>{const o=typeof C.escapam=="object"?C.escapam:{},R=rnd(hash(C.i
   const a=Math.atan2(ny,nx)+(R()-.5)*1.1,d=al*(.6+R()*.7),tam=3.2+R()*3.4,dur=4.5+R()*3;
   return`<div class="pf" style="left:${f1(x)}%;top:${f1(y)}%;width:${f1(tam)}cqw;height:${f1(tam)}cqw;--dx:${f1(Math.cos(a)*d)}cqw;--dy:${f1(Math.sin(a)*d*1.2)}cqw;--du:${f1(dur)}s;--dl:${f1(-R()*dur)}s"><svg viewBox="-34 -34 68 68">${mot("estrela",cor)}</svg></div>`}).join("");
  return`<div class="escapam"${o.estado?` data-estado="${esc(o.estado)}"`:""}>${itens}</div>`}; // estado: só aparecem nesse estado do momento "continua"
+/* Inclinação sem recalcular o estilo da carta inteira. --cs-px/--cs-py/--cs-d/--cs-sx/--cs-sy mudam a cada quadro com o ponteiro: herdadas, cada uma refazia o estilo dos ~1.200 elementos
+   da carta (~8 a 13 ms por quadro, com picos de 40 a 70 ms na troca de pose). Registradas com inherits:false (CSS.registerProperty: @property não vale dentro de shadow root), o valor passa a ser
+   escrito direto só nos elementos que o consomem (o sujeito, o último composto, de cada regra do CSS que usa var(--cs-...), lido da folha), e a mudança invalida só eles. O mesmo vale em qualquer
+   página que carregue este motor (nomes próprios: o motor antigo usa --px e companhia). Sem registerProperty, ou com a folha ilegível, volta ao comportamento antigo (a herança). */
+const VARS_INCL=new Set(["--cs-px","--cs-py","--cs-d","--cs-sx","--cs-sy"]),
+ NEUTRALIZAM=".fo,.fio,.cos,.sd,.mgh,.sai,.av,.poco", // as mesmas da regra ".leve :is(...)" do CSS: no modo leve e no movimento reduzido tudo o que está dentro delas vê 0
+ SEM_HERANCA=(()=>{try{if(typeof CSS=="undefined"||!CSS.registerProperty)return false;for(const n of VARS_INCL){try{CSS.registerProperty({name:n,syntax:"*",inherits:false,initialValue:"0"})}catch(e){if(!e||e.name!=="InvalidModificationError")return false}}return true}catch(e){return false}})();
+let SUJEITOS=null; // o seletor dos consumidores, lido uma vez da folha do motor; "*" = não deu para ler: todos os elementos
+function sujeitoDe(sel){ // o último composto do seletor, sem pseudo e sem atributo (o sujeito é o mesmo em qualquer estado da carta)
+ let p=0,ini=0;for(let i=0;i<sel.length;i++){const ch=sel[i];if(ch=="("||ch=="[")p++;else if(ch==")"||ch=="]")p--;else if(!p&&(ch==" "||ch==">"||ch=="+"||ch=="~"))ini=i+1}
+ return sel.slice(ini).trim().replace(/::?[a-zA-Z-]+(\((?:[^()]|\([^()]*\))*\))?/g,m=>/^:(is|where)\(/.test(m)?m:"").replace(/\[[^\]]*\]/g,"")}
+function lerSujeitos(raiz){
+ const folhas=[...(raiz.styleSheets||[])];if(!folhas.length)return null; // a folha ainda está chegando
+ const sels=new Set(),usa=st=>{for(let i=0;i<st.length;i++)if(st.getPropertyValue(st[i]).includes("var(--cs-"))return true;return false},
+  parte=s=>{const o=[];let p=0,a=0;for(let i=0;i<=s.length;i++){const ch=s[i];if(ch=="("||ch=="[")p++;else if(ch==")"||ch=="]")p--;else if((ch==","&&!p)||i==s.length){o.push(s.slice(a,i).trim());a=i+1}}return o},
+  anda=rs=>{for(const r of rs){if(r.selectorText!==undefined&&r.style){if(usa(r.style))for(const s of parte(r.selectorText)){if(s.startsWith(":host"))continue;const j=sujeitoDe(s);if(j)sels.add(j)}}else if(r.cssRules&&!(r.name!==undefined))anda(r.cssRules)}};
+ try{for(const f of folhas)anda(f.cssRules)}catch(e){return"*"}
+ return sels.size?[...sels].join(","):"*"}
+// as escritas de uma carta: set(nome, valor) no lugar de c.style.setProperty
+function criaHerdadas(c,neutro){
+ if(!SEM_HERANCA)return{set:(n,v)=>c.style.setProperty(n,v.toFixed(3)),desliga(){}};
+ const V={},itens=new Map();let sujo=true,ne=null;
+ const poe=(it,n)=>{if(it.nt&&ne)return;it.el.style.setProperty(n,V[n])},
+  reaplica=()=>{for(const it of itens.values())if(it.nt)for(const n in V)it.el.style.setProperty(n,ne?"0":V[n])},
+  refaz=()=>{if(SUJEITOS===null){SUJEITOS=lerSujeitos(c.getRootNode());if(SUJEITOS===null)return}
+   let els;try{els=SUJEITOS=="*"?c.querySelectorAll("*"):c.querySelectorAll(SUJEITOS)}catch(e){SUJEITOS="*";els=c.querySelectorAll("*")}
+   const novo=new Map();for(const el of els){let it=itens.get(el);if(!it){it={el,nt:!!el.closest(NEUTRALIZAM)};for(const n in V)poe(it,n)}novo.set(el,it)}
+   itens.clear();for(const[k,v]of novo)itens.set(k,v);sujo=false},
+  sincroniza=()=>{const nt=neutro();if(nt!==ne){ne=nt;reaplica()}},
+  mo=new MutationObserver(()=>{sujo=true;refaz();sincroniza()}),mc=new MutationObserver(sincroniza);
+ mo.observe(c,{childList:true,subtree:true});mc.observe(c,{attributes:true,attributeFilter:["class"]});
+ return{set(n,v){const s=v.toFixed(3);if(!VARS_INCL.has(n)){c.style.setProperty(n,s);return}
+   if(ne===null||sujo)sincroniza();if(sujo)refaz();
+   if(V[n]===s)return;V[n]=s;c.style.setProperty(n,s);for(const it of itens.values())poe(it,n)},
+  desliga(){mo.disconnect();mc.disconnect()}}}
 let serie=0;
 // op: { leve, sempre (anima mesmo com as animações do Windows desligadas), acende (ms até a luz acender na abertura "luz"), qualidade (força "completo", "economico" ou "leve") }
 function montar(host,json,resolver,op={}){
@@ -306,7 +358,7 @@ function montar(host,json,resolver,op={}){
  // a camada pode ter mais de um foil ("foil": [...]): cada tipo tem o seu contêiner (as classes não se repetem dentro da camada)
  // em: nome da camada que carrega esta (vai DENTRO do .cam dela e herda toda a transformação: parallax, avanço do sai, escala; o mini buraco nas mãos da Mumu B). estado ("a" | "b"): a camada só aparece nesse estado do momento "continua" (ver "Lente"); origem [x, y] (fração): ponto em volta do qual "escala" cresce (sem ela, a base da camada)
  const fils=c=>cams.filter(k=>k.em===c.nome).map(k=>{const o=Array.isArray(k.origem)?k.origem:[.5,.5];return`<img class="fil" alt="" src="${resolver(k.arq)}" style="transform:scale(${k.escala||1});transform-origin:${f1(o[0]*100)}% ${f1(o[1]*100)}%">`}).join(""); // camadas "em" outra: vão dentro dela (e da cópia "sai" dela, para o mini buraco não ser cortado nas mãos)
- const cam=(c,x="")=>{const fs=lista(c.foil),fil=fils(c);return`<div class="cam${c.segredo?" seg":""}${c.respira?" res":""}${c.sai?" av":""}"${fs.length?` data-k="${cams.indexOf(c)}"`:""}${c.estado?` data-estado="${esc(c.estado)}"`:""}${c.nome?` data-n="${esc(c.nome)}"`:""} style="--z:${c.z};${c.sai?avanco(c):""}${c.escala?`--e:${c.escala};${Array.isArray(c.origem)?`--ox:${f1(c.origem[0]*100)}%;--oy:${f1(c.origem[1]*100)}%`:"--oy:100%"}`:""}"><img alt="" src="${resolver(c.arq)}">${c===camL?lenteHtml:""}${fs.map(f=>f.tipo=="matelasse"?`<div class="fo f-mm">${lvHtml()}</div>`:overHtml(f.tipo,false)).join("")}${fil}${x}</div>`};
+ const cam=(c,x="")=>{const fs=lista(c.foil),fil=fils(c);return`<div class="cam${c.segredo?" seg":""}${c.respira?" res":""}${c.sai?" av":""}${temLimite(c)?" kd":""}"${fs.length?` data-k="${cams.indexOf(c)}"`:""}${c.estado?` data-estado="${esc(c.estado)}"`:""}${c.nome?` data-n="${esc(c.nome)}"`:""} style="--z:${c.z};${limite(c)}${c.sai?avanco(c):""}${c.escala?`--e:${c.escala};${Array.isArray(c.origem)?`--ox:${f1(c.origem[0]*100)}%;--oy:${f1(c.origem[1]*100)}%`:"--oy:100%"}`:""}"><img alt="" src="${resolver(c.arq)}">${c===camL?lenteHtml:""}${fs.map(f=>f.tipo=="matelasse"?`<div class="fo f-mm">${lvHtml()}</div>`:overHtml(f.tipo,false)).join("")}${fil}${x}</div>`};
  const chat=T=>T?`<div class="cam" style="--z:${T.z??3.4};pointer-events:none"><div class="chat" style="left:${T.x*100}%;top:${T.y*100}%;width:${T.l*100}%"><b>${esc(T.titulo||"ao vivo")}</b>${T.linhas.map(([n,cor,t,q],i)=>`<p class="${q||""}" style="--i:${i}"><i style="color:${cor}">${esc(n)}</i> ${esc(t)}</p>`).join("")}</div></div>`:"";
  const jac=F.includes("jacquard")&&cams.length>1?`<div class="jac" style="${C.foilAte?`-webkit-mask:linear-gradient(#000 ${C.foilAte*100-14}%,transparent ${C.foilAte*100}%);mask:linear-gradient(#000 ${C.foilAte*100-14}%,transparent ${C.foilAte*100}%);`:""}background-image:${estampa(C.estampa,["#f3d9ff","#ffe9b8"],P.b)}"></div>`:"";
  const brasa=(M.brasa||[]).length?`<svg viewBox="0 0 1000 1400" class="brasa">${M.brasa.map(([x,y,s=.8])=>`<g transform="translate(${x*1000} ${y*1400}) scale(${s})">${s>1?'<circle r="46" fill="#ffd76a" opacity=".35"/>':""}${mot("estrela","#fffbe0")}</g>`).join("")}</svg>`:"";
@@ -369,8 +421,9 @@ const medidasDe=f=>({nivel:f||QG.nivel||qualidadeGlobal(),forcado:!!f,medindo:QG
    A força não é a posição do mouse, é o movimento: parada = 0; cada mexida da inclinação soma energia (acima de uma zona morta) e, quando para, a energia volta a 0 em "volta" ms. A força que se vê
    segue a energia com inércia (~140 ms) por uma curva suave e vai até "pico" (fração da largura). O centro acompanha o parallax da camada "centroCamada" (o mini buraco, que está nas mãos).
    O estado B (classe est-b na cena: a Mumu B, o mini buraco e as partículas "estado":"b") liga quando a força passa de "limiar" do pico e desliga um pouco abaixo (histerese).
-   Sem WebGL (ou GPU só por software), com contexto perdido, no modo leve, no nível leve e com movimento reduzido: nada anima; mostra-se o fundo-leve.webp no estado B e o estado troca por clique
-   (frente A -> frente B -> verso -> frente A). Por quadro só redesenha um quadrado, e só quando a força ou o centro mudaram. */
+   Parada = pose A (mãos fechadas) e lente reta; mexer (inclinar, hover, bordas, arrastar o dedo) vai à pose B com a lente distorcendo de forma progressiva até o pico; parada por OCIOSO ms a energia cai a 0 em VOLTA ms e a carta volta à A (o laço para em e=0).
+   PC fraco (nível econômico ou leve por desempenho): a lente segue viva, a ~30 fps e com o canvas a 75%. Sem WebGL (ou GPU só por software), com contexto perdido, no modo leve da live e com movimento reduzido: sem laço; mexer liga a pose B
+   com o fundo-leve.webp (a lente estática) e, parada, volta à A (nada de clique). Por quadro só redesenha um quadrado, e só quando a força ou o centro mudaram. */
 const LENTE_VS="attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}",
  LENTE_FS="#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v;uniform sampler2D T;uniform vec2 C;uniform float E,S,W,B;void main(){vec2 d=(v-C)*vec2(1.,1.4);float r2=dot(d,d);vec2 s=d*(1.-E*E/(r2+S*S));if(W!=0.){float a=W*exp(-r2*9.),cs=cos(a),sn=sin(a);s=vec2(cs*s.x-sn*s.y,sn*s.x+cs*s.y);}vec2 u=C+s*vec2(1.,1./1.4);vec3 c=texture2D(T,u).rgb;float b=min(min(u.x,1.-u.x),min(u.y,1.-u.y));c=mix(vec3(.02,.02,.06),c,smoothstep(-.06,0.,b));c*=mix(1.,smoothstep(S*.5,S*1.6,sqrt(r2)),smoothstep(0.,.02,E));if(B!=1.)c*=B;gl_FragColor=vec4(c,1.);}",
  CQX=.01/.896,CQY=.01/(.896*1.4),sua=t=>{t=lim(t,0,1);return t*t*(3-2*t)}; // 1 cqw em fração da largura e da altura da janela (89,6% da carta)
@@ -406,7 +459,7 @@ function lente(c,len,M,gl0){let cv=q(".lente-gl",c);if(!cv)return null;
  L.espera=new Promise(r=>{L.fimEspera=r}); // resolve quando a lente ficou pronta ou desistiu (a revelação espera por ela antes de deixar clicar)
  L.inicia=()=>{if(L.iniciou)return;L.iniciou=true;agenda(c,"lente",async P=>{try{if(AQUECIDA)await P.fora(AQUECIDA); // o aquecimento já em andamento termina primeiro (shader no cache da GPU); sem ele este é o primeiro
   let t=performance.now();const et=async n=>{poeMarca({n:"lente."+n,d:+(performance.now()-t).toFixed(1)});await P();if(!c.isConnected)throw ABORTA;t=performance.now()};
-  const img=await P.fora(carrega(len.url));if(!c.isConnected)throw ABORTA;t=performance.now();const {cw,sc:dpr}=tamanho(c),w=lim(Math.round(cw*.896*dpr),256,1000),sp=pegaReserva();let gl,pr;
+  const img=await P.fora(carrega(len.url));if(!c.isConnected)throw ABORTA;t=performance.now();const {cw,sc:dpr}=tamanho(c),w=lim(Math.round(cw*.896*dpr*(c.classList.contains("q-eco")||c.classList.contains("q-leve")?.75:1)),256,1000),sp=pegaReserva() /* PC fraco: canvas a 75% (a lente é suave, o custo cai a ~56%) */;let gl,pr;
   if(sp){cv.replaceWith(sp.cv);cv=sp.cv;cv.className="lente-gl";cv.style.cssText="";cv.width=w;cv.height=Math.round(w*1.4);gl=sp.gl;pr=sp.pr;L.gl=gl;gl.useProgram(pr.pg);await et("reserva")} // o contexto e o shader do aquecimento: nada de GPU fria neste passo
   else{cv.width=w;cv.height=Math.round(w*1.4);gl=cv.getContext("webgl",LENTE_GL);if(!gl)throw new Error("sem webgl");L.gl=gl;await et("contexto");
    pr=compilaLente(gl);await et("compila");await esperaLente(gl,pr,P.fora);if(!c.isConnected)throw ABORTA;t=performance.now();gl.useProgram(pr.pg);await et("liga")}
@@ -425,14 +478,14 @@ function lente(c,len,M,gl0){let cv=q(".lente-gl",c);if(!cv)return null;
   if(L.fix!=null){p=L.fix;L.e=L.f=0}
   else{if(!dyn||abre){L.e=L.f=0}
    else{const mov=Math.hypot(x-ant[0],y-ant[1]);L.reta=fora&&Math.hypot(x,y)<.03; // reta e ociosa = o ponteiro saiu e a inclinação voltou ao centro
-    if(!fora&&mov>MORTA){L.e=Math.min(1,L.e+(mov-MORTA)*GANHO);L.oc=0}else if(L.reta){L.oc+=dt;if(L.oc>OCIOSO)L.e=Math.max(0,L.e-dt/VOLTA)}else L.oc=0; // com o ponteiro na carta a força segura, mesmo parada;
+    if(!fora&&mov>MORTA){L.e=Math.min(1,L.e+(mov-MORTA)*GANHO);L.oc=0}else{L.oc+=dt;if(L.oc>OCIOSO)L.e=Math.max(0,L.e-dt/VOLTA)} // parada (com o ponteiro dentro ou fora da carta): passado o OCIOSO a energia cai a 0 em VOLTA ms e a carta volta à pose A;
     L.f+=(L.e-L.f)*(1-Math.exp(-dt/140));if(!L.e&&L.f<.002)L.f=0}
    p=L.f<=ZM?0:sua((L.f-ZM)/(1-ZM))}
   L.p=p;
   if(dyn){const b=c.classList.contains("est-b");if(!b&&p>LIM)c.classList.add("est-b");else if(b&&p<LIM*.85)c.classList.remove("est-b");
    const E=PICO*p,[cx,cy]=centro(x,y);if(Math.abs(E-L.dE)>.0006||(E>0&&(Math.abs(cx-L.dx)>.0003||Math.abs(cy-L.dy)>.0003))){L.desenha(E,cx,cy);L.dE=E;L.dx=cx;L.dy=cy}}
   else L.dE=-1;
-  return dyn&&L.fix==null&&(Math.abs(L.f-L.e)>.002||(L.reta&&L.e>0))};
+  return dyn&&L.fix==null&&(Math.abs(L.f-L.e)>.002||L.e>0)}; // o laço roda enquanto há energia (esperando o OCIOSO ou caindo); com e=0 e f=0 ele para
  // para a abertura "buraco-negro": o roteiro desenha a lente com a própria força, giro (W) e brilho (B); roteiro=true cala o passo() normal. sustenta() entrega a lente no pico, já relaxando como se o ponteiro tivesse saído
  L.PICO=PICO;L.OCIOSO=OCIOSO;L.VOLTA=VOLTA;L.ZM=ZM;L.pos=()=>gc(c0,0,0); // onde o centro cai na janela (fração)
  L.quadro=(E,W,B)=>{const[cx,cy]=centro(0,0);L.desenha(E,cx,cy,W,B);L.dE=-1};
@@ -489,7 +542,7 @@ const ABERTURAS={
    if(!gl){await dorme(FIM);return vivo()}
    let b=false,fin=false,ult=0;const t0=performance.now();
    await Promise.race([new Promise(r=>{const l=n=>{if(!vivo())return r();const ms=n-t0;
-     if(nivel()=="economico"&&n-ult<25&&ms<FIM){requestAnimationFrame(l);return}ult=n;
+     if(nivel()!="completo"&&n-ult<25&&ms<FIM){requestAnimationFrame(l);return}ult=n;
      if(!b&&ms>=T(2200)){b=true;c.classList.add("est-b")}
      if(!fin){const[E,W,B]=curva(ms/X);Ln.quadro(E,W,B);fin=ms>=T(2900)}
      ms<FIM?requestAnimationFrame(l):r()};requestAnimationFrame(l)}),dorme(FIM+400)]); // rAF não roda com a janela escondida: o prazo evita esperar para sempre
@@ -499,41 +552,45 @@ const ABERTURAS={
    if(op.pausa!=null&&+op.pausa>FIM&&c.lenteTeste){const e=lim(1-Math.max(0,+op.pausa-FIM-300)/Ln.VOLTA,0,1);c.lenteTeste(e<=Ln.ZM?0:sua((e-Ln.ZM)/(1-Ln.ZM)))}}},};
 function ligar(host,c,C,{luz:u,con,X,len},op){
  const ACENDE=op.acende||2220;c.classList.toggle("leve",!!op.leve);c.classList.toggle("sempre",!!op.sempre);
- // nível de qualidade: "completo", "economico" (sem partículas, relevo com luz fixa, metade do paetê, quadros a ~30 fps) ou "leve" (foil e costura parados; a carta ainda inclina).
+ // nível de qualidade (PC fraco, medido sozinho; NÃO é o modo leve, que só a pessoa liga): "completo", "economico" ou "leve" (os dois últimos: sem partículas, relevo com luz fixa, metade do paetê, ~30 fps, canvas da lente a 75%; foil, costura, paralaxe e lente seguem vivos).
  // op.qualidade força o nível desta carta (teste e bancada); sem ele vale o da sessão, medido nos primeiros quadros da primeira carta e guardado no localStorage
  const forca=NIVEIS.includes(op.qualidade)?op.qualidade:null,nivel=()=>forca||qualidadeGlobal(),
-  aplica=()=>{const n=nivel();c.classList.toggle("q-eco",n=="economico");c.classList.toggle("q-leve",n=="leve")},reg={aplica,c};
+  aplica=()=>{const n=nivel();c.classList.toggle("q-eco",n!="completo");c.classList.toggle("q-leve",n=="leve")},reg={aplica,c};
  aplica();if(!forca){for(const r of QG.cenas)if(!r.c.isConnected)QG.cenas.delete(r);QG.cenas.add(reg)}
- const parado=()=>c.classList.contains("leve")||nivel()=="leve"||(QUIETO&&!op.sempre), // leve e movimento reduzido: foil e costura ficam no estado neutro, sem facho nem luz
-  S={a:[0,0],v:[0,0],s:[0,0],k:0,raf:0,fora:0,corda:false,abrindo:false,desfaz:false,tok:0,t0:0,ult:0,mv:0,tmv:0,abriu:false,espera:false},set=(n,v)=>c.style.setProperty(n,v.toFixed(3));
+ const parado=()=>c.classList.contains("leve")||(QUIETO&&!op.sempre), // modo leve (a pessoa ligou) e movimento reduzido do Windows (só a revelação passa sempre e o ignora): foil e costura ficam no estado neutro, sem facho nem luz; é acessibilidade e não liga o botão do app
+  S={a:[0,0],v:[0,0],s:[0,0],k:0,raf:0,fora:0,corda:false,abrindo:false,desfaz:false,tok:0,t0:0,ult:0,mv:0,tmv:0,abriu:false,espera:false},herdadas=criaHerdadas(c,()=>parado()),set=herdadas.set;
  // fila de foils de canvas: só anda com a carta fora da abertura, e depois que ela abriu ou ficou 3 s montada (em qualquer nível: fichário, modo leve e grade "todas" nunca abrem); aba escondida segura a fila
  c._livre=()=>!S.abrindo&&!document.hidden&&(S.abriu||S.espera);const espera=setTimeout(()=>{S.espera=true;acordaFila()},3000);
  // lente (momento "continua"): o WebGL sobe na fila, depois da abertura; ate la a carta e a de sempre (fundo reto, estado A). Exceção: a abertura "buraco-negro" (gl:true) o põe na frente da fila já no montar
  const Ln=len?lente(c,len,C.momento||{},!!(ABERTURAS[C.abertura]||{}).gl):null;
- // o contexto WebGL só nasce com a lente viva: nada de GPU no modo leve (live no ar), no nível leve, com movimento reduzido nem na grade "virar todas". Quando o leve ou a qualidade desligam, c.religa() (e o 1º quadro de inclinação) abrem
- const liga=()=>{if(Ln&&!Ln.iniciou&&!parado())Ln.inicia()};c.religa=liga;liga();
- const estatica=()=>!!Ln&&(parado()||c.classList.contains("sem-gl"));
+ // o contexto WebGL só nasce com a lente viva: nada de GPU no modo leve (que só a pessoa liga; no WinForms também a live no ar), com movimento reduzido do Windows (salvo na revelação, que passa sempre) nem na grade "virar todas"; o nível de qualidade (PC fraco) NÃO desliga a lente. Quando o leve desliga, c.religa() (e o 1º quadro de inclinação) abrem
+ // A lente fica viva no nível leve por desempenho (PC fraco: ~30 fps, canvas menor, efeitos mantidos); só o modo leve da live (classe .leve) e o movimento reduzido a trocam pela imagem estática
+ const lenteViva=()=>!(c.classList.contains("leve")||(QUIETO&&!op.sempre)),
+  liga=()=>{if(Ln&&!Ln.iniciou&&lenteViva())Ln.inicia()};c.religa=liga;liga();
+ const estatica=()=>!!Ln&&(!lenteViva()||c.classList.contains("sem-gl"));
+ // lente estática (live, movimento reduzido, sem WebGL): sem laço contínuo; mexer na carta liga a pose B (e o fundo curvo do fundo-leve) e, parada por OCIOSO + 60% de VOLTA, volta à A
+ const mexeu=()=>{if(!Ln||S.abrindo||!estatica())return;c.classList.add("est-b");clearTimeout(S.tb);S.tb=setTimeout(()=>c.classList.remove("est-b"),Ln.OCIOSO+Ln.VOLTA*.6)};
  if(Ln)c.lenteTeste=v=>{Ln.fix=v==null||v<0?null:lim(+v,0,1);inclinar(S.a[0],S.a[1]);return `centro-x-buraco(px)=${(()=>{const h=q(".fil",c),k=q(".lente-gl",c);if(!h||!k)return"-";const r=h.getBoundingClientRect(),b=k.getBoundingClientRect(),[u,v]=Ln.centro(S.v[0],S.v[1]);return(b.left+u*b.width-(r.left+.499*r.width)).toFixed(1)+","+(b.top+v*b.height-(r.top+.578*r.height)).toFixed(1)+" larg="+Math.round(r.width)})()} pronto=${Ln.pronto} semgl=${c.classList.contains("sem-gl")} fila=${g.MotorCostura.fila()} marcas=${JSON.stringify(MARCAS.filter(m=>m.erro))} lente=${JSON.stringify(MARCAS.filter(m=>m.n=="lente"))}`}; // só teste (vitrine, STREEMU_TEST_INSIGNIA_LENTE): segura a força da lente (0 a 1 do pico), sem depender do movimento
  const luz=()=>c.classList.toggle("ap",S.corda||(!S.abrindo&&S.v[0]<(c.classList.contains("ap")?-.3:-.5)));
  function quadro(t){S.raf=0;
   if(t){if(S.t0&&!forca)amostra(t-S.t0,c,S,t);S.t0=t; // mede o intervalo entre quadros de inclinação (independe do corte de quadros do econômico)
-   if(nivel()=="economico"&&t-S.ult<25){S.raf=requestAnimationFrame(quadro);return}S.ult=t}
-  liga();const ant=[...S.v];S.v=S.v.map((n,i)=>n+(S.a[i]-n)*.14);S.s=S.s.map((n,i)=>n+(S.v[i]-n)*.06);const [x,y]=S.v;set("--px",x);set("--py",y);set("--d",Math.min(1,Math.hypot(x,y)));set("--sx",S.s[0]);set("--sy",S.s[1]);
+   if(nivel()!="completo"&&t-S.ult<25){S.raf=requestAnimationFrame(quadro);return}S.ult=t} // econômico e leve por desempenho: ~30 fps
+  liga();const ant=[...S.v];S.v=S.v.map((n,i)=>n+(S.a[i]-n)*.14);S.s=S.s.map((n,i)=>n+(S.v[i]-n)*.06);const [x,y]=S.v;set("--cs-px",x);set("--cs-py",y);set("--cs-d",Math.min(1,Math.hypot(x,y)));set("--cs-sx",S.s[0]);set("--cs-sy",S.s[1]);
   const mais=X&&X.ativo?X.quadro(x,y,parado(),nivel()=="completo"):false,lm=Ln?Ln.passo(x,y,ant,t||performance.now(),Ln.pronto&&!estatica(),S.fp,S.abrindo):false;if(u)luz();if(con&&!S.abrindo){if(S.desfaz){S.k=Math.max(0,S.k-.012);if(!S.k)S.desfaz=false}else if(S.k<1)S.k=Math.min(1,S.k+Math.hypot(x-ant[0],y-ant[1])*.24);set("--k",S.k);c.classList.toggle("ok",S.k>=1)}
   if(mais||lm||S.desfaz||Math.hypot(S.a[0]-x,S.a[1]-y)>.002||Math.hypot(x-S.s[0],y-S.s[1])>.004)S.raf=requestAnimationFrame(quadro);else{S.t0=0;clearTimeout(S.mv);S.mv=setTimeout(()=>{if(!S.raf)c.classList.remove("mv")},500)}}
  // .mv = movimento em curso: só aí os poucos elementos que se movem ganham will-change (camada demais estoura a memória de uma GPU integrada)
- const inclinar=(x,y)=>{S.a=[x,y];if(!S.raf){clearTimeout(S.mv);if(!c.classList.contains("mv"))S.tmv=performance.now();c.classList.add("mv");S.t0=0;S.raf=requestAnimationFrame(quadro)}};
+ const inclinar=(x,y)=>{const ant=S.a;S.a=[x,y];if(!S.fp&&Math.hypot(x-ant[0],y-ant[1])>.004)mexeu();if(!S.raf){clearTimeout(S.mv);if(!c.classList.contains("mv"))S.tmv=performance.now();c.classList.add("mv");S.t0=0;S.raf=requestAnimationFrame(quadro)}};
  c.onpointermove=e=>{if(S.abrindo)return;clearTimeout(S.fora);S.desfaz=false;S.fp=false;const b=c.getBoundingClientRect();inclinar(lim((e.clientX-b.left)/b.width*2-1,-1,1),lim((e.clientY-b.top)/b.height*2-1,-1,1))};
  c.onpointerleave=()=>{S.fp=true;inclinar(0,0);if(con)S.fora=setTimeout(()=>{S.desfaz=true;inclinar(0,0)},5000)};
  const virar=()=>{if(S.abrindo)return;c.classList.add("virando");c.classList.toggle("virada");setTimeout(()=>c.classList.remove("virando"),720)};
- // lente estática (modo leve, movimento reduzido, sem WebGL): o clique troca o estado em vez de só virar a carta (frente A, frente B, verso, frente A)
- c.onclick=()=>{if(!estatica())return virar();if(S.abrindo)return;if(c.classList.contains("virada")){c.classList.remove("est-b");virar()}else if(!c.classList.contains("est-b"))c.classList.add("est-b");else virar()};
+ c.onclick=()=>virar(); // a pose não depende de clique: vem do movimento (lente viva ou estática)
  const puxa=()=>{const e=q(".cord svg",c);if(e)e.animate([{transform:"translateY(0)"},{transform:"translateY(9%)"},{transform:"translateY(-2%)"},{transform:"none"}],{duration:420,easing:"ease-out"})};
  if(u&&q(".cord",c))q(".cord",c).onclick=e=>{e.stopPropagation();if(S.abrindo)return;puxa();setTimeout(()=>{S.corda=!S.corda;luz()},110)};
  const mk=on=>c.querySelectorAll(".cm").forEach(g=>on?g.setAttribute("mask",`url(#${g.dataset.mk})`):g.removeAttribute("mask")), // a máscara da abertura só existe durante a abertura (depois só custaria raster)
   limpa=()=>{c.querySelectorAll(".pto").forEach(e=>e.remove());c.getAnimations({subtree:true}).filter(a=>!(a instanceof CSSAnimation)&&!(a instanceof CSSTransition)).forEach(a=>a.cancel());mk(false)};
- async function abrir(){try{await abrir2()}finally{S.abriu=true;acordaFila()}}
- async function abrir2(){const t=++S.tok,vivo=()=>t==S.tok;limpa();c.classList.remove("virada","ok","est-b");if(Ln){Ln.e=Ln.f=0;Ln.dE=-1;Ln.roteiro=false}S.corda=false;c.classList.remove("ap");if(QUIETO&&!op.sempre)return;
+ // pular: monta a carta já pronta, sem a entrada (a ênfase do fichário a usa ao pular a entrada): o finally ainda libera a fila dos foils na hora, em vez de esperar os 3 s sem abrir
+ async function abrir(pular){try{await abrir2(pular)}finally{S.abriu=true;acordaFila()}}
+ async function abrir2(pular){const t=++S.tok,vivo=()=>t==S.tok;limpa();c.classList.remove("virada","ok","est-b");clearTimeout(S.tb);if(Ln){Ln.e=Ln.f=0;Ln.dE=-1;Ln.roteiro=false}S.corda=false;c.classList.remove("ap");if(QUIETO&&!op.sempre||pular)return;
   if(c.classList.contains("leve")){c.animate([{opacity:0},{opacity:1}],{duration:220});return}
   S.abrindo=true;S.a=S.v=[0,0];inclinar(0,0);
   const A=(s,k,o)=>[...c.querySelectorAll(s)].map(e=>e.animate(k,{fill:"both",easing:"cubic-bezier(.2,.9,.25,1)",...o})),aura=(d,f=1100)=>A(".aura",[{opacity:0,transform:"scale(.8)"},{opacity:1,transform:"none"}],{delay:d,duration:f});
@@ -542,7 +599,7 @@ function ligar(host,c,C,{luz:u,con,X,len},op){
   const k={c,C,S,Ln,A,aura,vivo,set,mk,puxa,ACENDE,op,nivel,estatica,inclinar},fim=await ab.corre(k);
   if(!fim||fim=="pausa")return; // pausa: só teste, a abertura fica congelada (op.pausa)
   if(!vivo())return;S.abrindo=false;limpa();acordaFila();if(ab.fim)ab.fim(k)}
- return{abrir,virar,inclinar,S,elemento:c,carta:C,get qualidade(){return nivel()},get medidas(){return medidasDe(forca)},get lentePronta(){return Ln&&Ln.iniciou&&!Ln.pronto?Ln.espera:Promise.resolve()},desligar(){clearTimeout(espera);QG.cenas.delete(reg);if(Ln)Ln.solta();acordaFila()}}}
+ return{abrir,virar,inclinar,S,elemento:c,carta:C,get relevoPronto(){return c._rv&&c._rv.n?c._rv.pr:Promise.resolve()},get qualidade(){return nivel()},get medidas(){return medidasDe(forca)},get lentePronta(){return Ln&&Ln.iniciou&&!Ln.pronto?Ln.espera:Promise.resolve()},desligar(){herdadas.desliga();clearTimeout(espera);clearTimeout(S.tb);QG.cenas.delete(reg);if(Ln)Ln.solta();acordaFila()}}}
 /* A mesma porta do MotorInsignia: montar(host, manifest, base, {leve, animarSempre}) -> {abrir, destruir, definirLeve, elemento}.
    A carta mora num shadow root: os dois motores e as páginas do app usam classes com o mesmo nome (frente, verso, luz). */
 function noApp(host,m,base,o={}){
@@ -556,10 +613,16 @@ function noApp(host,m,base,o={}){
  const mostrar=()=>{palco.style.visibility=""},imgs=()=>Promise.all([...palco.querySelectorAll("img")].map(i=>i.decode().catch(()=>{})));
  folha.then(()=>{if(!abrindo)mostrar()});
  return{
-  async abrir(p={}){abrindo=true;if(!p.semAquecer)await Promise.race([Promise.all([folha,imgs()]),dorme(2500)]);if(morta)return;mostrar();await carta.abrir()},
-  definirLeve(v){carta.elemento.classList.toggle("leve",!!v);if(!v&&carta.elemento.religa)carta.elemento.religa()},
+  // aquece escondida: a folha, as imagens e o relevo (matelassê da moldura, selos, etiqueta) ficam prontos ANTES de a carta aparecer; no máximo 2,5 s
+  async abrir(p={}){abrindo=true;if(!p.semAquecer){const e=carta.elemento;e._aq=true;acordaFila();try{await Promise.race([Promise.all([folha,imgs(),carta.relevoPronto]),dorme(2500)])}finally{e._aq=false}}if(morta)return;mostrar();await carta.abrir(p.pular)},
+  definirLeve(v){carta.elemento.classList.toggle("leve",!!v);if(v)carta.elemento.classList.remove("est-b");if(!v&&carta.elemento.religa)carta.elemento.religa()}, // virou leve no meio do gesto: volta à pose A (a lente viva parou de mandar nela)
+  // a ênfase do fichário vira a carta e a inclina pelas bordas (a mão no lugar do mouse): as mesmas contas do pointermove/pointerleave, com x e y já em -1..1
+  virar(){carta.virar()},
+  inclinar(x,y){const S=carta.S;if(S.abrindo)return;clearTimeout(S.fora);S.desfaz=false;S.fp=false;carta.inclinar(x,y)},
+  solta(){carta.S.fp=true;carta.inclinar(0,0)},
   destruir(){morta=true;carta.S.tok++;cancelAnimationFrame(carta.S.raf);clearTimeout(carta.S.fora);clearTimeout(carta.S.mv);casa.remove();carta.desligar()},
   get elemento(){return carta.elemento},
+  get relevoPronto(){return carta.relevoPronto}, // o relevo e o tecido já aplicados (a ênfase só troca a imagem parada por esta carta depois disto)
   get pronta(){return carta.lentePronta}, // a lente WebGL (se a carta tem e subiu): a revelação espera por ela, no máximo 1,5 s, antes de deixar clicar
   get qualidade(){return carta.qualidade}, // nível em uso: "completo", "economico" ou "leve" (op.qualidade força)
   get medidas(){return carta.medidas}}} // {nivel, forcado, medindo, amostras (ms entre quadros da janela em curso), janelas: decisões já tomadas}

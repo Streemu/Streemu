@@ -4,6 +4,7 @@ import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
 import { criarTelaDeDiagnostico } from "./diag-tela";
+import type { ArmazemDoPerfil } from "./perfil-estado";
 import { criarTelaDePerfil } from "./perfil-tela";
 import { ErroDaPonte } from "./ponte";
 
@@ -26,7 +27,8 @@ function frase(erro: unknown): string {
 /** Acima disto o tempo da troca de aba não vai ao app (a janela esteve escondida e a pintura só veio ao voltar). */
 const LIMITE_MS_CATEGORIA = 10_000;
 
-export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versaoApp: string): Promise<void> {
+/** `armazemDoPerfil`: quem já tem o armazém da F7 (a casca com a barra lateral) o passa, e as duas telas leem de uma fonte só; sem ele (o app de hoje) a categoria Perfil cria o seu. */
+export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versaoApp: string, armazemDoPerfil?: ArmazemDoPerfil): Promise<void> {
   let atual: RespostaConfig | null = null;
   let selecionada: IdDaCategoria = PADRAO;
   let ocupado = false;
@@ -40,7 +42,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   const nav = com(el("nav", "config-categorias"), { "aria-label": "Categorias das configurações" });
   const botoesDaNav = new Map<IdDaCategoria, HTMLButtonElement>();
   const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
-  const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
+  const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil, armazemDoPerfil === undefined ? {} : { armazem: armazemDoPerfil }); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
 
   for (const c of categoriasVisiveis(motor.podeAbrirNoApp())) {
     const opcao = el("option", "", c.rotulo);

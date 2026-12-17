@@ -13,8 +13,17 @@ export interface AcoesDoDetalhe {
   escolher(escolha: EscolhaDoPerfil): Promise<boolean>;
 }
 
+export interface OpcoesDoDetalhe {
+  /** As molduras ainda não alcançadas ficam atrás de "Ver as próximas (N)". Sem a opção (o Perfil das Configurações) todas aparecem, como sempre. */
+  readonly recolherFuturas?: boolean;
+  /** Com `recolherFuturas`: se já estão à mostra (a tela guarda, porque o painel se refaz a cada escolha). */
+  readonly futurasAbertas?: boolean;
+  readonly aoAlternarFuturas?: (aberto: boolean) => void;
+}
+
 /** O painel. `emUso`: esta é a insígnia que a pessoa mostra agora. Cada botão leva `data-foco` para o foco voltar a ele depois de o painel se refazer. */
-export function criarDetalheDaInsignia(i: InsigniaDoPerfil, emUso: boolean, molduras: Molduras, acoes: AcoesDoDetalhe): HTMLElement {
+export function criarDetalheDaInsignia(i: InsigniaDoPerfil, emUso: boolean, molduras: Molduras, acoes: AcoesDoDetalhe, opcoes: OpcoesDoDetalhe = {}): HTMLElement {
+  const recolher = opcoes.recolherFuturas === true;
   const idRotulo = `detalhe-${i.id}-moldura`;
   const topo = el("div", "detalhe-topo", undefined, [
     insigniaComMoldura(i, molduras, 64),
@@ -50,6 +59,7 @@ export function criarDetalheDaInsignia(i: InsigniaDoPerfil, emUso: boolean, mold
     fixa("Sem moldura", 0, atual === "nenhuma", `mol-0-${i.id}`),
   );
   const miniaturas = el("div", "moldura-miniaturas");
+  const futuras = el("div", "moldura-miniaturas moldura-futuras");
   for (const o of opcoesDeMoldura(i)) {
     const alcancada = o.estado !== "futura";
     const marcada = typeof atual === "number" && atual === o.nivel;
@@ -62,15 +72,31 @@ export function criarDetalheDaInsignia(i: InsigniaDoPerfil, emUso: boolean, mold
     if (!alcancada) b.setAttribute("aria-disabled", "true");
     b.append(insigniaComMoldura(i, molduras, 44, o.nivel), el("span", "moldura-opcao-rotulo", rotuloDoNivel(o.nivel)));
     b.addEventListener("click", () => { if (alcancada && !marcada) void acoes.escolher({ molduraDe: i.id, moldura: o.nivel }); });
-    miniaturas.append(b);
+    (recolher && !alcancada ? futuras : miniaturas).append(b);
   }
   grupo.append(miniaturas); // as miniaturas são radios do MESMO grupo (leitor de tela: "moldura X de 19")
+  const extras: Node[] = [];
+  if (recolher && futuras.childElementCount > 0) {
+    // As que faltam ficam atrás de um botão (opção do fichário): o painel não vira só uma grade de molduras. O botão fica fora do radiogroup.
+    futuras.hidden = !opcoes.futurasAbertas;
+    grupo.append(futuras);
+    const n = futuras.childElementCount;
+    const ver = com(el("button", "moldura-ver-futuras", opcoes.futurasAbertas === true ? "Esconder as próximas" : `Ver as próximas (${n})`), { type: "button", "aria-expanded": String(opcoes.futurasAbertas === true), "data-foco": `futuras-${i.id}` });
+    ver.addEventListener("click", () => {
+      const abrir = futuras.hidden;
+      futuras.hidden = !abrir;
+      ver.setAttribute("aria-expanded", String(abrir));
+      ver.textContent = abrir ? "Esconder as próximas" : `Ver as próximas (${n})`;
+      opcoes.aoAlternarFuturas?.(abrir);
+    });
+    extras.push(ver);
+  }
   ligarSetasDoGrupo(grupo);
 
   return com(el("section", "detalhe", undefined, [
     topo,
     el("div", "detalhe-acoes", undefined, filhosDeAcoes),
-    titulo, grupo,
+    titulo, grupo, ...extras,
     el("p", "t-apoio detalhe-faixas", legendaDasFaixas()),
   ]), { "aria-label": `Insígnia ${i.nome}` });
 }

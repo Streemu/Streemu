@@ -1,0 +1,40 @@
+/* As telas da casca web na família da barra ameixa (paleta da Mumu), sem ficarem ameixa: este arquivo só liga os tokens --tela-* (gerados por tests/WebTokens, só da web) aos nomes de sempre
+   (--surface, --accent...) que os CSS da web já usam. Só vale na web: o ThemePalette.cs e o WinForms seguem com os valores de antes. Sem sombra, blur nem animação.
+   `:root:root` empata em especificidade com `:root[data-tema=...]` do tokens.css e, vindo depois, ganha; ao apagar este arquivo a web volta aos valores do C#. */
+:root:root {
+  --surface: var(--tela-fundo);
+  --surface-raised: var(--tela-cartao);
+  --surface-input: var(--tela-campo);
+  --title-bar: var(--tela-titulo);
+  --backdrop: var(--tela-fundo);
+  --border: var(--tela-borda);
+  --card-border: var(--tela-borda-suave);
+  --text: var(--tela-texto);
+  --text-muted: var(--tela-texto-suave);
+  --accent: var(--tela-realce);
+  --accent-hover: var(--tela-realce-hover);
+  --accent-muted: var(--tela-realce-fosco);
+  --accent-muted-hover: var(--tela-realce-fosco-hover);
+  --accent-soft: var(--tela-realce-suave);
+  --neutral: var(--tela-neutro);
+  --neutral-hover: var(--tela-neutro-hover);
+  --neutral-text: var(--tela-neutro-texto);
+  --card-selected: var(--tela-selecionado);
+  --card-selected-border: var(--tela-selecionado-borda);
+  --selection: var(--tela-selecao);
+  --option-selection: var(--tela-selecao);
+  --selection-soft: var(--tela-selecao-suave);
+  --scroll-thumb: var(--tela-rolagem);
+  --poster-icon: var(--tela-rolagem);
+  --separator: var(--tela-linha);
+  --divider: var(--tela-linha);
+  --error: var(--tela-perigo);
+  --ok: var(--tela-ok);
+  --toggle-track-a: var(--tela-trilho-a);
+  --toggle-track-b: var(--tela-trilho-b);
+  --toggle-track-border: var(--tela-trilho-borda);
+  --toggle-idle: var(--tela-ocioso);
+  --toggle-thumb-a: var(--tela-polegar-a);
+  --toggle-thumb-b: var(--tela-polegar-b);
+  --toggle-focus: var(--tela-foco);
+}

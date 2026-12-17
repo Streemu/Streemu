@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "e356f3de237dd285afeab3a64bb34253924aa2c1",
-    "notas":  "- Renomeia o item \"Mumu\" da barra web para \"Insígnias\"",
+    "privado":  "d0fd19f9b3f0a7d1621e31f220fe1d89917196ac",
+    "notas":  "- Confere o requisito no navegador e registra a decisão no app e no plano\n- Mostra o requisito na especial que falta no fichário da interface nova",
     "obrigatoria":  false
 }

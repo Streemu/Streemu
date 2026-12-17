@@ -4,7 +4,7 @@
 
 import type { InsigniaDoPerfil, InsigniaQueFalta } from "./contrato";
 import { el } from "./dom";
-import { nomeDaFalta } from "./fichario-modelo";
+import { nomeDaFalta, requisitoDaFalta } from "./fichario-modelo";
 import { icone } from "./icones";
 import { dataSegura } from "./perfil-pecas";
 
@@ -39,7 +39,10 @@ export function rotuloDaCarta(i: Pick<InsigniaDoPerfil, "nome" | "nivel">): HTML
 }
 
 /** O verso da carta que falta (a especial não tem nome: "Especial"): a Mumu só como marca, sem cor de raridade nem arte. */
-export function versoDaCarta(f: InsigniaQueFalta): HTMLElement {
-  const nome = nomeDaFalta(f);
-  return el("span", "fich-face fich-verso", undefined, [el("span", "fich-verso-marca", undefined, [icone("insignias")]), el("span", "fich-rotulo", undefined, [el("span", "fich-nome", nome), el("span", "fich-nivel", "Ainda não tem")])]);
+/** `aberta`: na carta aberta o requisito já está em "Como se obtém"; o verso fica só com a marca para não repeti-lo (nem na tela, nem no leitor de tela). */
+export function versoDaCarta(f: InsigniaQueFalta, aberta = false): HTMLElement {
+  const requisito = requisitoDaFalta(f);
+  const marca = el("span", "fich-verso-marca", undefined, [icone("insignias")]);
+  if (requisito !== null) return el("span", "fich-face fich-verso", undefined, aberta ? [marca] : [marca, el("span", "fich-rotulo", undefined, [el("span", "fich-requisito", requisito)])]);
+  return el("span", "fich-face fich-verso", undefined, [marca, el("span", "fich-rotulo", undefined, [el("span", "fich-nome", nomeDaFalta(f)), el("span", "fich-nivel", "Ainda não tem")])]);
 }

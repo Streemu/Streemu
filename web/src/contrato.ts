@@ -196,7 +196,7 @@ export interface InsigniaDoPerfil {
 
 /**
  * Uma insígnia do catálogo que a conta ainda não tem e que não é secreta (sem arte: a página mostra um verso neutro). A insígnia `especial` que falta vem SEM `nome` e SEM `raridade`
- * (a regra do fichário de sempre; decisão pendente do responsável): a página mostra um bolso "Especial" anônimo. O `id` dela é opaco (`especial-1`, `especial-2`... na ordem em que cada uma aparece pela primeira vez, sem reaproveitar número na sessão do app), nunca o id real: serve
+ * (a regra do fichário de sempre): com `dica`, o bolso fechado mostra só o requisito (decisão de 2026-12-17: não mostrar o nome, mostrar o requisito); sem `dica`, um bolso "Especial" anônimo. O `id` dela é opaco (`especial-1`, `especial-2`... na ordem em que cada uma aparece pela primeira vez, sem reaproveitar número na sessão do app), nunca o id real: serve
  * só para a lista (chave do bolso, abrir o detalhe) e não é aceito em nenhum comando.
  */
 export interface InsigniaQueFalta {

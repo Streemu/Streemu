@@ -19,7 +19,7 @@ import { giroDoAberto, naBordaDoLivro, viraArrasto, type CenaDeDica, type DicaId
 import { abrirEnfase, abrirEnfaseDaFalta, type AcoesDaEnfase, type DadosDaEnfase, type Enfase } from "./fichario-enfase";
 import { faceDaCarta, rotuloDaCarta, versoDaCarta } from "./fichario-carta";
 import {
-  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverPara, moverPasso, nomeDaFalta,
+  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverPara, moverPasso, nomeDaFalta, requisitoDaFalta,
   largurasSoltaveis, ordenarObtidas, rotuloDoSlot, resumoDoFichario, tamanhoDaCarta, teclaDeVista, totalDeVistas, vistaDoItem, vistaValida, POR_FOLHA, type Bolso,
 } from "./fichario-modelo";
 import { icone } from "./icones";
@@ -384,7 +384,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   function cartaDeFalta(f: InsigniaQueFalta): HTMLElement {
     const aberta = selecionada?.tipo === "falta" && selecionada.id === f.id;
     const nome = nomeDaFalta(f);
-    const b = com(el("button", "fich-carta fich-falta", undefined, [versoDaCarta(f)]), { type: "button", "aria-pressed": String(aberta), "aria-label": `${nome}, ainda não tem. ${dicaDaFalta(f)}`, "data-slot": f.id, "data-foco": `slot-${f.id}` });
+    const b = com(el("button", "fich-carta fich-falta", undefined, [versoDaCarta(f)]), { type: "button", "aria-pressed": String(aberta), "aria-label": requisitoDaFalta(f) !== null ? `Ainda não tem. ${dicaDaFalta(f)}` : `${nome}, ainda não tem. ${dicaDaFalta(f)}`, "data-slot": f.id, "data-foco": `slot-${f.id}` });
     b.classList.toggle("aberta", aberta);
     b.addEventListener("click", () => { selecionada = aberta ? null : { tipo: "falta", id: f.id }; if (selecionada !== null) dicas.fez("aberto-tirar"); desenhar(); if (selecionada === null) focarSlot(f.id); });
     b.addEventListener("keydown", (e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && andarPelasCartas(b, e.key)) e.preventDefault(); });

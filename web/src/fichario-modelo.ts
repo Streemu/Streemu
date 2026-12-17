@@ -107,6 +107,9 @@ export const nomeDaFalta = (f: Pick<InsigniaQueFalta, "nome">): string => (f.nom
 /** O "como se obtém" de uma que falta: a dica do catálogo; sem dica, a especial diz "Dada em ocasiões especiais" e as outras a frase neutra. */
 export const dicaDaFalta = (f: Pick<InsigniaQueFalta, "nome" | "dica">): string => (temDica(f.dica) ? textoDica(f.dica) : ehEspecial(f) ? TEXTO_DA_ESPECIAL : TEXTO_SEM_DICA);
 
+/** O requisito que o bolso fechado mostra no lugar de "Especial" e "Ainda não tem": só na especial (sem nome) que tem dica; senão `null` e o bolso fica como sempre. Decisão de 2026-12-17: não mostrar o nome, mostrar o requisito. */
+export const requisitoDaFalta = (f: Pick<InsigniaQueFalta, "nome" | "dica">): string | null => (ehEspecial(f) && temDica(f.dica) ? textoDica(f.dica) : null);
+
 /** Sem nome = o app não entregou o nome: é a especial que falta. */
 export const ehEspecial = (f: Pick<InsigniaQueFalta, "nome">): boolean => typeof f.nome !== "string" || f.nome === "";
 

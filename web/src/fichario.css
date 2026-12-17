@@ -96,6 +96,8 @@
 .fich-falta .fich-rotulo { background: none; padding-top: 0; }
 .fich-falta .fich-nome { opacity: .75; }
 .fich-falta .fich-nivel { opacity: .55; }
+/* o requisito da especial que falta (no lugar de "Especial" e "Ainda não tem"): quebra linha sem cortar, no menor bolso também, sem mudar o tamanho da carta */
+.fich-requisito { font-size: 8cqw; line-height: 1.2; opacity: .8; overflow-wrap: anywhere; hyphens: auto; }
 
 /* hover e foco: a carta levanta ~3 px do bolso e inclina de leve, com a sombra mais macia (só CSS: nada de holofote que segue o mouse nem quadro por movimento) */
 .fich-carta:focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 3px; }

@@ -57,6 +57,10 @@ const FALTANDO: readonly InsigniaQueFalta[] = [
   { id: "maratona", nome: "Maratona de filmes", raridade: "ultrarara", dica: "Termine um filme inteiro no modo cinema com o grupo e, depois, assista a outro no mesmo dia sem sair da sala." },
   { id: "especial-1", dica: null },
   { id: "especial-2", dica: "Dada quando o grupo comemora junto." },
+  { id: "especial-3", dica: "Chegue ao nível 5 da conta." }, // as cartas de nível (spec 044, 5.6): bolso sem nome, com o requisito
+  { id: "especial-4", dica: "Chegue ao nível 10 da conta." },
+  { id: "especial-5", dica: "Chegue ao nível 20 da conta." },
+  { id: "especial-6", dica: "Vem no sorteio a cada nível da conta." },
 ];
 
 /** A ordem que a pessoa já tinha salva: as outras (insígnias novas) vão ao fim, na ordem do catálogo. */

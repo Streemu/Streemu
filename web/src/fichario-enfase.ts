@@ -12,7 +12,7 @@ import { ambienteDaCarta, buracoNegroPerto, buracoNegroPuxa, carregarAbertura, c
 import type { InsigniaDoPerfil, InsigniaQueFalta, ItemDaCarta } from "./contrato";
 import { com, el } from "./dom";
 import { rostoDaCarta, versoDaCarta } from "./fichario-carta";
-import { dicaDaFalta, molduraLiberadas, nomeDaFalta, RARIDADES, textoCopias, textoDesde } from "./fichario-modelo";
+import { dicaDaFalta, molduraLiberadas, nomeDaFalta, requisitoDaFalta, RARIDADES, textoCopias, textoDesde } from "./fichario-modelo";
 import { panDaPosicao, somDeApresentar, sons, type Som } from "./fichario-sfx";
 import { medirPainel, painelRefeito } from "./fichario-transicoes";
 import { alternarZoom, ancorar, assentou, caixaComTransbordo, deslocamentoDoTransbordo, giroDaMao, LARGURA_NITIDA, naBorda, passouDoLimite, pinca, pincaQuerCheia, querNitida, SEM_TRANSBORDO, suavizar, VISTA_AJUSTADA, ZOOM_MIN_UTIL, ZOOM_NITIDO, zoomDaRoda, zoomNitido, zoomQueCabe, zoomSemCobrirCanto, zoomUtil, ZOOM_TETO, type Transbordo, type Vista } from "./fichario-zoom-modelo";
@@ -1188,11 +1188,11 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
 /** A carta que a conta ainda não tem: o verso grande e a dica. Sem motor, sem ações; Esc ou clique fora fecham. */
 export function abrirEnfaseDaFalta(origem: () => HTMLElement | null, falta: InsigniaQueFalta, aoFechar: () => void, leve: () => boolean): Enfase {
   let fechada = false;
-  const raiz = com(el("div", "enf enf-falta"), { role: "dialog", "aria-modal": "true", "aria-label": `${nomeDaFalta(falta)}, ainda não tem` });
+  const raiz = com(el("div", "enf enf-falta"), { role: "dialog", "aria-modal": "true", "aria-label": requisitoDaFalta(falta) !== null ? "Insígnia que ainda não tem" : `${nomeDaFalta(falta)}, ainda não tem` });
   const veu = el("div", "enf-veu");
   const palco = el("div", "enf-palco");
   const voo = el("div", "enf-voo");
-  const carta = el("div", "enf-carta enf-carta-verso", undefined, [versoDaCarta(falta)]);
+  const carta = el("div", "enf-carta enf-carta-verso", undefined, [versoDaCarta(falta, true)]);
   voo.append(carta);
   const fechar = botaoDoCanto("falha", "Guardar a carta (Esc)", "fechar-enfase", "enf-fechar");
   const centro = el("div", "enf-centro", undefined, [voo]);

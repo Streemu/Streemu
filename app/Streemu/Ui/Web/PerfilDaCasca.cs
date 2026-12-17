@@ -323,7 +323,7 @@ internal sealed class PerfilDaCasca
 
     /// <summary>
     /// As insígnias do catálogo que a pessoa não tem e que não são secretas (sem arte), na ordem do catálogo. Quem tem a insígnia ainda não revelada não a vê aqui: <paramref name="tem"/> leva tudo o que a conta tem.
-    /// A <c>especial</c> que falta vai SEM nome e SEM raridade (a regra do fichário de sempre, <c>CatalogoDoFichario.TextoEspecial</c>; decisão pendente do responsável, plano 048 F7b): a página mostra um bolso "Especial" anônimo.
+    /// A <c>especial</c> que falta vai SEM nome e SEM raridade (a regra do fichário de sempre, <c>CatalogoDoFichario.TextoEspecial</c>; plano 048 F7b). Decisão de 2026-12-17: não mostrar o nome, mostrar o requisito; a página mostra a <c>dica</c> no bolso fechado e, sem dica, um bolso "Especial" anônimo.
     /// </summary>
     static IReadOnlyList<InsigniaQueFalta> QueFaltam(IEnumerable<string> tem)
     {

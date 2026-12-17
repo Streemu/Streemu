@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { InsigniaQueFalta } from "../src/contrato";
 import {
-  TEXTO_SEM_DATA, TEXTO_SEM_DICA, dicaDaFalta, filtrarFaltando, fraseDoEstojoVazio, frasePosicao, nomeDaFalta, rotuloDeRaridadeDaFalta, idsDe, mesmaOrdem, moverPara, moverPasso, ordenarObtidas, resumoDoFichario, rotuloDoSlot, temDica, textoCopias, textoDesde, textoDica,
+  TEXTO_SEM_DATA, TEXTO_SEM_DICA, dicaDaFalta, filtrarFaltando, fraseDoEstojoVazio, frasePosicao, nomeDaFalta, rotuloDeRaridadeDaFalta, requisitoDaFalta, idsDe, mesmaOrdem, moverPara, moverPasso, ordenarObtidas, resumoDoFichario, rotuloDoSlot, temDica, textoCopias, textoDesde, textoDica,
 } from "../src/fichario-modelo";
 import { criarMotorPonte } from "../src/motor-ponte";
 import { criarPerfilFalso } from "../src/perfil-falso";
@@ -125,7 +125,7 @@ test("as que faltam: fica de fora a que a conta já tem, a repetida, a sem id e 
   assert.equal(so[0]!.dica, null, "dica ausente vira nula");
 });
 
-test("a especial que falta chega sem nome nem raridade: o bolso se chama Especial e diz 'Dada em ocasiões especiais' (decisão pendente do responsável)", () => {
+test("a especial que falta chega sem nome nem raridade: o bolso se chama Especial e diz 'Dada em ocasiões especiais' (sem dica)", () => {
   const lista = filtrarFaltando([{ id: "especial-1", dica: null }, { id: "especial-2", dica: "Quando o grupo comemora." }, { id: "x", nome: "X", raridade: "rara", dica: null }], []);
   assert.equal(lista.length, 3);
   const anonima = lista[0]!, comDica = lista[1]!, comum = lista[2]!;
@@ -138,6 +138,14 @@ test("a especial que falta chega sem nome nem raridade: o bolso se chama Especia
   assert.equal(nomeDaFalta(comum), "X");
   assert.equal(dicaDaFalta(comum), TEXTO_SEM_DICA, "a comum sem dica segue com a frase neutra");
   assert.equal(rotuloDeRaridadeDaFalta(comum), "Ainda não tem · Rara");
+});
+
+test("a especial que falta com dica mostra o requisito no bolso fechado, sem nome (decisão de 2026-12-17)", () => {
+  assert.equal(requisitoDaFalta({ dica: "Chegue ao nível 5 da conta." }), "Chegue ao nível 5 da conta.");
+  assert.equal(requisitoDaFalta({ dica: "Vem no sorteio a cada nível da conta." }), "Vem no sorteio a cada nível da conta.");
+  assert.equal(requisitoDaFalta({ dica: null }), null, "sem dica, fica o bolso Especial");
+  assert.equal(requisitoDaFalta({ dica: "   " }), null, "dica em branco conta como sem dica");
+  assert.equal(requisitoDaFalta({ nome: "X", dica: "Faça tal coisa." }), null, "com nome, o bolso segue com o nome");
 });
 
 test("lista vazia enquanto o app ainda lê diz 'Lendo...', não 'sem insígnias'", () => {

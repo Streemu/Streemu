@@ -8,7 +8,7 @@ import type { NomeDeIcone } from "./icones";
 export type IdDaCategoria = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "diagnostico";
 
 /** As chaves que o app deixa a página mudar (F6b). Tem de ser a mesma lista do app (`ConfigDaPonte.Editaveis`); o teste confere o que a tela faz com cada uma. */
-export const EDITAVEIS: readonly ChaveEditavel[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie"];
+export const EDITAVEIS: readonly ChaveEditavel[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova"];
 
 export function ehEditavel(chave: ChaveDeConfig): chave is ChaveEditavel {
   return (EDITAVEIS as readonly string[]).includes(chave);
@@ -29,7 +29,14 @@ export interface OpcaoDeConfig {
   /** O que a opção faz, quando o rótulo não basta: vira tooltip (e texto para o leitor de tela). */
   readonly dica?: string;
   readonly controle: Controle;
+  /** Spec 053: a opção só existe quando o app manda o valor (a interface nova: conta convidada e PC com WebView2); bloqueada, fica à vista, desabilitada, com o motivo no lugar da dica. */
+  readonly soComValor?: boolean;
+  /** Depois de mudar, o app reinicia: a tela diz isso em vez de esperar o aviso de volta. */
+  readonly reinicia?: boolean;
 }
+
+/** O que a opção que reinicia o app mostra enquanto ele fecha (spec 053, seção 5). */
+export const TEXTO_REINICIANDO = "O app vai reiniciar...";
 
 export interface CategoriaDaTela {
   readonly id: IdDaCategoria;
@@ -122,6 +129,10 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
         dica: "O Streemu abre escondido na bandeja quando você entra no Windows.",
       },
       {
+        id: "interface-nova", rotulo: "Interface nova (beta)", controle: { tipo: "interruptor", chave: "interfaceNova", invertido: false }, soComValor: true, reinicia: true,
+        dica: "Reinicia o app.",
+      },
+      {
         id: "firewall", rotulo: "Firewall", controle: { tipo: "botao", rotulo: "Abrir no app", acao: { abrirNoApp: "firewall" } },
         dica: "A sala do grupo conecta sozinha. Se os amigos não conseguem chegar até você, libere o app no Firewall do Windows.",
       },
@@ -143,7 +154,16 @@ export function categoriasVisiveis(temApp: boolean): readonly CategoriaDaTela[] 
 
 /** A opção vale para esta conta agora? A bloqueada some da tela, como a tela do app esconde o cartão (ex.: "Animações leves" sem a liberação das insígnias). */
 export function opcoesDaCategoria(categoria: CategoriaDaTela, r: RespostaConfig): readonly OpcaoDeConfig[] {
-  return categoria.opcoes.filter((o) => !("chave" in o.controle) || r.bloqueadas[o.controle.chave] === undefined); // interruptor e valor: o motor web bloqueia o que só existe no app (T13 do plano 045)
+  return categoria.opcoes.filter((o) => {
+    if (!("chave" in o.controle)) return true;
+    if (o.soComValor) return r.valores[o.controle.chave] !== undefined; // spec 053: some sem o valor; bloqueada (live) fica à vista, desabilitada
+    return r.bloqueadas[o.controle.chave] === undefined; // interruptor e valor: o motor web bloqueia o que só existe no app (T13 do plano 045)
+  });
+}
+
+/** O motivo de a opção estar à vista mas desabilitada agora (spec 053: a interface nova durante a live), ou nada. */
+export function motivoDoBloqueio(o: OpcaoDeConfig, r: RespostaConfig): string | undefined {
+  return o.soComValor && "chave" in o.controle ? r.bloqueadas[o.controle.chave] : undefined;
 }
 
 /** A opção muda pela página? Só o interruptor de uma chave editável. Todo o resto aparece desabilitado (ou é botão). */

@@ -2,6 +2,7 @@ using Microsoft.Web.WebView2.Core;
 using Streemu.Telemetria;
 using Streemu.Ui.Insignias;
 using Streemu.Ui.Web;
+using Streemu.Util;
 
 // Casos da infraestrutura da WebView2 (spec 048, F1; app/Streemu/Ui/Web/): o ambiente único, o servidor de recursos e a política de suspensão.
 // Nenhum caso abre navegador nem janela: o criador do ambiente é trocado por um falso e o servidor e a política são regra pura. O fallback sem o runtime
@@ -20,6 +21,9 @@ static class CasosDaWeb
         }
         finally { foreach (var (nome, valor) in antes) Environment.SetEnvironmentVariable(nome, valor); }
     }
+
+    /// <summary>Uma sessão em que a casca abriu bem e nada caiu.</summary>
+    static EstadoDaCasca SessaoBoa() { var e = new EstadoDaCasca(); e.RegistrarAberturaBoa(); return e; }
 
     public static void Registrar(Action<string, Action> caso)
     {
@@ -315,6 +319,260 @@ static class CasosDaWeb
                 }
                 finally { Environment.SetEnvironmentVariable("STREEMU_UI", null); ChaveInterfaceWeb.Zerar(); ChaveInterfaceWeb.Mudou -= Ouvir; }
             });
+        });
+        caso("web-casca-tres-falhas-seguidas-deixam-o-pc-na-winforms", () =>
+        {
+            // spec 053, 4.5: 3 falhas seguidas da casca neste PC e a chave da conta deixa de ligá-la; STREEMU_UI manda por cima
+            foreach (var (variavel, conta, desistiu, esperado) in new (string?, bool, bool, bool)[]
+                { (null, true, false, true), (null, true, true, false), (null, false, true, false), ("web", true, true, true), ("winforms", true, false, false), ("outra", true, true, false) })
+                Exige(ChaveInterfaceWeb.Efetiva(variavel, conta, desistiu) == esperado, $"STREEMU_UI={variavel ?? "(ausente)"} conta {conta} PC desistiu {desistiu} deveria dar {esperado}");
+            ComVariaveis([("STREEMU_UI", null)], () =>
+            {
+                int avisos = 0;
+                void Ouvir() => avisos++;
+                ChaveInterfaceWeb.Mudou += Ouvir;
+                try
+                {
+                    FalhasDaCasca.ZerarParaTeste();
+                    ChaveInterfaceWeb.DefinirDaConta(true); avisos = 0;
+                    Exige(ChaveInterfaceWeb.Ligada && FalhasDaCasca.Seguidas == 0, "conta aceita e PC sem falhas: liga");
+                    FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.RegistrarFalha();
+                    Exige(ChaveInterfaceWeb.Ligada && FalhasDaCasca.Seguidas == 2 && !FalhasDaCasca.PcDesistiu && avisos == 0, "duas falhas: ainda tenta");
+                    FalhasDaCasca.RegistrarFalha();
+                    Exige(!ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.DaConta && FalhasDaCasca.PcDesistiu && avisos == 1, "três seguidas: este PC fica na WinForms, a conta continua aceita, e a casca é avisada");
+                    FalhasDaCasca.RegistrarFalha();
+                    Exige(FalhasDaCasca.Seguidas == FalhasDaCasca.ParaDesistir && avisos == 1, "o contador não passa do teto");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+                    Exige(ChaveInterfaceWeb.Ligada, "STREEMU_UI=web continua vencendo");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", null);
+                    FalhasDaCasca.Religar();
+                    Exige(ChaveInterfaceWeb.Ligada && FalhasDaCasca.Seguidas == 0 && avisos == 2, "religar pelas Configurações zera e a casca volta a ser tentada");
+                    FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.RegistrarFalha();
+                    FalhasDaCasca.AoFecharSessao(SessaoBoa());
+                    FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.RegistrarFalha();
+                    Exige(ChaveInterfaceWeb.Ligada && FalhasDaCasca.Seguidas == 2, "uma sessão boa (abriu bem e fechou sem queda) zera: as falhas só contam seguidas");
+                }
+                finally { Environment.SetEnvironmentVariable("STREEMU_UI", null); FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.Zerar(); ChaveInterfaceWeb.Mudou -= Ouvir; }
+            });
+        });
+        caso("web-convite-interface-nova-quando-aparece", () =>
+        {
+            // spec 053, 4.4 e 4.6: o cartão só com as quatro condições (convite sem escolha, WebView2, PC que não desistiu, app parado), sem STREEMU_UI=winforms, depois da espera e uma vez por sessão
+            var convite = new Streemu.Net.InterfaceNovaDaConta(true, false);
+            var depois = ConviteInterfaceNova.Espera;
+            Exige(ConviteInterfaceNova.Deve(convite, null, true, false, true, depois, false), "as quatro condições e a espera: aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, true, depois - TimeSpan.FromMilliseconds(1), false), "antes da espera: não compete com a tela inicial");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, false, depois, false), "em live (ou assistindo, ou com pedido de live): não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, false, false, true, depois, false), "sem WebView2: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, true, true, true, depois, false), "PC desistiu: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(default, null, true, false, true, depois, false), "sem convite: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(new(true, true), null, true, false, true, depois, false), "já aceitou: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, " WinForms ", true, false, true, depois, false), "STREEMU_UI=winforms: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, true, depois, true), "já respondeu nesta sessão: não volta");
+            Exige(!ConviteInterfaceNova.PodeConvidar(convite, null, true, false, false), "a live começou com o cartão aberto: ele deixa de valer e some");
+            // a opção de Configurações: com WebView2 e convite ou aceita, inclusive com o PC desistido (é o caminho de volta)
+            Exige(ConviteInterfaceNova.OpcaoVisivel(convite, true) && ConviteInterfaceNova.OpcaoVisivel(new(false, true), true), "convidada ou aceita: a opção aparece");
+            Exige(!ConviteInterfaceNova.OpcaoVisivel(default, true) && !ConviteInterfaceNova.OpcaoVisivel(new(false, true), false), "sem convite ou sem WebView2: some");
+            Exige(ConviteInterfaceNova.OpcaoVisivel(new(false, false, true), true) && !ConviteInterfaceNova.OpcaoVisivel(new(false, false, true), false), "recusou ou desligou (escolheu): a opção fica para religar");
+            // fechar o cartão: só a pessoa fechando é recusa
+            Exige(ConviteInterfaceNova.FecharEhRecusa(CloseReason.UserClosing, false, false), "X ou 'Agora não': recusa");
+            Exige(!ConviteInterfaceNova.FecharEhRecusa(CloseReason.UserClosing, true, false), "o app saindo não é recusa");
+            Exige(!ConviteInterfaceNova.FecharEhRecusa(CloseReason.FormOwnerClosing, false, false) && !ConviteInterfaceNova.FecharEhRecusa(CloseReason.ApplicationExitCall, false, false)
+                && !ConviteInterfaceNova.FecharEhRecusa(CloseReason.WindowsShutDown, false, false), "fechar o app ou o Windows não é recusa");
+            Exige(!ConviteInterfaceNova.FecharEhRecusa(CloseReason.UserClosing, false, true), "já escolheu (aceitou ou trocou pelas Configurações): fechar não grava recusa");
+            // a espera de 4 s recomeça depois da live e quando a janela some
+            var t0 = new DateTime(2026, 12, 17, 12, 0, 0);
+            var marco = ConviteInterfaceNova.MarcoDaTelaInicial(null, true, true, t0);
+            Exige(marco == t0 && ConviteInterfaceNova.MarcoDaTelaInicial(marco, true, true, t0.AddSeconds(9)) == t0, "parado à vista: o marco fica");
+            Exige(ConviteInterfaceNova.MarcoDaTelaInicial(marco, true, false, t0.AddSeconds(9)) == null, "na live o marco zera");
+            Exige(ConviteInterfaceNova.MarcoDaTelaInicial(null, true, true, t0.AddSeconds(60)) == t0.AddSeconds(60), "depois da live a espera começa de novo");
+            Exige(ConviteInterfaceNova.MarcoDaTelaInicial(marco, false, true, t0.AddSeconds(9)) == null, "janela escondida: zera");
+            Exige(ConviteInterfaceNova.OpcaoLigada(new(false, true), false) && !ConviteInterfaceNova.OpcaoLigada(new(false, true), true) && !ConviteInterfaceNova.OpcaoLigada(convite, false),
+                "ligada só com a conta aceita e o PC que não desistiu");
+        });
+        caso("web-convite-interface-nova-escolhas", () =>
+        {
+            // spec 053, 4.7: aceitar grava true, zera as falhas do PC e pede o reinício; "Agora não" (e fechar o cartão) grava false sem reiniciar; erro devolve o texto e não reinicia.
+            // A chave interfaceWeb não muda até o reinício (a resposta do POST não a traz).
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                ChaveInterfaceWeb.DefinirDaConta(false, new(true, false));
+                var gravados = new List<bool>();
+                int religados = 0, reinicios = 0;
+                Streemu.Net.ResultadoVisual resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceWeb: true, InterfaceNova: new(false, true));
+                var escolha = new EscolhaDaInterface(nova => { gravados.Add(nova); return Task.FromResult(resposta); }, () => religados++, () => reinicios++);
+                Exige(escolha.Escolher(true, reiniciar: true).GetAwaiter().GetResult() == null, "aceitar dá certo");
+                Exige(gravados.SequenceEqual([true]) && religados == 1 && reinicios == 1, $"aceitar: POST true, Religar e reinício ({string.Join(",", gravados)}, {religados}, {reinicios})");
+                Exige(!ChaveInterfaceWeb.DaConta && ChaveInterfaceWeb.InterfaceNova == new Streemu.Net.InterfaceNovaDaConta(false, true), "a cópia do convite segue o servidor e a chave da casca não liga antes do reinício");
+                resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, false, true));
+                Exige(escolha.Escolher(false, reiniciar: false).GetAwaiter().GetResult() == null && gravados.SequenceEqual([true, false]) && religados == 1 && reinicios == 1, "Agora não: POST false, sem Religar nem reinício");
+                Exige(!ChaveInterfaceWeb.InterfaceNova.Convite && ConviteInterfaceNova.OpcaoVisivel(ChaveInterfaceWeb.InterfaceNova, true), "depois do Agora não o convite some, mas a opção de religar fica (escolheu)");
+                resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, true, true));
+                Exige(escolha.Escolher(true, reiniciar: true).GetAwaiter().GetResult() == null && religados == 2 && reinicios == 2, "religar depois do Agora não: POST true, Religar e reinício");
+                resposta = new(Streemu.Net.FalhaDoVisual.SemRede, "Sem conexão. Tente de novo.");
+                Exige(escolha.Escolher(true, reiniciar: true).GetAwaiter().GetResult() == "Sem conexão. Tente de novo." && religados == 2 && reinicios == 2, "erro: devolve o motivo e não reinicia");
+                var quebra = new EscolhaDaInterface(_ => throw new HttpRequestException("x"), () => religados++, () => reinicios++);
+                Exige(quebra.Escolher(true, reiniciar: true).GetAwaiter().GetResult() == EscolhaDaInterface.SemResposta && reinicios == 2, "exceção vira texto curto, sem reinício");
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.Zerar(); }
+        });
+        caso("web-convite-interface-nova-casca-nao-liga-na-live", () =>
+        {
+            // spec 053, 4.6: aceitou e a live começou durante o POST; a leitura da conta liga a chave no meio da live: a casca espera o app parar. Desligar não espera.
+            ComVariaveis([("STREEMU_UI", null)], () =>
+            {
+                int avisos = 0;
+                void Ouvir() => avisos++;
+                ChaveInterfaceWeb.Mudou += Ouvir;
+                try
+                {
+                    FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.Zerar(); ChaveInterfaceWeb.ZerarParadoParaTeste(); avisos = 0;
+                    // abertura: a primeira leitura da conta decide como no #627, mesmo com o app ocupado (link de assistir, continuar assistindo)
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    ChaveInterfaceWeb.Zerar();
+                    Exige(!ChaveInterfaceWeb.Ligada, "antes da leitura: desligada");
+                    ChaveInterfaceWeb.DefinirDaConta(true, new(false, true, true));
+                    Exige(ChaveInterfaceWeb.Ligada && avisos == 1, "primeira leitura com o app ocupado: a casca entra na abertura");
+                    // meio da sessão: desligou e religou com o app ocupado = adiado
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    ChaveInterfaceWeb.DefinirDaConta(false);
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 2, "desligou");
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    ChaveInterfaceWeb.DefinirDaConta(true, new(false, true, true));
+                    Exige(!ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.DaConta && avisos == 2, "no meio da sessão, na live, a casca não liga nem avisa");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(ChaveInterfaceWeb.Ligada && avisos == 3, "a live acabou: liga e avisa uma vez");
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    Exige(ChaveInterfaceWeb.Ligada, "já ligada: a live seguinte não a derruba");
+                    ChaveInterfaceWeb.DefinirDaConta(false);
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 4, "desligar vale na hora, mesmo na live");
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    Exige(!ChaveInterfaceWeb.Ligada, "religar na live também espera");
+                }
+                finally { ChaveInterfaceWeb.Mudou -= Ouvir; ChaveInterfaceWeb.ZerarParadoParaTeste(); ChaveInterfaceWeb.Zerar(); FalhasDaCasca.ZerarParaTeste(); }
+            });
+        });
+        caso("web-casca-falha-da-casca-conta-e-a-da-barra-nao", () =>
+        {
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                ComVariaveis([("STREEMU_TEST_SEM_WEBVIEW2", "1")], () =>
+                {
+                    using var painel = new Panel();
+                    using var casca = new CascaWeb(painel, () => "", () => 1, Color.Black);
+                    Exige(!Esperar(() => casca.IniciarAsync()) && FalhasDaCasca.Seguidas == 0, "sem o runtime a falha NÃO conta: AmbienteWeb.Disponivel() decide a cada abertura");
+                });
+                ComVariaveis([("STREEMU_TEST_SEM_WEBVIEW2", null)], () =>
+                {
+                    AmbienteWeb.ReiniciarParaTeste(_ => Task.FromException<CoreWebView2Environment>(new InvalidOperationException("falha de teste")));
+                    using var painel = new Panel();
+                    using (var barra = new CascaWeb(painel, () => "", () => 1, Color.Black, estadoProprio: new EstadoDaCasca()))
+                        Exige(!Esperar(() => barra.IniciarAsync()) && FalhasDaCasca.Seguidas == 0, "a barra tem fallback próprio e não entra na conta do PC");
+                    eventos.Clear();
+                    for (int i = 1; i <= 3; i++)
+                    {
+                        CascaWeb.ReiniciarParaTeste(); // sessão nova a cada abertura (o contador do PC vem de FalhasDaCasca, que o ReiniciarParaTeste zera: refaz o número)
+                        for (int j = 1; j < i; j++) FalhasDaCasca.RegistrarFalha();
+                        CascaWeb.Telemetria = (t, d) => eventos.Add(d.ToJsonString());
+                        using var casca = new CascaWeb(painel, () => "", () => 1, Color.Black);
+                        Exige(!Esperar(() => casca.IniciarAsync()) && FalhasDaCasca.Seguidas == i, $"criar_falhou conta uma seguida (esperava {i}, veio {FalhasDaCasca.Seguidas})");
+                    }
+                    Exige(FalhasDaCasca.PcDesistiu, "a terceira fecha");
+                });
+                Exige(eventos.Count == 3 && eventos.Take(2).All(e => !e.Contains("pc_desistiu")) && eventos[2] == "{\"motivo\":\"criar_falhou\",\"quedas\":0,\"superficie\":\"casca\",\"pc_desistiu\":true}",
+                    "a telemetria só leva pc_desistiu na falha que fechou as 3: " + string.Join(";", eventos));
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); ChaveInterfaceWeb.Zerar(); }
+        });
+        caso("web-casca-falhas-seguidas-persistem-no-estado", () =>
+        {
+            // spec 053, 4.5: o contador vive no estado.json (aqui um arquivo de teste: nunca o estado real) e sobrevive à reabertura; só um número no disco
+            var pasta = Path.Combine(Path.GetTempPath(), "streemu-falhas-casca-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(pasta);
+            var anterior = AppState.ArquivoParaTeste;
+            try
+            {
+                AppState.ArquivoParaTeste = Path.Combine(pasta, "estado.json");
+                FalhasDaCasca.ZerarParaTeste();
+                var estado = new AppState();
+                var soltar = FalhasDaCasca.Ligar(estado, s => s.Save());
+                FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.RegistrarFalha();
+                Exige(AppState.Load().CascaFalhasSeguidas == 2, "duas falhas gravadas no estado");
+                var json = File.ReadAllText(AppState.ArquivoParaTeste);
+                Exige(json.Contains("\"CascaFalhasSeguidas\": 2"), "o número vai ao arquivo: " + json);
+                soltar();
+                // outra execução: carrega o que está no disco, completa 3 e o PC desiste
+                FalhasDaCasca.ZerarParaTeste();
+                var reaberto = AppState.Load();
+                var soltar2 = FalhasDaCasca.Ligar(reaberto, s => s.Save());
+                Exige(FalhasDaCasca.Seguidas == 2 && !FalhasDaCasca.PcDesistiu, "a nova execução começa com 2");
+                FalhasDaCasca.RegistrarFalha();
+                Exige(FalhasDaCasca.PcDesistiu && AppState.Load().CascaFalhasSeguidas == 3, "a terceira, na outra execução, fecha a conta e fica gravada");
+                soltar2();
+                // uma terceira execução: ainda desistida; abrir bem zera no disco
+                FalhasDaCasca.ZerarParaTeste();
+                var terceira = AppState.Load();
+                var soltar3 = FalhasDaCasca.Ligar(terceira, s => s.Save());
+                Exige(FalhasDaCasca.PcDesistiu, "a desistência vale entre aberturas");
+                FalhasDaCasca.Religar();
+                Exige(!FalhasDaCasca.PcDesistiu && AppState.Load().CascaFalhasSeguidas == 0, "religar zera no disco");
+                FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.AoFecharSessao(SessaoBoa());
+                Exige(AppState.Load().CascaFalhasSeguidas == 0, "sessão boa zera no disco");
+                soltar3();
+                FalhasDaCasca.RegistrarFalha();
+                Exige(AppState.Load().CascaFalhasSeguidas == 0, "depois de soltar, o contador não grava mais");
+                // arquivo torto: valor fora da faixa vira o limite, nunca lança
+                FalhasDaCasca.Carregar(-5); Exige(FalhasDaCasca.Seguidas == 0, "negativo vira 0");
+                FalhasDaCasca.Carregar(99); Exige(FalhasDaCasca.PcDesistiu && FalhasDaCasca.Seguidas == FalhasDaCasca.ParaDesistir, "absurdo vira o teto");
+            }
+            // primeiro solta os ouvintes (ZerarParaTeste), depois devolve o arquivo: um Exige que falhou no meio não pode deixar um Ligar gravando no estado real
+            finally { FalhasDaCasca.ZerarParaTeste(); AppState.ArquivoParaTeste = anterior; ChaveInterfaceWeb.Zerar(); try { Directory.Delete(pasta, true); } catch { } }
+        });
+        caso("web-casca-sessao-que-cai-soma-uma-e-sessao-boa-zera", () =>
+        {
+            // decisão de 2026-12-17: zera no FIM de uma sessão sem queda nem fallback, não ao abrir bem; sessão que caiu soma 1, mesmo tendo aberto bem antes
+            var sessaoQueCai = new EstadoDaCasca();
+            Exige(sessaoQueCai.ContarNoPc() && !sessaoQueCai.ContarNoPc(), "uma sessão conta uma vez só (duas quedas de navegador na mesma sessão não somam duas)");
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                var aberta = new EstadoDaCasca(); aberta.RegistrarAberturaBoa();
+                FalhasDaCasca.AoFecharSessao(aberta);
+                Exige(FalhasDaCasca.Seguidas == 0, "sessão boa sem nada para zerar fica em 0");
+                FalhasDaCasca.RegistrarFalha(); FalhasDaCasca.RegistrarFalha();
+                // abre bem + cai = soma, e o fechamento não zera
+                var cai = new EstadoDaCasca(); cai.RegistrarAberturaBoa();
+                Exige(cai.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited) == DecisaoDaQueda.Fallback, "o navegador caiu depois de abrir bem");
+                cai.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu);
+                if (cai.ContarNoPc()) FalhasDaCasca.RegistrarFalha();
+                FalhasDaCasca.AoFecharSessao(cai);
+                Exige(FalhasDaCasca.Seguidas == 3 && FalhasDaCasca.PcDesistiu, "abre bem + cai soma (2 + 1 = 3) e fechar a sessão não zera");
+                // recarregou uma queda do renderizador sem fallback: nem soma, nem zera
+                FalhasDaCasca.ZerarParaTeste(); FalhasDaCasca.RegistrarFalha();
+                var recarregou = new EstadoDaCasca(); recarregou.RegistrarAberturaBoa(); recarregou.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+                FalhasDaCasca.AoFecharSessao(recarregou);
+                Exige(FalhasDaCasca.Seguidas == 1, "sessão com queda (mesmo recarregada) não zera");
+                // sessão em que a casca nunca abriu (chave desligada, PC desistido, sem runtime) também não zera
+                FalhasDaCasca.AoFecharSessao(new EstadoDaCasca());
+                Exige(FalhasDaCasca.Seguidas == 1, "sessão sem casca não zera");
+                // abre bem + fecha sem queda = zera
+                FalhasDaCasca.AoFecharSessao(SessaoBoa());
+                Exige(FalhasDaCasca.Seguidas == 0, "abre bem + fecha sem queda zera");
+                // 3 sessões com queda = o PC desiste
+                for (int i = 1; i <= 3; i++)
+                {
+                    var s = new EstadoDaCasca(); s.RegistrarAberturaBoa();
+                    s.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited); s.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu);
+                    if (s.ContarNoPc()) FalhasDaCasca.RegistrarFalha();
+                    FalhasDaCasca.AoFecharSessao(s);
+                    Exige(FalhasDaCasca.Seguidas == i && FalhasDaCasca.PcDesistiu == (i == 3), $"sessão {i} com queda: {FalhasDaCasca.Seguidas}");
+                }
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.Zerar(); }
         });
         caso("web-casca-nenhuma-tela-migrada-na-f2", () =>
         {

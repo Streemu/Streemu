@@ -2,7 +2,8 @@
 // A tela com DOM de verdade é conferida pelo --ponte-check do app (página real) e pelas fotos; aqui só o que roda em Node. Rodam com `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATEGORIAS, EDITAVEIS, FRASE_SO_LEITURA, categoriaPorId, ehEditavel, interruptorLigado, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "../src/config-modelo";
+import { CATEGORIAS, EDITAVEIS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, ehEditavel, interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "../src/config-modelo";
+import { CONVITE } from "../src/convite-interface-prova";
 import type { OpcaoDeConfig } from "../src/config-modelo";
 import type { RespostaConfig } from "../src/contrato";
 import { criarMotorFalso, CONFIG_PADRAO } from "../src/motor-falso";
@@ -61,9 +62,9 @@ test("Firewall e Novidades moram em Sistema; só o Perfil tem a frase e o botão
 });
 
 test("só as três opções da F6b e o interruptor da série da live (F9) são editáveis; o resto é só leitura", () => {
-  assert.deepEqual([...EDITAVEIS].sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "soQuandoMarcarSerie"]);
+  assert.deepEqual([...EDITAVEIS].sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova", "soQuandoMarcarSerie"]);
   const editaveis = CATEGORIAS.flatMap((c) => c.opcoes).filter(opcaoEditavel).map((o) => (o.controle.tipo === "interruptor" ? o.controle.chave : ""));
-  assert.deepEqual(editaveis.sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso"]);
+  assert.deepEqual(editaveis.sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova"]);
   assert.equal(ehEditavel("soQuandoMarcarSerie"), true);
   assert.equal(ehEditavel("liveBadgeHidden"), false);
   assert.equal(ehEditavel("canalAtualizacao"), false);
@@ -86,6 +87,27 @@ test("a opção bloqueada some da categoria (Animações leves sem a liberação
   assert.deepEqual(opcoesDaCategoria(aparencia, RESPOSTA).map((o) => o.id), ["dicas", "animacoes"]);
   const bloqueada: RespostaConfig = { valores: RESPOSTA.valores, bloqueadas: { animacoesLeves: "Disponível só para quem recebeu a liberação das insígnias." } };
   assert.deepEqual(opcoesDaCategoria(aparencia, bloqueada).map((o) => o.id), ["dicas"]);
+});
+
+test("Interface nova (beta) em Sistema: some sem o valor do app, aparece com convite e fica à vista, desabilitada, na live (spec 053)", () => {
+  const sistema = categoriaPorId("sistema")!;
+  const ids = (r: RespostaConfig): string[] => opcoesDaCategoria(sistema, r).map((o) => o.id);
+  assert.ok(!ids(RESPOSTA).includes("interface-nova"), "sem convite ou sem WebView2 o app não manda o valor: a opção some");
+  const convidada: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceNova: false }, bloqueadas: {} };
+  assert.ok(ids(convidada).includes("interface-nova"));
+  const opcao = interruptor("interface-nova");
+  assert.equal(interruptorLigado(opcao, convidada), false);
+  assert.equal(motivoDoBloqueio(opcao, convidada), undefined);
+  assert.equal(opcao.rotulo, "Interface nova (beta)");
+  assert.equal(opcao.dica, "Reinicia o app.");
+  assert.equal(opcao.reinicia, true);
+  const naLive: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceNova: true }, bloqueadas: { interfaceNova: "Disponível quando a live acabar." } };
+  assert.ok(ids(naLive).includes("interface-nova"), "bloqueada não some");
+  assert.equal(motivoDoBloqueio(opcao, naLive), "Disponível quando a live acabar.");
+  assert.equal(motivoDoBloqueio(interruptor("dicas"), naLive), undefined, "as outras opções seguem a regra de sempre");
+  assert.equal(TEXTO_REINICIANDO, "O app vai reiniciar...");
+  assert.deepEqual(CONVITE, { titulo: "Interface nova", texto: "Visual novo, fichário de insígnias e nível. Dá para voltar quando quiser.", aceitar: "Quero testar", recusar: "Agora não", reiniciando: TEXTO_REINICIANDO },
+    "a maquete do convite usa os textos da spec (os mesmos de ConviteInterfaceNova.cs)");
 });
 
 test("a frase de só leitura aparece nas categorias que têm opção só leitura e não em Aparência nem Avisos", () => {

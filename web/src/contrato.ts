@@ -31,10 +31,11 @@ export type ChaveDeConfig =
   | "dicasDeUso" | "animacoesLeves" | "avisosDesligados"
   | "liveBadgeHidden" | "openMyLiveOnStart" | "somNaLiveDesligado" | "ofertaFpsSobreOJogoDesligada" | "fpsSegueCapturaDesligado"
   | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows"
-  | "soQuandoMarcarSerie";
+  | "soQuandoMarcarSerie"
+  | "interfaceNova" | "interfaceNovaErro"; // spec 053: a opção "Interface nova (beta)" (ausente = sem convite ou sem WebView2) e o texto da troca que não aconteceu
 
 /** As que a página já edita (F6b, e o interruptor da série da live do Diagnóstico na F9). O resto é só leitura até a fatia que o liberar. */
-export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados" | "soQuandoMarcarSerie";
+export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados" | "soQuandoMarcarSerie" | "interfaceNova";
 
 /** As categorias da 047, seção 4 (o `firewall` é o botão de Sistema, que na tela WinForms mora na página Conexão). */
 export type CategoriaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "firewall" | "diagnostico";

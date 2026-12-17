@@ -33,10 +33,11 @@ internal static class ConfigDaPonte
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
         "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
+        "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite ou o PC não tem WebView2) e o texto da última troca que não aconteceu
     ];
 
-    /// <summary>O que <c>config.definir</c> aceita: três opções sem efeito em LIVE (F6b) e, na F9, o interruptor da série da live do Diagnóstico. O resto é só leitura até a fatia que o liberar.</summary>
-    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie"];
+    /// <summary>O que <c>config.definir</c> aceita: três opções sem efeito em LIVE (F6b), na F9 o interruptor da série da live do Diagnóstico e, na spec 053, a interface nova (grava na conta e reinicia o app). O resto é só leitura até a fatia que o liberar.</summary>
+    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova"];
 
     /// <summary>As categorias da 047, seção 4 (o <c>firewall</c> é o botão de Sistema, que na tela WinForms mora na página Conexão).</summary>
     public static readonly IReadOnlyList<string> Categorias = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"];
@@ -110,7 +111,8 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.ChaveDesconhecida, "Esta opção ainda não muda por aqui. Mude pela tela do app e a página acompanha.");
         var fonte = _config!;
         if (fonte.Bloqueadas().TryGetValue(chave, out var motivoDoBloqueio))
-            return Recusar(id, Motivo.ChaveDesconhecida, $"Esta opção não vale para a sua conta agora ({motivoDoBloqueio.TrimEnd('.')}). Ela aparece quando a conta receber a liberação.");
+            return chave == "interfaceNova" ? Recusar(id, Motivo.ChaveDesconhecida, motivoDoBloqueio) : // a troca de interface só espera a live acabar (spec 053, 4.6)
+ Recusar(id, Motivo.ChaveDesconhecida, $"Esta opção não vale para a sua conta agora ({motivoDoBloqueio.TrimEnd('.')}). Ela aparece quando a conta receber a liberação.");
         if (valorJson.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             return Recusar(id, Motivo.ValorInvalido, "O valor dessa opção tem que ser ligado ou desligado. Reabra o Streemu; se continuar, avise o grupo.");
         bool ficou = fonte.Definir(chave, valorJson.GetBoolean());

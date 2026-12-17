@@ -297,6 +297,31 @@ public static class Updater
         Log.Info($"Atualização instalada ({commit[..Math.Min(7, commit.Length)]}); " + (restart ? "abrindo a versão nova. " : "") + $"Se ela não abrir, o {Path.GetFileName(old)} na pasta é a versão anterior.");
     }
 
+    /// <summary>Argumento do reinício sem pacote (spec 053, 4.7). Não é <c>--atualizado</c> de propósito: o app novo não mostra Novidades nem trata a abertura como versão nova.</summary>
+    public const string ArgReiniciado = "--reiniciado";
+    public const string MotivoOcupado = "Pare a live para trocar de interface.";
+
+    /// <summary>Mesma regra do <c>Idle</c> da atualização: ocupado (transmitindo, assistindo ou com pedido de live pendente) devolve o motivo; livre devolve null.</summary>
+    public const string MotivoAtualizando = "Atualizando o Streemu; tente em instantes.";
+    public static string? MotivoDeNaoReiniciar(bool ocupado, bool atualizando = false) => atualizando ? MotivoAtualizando : ocupado ? MotivoOcupado : null;
+
+    /// <summary>Argumentos do processo que o reinício abre: <c>--reiniciado --pid N</c> (espera o atual sair), e o argumento de início escondido se a janela estava escondida.</summary>
+    public static string ArgsDoReinicio(int pidAtual, bool hidden, bool local = false) => $"{ArgReiniciado} --pid {pidAtual}" + (hidden ? " " + StartWithWindows.Arg : "") + (local ? " --local" : "");
+
+    /// <summary>
+    /// Reabre o MESMO exe sem baixar nem trocar nada (spec 053, 4.7): o processo novo espera este sair (--pid) e assume a vaga de instância única.
+    /// Sem guarda da atualização (spec 046): o exe não muda, então não há versão para desfazer. Quem chama confere antes que o app está parado
+    /// (<see cref="MotivoDeNaoReiniciar"/>), grava o estado e fecha o app logo depois.
+    /// </summary>
+    public static void ReiniciarSemPacote(bool hidden = false, bool local = false)
+    {
+        string exe = Environment.ProcessPath ?? throw new InvalidOperationException("não sei onde está o Streemu.exe");
+        var psi = new ProcessStartInfo(exe, ArgsDoReinicio(Environment.ProcessId, hidden, local)) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null) psi.WindowStyle = ProcessWindowStyle.Minimized; // só em teste
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException($"o Windows não abriu o {UiBrand.Name} de novo");
+        Log.Info("Reinício sem pacote: abri o mesmo Streemu.exe; este processo fecha em seguida.");
+    }
+
     /// <summary>
     /// Abre o guarda (o exe antigo, já renomeado para <paramref name="old"/>) e espera até 20 s o sinal dele. Verdadeiro = o guarda cuida de abrir o novo
     /// (ou está lento mas vivo: abrir o novo daqui o duplicaria). Falso = o guarda não subiu ou saiu sem sinal: quem chama abre o novo direto.

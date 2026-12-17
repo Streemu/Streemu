@@ -53,12 +53,14 @@ public sealed partial class MainForm
         TelasDaCasca.Registrar("fichario"); // F7b: o fichário do Perfil (MainForm.FicharioWeb.cs), na mesma vista das Configurações
         TelasDaCasca.Registrar("configuracoes"); // F6: Configurações por categoria (as opções que ainda não editam na web aparecem só leitura)
         CascaWeb.Telemetria = (tipo, dados) => _teleSessao?.Evento(tipo, dados); // Telemetria/InterfaceWebFallback.cs; a sessão local respeita diagnóstico desligado e modo anônimo
+        var soltarFalhas = FalhasDaCasca.Ligar(_state, s => { if (Automated) return; if (InvokeRequired) Ui(s.Save); else s.Save(); }); // spec 053, 4.5: falhas seguidas da casca neste PC, no estado.json (teste automático nunca grava; fora da thread da tela, o Save vai para ela, como o resto do _state)
+        FormClosed += (_, _) => FalhasDaCasca.AoFecharSessao(CascaWeb.Sessao); // fechou de verdade (FormClosed não vem quando só vai para a bandeja): sessão boa zera as falhas seguidas do PC
         _aoMudarChaveWeb = () => Ui(ApplyView); // a chave vem da thread da leitura da conta. ApplyView (que chama o SincronizarCascaWeb) e não só ele: mostrar/esconder o host da Novidades precisa passar pelo CorrigirOrdemDoEncaixe do fim dele
         ChaveInterfaceWeb.Mudou += _aoMudarChaveWeb;
         UiScale.Changed += AtualizarEscalaDaCasca;
         Theme.Changed += AoMudarOTemaDaCasca; // o fundo do host e da WebView2 não é um Theme.Surface: o ThemeSwitch não o troca sozinho
         LigarAvisosDeConfigWeb(); // config.mudou também para as opções de Live, Assistir e Sistema (MainForm.ConfigWeb.cs)
-        Disposed += (_, _) => { ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; Theme.Changed -= AoMudarOTemaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
+        Disposed += (_, _) => { soltarFalhas(); ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; Theme.Changed -= AoMudarOTemaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
         DpiChanged += (_, _) => BeginInvoke(AtualizarEscalaDaCasca); // outro monitor: a compensação de 1,12 (UiScale.Factor) pode mudar
         VisibleChanged += (_, _) => AtualizarOlharDaCasca();
         SizeChanged += (_, _) => AtualizarOlharDaCasca(); // minimizar muda WindowState

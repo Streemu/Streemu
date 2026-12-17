@@ -43,7 +43,8 @@ public sealed partial class MainForm
         B.Cartao(B.Legenda("Versão"), B.Nota($"Streemu · versão {Program.Version}", alinhadaAoInterruptor: false), B.Botoes(_checkUpdate, _verNovidades), // _verNovidades: MainForm.Novidades.cs
             B.Subtitulo("Canal de atualização"), CanalAtualizacaoOpcao(),
             B.Nota("Stable recebe as versões compiladas no repositório público, que qualquer pessoa pode conferir. Nightly recebe as versões de teste primeiro. Por enquanto os dois recebem as mesmas atualizações.", alinhadaAoInterruptor: false)),
-        B.Cartao(B.Legenda("Inicialização"), _startWithWindows, B.Nota("O Streemu abre escondido na bandeja quando você entra no Windows.")));
+        B.Cartao(B.Legenda("Inicialização"), _startWithWindows, B.Nota("O Streemu abre escondido na bandeja quando você entra no Windows.")),
+        CartaoDeInterfaceNova()); // MainForm.ConviteInterface.cs: só com WebView2 e conta convidada (spec 053)
 
     Control PaginaDiagnostico() => SettingsSection("Diagnóstico",
         B.Cartao(_diagnosisSummary),

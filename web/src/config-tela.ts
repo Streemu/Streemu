@@ -1,4 +1,4 @@
-import { CATEGORIAS, FRASE_SO_LEITURA, categoriaPorId, categoriasVisiveis,interruptorLigado, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "./config-modelo";
+import { CATEGORIAS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis,interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "./config-modelo";
 import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
 import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
@@ -32,6 +32,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   let atual: RespostaConfig | null = null;
   let selecionada: IdDaCategoria = PADRAO;
   let ocupado = false;
+  let reiniciando = false; // spec 053: a interface nova mudou e o app está fechando; a opção diz isso até a janela sumir
   // Leituras cruzadas: cada leitura leva um número ao sair; se um estado mais novo (aviso do app ou resposta do alternar) já foi aplicado, a leitura velha que volta depois não desenha por cima.
   let saidas = 0;
   let aplicada = 0;
@@ -147,6 +148,8 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     const rotulo = el("span", "config-rotulo", o.rotulo);
     rotulo.id = idRotulo;
     const filhos: Node[] = [rotulo, controleDe(o, r, idRotulo, o.dica ? idDica : undefined)];
+    const estado = estadoDaOpcao(o, r);
+    if (estado) filhos.push(com(el("span", "config-estado t-apoio", estado), { role: "status" })); // o que bloqueia ou o que está acontecendo fica à vista, não só no tooltip
     if (o.dica) {
       const dica = el("span", "somente-leitor", o.dica); // o tooltip é do mouse; o leitor de tela lê a dica por aqui
       dica.id = idDica;
@@ -174,9 +177,17 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     const ligado = ehInterruptor(o) && interruptorLigado(o, r);
     const b = com(el("button", "interruptor"), { type: "button", role: "switch", "aria-checked": String(ligado), "aria-labelledby": idRotulo, "data-opcao": o.id });
     if (idDica) b.setAttribute("aria-describedby", idDica);
-    if (!opcaoEditavel(o)) b.disabled = true; // só leitura até a fatia que a liberar: a frase da categoria diz onde mudar
+    if (!opcaoEditavel(o) || motivoDoBloqueio(o, r) !== undefined || (o.reinicia && reiniciando)) b.disabled = true; // só leitura até a fatia que a liberar (a frase da categoria diz onde mudar), ou bloqueada agora (spec 053)
     else if (ehInterruptor(o)) b.addEventListener("click", () => void alternar(o, b.getAttribute("aria-checked") !== "true"));
     return b;
+  }
+
+  /** A linha de estado da opção (spec 053): o motivo do bloqueio, o reinício a caminho ou o erro da última troca. */
+  function estadoDaOpcao(o: OpcaoDeConfig, r: RespostaConfig): string | undefined {
+    if (!o.reinicia) return undefined;
+    if (reiniciando) return TEXTO_REINICIANDO;
+    const erroDaTroca = r.valores.interfaceNovaErro;
+    return motivoDoBloqueio(o, r) ?? (typeof erroDaTroca === "string" ? erroDaTroca : undefined);
   }
 
   /** Pede ao app uma ação (abrir uma tela) e mostra a frase dele se ele recusar. */
@@ -192,10 +203,11 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     erro.textContent = "";
     try {
       const chave = o.controle.chave;
-      if (chave !== "dicasDeUso" && chave !== "animacoesLeves" && chave !== "avisosDesligados") return; // a tela só chama com as editáveis; o tipo exige a conferência
+      if (chave !== "dicasDeUso" && chave !== "animacoesLeves" && chave !== "avisosDesligados" && chave !== "interfaceNova") return; // a tela só chama com as editáveis; o tipo exige a conferência
       const ficou = await motor.configDefinir(chave, valorParaEnviar(o, ligadoNovo));
       aplicada = ++saidas; // a resposta do app é um estado novo: leitura que saiu antes dela não pode vencê-la
-      atual = { ...atual, valores: { ...atual.valores, [chave]: ficou } };
+      atual = { ...atual, valores: { ...atual.valores, [chave]: ficou, ...(o.reinicia ? { interfaceNovaErro: undefined } : {}) } };
+      if (o.reinicia) reiniciando = true;
     } catch (e) {
       erro.textContent = `Não deu para mudar essa opção. ${frase(e)}`;
       const minha = ++saidas;
@@ -229,7 +241,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   }
 
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.
-  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = r; desenhar(); });
+  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = r; if (r.valores.interfaceNovaErro !== undefined) reiniciando = false; desenhar(); }); // erro da troca: o app não vai reiniciar
   // Ao voltar às Configurações o app esqueceu a aba (saiu da tela): a página diz de novo qual está à vista, sem tempo.
   motor.aoAbrirTela((tela) => {
     perfil?.fecharCartao(); // o cartão do Perfil flutua sobre a página inteira: não pode ficar aberto ao trocar de tela

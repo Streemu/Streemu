@@ -147,6 +147,29 @@ public sealed partial class MainForm
     bool Idle => !Busy && _pendingWatch == null;
 
     /// <summary>
+    /// Reinicia o app sem baixar nada (spec 053, 4.7), para a troca de interface. Recusa e devolve o motivo (pt-BR) se estiver transmitindo, assistindo ou com
+    /// pedido de live pendente; senão grava o estado, abre o mesmo exe (<see cref="Updater.ReiniciarSemPacote"/>) e fecha pelo caminho normal. Devolve null ao reiniciar.
+    /// Chamar na thread da tela.
+    /// </summary>
+    public string? ReiniciarSemPacote()
+    {
+        if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) is { } motivo) return motivo;
+        try
+        {
+            if (!Automated) _state.Save();
+            bool hidden = !Visible; // só escondida na bandeja; minimizada reabre normal (não como início com o Windows)
+            Updater.ReiniciarSemPacote(hidden, _localMode);
+        }
+        catch (Exception e)
+        {
+            Log.Info($"Reinício sem pacote falhou: {e.GetType().Name}: {Updater.Describe(e)}"); // sem a exceção inteira: o caminho traz o nome do usuário
+            return $"Não consegui reiniciar o {UiBrand.Name}: {Updater.Describe(e)}. Feche e abra o app de novo.";
+        }
+        ExitApp();
+        return null;
+    }
+
+    /// <summary>
     /// Espera ficar parado (confere a cada 20 s; a faixa com o botão "Atualizar agora" fica à vista) e aplica a versão mais nova, perguntando de novo ao
     /// servidor na hora para não aplicar uma que já foi superada. Depois de 3 falhas seguidas desiste (o botão continua).
     /// </summary>

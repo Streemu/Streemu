@@ -45,6 +45,9 @@ public enum FalhaDoVisual
 /// </summary>
 public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insignia, string? Cor, bool Esconder, bool Insignias07 = false);
 
+/// <summary>A interface nova da conta (spec 053, 4.2): <see cref="Convite"/> = o servidor convida e a pessoa ainda não escolheu; <see cref="Aceita"/> = a escolha gravada na conta (vale em qualquer PC).</summary>
+public readonly record struct InterfaceNovaDaConta(bool Convite, bool Aceita, bool Escolheu = false); // Escolheu: há escolha gravada (até a recusa), para a opção de religar não sumir
+
 /// <summary>
 /// Resultado de ler (<c>Itens</c> vem preenchido) ou escolher (<c>Itens</c> nulo) o visual. Em caso de falha, <see cref="Texto"/> é em português e nunca leva token.
 /// <see cref="InterfaceWeb"/>: a chave por conta da interface web (spec 048; campo <c>interfaceWeb</c>, lido como o <c>insignias07</c>; ausente = falso). O Worker passa a mandar o campo quando o PR #572 entrar e for publicado (lista INTERFACE_WEB_TESTADORES); até lá só a variável liga, e servidor sem o campo = falso.
@@ -55,10 +58,12 @@ public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insigni
 /// <see cref="Progresso"/> (barra de XP; campo <c>xp_conta</c>) só vem na leitura (GET) e só para a conta liberada; servidor antigo ou conta sem a chave = nulo (a barra não aparece).
 /// <see cref="Destaque"/> (spec 042, 7.8; campo <c>destaque</c>): as até 3 insígnias que a pessoa pôs em destaque, na ordem; nulo = servidor sem o campo ou sem escolha (o cartão mostra as 3 de maior nível).
 /// <see cref="FicharioVisual"/> (spec 042, 7.9; campo <c>visual</c>): tipo, cor e nome do fichário que a pessoa escolheu; nulo = servidor sem o campo ou sem escolha (couro, a cor do tema, sem nome).
+/// <see cref="InterfaceNova"/> (spec 053, 4.2; campo <c>interfaceNova</c>): o convite da interface nova e a escolha da conta; campo ausente ou torto = <c>default</c> (sem convite e não aceita). Também vem na resposta de <c>POST /conta/interface</c>.
 /// </summary>
 public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false,
     IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null,
-    IReadOnlyDictionary<string, DateTimeOffset>? Desde = null, ProgressoDeNivel? Progresso = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? FicharioVisual = null)
+    IReadOnlyDictionary<string, DateTimeOffset>? Desde = null, ProgressoDeNivel? Progresso = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? FicharioVisual = null,
+    InterfaceNovaDaConta InterfaceNova = default)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -437,7 +442,7 @@ public sealed partial class Conta : IDisposable
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
             return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]),
-                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]));
+                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), InterfaceNovaDoJson(j["interfaceNova"]));
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -449,6 +454,27 @@ public sealed partial class Conta : IDisposable
         if (r.Status == HttpStatusCode.NotFound) return new(FalhaDoVisual.SemRota, "O servidor ainda não tem esta escolha. Tente de novo mais tarde.");
         return new(FalhaDoVisual.Outra, "O servidor não aceitou a escolha. Tente de novo em instantes.");
     }
+
+    /// <summary>
+    /// Grava a escolha da interface nova (<c>POST /conta/interface</c>, spec 053; só a própria conta). <c>true</c> aceita; <c>false</c> recusa, volta ou "Agora não" (fechar o cartão também conta como recusa).
+    /// A resposta traz o estado que o servidor guardou em <see cref="ResultadoVisual.InterfaceNova"/>. Servidor sem a rota ou conta sem convite (404) = <see cref="FalhaDoVisual.SemRota"/>.
+    /// Não mexe na casca deste PC: quem chama decide o reinício (spec 053, fatia 4).
+    /// </summary>
+    public async Task<ResultadoVisual> DefinirInterfaceNovaAsync(bool nova)
+    {
+        var r = await ChamarVisualAsync(HttpMethod.Post, new JsonObject { ["nova"] = nova }, "/conta/interface");
+        if (r.Ok) return r;
+        return r.Falha switch
+        {
+            FalhaDoVisual.SemRota => r with { Texto = "Esta conta não está convidada para a interface nova. Nada mudou." },
+            FalhaDoVisual.ItemIndisponivel or FalhaDoVisual.Outra => r with { Texto = "O servidor não gravou a escolha da interface. Tente de novo em instantes." },
+            _ => r,
+        };
+    }
+
+    /// <summary>O <c>interfaceNova</c> da resposta (<c>{convite, aceita}</c>): só <c>true</c> vale em cada campo (<see cref="BoolDoJson"/>); ausente ou que não é objeto = os dois falsos.</summary>
+    internal static InterfaceNovaDaConta InterfaceNovaDoJson(JsonNode? no) =>
+        no is JsonObject o ? new(BoolDoJson(o["convite"]), BoolDoJson(o["aceita"]), BoolDoJson(o["escolheu"])) : default;
 
     /// <summary>Campo booleano do JSON: só <c>true</c> vale; ausente, nulo, falso ou de outro tipo é falso (servidor antigo ou torto nunca liga nada).</summary>
     internal static bool BoolDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<bool>(out var b) && b;

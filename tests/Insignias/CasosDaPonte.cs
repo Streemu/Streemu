@@ -289,9 +289,24 @@ static class CasosDaPonte
             Exige(bloqueadas.Count == 1 && ((string)bloqueadas["animacoesLeves"]!).Contains("liberação"), $"bloqueadas só com chave da lista e com o motivo: {bloqueadas.ToJsonString()}");
             Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
             // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
-            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie"]),
+            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova", "interfaceNovaErro"]),
                 "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
-            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso", "soQuandoMarcarSerie"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "só quatro chaves editam (as três da F6b e a da série da live, F9), e as quatro estão na lista de leitura");
+            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova", "soQuandoMarcarSerie"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "só cinco chaves editam (as três da F6b, a da série da live, F9, e a interface nova, spec 053), e todas estão na lista de leitura");
+        });
+
+        caso("web-ponte-config-interface-nova", () =>
+        {
+            // spec 053: a interface nova edita pelo gravador comum; o erro da troca sai como texto; bloqueada na live, a recusa diz o motivo dela e nada é gravado
+            var (ponte, fonte) = ComConfig(new Dictionary<string, object> { ["interfaceNova"] = false, ["interfaceNovaErro"] = "O servidor não gravou a escolha. Tente de novo em instantes." });
+            var valores = (JsonObject)Resp(ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!["valores"]!;
+            Exige(!(bool)valores["interfaceNova"]! && ((string)valores["interfaceNovaErro"]!).StartsWith("O servidor"), $"config.obter leva a opção e o erro: {valores.ToJsonString()}");
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNova\",\"valor\":true}")));
+            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("interfaceNova", true)]), $"interfaceNova edita: {r.ToJsonString()}");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNovaErro\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida);
+            var (naLive, fonteLive) = ComConfig(new Dictionary<string, object> { ["interfaceNova"] = true }, new Dictionary<string, string> { ["interfaceNova"] = ConviteInterfaceNova.Bloqueada });
+            string? recusa = naLive.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNova\",\"valor\":false}"));
+            ExigeErro(recusa, Ponte.Motivo.ChaveDesconhecida);
+            Exige((string?)Resp(recusa)["erro"]!["frase"] == ConviteInterfaceNova.Bloqueada && fonteLive.Definidas.Count == 0, $"na live a recusa diz o motivo e não grava: {recusa}");
         });
 
         caso("web-ponte-config-definir", () =>

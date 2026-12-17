@@ -26,7 +26,7 @@ public enum SuperficieWeb
 
 /// <summary>
 /// O evento <c>interface_web_fallback</c> (spec 048, 3.2): a interface web não abriu ou caiu e o app ficou na interface de sempre. Só observa: nada aqui muda decisão.
-/// Três campos, todos fechados: <c>motivo</c> (código da lista), <c>quedas</c> (inteiro: quantas quedas de processo a sessão daquela superfície já teve) e <c>superficie</c> (<c>casca</c> ou <c>barra</c>).
+/// Três campos (mais <c>pc_desistiu</c>, <c>true</c>, só quando esta falha fechou as 3 seguidas do PC; spec 053), todos fechados: <c>motivo</c> (código da lista), <c>quedas</c> (inteiro: quantas quedas de processo a sessão daquela superfície já teve) e <c>superficie</c> (<c>casca</c> ou <c>barra</c>).
 /// Nada de texto da exceção, do caminho do runtime nem da versão (a versão do runtime já está no perfil). Sai pela mesma <c>SessaoLocal.Evento</c> dos outros eventos, então diagnóstico desligado e modo
 /// anônimo valem igual, e o texto passa pela <c>Higiene</c> no envio como o de todo evento.
 /// </summary>
@@ -53,6 +53,10 @@ public static class InterfaceWebFallback
     };
 
     /// <summary>Os campos do evento (sem os que a sessão acrescenta: tipo, eid, hora).</summary>
-    public static JsonObject Evento(MotivoDoFallbackWeb motivo, int quedas, SuperficieWeb superficie = SuperficieWeb.Casca) =>
-        new() { ["motivo"] = Codigo(motivo), ["quedas"] = Math.Clamp(quedas, 0, 99), ["superficie"] = Codigo(superficie) };
+    public static JsonObject Evento(MotivoDoFallbackWeb motivo, int quedas, SuperficieWeb superficie = SuperficieWeb.Casca, bool pcDesistiu = false)
+    {
+        var e = new JsonObject { ["motivo"] = Codigo(motivo), ["quedas"] = Math.Clamp(quedas, 0, 99), ["superficie"] = Codigo(superficie) };
+        if (pcDesistiu) e["pc_desistiu"] = true; // spec 053, 4.5: esta falha fechou 3 seguidas e o PC voltou para a WinForms; só vai quando é verdade (ausente = não)
+        return e;
+    }
 }

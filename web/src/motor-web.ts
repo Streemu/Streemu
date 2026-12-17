@@ -5,14 +5,14 @@ import type { Armazem } from "./armazem-web";
 import type { ChaveDeConfig, ChaveEditavel, ModoDeTema, Motor, RespostaConfig, RespostaNovidades, VersaoNovidades } from "./contrato";
 
 /** Editável na página do app, mas é o interruptor da série da live do PC: o navegador não envia série. */
-type ChaveLocal = Exclude<ChaveEditavel, "soQuandoMarcarSerie">;
+type ChaveLocal = Exclude<ChaveEditavel, "soQuandoMarcarSerie" | "interfaceNova">; // a interface nova é do app do PC: sem o valor, a opção nem aparece (spec 053)
 
 /** As únicas chaves de configuração que o navegador guarda (CONTRATO 3.8, coluna "Navegador"). */
 const CHAVES_LOCAIS: readonly ChaveLocal[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados"];
 const PADRAO_LOCAL: Readonly<Record<ChaveLocal, boolean>> = { dicasDeUso: true, animacoesLeves: false, avisosDesligados: false };
 const SO_NO_APP: readonly ChaveDeConfig[] = [
   "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
-  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie",
+  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova",
 ];
 const MOTIVO_SO_NO_APP = "Só no app do PC";
 const ehLocal = (chave: ChaveEditavel): chave is ChaveLocal => (CHAVES_LOCAIS as readonly string[]).includes(chave);

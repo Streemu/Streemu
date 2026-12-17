@@ -1,10 +1,10 @@
 import "./estilo.css";
 import { montarCasca } from "./casca-web";
-import type { ModoDeTema, Motor, VersaoNovidades } from "./contrato";
+import type { ModoDeTema, Motor, RespostaConfig, VersaoNovidades } from "./contrato";
 import { armazemDoNavegador } from "./armazem-web";
 import { criarBarraFalsa } from "./barra-falsa";
 import { montarBarraNoApp } from "./barra-app";
-import { criarMotorFalso } from "./motor-falso";
+import { CONFIG_PADRAO, criarMotorFalso } from "./motor-falso";
 import { criarMotorWeb } from "./motor-web";
 import gerado from "./novidades.gerado.json";
 import { iniciarMotorPonte } from "./motor-ponte";
@@ -97,10 +97,26 @@ async function iniciar(): Promise<void> {
     montarProvaDeSons(raiz);
     return;
   }
+  if (tela === "convite") { // spec 053: a maquete do cartão de convite que a WinForms desenha (só prova)
+    document.documentElement.dataset["tema"] = tema ?? "escuro";
+    const { montarProvaDoConvite } = await import("./convite-interface-prova");
+    montarProvaDoConvite(raiz);
+    return;
+  }
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
   // ?barra=ao-vivo mostra a barra com a própria live, "Assistindo (N)", selos, seletor de grupo e versão nova (só na casca de prova)
   const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra")) : undefined;
-  await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), undefined, undefined, barra), VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
+  await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceNova")), undefined, barra), VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
+}
+
+/**
+ * Spec 053, só a prova: `?interfaceNova=1` (convidada, desligada), `ligada`, `live` (bloqueada) ou `erro` põe a opção "Interface nova (beta)" em Sistema e abre as Configurações nessa aba.
+ * Sem o parâmetro, o padrão de sempre (a opção some, como numa conta sem convite).
+ */
+function configDaProva(modo: string | null): RespostaConfig {
+  if (modo === null) return CONFIG_PADRAO;
+  const valores = { ...CONFIG_PADRAO.valores, interfaceNova: modo === "ligada", ...(modo === "erro" ? { interfaceNovaErro: "O servidor não gravou a escolha. Tente de novo em instantes." } : {}) };
+  return { valores, bloqueadas: modo === "live" ? { interfaceNova: "Disponível quando a live acabar." } : {}, irPara: "sistema" };
 }
 
 /** Motor do navegador em vez do falso. O falso continua o padrão: as fotos e as provas (`capturar.ps1`, `comparar-motores.mjs`) dependem dele. */

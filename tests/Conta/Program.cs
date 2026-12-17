@@ -844,6 +844,58 @@ Caso("visual-interface-web-campo-presente-ausente-ou-falso", async () =>
     Exige(!(await c.ObterVisualAsync()).InterfaceWeb, "erro: desligado");
 });
 
+Caso("visual-interface-nova-campo-presente-ausente-ou-torto", async () =>
+{
+    // spec 053, 4.2: interfaceNova {convite, aceita}; ausente (relay antigo, ou conta sem convite e sem escolha) = os dois falsos; só `true` booleano vale em cada campo
+    var (c, _, f, _, _, _) = await Entrar();
+    JsonObject Resposta(JsonNode? interfaceNova, bool incluir)
+    {
+        var o = new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("lilas"), ["insignia"] = null, ["cor"] = null, ["esconder"] = false };
+        if (incluir) o["interfaceNova"] = interfaceNova;
+        return o;
+    }
+    f.Rota = (m, p, b) => (200, Resposta(new JsonObject { ["convite"] = true, ["aceita"] = false }, true));
+    var r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.InterfaceNova == new InterfaceNovaDaConta(true, false), "convite sem escolha");
+    f.Rota = (m, p, b) => (200, Resposta(new JsonObject { ["convite"] = false, ["aceita"] = true }, true));
+    Exige((await c.ObterVisualAsync()).InterfaceNova == new InterfaceNovaDaConta(false, true), "aceita");
+    f.Rota = (m, p, b) => (200, Resposta(new JsonObject { ["convite"] = false, ["aceita"] = false, ["escolheu"] = true }, true));
+    Exige((await c.ObterVisualAsync()).InterfaceNova == new InterfaceNovaDaConta(false, false, true), "recusou: escolheu, para a opção de religar");
+    f.Rota = (m, p, b) => (200, Resposta(null, false));
+    r = await c.ObterVisualAsync();
+    Exige(r.Ok && r.InterfaceNova == default && !r.InterfaceNova.Convite && !r.InterfaceNova.Aceita, "campo ausente: os dois falsos");
+    f.Rota = (m, p, b) => (200, Resposta(JsonValue.Create(true), true));
+    Exige((await c.ObterVisualAsync()).InterfaceNova == default, "valor que não é objeto: os dois falsos");
+    f.Rota = (m, p, b) => (200, Resposta(new JsonObject { ["convite"] = "true", ["aceita"] = 1 }, true));
+    Exige((await c.ObterVisualAsync()).InterfaceNova == default, "texto e número no lugar do booleano não ligam");
+    f.Rota = (m, p, b) => (200, Resposta(new JsonObject { ["aceita"] = true }, true));
+    Exige((await c.ObterVisualAsync()).InterfaceNova == new InterfaceNovaDaConta(false, true), "um campo só: o outro é falso");
+    f.Rota = (m, p, b) => (404, new JsonObject());
+    Exige((await c.ObterVisualAsync()).InterfaceNova == default, "erro: os dois falsos");
+});
+
+Caso("interface-nova-post-leva-nova-e-le-o-que-o-servidor-guardou", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/interface" && m == "POST" ? (200, new JsonObject { ["ok"] = true, ["interfaceNova"] = new JsonObject { ["convite"] = false, ["aceita"] = b!["nova"]!.GetValue<bool>() } }) : (404, new JsonObject());
+    var r = await c.DefinirInterfaceNovaAsync(true);
+    var p = f.Pedidos.Last();
+    Exige(r.Ok && r.Itens == null && r.InterfaceNova == new InterfaceNovaDaConta(false, true), "aceitar: o que o servidor guardou");
+    Exige(p.Metodo == "POST" && p.Path == "/conta/interface" && p.Corpo!["nova"]!.GetValue<bool>() && p.Corpo.Count == 1, "o corpo é só { nova: true }");
+    r = await c.DefinirInterfaceNovaAsync(false);
+    Exige(r.Ok && r.InterfaceNova == new InterfaceNovaDaConta(false, false) && !f.Pedidos.Last().Corpo!["nova"]!.GetValue<bool>(), "recusar (ou 'Agora não') manda false");
+    // erros em português, com o motivo e o que fazer; nunca token
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject { ["erro"] = "nao_encontrado" });
+    r = await c.DefinirInterfaceNovaAsync(true);
+    Exige(!r.Ok && r.Falha == FalhaDoVisual.SemRota && r.Texto!.Contains("não está convidada") && r.InterfaceNova == default, "404: conta sem convite");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (400, new JsonObject { ["erro"] = "requisicao_invalida" });
+    r = await c.DefinirInterfaceNovaAsync(true);
+    Exige(!r.Ok && r.Falha == FalhaDoVisual.Outra && r.Texto!.Contains("Tente de novo"), "400: tente de novo");
+    f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (500, new JsonObject());
+    r = await c.DefinirInterfaceNovaAsync(false);
+    Exige(!r.Ok && r.Falha == FalhaDoVisual.Outra && r.Texto != null && !r.Texto.Contains("sa1."), "500: falha com texto, sem token");
+});
+
 Caso("visual-progresso-de-nivel-so-com-xp_conta-valido", async () =>
 {
     var (c, _, f, _, _, _) = await Entrar();

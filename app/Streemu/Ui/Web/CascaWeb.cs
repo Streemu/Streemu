@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Util;
 
@@ -20,31 +21,73 @@ internal static class ChaveInterfaceWeb
     static bool _ultima;
     static readonly object _trava = new();
 
-    /// <summary>O que a variável e a chave da conta dizem juntas: <c>winforms</c> vence tudo, <c>web</c> liga, qualquer outro valor segue a conta.</summary>
-    internal static bool Efetiva(string? variavel, bool daConta) => variavel?.Trim().ToLowerInvariant() switch
+    /// <summary>
+    /// O que a variável e a chave da conta dizem juntas: <c>winforms</c> vence tudo, <c>web</c> liga, qualquer outro valor segue a conta. <paramref name="pcDesistiu"/> (spec 053, 4.5: 3 falhas seguidas
+    /// da casca neste PC, <see cref="FalhasDaCasca"/>) só tira a chave da conta: a variável <c>web</c> é escolha explícita e continua vencendo.
+    /// </summary>
+    internal static bool Efetiva(string? variavel, bool daConta, bool pcDesistiu = false) => variavel?.Trim().ToLowerInvariant() switch
     {
         "winforms" => false,
         "web" => true,
-        _ => daConta,
+        _ => daConta && !pcDesistiu,
     };
 
     /// <summary>Verdadeiro se a interface web está ligada para esta conta e este PC (a chave; não diz se a casca está de pé: veja <see cref="CascaWeb.Sessao"/>).</summary>
-    public static bool Ligada => Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), _daConta);
+    public static bool Ligada
+    {
+        get
+        {
+            bool quer = Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), _daConta, FalhasDaCasca.PcDesistiu);
+            lock (_trava)
+            {
+                if (quer && !_ligadaAplicada && !_parado && _decidida) return false; // spec 053, 4.6: depois de a casca ser decidida na sessão, ela nunca LIGA no meio da live (aceitou e a live começou durante o POST); espera o app parar. A primeira leitura da conta decide como no #627, mesmo ocupado (link de assistir). Desligar segue na hora (falha da casca)
+                _ligadaAplicada = quer;
+                return quer;
+            }
+        }
+    }
+
+    static bool _ligadaAplicada, _parado = true, _decidida;
+
+    /// <summary>A janela diz se o app está parado (sem transmitir, assistir nem pedido de live; a cada segundo). Ao parar, a troca adiada vale e quem ouve <see cref="Mudou"/> é avisado.</summary>
+    public static void DefinirParado(bool parado)
+    {
+        lock (_trava) { if (_parado == parado) return; _parado = parado; }
+        Avisar();
+    }
 
     /// <summary>O que o servidor disse da conta entrada (só a metade da chave; a variável pode mandar por cima).</summary>
     public static bool DaConta => _daConta;
 
+    /// <summary>
+    /// O convite e a escolha da interface nova na conta entrada (spec 053; <c>interfaceNova</c> da mesma resposta). Só informa: a casca segue <see cref="Ligada"/>. Sem leitura, sem conta ou em conta trocada = os dois falsos.
+    /// Quem desenha o convite (fatia 4) confere também <see cref="AmbienteWeb.Disponivel"/>, a live e o fallback do PC.
+    /// </summary>
+    public static InterfaceNovaDaConta InterfaceNova { get { lock (_trava) return _interfaceNova; } }
+    static InterfaceNovaDaConta _interfaceNova;
+
     /// <summary>Dispara quando o valor de <see cref="Ligada"/> muda. Chamado na thread de quem leu a conta; quem ouve não deve assumir a thread da tela.</summary>
     public static event Action? Mudou;
 
-    public static void DefinirDaConta(bool liberado)
+    /// <summary>O que a leitura da conta disse. A primeira leitura da sessão decide a casca sem a trava da live (spec 053, 4.6); as seguintes que ligarem com o app ocupado esperam ele parar.</summary>
+    public static void DefinirDaConta(bool liberado, InterfaceNovaDaConta interfaceNova = default) => Definir(liberado, interfaceNova, leitura: true);
+
+    static void Definir(bool liberado, InterfaceNovaDaConta interfaceNova, bool leitura)
     {
         _daConta = liberado;
+        lock (_trava) _interfaceNova = interfaceNova;
         Avisar();
+        if (leitura) lock (_trava) _decidida = true;
     }
 
-    /// <summary>Saiu da conta, trocou de conta ou a leitura falhou: a chave da conta volta a desligada.</summary>
-    public static void Zerar() => DefinirDaConta(false);
+    /// <summary>Saiu da conta, trocou de conta ou a leitura falhou: a chave da conta volta a desligada (não conta como a decisão da sessão).</summary>
+    public static void Zerar() => Definir(false, default, leitura: false);
+
+    /// <summary>Só testes: volta ao app parado e à casca nunca aplicada.</summary>
+    internal static void ZerarParadoParaTeste() { lock (_trava) { _parado = true; _ligadaAplicada = false; _decidida = false; } }
+
+    /// <summary>O contador de falhas deste PC mudou (<see cref="FalhasDaCasca"/>): a chave pode ter virado.</summary>
+    internal static void Reavaliar() => Avisar();
 
     static void Avisar()
     {
@@ -92,6 +135,14 @@ internal sealed class EstadoDaCasca
     /// <summary>O último motivo de fallback da sessão (nulo se nunca houve).</summary>
     public MotivoDoFallbackWeb? Fallback { get; private set; }
     bool _aguardaSair, _recarregando;
+
+    /// <summary>A primeira página da casca das telas carregou nesta sessão (só marca; ver <see cref="FalhasDaCasca.AoFecharSessao"/>).</summary>
+    public bool AbriuBem { get; private set; }
+    public void RegistrarAberturaBoa() => AbriuBem = true;
+
+    bool _contouNoPc;
+    /// <summary>Verdadeiro uma vez só por sessão: a falha desta sessão já soma no contador do PC (spec 053, 4.5).</summary>
+    public bool ContarNoPc() { if (_contouNoPc) return false; _contouNoPc = true; return true; }
 
     /// <summary>A navegação do recarregamento terminou (bem ou mal): a página nova é outra vida, e uma queda dela conta de novo.</summary>
     public void PaginaRecarregada() => _recarregando = false;
@@ -206,6 +257,7 @@ internal sealed class CascaWeb : IDisposable
     internal static void ReiniciarParaTeste(EstadoDaCasca? estado = null)
     {
         Sessao = estado ?? new EstadoDaCasca();
+        FalhasDaCasca.ZerarParaTeste();
         Telemetria = null;
         LimiteDeCriacao = TimeSpan.FromSeconds(10);
         LerRecurso = _ => null;
@@ -340,7 +392,13 @@ internal sealed class CascaWeb : IDisposable
         if (Abandonada) return;
         bool primeira = _primeiraNavegacao;
         Estado.PaginaRecarregada();
-        if (ok) { _primeiraNavegacao = false; PaginaPronta?.Invoke(); return; }
+        if (ok)
+        {
+            _primeiraNavegacao = false;
+            if (primeira && _estadoProprio == null) Estado.RegistrarAberturaBoa(); // só marca a sessão: o contador do PC zera no FIM de uma sessão sem queda (FalhasDaCasca.AoFecharSessao), não aqui
+            PaginaPronta?.Invoke();
+            return;
+        }
         if (primeira) { _primeiraNavegacao = false; Adiar(() => Falhar(MotivoDoFallbackWeb.CriarFalhou, $"navegação {erro}")); }
         else Log.Info($"Interface web: a navegação falhou ({erro}).");
     }
@@ -444,11 +502,17 @@ internal sealed class CascaWeb : IDisposable
         if (Abandonada) return;
         _caiu = true;
         Estado.RegistrarFalha(motivo);
+        // spec 053, 4.5: 3 seguidas e este PC fica na WinForms. Sem o runtime não conta: AmbienteWeb.Disponivel() decide isso a cada abertura (instalou o WebView2, a casca volta sozinha).
+        // A barra tem fallback próprio e não entra. Só o motivo (código fechado) e o "desistiu" vão ao log e à telemetria abaixo
+        // Uma sessão que caiu soma UMA (duas quedas de navegador na mesma sessão não somam duas), mesmo que a casca tenha aberto bem antes
+        bool contou = _estadoProprio == null && motivo != MotivoDoFallbackWeb.RuntimeAusente && Estado.ContarNoPc();
+        if (contou) FalhasDaCasca.RegistrarFalha();
+        bool pcDesistiu = contou && FalhasDaCasca.PcDesistiu;
         if (motivo is MotivoDoFallbackWeb.CriarFalhou or MotivoDoFallbackWeb.CriarDemorou) AmbienteWeb.Esquecer(); // um ambiente velho pode travar em vez de lançar: a próxima tentativa recria
         Log.Info($"Interface web: voltei para a interface de sempre ({InterfaceWebFallback.Codigo(motivo)}{(detalhe == null ? "" : ", " + detalhe)}). A conta, a live e o player não dependem da página.");
         if (Estado.DeveRelatar(motivo))
         {
-            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Estado.Quedas, _estadoProprio != null ? SuperficieWeb.Barra : SuperficieWeb.Casca)); } // só a barra tem estado próprio
+            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Estado.Quedas, _estadoProprio != null ? SuperficieWeb.Barra : SuperficieWeb.Casca, pcDesistiu)); } // só a barra tem estado próprio
             catch (Exception) { /* telemetria nunca vira erro para a pessoa */ }
         }
         Soltar();

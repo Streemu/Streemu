@@ -56,6 +56,15 @@ static class Program
             catch (Exception e) { Log.Info("--testar-aplicar: a troca falhou (" + e.GetType().Name + ": " + Util.Updater.Describe(e) + ")."); Environment.ExitCode = 3; }
             return;
         }
+        // Só para teste (spec 053): faz o reinício sem pacote como o app faria e sai; --ocupado simula live em andamento (recusa, saída 4). Exige STREEMU_TEST_DIR.
+        if (args.Any(a => a.Equals("--testar-reiniciar", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") == null) { Log.Info("--testar-reiniciar: só vale com STREEMU_TEST_DIR."); Environment.ExitCode = 1; return; }
+            if (Util.Updater.MotivoDeNaoReiniciar(args.Any(a => a.Equals("--ocupado", StringComparison.OrdinalIgnoreCase)), args.Any(a => a.Equals("--atualizando", StringComparison.OrdinalIgnoreCase))) is { } motivo) { Log.Info("--testar-reiniciar: recusado: " + motivo); Environment.ExitCode = 4; return; }
+            try { Util.Updater.ReiniciarSemPacote(); }
+            catch (Exception e) { Log.Info("--testar-reiniciar: falhou (" + e.GetType().Name + ": " + Util.Updater.Describe(e) + ")."); Environment.ExitCode = 3; }
+            return;
+        }
         // Validação completa do relay do grupo sem abrir a tela (usa o servidor padrão ou o grupo.json; precisa de conta entrada): --relay-check
         if (args.Any(a => a.Equals("--relay-check", StringComparison.OrdinalIgnoreCase)))
         {
@@ -153,16 +162,26 @@ static class Program
             // só para teste (docs/VARIAVEIS-DE-TESTE.md): simula um app novo que quebra, demora ou trava, sem abrir janela
             if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null && Environment.GetEnvironmentVariable("STREEMU_TESTE_ABERTURA") is { Length: > 0 } hook) { HookDeAbertura(hook); return; }
         }
+        // reinício sem pacote (spec 053): espera o processo anterior sair, mas NÃO é versão nova (JustUpdated fica falso: sem Novidades, sem marcador do guarda)
+        bool reiniciado = !MainForm.JustUpdated && args.Contains(Util.Updater.ArgReiniciado) && ai >= 0 && args.Length > ai + 1 && int.TryParse(args[ai + 1], out _);
+        if (reiniciado)
+        {
+            Log.Info("Aberto por reinício sem pacote (mesmo exe).");
+            int pidAnterior = int.Parse(args[ai + 1]);
+            try { using var old = System.Diagnostics.Process.GetProcessById(pidAnterior); if (!old.WaitForExit(20000)) Log.Info("O processo anterior ainda não fechou em 20 s; abrindo mesmo assim."); }
+            catch (ArgumentException) { } // já fechou
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null && Environment.GetEnvironmentVariable("STREEMU_TESTE_ABERTURA") is { Length: > 0 } hook2) { HookDeAbertura(hook2); return; }
+        }
         if (!localMode && Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") == null)
         {
             var instance = SingleInstance.TryAcquire();
             // reaberto pela volta do guarda (--atualizacao-desfeita) faz o mesmo que o aberto pela atualização: o antigo ainda pode estar fechando
-            bool esperaAVaga = MainForm.JustUpdated || args.Any(a => a.Equals(Util.GuardaDaAtualizacao.ArgDesfeita, StringComparison.OrdinalIgnoreCase));
+            bool esperaAVaga = MainForm.JustUpdated || reiniciado || args.Any(a => a.Equals(Util.GuardaDaAtualizacao.ArgDesfeita, StringComparison.OrdinalIgnoreCase));
             bool jaEsperou = false;
             if (instance == null && esperaAVaga)
             {
                 // spec 046, 4.1 item 5: aberto pela atualização não entrega pedido a outro Streemu: espera o antigo soltar a vez e abre
-                Log.Info("Aberto pela atualização com a vaga ainda ocupada; espero o Streemu antigo soltar.");
+                Log.Info((reiniciado ? "Aberto pelo reinício" : "Aberto pela atualização") + " com a vaga ainda ocupada; espero o Streemu antigo soltar.");
                 instance = SingleInstance.WaitAcquire(TimeSpan.FromSeconds(30));
                 jaEsperou = true;
                 if (instance == null) Log.Info("O Streemu antigo não soltou a vaga em 30 s; vejo quem a segura.");
@@ -172,8 +191,8 @@ static class Program
                 switch (SingleInstance.Forward(args))
                 {
                     case SingleInstance.ForwardResult.Delivered:
-                        // aberto pela atualização, depois de esperar: o que segura a vaga é o antigo (mesmo caminho) que não fechou; abre mesmo assim (spec 046, 4.1)
-                        if (jaEsperou) { Log.Info("O Streemu antigo (mesmo exe) ainda segura a vaga depois de 30 s; abrindo mesmo assim."); break; }
+                        // aberto pela atualização ou pelo reinício, depois de esperar: o que segura a vaga é o antigo (mesmo caminho) que não fechou; abre mesmo assim (spec 046, 4.1)
+                        if (jaEsperou) { Log.Info((reiniciado ? "Reinício: o Streemu antigo (mesmo exe, o que pediu o reinício)" : "O Streemu antigo (mesmo exe)") + " ainda segura a vaga depois de 30 s; abrindo mesmo assim, sem a vaga de instância única."); break; }
                         Log.Info("Já tem este Streemu aberto: entreguei o pedido a ele.");
                         return;
                     case SingleInstance.ForwardResult.OldInstanceClosing:
@@ -198,7 +217,7 @@ static class Program
         Application.Run(new MainForm(localMode));
     }
 
-    /// <summary>STREEMU_TESTE_ABERTURA (só com --atualizado): morrer | lenta:N | sem-confirmar:N | travar | sair:N. Sempre termina o processo.</summary>
+    /// <summary>STREEMU_TESTE_ABERTURA (só com --atualizado ou --reiniciado): morrer | lenta:N | sem-confirmar:N | travar | sair:N. Sempre termina o processo.</summary>
     static void HookDeAbertura(string hook)
     {
         string[] p = hook.Split(':', 2);

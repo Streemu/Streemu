@@ -38,6 +38,16 @@
 .config-rotulo { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .config-valor { color: var(--text-muted); flex: none; }
 .config-cartao .botao { flex: none; }
+/* Spec 053: a linha de estado (bloqueio na live, reinício, erro) desce para baixo do rótulo */
+.config-cartao:has(.config-estado) { flex-wrap: wrap; row-gap: 2px; }
+.config-estado { order: 3; flex-basis: 100%; margin-top: -6px; }
+
+/* Só a prova no navegador (?tela=convite): a maquete do cartão de convite da WinForms */
+.convite-prova-fundo { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--surface); }
+.convite-prova { width: min(400px, 100%); display: grid; gap: 4px; }
+.convite-prova .t-secao { margin-bottom: 4px; }
+.convite-prova .t-corpo { margin: 0 0 16px; }
+.convite-prova-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
 .interruptor:disabled { opacity: .5; cursor: default; }
 
 /* A frase curta da categoria (só leitura, ou "ainda não chegou") */

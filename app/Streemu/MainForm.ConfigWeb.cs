@@ -85,7 +85,19 @@ public sealed partial class MainForm
     }
 
     /// <summary>Os valores de agora, lidos da mesma fonte que a tela WinForms (o estado salvo e, onde o WinForms guarda no controle, o controle).</summary>
-    IReadOnlyDictionary<string, object> ValoresDeConfig() => new Dictionary<string, object>
+    IReadOnlyDictionary<string, object> ValoresDeConfig()
+    {
+        var v = ValoresDeConfigBase();
+        var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: a opção só existe com WebView2 e conta convidada ou que aceitou (MainForm.ConviteInterface.cs)
+        if (ConviteInterfaceNova.OpcaoVisivel(conta, AmbienteWeb.Disponivel()))
+        {
+            v["interfaceNova"] = ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
+            if (_erroInterfaceNova != null) v["interfaceNovaErro"] = _erroInterfaceNova;
+        }
+        return v;
+    }
+
+    Dictionary<string, object> ValoresDeConfigBase() => new()
     {
         ["dicasDeUso"] = _state.DicasDeUso,
         ["animacoesLeves"] = _state.AnimacoesLeves,
@@ -102,9 +114,13 @@ public sealed partial class MainForm
     };
 
     /// <summary>"Animações leves" só existe para quem a chave por conta das insígnias liberou (a tela WinForms esconde o cartão); a página também não o mostra.</summary>
-    IReadOnlyDictionary<string, string> BloqueadasDeConfig() => Insignias07.Ligado
-        ? new Dictionary<string, string>()
-        : new Dictionary<string, string> { ["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias." };
+    IReadOnlyDictionary<string, string> BloqueadasDeConfig()
+    {
+        var b = new Dictionary<string, string>();
+        if (!Insignias07.Ligado) b["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias.";
+        if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) != null) b["interfaceNova"] = ConviteInterfaceNova.Bloqueada; // spec 053, 4.6: a página mostra a opção desabilitada com o motivo
+        return b;
+    }
 
     /// <summary>Grava uma das opções editáveis (a ponte já validou chave e tipo) pelo mesmo método da tela WinForms e devolve o valor que ficou.</summary>
     bool DefinirConfigDaCasca(string chave, bool valor)
@@ -115,6 +131,13 @@ public sealed partial class MainForm
             case "animacoesLeves": AplicarAnimacoesLeves(valor); return _state.AnimacoesLeves;
             case "avisosDesligados": AplicarAvisosDesligados(valor); return _state.AvisosDesligados;
             case "soQuandoMarcarSerie": return TelaDeEnvios.AplicarSoQuandoMarcar(valor); // MainForm.HistoricoDiagnostico.cs: o mesmo caminho do interruptor do WinForms (que também avisa a página)
+            case "interfaceNova": // spec 053: grava na conta e reinicia; fora da chamada da ponte (o reinício fecha a WebView2 que pediu). Erro volta por config.mudou (interfaceNovaErro)
+                BeginInvoke(async () =>
+                {
+                    try { if (!IsDisposed) await MudarInterfaceNova(valor); }
+                    catch (Exception e) { Log.Info($"Interface nova: a troca pela casca falhou ({e.GetType().Name})."); }
+                });
+                return valor;
             default: throw new ArgumentOutOfRangeException(nameof(chave)); // a ponte só chama com as chaves de ConfigDaPonte.Editaveis
         }
     }

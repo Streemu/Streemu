@@ -77,6 +77,12 @@ svg{display:block;width:100%;height:100%;overflow:visible}img{width:100%;height:
 .f-ml.f-mb>.fb{background:repeating-radial-gradient(circle at 50% 50%,transparent 0 .5cqw,rgba(12,6,34,.55) .5cqw .6cqw,rgba(255,255,255,.55) .6cqw .7cqw,transparent .7cqw .9cqw),repeating-radial-gradient(circle at 50% 50%,transparent 0 .55cqw,rgba(40,0,50,.45) .55cqw .66cqw,rgba(190,230,255,.5) .66cqw .77cqw,transparent .77cqw .96cqw)}
 .f-ml>.m1{transform:translate(calc(var(--cs-px)*10%),calc(var(--cs-py)*10%))}.f-ml>.m2{transform:translate(calc(var(--cs-px)*-10%),calc(var(--cs-py)*-10%))}
 .f-ml.f-mb{mix-blend-mode:soft-light;opacity:calc(.95*var(--kf,1))}
+/* tingido com "giro" (opção do manifesto): a cor gira em volta de um ponto, na camada inteira. Mistura color: troca o matiz e guarda a luz da pintura. Fraca parada, forte ao inclinar. O JS põe o quadrado (left/top/width/height) e os graus (--gx, --gy); por quadro só rotate e opacity.
+   PC fraco e modo leve: sem mistura em camada grande (o mesmo corte dos outros foils); a cor vira um véu fino, que continua girando no econômico.
+   var(--cs-*,var(--*)): o levante da casca web renomeia as variáveis da inclinação para --cs-*; assim a regra vale nos dois, e o nome velho sai depois dele */
+.f-ti.f-gi{mix-blend-mode:color;opacity:calc((.1 + var(--cs-d,var(--d))*.8)*var(--kf,1))}
+.f-gi>.fb{background:repeating-conic-gradient(#ff3d94 0,#ffae1f 18deg,#3fdc7c 36deg,#22b4ff 54deg,#8f5bff 72deg,#ff3d94 90deg);transform:rotate(calc(var(--cs-px,var(--px))*var(--gx)*1deg + var(--cs-py,var(--py))*var(--gy)*1deg))}
+:is(.q-eco,.q-leve,.leve) .f-ti.f-gi{mix-blend-mode:normal;opacity:calc((.05 + var(--cs-d,var(--d))*.17)*var(--kf,1))}
 /* paetê: lantejoulas esparsas em 4 elementos (pares de ângulos opostos), cada um do tamanho do retângulo do foil (o JS põe left/top/width/height e a textura). Cada par pisca numa janela estreita da inclinação (--u),
    e fica quase apagado no repouso. Só a opacidade muda */
 .f-pa{mix-blend-mode:screen}
@@ -184,7 +190,7 @@ i.lv{left:0;top:0;width:100%;height:100%;background-size:100% 100%;background-re
 .q-eco .f-pa,.q-eco .f-vs,.q-eco .f-tx{mix-blend-mode:normal}.q-eco .f-tx>.t2{display:none}
 /* irid: sem a mistura "color" ele taparia a arte (não há equivalente por opacidade), então o econômico/leve mantém o blend nas faces e corta só os irid marcados fino:true (dobras, fios, pétalas) */
 .q-eco .f-ir.fn{display:none}
-.q-eco .f-ml{mix-blend-mode:normal;opacity:calc(.12*var(--kf,1))}.q-eco .f-ml.f-mb{opacity:calc(.4*var(--kf,1))}
+.q-eco .f-ml{mix-blend-mode:normal;opacity:calc(.12*var(--kf,1))}.q-eco .f-ml.f-mb{opacity:min(.4,calc(.4*var(--kf,1)))}
 .q-eco :is(.mold,.cam)>.f-mm{display:none}
 .q-eco :is(.ore,.res>img,.pt){animation:none!important}
 .q-eco .mgp,.q-eco .f-pa>.g1,.q-eco .f-pa>.g3,.q-eco .lv:not(.l-c){display:none}

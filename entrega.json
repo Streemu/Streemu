@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "dbdb6997b796aa1b6a620fe994a3988e4ba9b02e",
-    "notas":  "- Deixa a primeira leitura da conta decidir a casca mesmo com o app ocupado (spec 053)\n- Ajusta o convite da interface nova depois da revisão (spec 053, fatia 4)\n- Adiciona o convite e a opção da interface nova (spec 053, fatia 4)\n- Ajusta o reinicio sem pacote: log sem dado pessoal, motivo de atualizando, so escondida reabre como inicio (spec 053)\n- Adiciona o reinicio do app sem pacote no Updater (spec 053, fatia 3)\n- Ajusta o contador de falhas da casca: conta por sessao, sem runtime_ausente, e telemetria pc_desistiu (spec 053)\n- Adiciona o lado do app do opt-in da interface nova (spec 053, fatia 2)",
+    "privado":  "40a9f8a67032c1be46601e03a1484bc400eb7b22",
+    "notas":  "- Adiciona ao motor das cartas a cor que gira e o centro do moire",
     "obrigatoria":  false
 }

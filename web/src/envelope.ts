@@ -78,6 +78,8 @@ export interface Comandos {
   "config.categoria": { entrada: { readonly pagina: AbaDeConfig; readonly ms?: number }; saida: Record<string, never> };
   /** PROPOSTA (F6a): leva a pessoa a outra tela da casca (hoje só `novidades`). */
   "tela.abrir": { entrada: { readonly tela: NomeDeTela }; saida: Record<string, never> };
+  /** CONTRATO 3.5: "Procurar atualização". O app aceita na hora e mostra o resultado nos próprios avisos (o mesmo do botão da tela WinForms). */
+  "atualizacao.procurar": { entrada: Record<string, never>; saida: { readonly resultado: "procurando" } };
   /** F9 (`Ui/Web/Ponte.Diagnostico.cs`, CONTRATO 3.8): o Diagnóstico das Configurações. Tudo em lista fechada ou número. */
   "diag.obter": { entrada: Record<string, never>; saida: RespostaDiagnostico };
   "diag.definirModo": { entrada: { readonly modo: ModoDoDiagnostico }; saida: { readonly modo: ModoDoDiagnostico } };

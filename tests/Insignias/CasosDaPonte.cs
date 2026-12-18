@@ -54,6 +54,8 @@ static class CasosDaPonte
         public bool Definir(string chave, bool valor) { Definidas.Add((chave, valor)); return valor; }
         public void Abrir(string categoria) => Abertas.Add(categoria);
         public void AbrirTela(string tela) => Telas.Add(tela);
+        public int Procuradas;
+        public void Procurar() => Procuradas++;
     }
 
 /// <summary>A fonte do Diagnóstico dos casos (F9): devolve o estado que o caso montou e guarda o que a ponte mandou mudar e abrir, sem estado de verdade.</summary>
@@ -431,8 +433,18 @@ static class CasosDaPonte
         {
             // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos, como os das Novidades
             var sem = Nova();
-            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "diag.obter", "diag.definirModo", "diag.acao" })
+            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", "diag.obter", "diag.definirModo", "diag.acao" })
                 ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            // fonte presente mas sem a ação de procurar atualização: o comando segue desconhecido
+            var (semAcao, _) = ComConfig();
+            ExigeErro(semAcao.Receber(Origem + "/", Cmd("atualizacao.procurar", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            // com a ação: aceite imediato e a ação roda uma vez
+            var fp = new FonteDeConfigDoCaso();
+            var comAcao = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null,
+                new FonteDeConfig(() => fp.Valores, () => fp.Bloqueadas, fp.Definir, fp.Abrir, fp.AbrirTela, fp.Categoria, null, fp.Procurar));
+            var respProcurar = Resp(comAcao.Receber(Origem + "/", Cmd("atualizacao.procurar", dados: "{}")));
+            Exige((bool)respProcurar["ok"]! && respProcurar["dados"]!.ToJsonString() == "{\"resultado\":\"procurando\"}", "atualizacao.procurar responde o aceite: " + respProcurar.ToJsonString());
+            Exige(fp.Procuradas == 1, "a ação de procurar roda uma vez: " + fp.Procuradas);
             Exige(sem.EventoDeConfig() == null, "sem fonte não há evento config.mudou");
             // outro config.* continua desconhecido mesmo com a fonte
             var (com, _) = ComConfig();

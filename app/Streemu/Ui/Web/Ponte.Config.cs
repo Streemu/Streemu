@@ -13,6 +13,7 @@ namespace Streemu.Ui.Web;
 /// <param name="AbrirNoApp">Abre a categoria (<see cref="ConfigDaPonte.Categorias"/>) na tela WinForms de Configurações. Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="AbrirTela">Leva a pessoa a outra tela da casca (<see cref="ConfigDaPonte.Telas"/>). Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="Categoria">A página mostrou a aba (<c>UiSinais.PaginasWeb</c>, já validada) e, se veio, em <c>ms</c> ms (0 a 60000, inteiro; nulo = a página só disse a aba, sem tempo): vai à telemetria. Fonte nula = ninguém escuta.</param>
+/// <param name="ProcurarAtualizacao">Pede ao app que procure atualização como o botão da tela WinForms (<c>atualizacao.procurar</c>). Deve só enfileirar na janela e voltar: o resultado aparece nos avisos do app, não na resposta. Nulo = o comando não existe.</param>
 /// <param name="TomarCategoriaPedida">A aba que o app quer à vista agora (ex.: o sinal do diagnóstico na barra pede <c>diagnostico</c>), uma vez só: devolve e esquece. Entra no <c>config.obter</c> como <c>irPara</c>. Nulo = ninguém pede.</param>
 internal sealed record FonteDeConfig(
     Func<IReadOnlyDictionary<string, object>> Valores,
@@ -21,7 +22,8 @@ internal sealed record FonteDeConfig(
     Action<string> AbrirNoApp,
     Action<string> AbrirTela,
     Action<string, int?>? Categoria = null,
-    Func<string?>? TomarCategoriaPedida = null);
+    Func<string?>? TomarCategoriaPedida = null,
+    Action? ProcurarAtualizacao = null);
 
 /// <summary>As listas fechadas das Configurações na ponte (docs/CONTRATO-INTERFACE.md, 3.8): nenhuma chave do <c>AppState</c> sai ou entra fora delas.</summary>
 internal static class ConfigDaPonte
@@ -151,6 +153,16 @@ internal sealed partial class Ponte
         try { _config!.Categoria?.Invoke(pagina, tempo); }
         catch { /* telemetria nunca derruba a interface nem a ponte */ }
         return Ok(id, new JsonObject());
+    }
+
+    /// <summary>
+    /// CONTRATO 3.5, <c>atualizacao.procurar</c>: <c>{}</c> → <c>{ resultado: "procurando" }</c>. A resposta sai logo (aceite): quem procura e avisa o resultado é o app, com os mesmos avisos do botão
+    /// da tela WinForms (<c>CheckUpdateNowAsync</c>); a página não espera a internet nem o diálogo.
+    /// </summary>
+    string AtualizacaoProcurar(string id)
+    {
+        _config!.ProcurarAtualizacao!();
+        return Ok(id, new JsonObject { ["resultado"] = "procurando" });
     }
 
     /// <summary>PROPOSTA (F6a), <c>tela.abrir</c>: <c>{ tela }</c> → <c>{}</c>. Leva a pessoa a outra tela da casca (hoje só <c>novidades</c>, o botão de Sistema). Tela fora da lista é recusada.</summary>

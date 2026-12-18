@@ -81,6 +81,7 @@ export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
       armazem.gravar(CHAVE_VISTAS, JSON.stringify([...juntas]));
     },
     podeProcurarAtualizacao: () => false, // não há app para atualizar: o navegador já carrega a versão do site
+    async procurarAtualizacao(): Promise<void> { throw new Error("No navegador não há app para atualizar: a página já é a versão do site."); },
     aoAbrirNovidades: () => () => {},     // não há "voltar à tela com a página de pé": quem navega é a própria página
     async configObter(): Promise<RespostaConfig> { return configLocal(armazem); },
     async configDefinir(chave: ChaveEditavel, valor: boolean): Promise<boolean> {

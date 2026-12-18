@@ -52,6 +52,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
       vistas = [...(vistas ?? []), ...chaves];
     },
     podeProcurarAtualizacao: () => true, // a página de prova só mostra o desenho: o botão fica como o do app
+    async procurarAtualizacao(): Promise<void> {}, // a página de prova não procura nada
     aoAbrirNovidades: () => () => {}, // a página de prova nunca "volta": não há outra tela
     async configObter(): Promise<RespostaConfig> {
       return config;

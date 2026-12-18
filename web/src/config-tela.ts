@@ -1,4 +1,4 @@
-import { CATEGORIAS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis,interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "./config-modelo";
+import { CATEGORIAS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis,interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, soAbreNoApp, temSoLeitura, valorParaEnviar } from "./config-modelo";
 import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
 import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
 import { com, el } from "./dom";
@@ -14,7 +14,7 @@ const PADRAO: IdDaCategoria = "aparencia";
 type OpcaoInterruptor = OpcaoDeConfig & { readonly controle: { readonly tipo: "interruptor" } };
 const ehInterruptor = (o: OpcaoDeConfig): o is OpcaoInterruptor => o.controle.tipo === "interruptor";
 
-function frase(erro: unknown): string {
+export function frase(erro: unknown): string {
   return erro instanceof ErroDaPonte ? erro.frase : "Não consegui falar com o app. Saia e volte para esta tela; se continuar, reabra o Streemu.";
 }
 
@@ -122,13 +122,8 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       return filhos;
     }
     if (temSoLeitura(categoria, r)) filhos.push(faixaDeFrase(FRASE_SO_LEITURA, categoria.abrirNoApp));
-    for (const o of opcoesDaCategoria(categoria, r)) if (!soAbreNoApp(o)) filhos.push(cartao(o, r));
+    for (const o of opcoesDaCategoria(categoria, r)) if (!soAbreNoApp(o, motor)) filhos.push(cartao(o, r));
     return filhos;
-  }
-
-  /** O cartão só existe para abrir uma tela do app (o Firewall) e este motor não tem app: no navegador ele nem aparece (um botão morto só confunde). */
-  function soAbreNoApp(o: OpcaoDeConfig): boolean {
-    return o.controle.tipo === "botao" && "abrirNoApp" in o.controle.acao && !motor.podeAbrirNoApp();
   }
 
   /** A frase curta da categoria e, quando o motor sabe, o botão que abre a tela do app nela. */
@@ -168,7 +163,14 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       const b = com(el("button", "botao", c.rotulo), { type: "button", "data-opcao": o.id, "aria-labelledby": idRotulo });
       if (idDica) b.setAttribute("aria-describedby", idDica);
       if ("abrirNoApp" in c.acao && !motor.podeAbrirNoApp()) b.disabled = true;
-      else {
+      else if ("procurarAtualizacao" in c.acao) {
+        b.addEventListener("click", () => {
+          if (b.disabled) return;
+          b.disabled = true;
+          b.textContent = "Procurando...";
+          void pedir(() => motor.procurarAtualizacao()).finally(() => { b.disabled = false; b.textContent = c.rotulo; });
+        });
+      } else {
         const acao = c.acao;
         b.addEventListener("click", () => void pedir(() => ("tela" in acao ? motor.abrirTela(acao.tela) : motor.configAbrirNoApp(acao.abrirNoApp))));
       }

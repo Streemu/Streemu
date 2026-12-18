@@ -21,7 +21,7 @@ export type Controle =
   | { readonly tipo: "valor"; readonly chave: "canalAtualizacao" }
   /** A versão instalada (vem do `app.iniciar`, não de `config.obter`). */
   | { readonly tipo: "versao" }
-  | { readonly tipo: "botao"; readonly rotulo: string; readonly acao: { readonly tela: NomeDeTela } | { readonly abrirNoApp: CategoriaDeConfig } };
+  | { readonly tipo: "botao"; readonly rotulo: string; readonly acao: { readonly tela: NomeDeTela } | { readonly abrirNoApp: CategoriaDeConfig } | { readonly procurarAtualizacao: true } };
 
 export interface OpcaoDeConfig {
   readonly id: string;
@@ -118,6 +118,7 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
     id: "sistema", rotulo: "Sistema", icone: "ajustes", abrirNoApp: "sistema",
     opcoes: [
       { id: "versao", rotulo: "Versão instalada", controle: { tipo: "versao" } },
+      { id: "atualizacao", rotulo: "Atualização", controle: { tipo: "botao", rotulo: "Procurar atualização", acao: { procurarAtualizacao: true } } }, // só com motor que procura (o app); no navegador some
       { id: "novidades", rotulo: "Novidades", controle: { tipo: "botao", rotulo: "Ver novidades", acao: { tela: "novidades" } } },
       { id: "apoiar", rotulo: "Apoiar o Streemu", dica: "Abre a tela do Apoiar. O apoio é anônimo e não pede conta.", controle: { tipo: "botao", rotulo: "Apoiar", acao: { tela: "apoiar" } } },
       {
@@ -150,6 +151,13 @@ export function categoriaPorId(id: string): CategoriaDaTela | undefined {
 /** As categorias que este motor mostra. Sem app (navegador) o Diagnóstico some: ele é do PC (plano 045). */
 export function categoriasVisiveis(temApp: boolean): readonly CategoriaDaTela[] {
   return temApp ? CATEGORIAS : CATEGORIAS.filter((c) => c.telaPropria !== "diagnostico");
+}
+
+/** O cartão só existe para pedir algo ao app (abrir uma tela dele ou procurar atualização) e este motor não tem app: no navegador ele nem aparece (um botão morto só confunde). */
+export function soAbreNoApp(o: OpcaoDeConfig, motor: { podeAbrirNoApp(): boolean; podeProcurarAtualizacao(): boolean }): boolean {
+  if (o.controle.tipo !== "botao") return false;
+  if ("procurarAtualizacao" in o.controle.acao) return !motor.podeProcurarAtualizacao();
+  return "abrirNoApp" in o.controle.acao && !motor.podeAbrirNoApp();
 }
 
 /** A opção vale para esta conta agora? A bloqueada some da tela, como a tela do app esconde o cartão (ex.: "Animações leves" sem a liberação das insígnias). */

@@ -347,8 +347,10 @@ export interface Motor {
   readonly barra?: MotorDaBarra;
   novidadesObter(): Promise<RespostaNovidades>;
   novidadesVistas(chaves: readonly string[]): Promise<void>;
-  /** O "Procurar atualização" funciona neste motor? Na casca do app ainda não há comando de atualização na ponte: a tela desabilita o botão e diz o motivo (CONTRATO: "a tela desabilita, com o motivo"). */
+  /** O "Procurar atualização" funciona neste motor? Só o da ponte (o app tem `atualizacao.procurar`) e o de prova; no navegador a página já é a versão do site: Sistema não mostra o botão e as Novidades o desabilitam com o motivo. */
   podeProcurarAtualizacao(): boolean;
+  /** Pede ao app que procure atualização (CONTRATO 3.5). Resolve quando o app aceita; o resultado ("já está na mais nova", "tem versão nova") aparece nos avisos do app. Rejeita com `ErroDaPonte` se o app recusar. */
+  procurarAtualizacao(): Promise<void>;
   /** Chama `aoAbrir` quando a pessoa volta à tela Novidades com a página já de pé (o app marcou o que ela viu ao sair): a tela pergunta `novidadesObter` de novo. Só o motor da ponte dispara; devolve a função que cancela. */
   aoAbrirNovidades(aoAbrir: () => void): () => void;
   /** PROPOSTA (F6). Os valores das opções e as que estão bloqueadas nesta conta. */

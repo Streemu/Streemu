@@ -9,7 +9,7 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// A ponte entre a página da casca e o app (spec 048, seção 5; docs/CONTRATO-INTERFACE.md, seções 1, 2 e 4): recebe o comando da página, valida e devolve a resposta; monta os eventos.
 /// Regra pura (sem WebView2): quem liga ao navegador é a <see cref="CascaWeb"/>, que entrega aqui o que o <c>WebMessageReceived</c> trouxe e posta o que sair daqui.
-/// <para>Lista fechada (a <c>config.categoria</c>, só telemetria, está em <c>Ponte.Config.cs</c>): o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c> e <c>tela.abrir</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
+/// <para>Lista fechada (a <c>config.categoria</c>, só telemetria, está em <c>Ponte.Config.cs</c>): o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c>, <c>tela.abrir</c> e <c>atualizacao.procurar</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
 /// <para>O que se descarta (sem resposta, só contado e registrado no log com o motivo, nunca o conteúdo): origem errada, mensagem de mais de 1 MiB, JSON inválido, mensagem sem <c>id</c> de texto.
 /// O que tem <c>id</c> e está errado recebe um erro com <c>frase</c> (versão maior, tipo fora da lista, campo inválido). Tudo o que sai passa por <see cref="TemDadoSensivel"/>: IP inteiro,
 /// <c>sa1.</c>/<c>st1.</c>, Bearer e JWT nunca vão à página (a página é conteúdo web: o contrato, seção 2, regra 3).</para>
@@ -53,7 +53,7 @@ internal sealed partial class Ponte
     static readonly HashSet<string> Comandos = new(StringComparer.Ordinal)
     {
         "app.iniciar", "novidades.obter", "novidades.vistas",
-        "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
+        "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
         "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
         "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
@@ -96,7 +96,7 @@ internal sealed partial class Ponte
         : this(origem, paginaDaCascaEntregue, tema, versaoApp, log, null) { }
 
     /// <param name="novidades">De onde a tela Novidades lê as versões e as vistas e para onde manda marcar (F5). Nulo = a tela não está ligada e <c>novidades.*</c> são comandos desconhecidos.</param>
-    /// <param name="config">De onde as Configurações lêem e para onde gravam (F6). Nulo = a tela não está ligada e <c>config.*</c> e <c>tela.abrir</c> são comandos desconhecidos.</param>
+    /// <param name="config">De onde as Configurações lêem e para onde gravam (F6). Nulo = a tela não está ligada e <c>config.*</c> e <c>tela.abrir</c> são comandos desconhecidos; <c>atualizacao.procurar</c> também o é sem a ação <c>ProcurarAtualizacao</c> da fonte.</param>
     public Ponte(string origem, Func<bool> paginaDaCascaEntregue, Func<string> tema, string versaoApp, Action<string> log, FonteDeNovidades? novidades, FonteDeConfig? config = null)
     {
         _origem = origem; _paginaDaCascaEntregue = paginaDaCascaEntregue; _tema = tema; _versaoApp = versaoApp; _log = log; _novidades = novidades; _config = config;
@@ -154,6 +154,7 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.VersaoNaoSuportada, "A tela é de uma versão mais nova que o app. Atualize o Streemu e abra de novo.");
         if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null)
             || ((tipo.StartsWith("config.", StringComparison.Ordinal) || tipo == "tela.abrir") && _config == null)
+            || (tipo == "atualizacao.procurar" && _config?.ProcurarAtualizacao == null)
             || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null)
             || (ComandoDaBarra(tipo) && Barra == null)
             || (!ComandoDaBarra(tipo) && (tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal) || tipo.StartsWith("fichario.", StringComparison.Ordinal) || tipo.StartsWith("insignia.", StringComparison.Ordinal)) && Perfil == null))
@@ -172,6 +173,7 @@ internal sealed partial class Ponte
             "config.abrirNoApp" => ConfigAbrirNoApp(id, dados),
             "config.categoria" => ConfigCategoria(id, dados),
             "tela.abrir" => TelaAbrir(id, dados),
+            "atualizacao.procurar" => AtualizacaoProcurar(id),
             "diag.obter" => DiagObter(id),
             "diag.definirModo" => DiagDefinirModo(id, dados),
             "diag.acao" => DiagAcao(id, dados),

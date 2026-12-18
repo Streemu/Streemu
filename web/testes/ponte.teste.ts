@@ -290,10 +290,17 @@ test("o motor da ponte repassa o evento novidades.aberta a quem escuta, e quem p
   ponte.encerrar();
 });
 
-test("o motor da ponte não procura atualização (a tela desabilita o botão com o motivo); o falso mostra o botão ativo", () => {
-  const ponte = criarPonte(transporteFalso());
-  assert.equal(criarMotorPonte(ponte).podeProcurarAtualizacao(), false);
+test("o motor da ponte procura atualização pelo comando atualizacao.procurar; o falso também mostra o botão ativo", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t);
+  const motor = criarMotorPonte(ponte);
+  assert.equal(motor.podeProcurarAtualizacao(), true);
   assert.equal(criarMotorFalso(null).podeProcurarAtualizacao(), true);
+  const procura = motor.procurarAtualizacao();
+  assert.equal(t.enviadas[0]!["tipo"], "atualizacao.procurar");
+  assert.deepEqual(t.enviadas[0]!["dados"], {});
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { resultado: "procurando" } });
+  await procura;
   ponte.encerrar();
 });
 

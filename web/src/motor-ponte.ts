@@ -65,7 +65,8 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       ouvintes.add(aoMudar);
       return () => { ouvintes.delete(aoMudar); };
     },
-    podeProcurarAtualizacao: () => false, // a ponte não tem comando de atualização (CONTRATO 3.x): o app procura pela tela dele
+    podeProcurarAtualizacao: () => true,
+    async procurarAtualizacao() { await ponte.chamar("atualizacao.procurar", {}); },
     aoAbrirNovidades: (aoAbrir) => ponte.aoEvento("novidades.aberta", () => aoAbrir()),
     novidadesObter: () => ponte.chamar("novidades.obter", {}),
     async novidadesVistas(chaves) {

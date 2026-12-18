@@ -2,11 +2,13 @@
 // A tela com DOM de verdade é conferida pelo --ponte-check do app (página real) e pelas fotos; aqui só o que roda em Node. Rodam com `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATEGORIAS, EDITAVEIS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, ehEditavel, interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, temSoLeitura, valorParaEnviar } from "../src/config-modelo";
+import { CATEGORIAS, EDITAVEIS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, ehEditavel, interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, soAbreNoApp, temSoLeitura, valorParaEnviar } from "../src/config-modelo";
 import { CONVITE } from "../src/convite-interface-prova";
 import type { OpcaoDeConfig } from "../src/config-modelo";
 import type { RespostaConfig } from "../src/contrato";
+import { armazemEmMemoria } from "../src/armazem-web";
 import { criarMotorFalso, CONFIG_PADRAO } from "../src/motor-falso";
+import { criarMotorWeb } from "../src/motor-web";
 import { criarMotorPonte, iniciarMotorPonte } from "../src/motor-ponte";
 import { ErroDaPonte, criarPonte } from "../src/ponte";
 import type { Transporte } from "../src/ponte";
@@ -276,4 +278,14 @@ test("o motor falso leva ao 'Ver novidades' como o app: abrirTela avisa quem esc
   await motor.abrirTela("novidades");
   assert.deepEqual(telas, ["novidades"]);
   await motor.configCategoria("sistema", 3); // no navegador de prova não há app: aceita sem efeito
+});
+
+test("a opção Atualização de Sistema some com o motor web e aparece com o da ponte e o falso", () => {
+  const opcao = categoriaPorId("sistema")!.opcoes.find((o) => o.id === "atualizacao")!;
+  const web = criarMotorWeb({ armazem: armazemEmMemoria(), versoes: [] });
+  assert.equal(soAbreNoApp(opcao, web), true);
+  const ponte = criarPonte(transporteFalso());
+  assert.equal(soAbreNoApp(opcao, criarMotorPonte(ponte)), false);
+  assert.equal(soAbreNoApp(opcao, criarMotorFalso(null)), false);
+  ponte.encerrar();
 });

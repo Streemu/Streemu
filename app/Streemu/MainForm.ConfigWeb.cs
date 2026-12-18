@@ -58,7 +58,26 @@ public sealed partial class MainForm
         _ => "Sistema",
     };
 
-    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb, TomarCategoriaPedidaNaWeb);
+    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb, TomarCategoriaPedidaNaWeb, ProcurarAtualizacaoDaCascaWeb);
+
+    /// <summary>
+    /// A página pediu "Procurar atualização" (<c>atualizacao.procurar</c>): o mesmo <see cref="CheckUpdateNowAsync"/> do botão do WinForms (MainForm.Atualizacao.cs), com os mesmos avisos. Adiado para
+    /// depois da resposta da ponte porque o método pode abrir um diálogo; a guarda contra procura dupla é a dele (<c>_procurandoAtualizacao</c>).
+    /// </summary>
+    void ProcurarAtualizacaoDaCascaWeb()
+    {
+        if (!IsHandleCreated) return;
+        BeginInvoke(async () =>
+        {
+            if (IsDisposed) return;
+            try { await CheckUpdateNowAsync(); }
+            catch (Exception e)
+            {
+                if (_closing.IsCancellationRequested) return;
+                try { Log.Info($"Atualização: o botão da interface web falhou ({e.GetType().Name})."); } catch { }
+            }
+        });
+    }
 
     /// <summary>
     /// A categoria das Configurações que a página web mostra, no vocabulário da telemetria (<c>UiSinais.NomeDaPaginaWeb</c>); vazio fora das Configurações na casca. Só a thread da interface mexe.

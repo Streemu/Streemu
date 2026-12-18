@@ -166,12 +166,27 @@ public sealed class GroupRoom : ISala
 
     public Task SendTo(string id, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["msg"] = msg });
 
+    /// <summary>Como <see cref="SendTo"/>, mas só àquela conexão da conta (o <c>cx</c> que veio no <c>de</c>): é como a resposta chega ao navegador que pediu, e não a outro
+    /// aparelho da mesma conta (spec 045, B4). Ex.: <c>sala.SendToConexao(amigo, cx, resposta)</c>.</summary>
+    public Task SendToConexao(string id, string cx, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["cx"] = cx, ["msg"] = msg });
+
+    /// <summary>Chave de uso interno que leva o <c>cx</c> do <c>de</c> até quem trata a mensagem. É sempre reescrita aqui (nunca vem do amigo), senão um app adulterado a forjaria.</summary>
+    public const string ChaveDoCx = "_cx";
+
+    /// <summary>Só o navegador entende <c>web_*</c>; sem isto o <c>ola</c> não leva <c>proto</c> e a página diz que o amigo precisa atualizar (spec 045, B7). Quem liga é o app (<c>ChaveNavegador</c>: <c>STREEMU_WEB</c> ou a chave da conta); o núcleo só chama.</summary>
+    public static Func<bool>? AnunciaNavegador { get; set; }
+
     /// <summary>A versão do app que o <c>ola</c> anuncia (o <c>Program.Version</c>). O GroupRoom vai para o núcleo (app/Streemu.Nucleo), que não enxerga o
     /// Program do app; <c>Ui/LigacaoDoNucleo.cs</c> liga quando o app carrega, antes de qualquer sala.</summary>
     public static string VersaoDoApp { get; set; } = "";
 
     // o id vem do token que o servidor conferiu: o `ola` não leva id
-    JsonObject Hello() => new() { ["t"] = "ola", ["apelido"] = _nick, ["versao"] = VersaoDoApp };
+    JsonObject Hello()
+    {
+        var ola = new JsonObject { ["t"] = "ola", ["apelido"] = _nick, ["versao"] = VersaoDoApp };
+        if (AnunciaNavegador?.Invoke() == true) ola["proto"] = 1; // lido a cada conexão: a chave da conta pode chegar depois da primeira sala
+        return ola;
+    }
 
     JsonObject LiveMessage() => new()
     {
@@ -387,7 +402,11 @@ public sealed class GroupRoom : ISala
                 break;
             case "de":
                 if (m["de"]?.GetValue<string>() is string from && m["msg"] is JsonObject body)
+                {
+                    // sempre reescrita (ou tirada): o amigo não pode forjar o cx
+                    if (m["cx"] is JsonValue vcx && vcx.TryGetValue(out string? cx) && cx != null) body[ChaveDoCx] = cx; else body.Remove(ChaveDoCx);
                     Message?.Invoke(from, m["apelido"]?.GetValue<string>() ?? "amigo", body);
+                }
                 break;
             case "telemetria-agora":
                 // qualquer membro pode pedir; sem este intervalo um app adulterado faria todos os PCs enviarem telemetria sem parar

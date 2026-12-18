@@ -12,6 +12,7 @@ public sealed partial class MainForm : Form
 {
     readonly bool _localMode;
     readonly AppState _state;
+    /// <summary>O envio da sessão de live (<see cref="_sessao"/>, MainForm.Grupo.cs): campo, e não propriedade, porque nunca troca e os testes de interface o leem por reflexão.</summary>
     readonly StreamSender _sender;
     /// <summary>Todo segundo: o tique da sala (GroupTick).</summary>
     readonly System.Windows.Forms.Timer _statsTimer = new() { Interval = 1000 };
@@ -39,6 +40,7 @@ public sealed partial class MainForm : Form
 
     public MainForm(bool localMode)
     {
+        _links = _sessao.Links; // antes de qualquer outra coisa: era um campo com inicializador, nunca nulo
         _localMode = localMode;
         if (localMode) RelayConfig.ModoTeste = true; // teste local nunca fala com o servidor real (Net/RelayConfig.cs)
         Text = UiBrand.Name + (localMode ? " (MODO LOCAL)" : "");
@@ -49,7 +51,7 @@ public sealed partial class MainForm : Form
         // modo local e teste automático usam estado próprio (o estado salvo da pessoa não pode ser lido nem gravado por teste)
         _state = localMode || TestDir != null ? new AppState() : AppState.Load();
         // cada amigo que clica em Assistir pela sala ganha a sua saída de envio (AddOutput, MainForm.Grupo.cs)
-        _sender = new StreamSender(localMode || TestDir != null ? null : new PipelineMemory(_state));
+        _sender = _sessao.CriarEnvio(localMode || TestDir != null ? null : new PipelineMemory(_state));
         // a tela de pausa usa as cores do tema de agora, lidas a cada pausa (trocar o tema durante a live vale na próxima pausa)
         // uma leitura só da paleta: trocar o tema no meio não mistura cores dos dois temas na mesma imagem
         _sender.PauseColorsSource = () => { var p = Theme.Current; return new PauseColors(p.SurfaceInput, p.Accent, p.Text, p.TextMuted); };
@@ -198,6 +200,7 @@ public sealed partial class MainForm : Form
             SetTransmitInputs(true);
             OnLiveStopped();
         });
+        IniciarNavegador(); // MainForm.Navegador.cs (spec 045, B7)
         _statsTimer.Tick += (_, _) => GroupTick();
         _statsTimer.Start();
     }

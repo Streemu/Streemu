@@ -35,6 +35,8 @@ public interface ISala : IDisposable
     void SetNick(string nick);
     void SetLive(LiveInfo? live);
     Task SendTo(string id, JsonObject msg);
+    /// <summary>Manda só à conexão <paramref name="cx"/> da conta <paramref name="id"/> (o <c>cx</c> do <c>de</c>; <see cref="GroupRoom.ChaveDoCx"/>). Salas falsas de teste caem no <see cref="SendTo"/>.</summary>
+    Task SendToConexao(string id, string cx, JsonObject msg) => SendTo(id, msg);
     Task SendTelemetryNow(IEnumerable<string> ids);
 
     event Action? Changed;

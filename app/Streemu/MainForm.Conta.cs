@@ -291,6 +291,7 @@ public sealed partial class MainForm
     void AoSessaoEncerrada(string motivo)
     {
         if (!_salaDeConta) return;
+        EncerrarTodosOsWeb($"a sala acabou ({motivo})"); // MainForm.Navegador.cs: o navegador não fica pendurado numa sala que não existe mais
         if (motivo == "sessao") _ = AplicarEstadoServidorAsync(_contaServidor, Conta.FraseSessaoEncerrada);
     }
 

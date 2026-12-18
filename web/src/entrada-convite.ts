@@ -36,3 +36,32 @@ export function guardarConviteDoEndereco(): void {
   try { sessionStorage.setItem(CHAVE_DO_CONVITE_PENDENTE, codigo); } catch { /* aba sem armazenamento: a pessoa cola o convite depois */ }
   history.replaceState(null, "", location.pathname + location.search);
 }
+
+// A live que o link "Abrir no navegador" do Discord quer abrir (/app/assistir#live=ID): mesmo caminho do convite (fragmento, sessionStorage na aba, barra limpa).
+// O id é o mesmo que o relay aceita em /assistir/<id>.
+export const CHAVE_DA_LIVE_PENDENTE = "streemu.live.pendente";
+const FORMATO_DO_ID_DE_LIVE = /^[A-Za-z0-9]{6,40}$/;
+
+/** O id de live do fragmento, ou "" se não é `#live=ID` válido. Ex.: liveDoFragmento("#live=abc123XYZ"). */
+export function liveDoFragmento(fragmento: string): string {
+  const achado = /^#live=([^&]*)$/.exec(fragmento);
+  const id = achado?.[1] ?? "";
+  return FORMATO_DO_ID_DE_LIVE.test(id) ? id : "";
+}
+
+/** A live guardada nesta aba pelo endereço, ou "". */
+export function livePendente(): string {
+  try { return liveDoFragmento("#live=" + (sessionStorage.getItem(CHAVE_DA_LIVE_PENDENTE) ?? "")); } catch { return ""; }
+}
+
+export function esquecerLivePendente(): void {
+  try { sessionStorage.removeItem(CHAVE_DA_LIVE_PENDENTE); } catch { /* sem armazenamento: nada a apagar */ }
+}
+
+/** Guarda a live do endereço nesta aba e tira o fragmento da barra. Serve à tela de boas-vindas e à página de assistir. */
+export function guardarLiveDoEndereco(): void {
+  const id = liveDoFragmento(location.hash);
+  if (!id) return;
+  try { sessionStorage.setItem(CHAVE_DA_LIVE_PENDENTE, id); } catch { /* aba sem armazenamento: a pessoa clica em Assistir na lista */ }
+  history.replaceState(null, "", location.pathname + location.search);
+}

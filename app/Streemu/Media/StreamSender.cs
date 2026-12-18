@@ -376,11 +376,12 @@ public sealed class StreamSender : IDisposable
     /// quem lê (o player local) decodificar. Se o leitor travar o TsPipe descarta a fila, então a transmissão não sente. Nulo sem transmissão rodando.
     /// Uso: <c>var tap = sender.AttachPreview(ffplay.StandardInput.BaseStream); ... tap.Dispose();</c>
     /// </summary>
-    public IDisposable? AttachPreview(Stream sink)
+    public IDisposable? AttachPreview(Stream sink, Action? aoQuebrar = null)
     {
         var split = _splitter;
         if (split == null || !_running) return null;
         var pipe = new TsPipe(sink, startAtKey: true);
+        if (aoQuebrar != null) pipe.Broken += aoQuebrar; // o espectador do navegador (spec 045, B7) precisa saber que a ponte caiu para liberar a vaga
         split.Add(pipe);
         return new PreviewTap(split, pipe);
     }

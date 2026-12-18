@@ -8,11 +8,16 @@ static class UiProbe
 {
     const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance;
 
+    // _room e _playerStage viraram propriedades da MainForm que leem a SessaoDeLive (fase 6, passo 6): sem campo com o nome, vale a propriedade privada de mesmo nome
     public static T Field<T>(object owner, string name) =>
-        (T)(owner.GetType().GetField(name, Hidden) ?? throw new MissingFieldException($"{owner.GetType().Name}.{name} não existe (esperado: campo privado)")).GetValue(owner)!;
+        owner.GetType().GetField(name, Hidden) is { } f ? (T)f.GetValue(owner)!
+        : (T)(owner.GetType().GetProperty(name, Hidden) ?? throw new MissingFieldException($"{owner.GetType().Name}.{name} não existe (esperado: campo ou propriedade privada)")).GetValue(owner)!;
 
-    public static void Set(object owner, string name, object? value) =>
-        (owner.GetType().GetField(name, Hidden) ?? throw new MissingFieldException($"{owner.GetType().Name}.{name} não existe (esperado: campo privado)")).SetValue(owner, value);
+    public static void Set(object owner, string name, object? value)
+    {
+        if (owner.GetType().GetField(name, Hidden) is { } f) { f.SetValue(owner, value); return; }
+        (owner.GetType().GetProperty(name, Hidden) ?? throw new MissingFieldException($"{owner.GetType().Name}.{name} não existe (esperado: campo ou propriedade privada)")).SetValue(owner, value);
+    }
 
     public static object? Call(object owner, string name, params object[] args) =>
         (owner.GetType().GetMethod(name, Hidden | BindingFlags.Public) ?? throw new MissingMethodException($"{owner.GetType().Name}.{name} não existe")).Invoke(owner, args);

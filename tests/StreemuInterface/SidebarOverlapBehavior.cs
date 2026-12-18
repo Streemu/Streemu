@@ -370,7 +370,8 @@ static class SidebarOverlapBehavior
         image.Save(path);
     }
 
-    static T Field<T>(object o, string name) => (T)o.GetType().GetField(name, Hidden)!.GetValue(o)!;
-    static void Set(object o, string name, object value) => o.GetType().GetField(name, Hidden)!.SetValue(o, value);
+    // campo ou, se não houver, a propriedade privada de mesmo nome (_playerStage mora na SessaoDeLive desde a fase 6, passo 6)
+    static T Field<T>(object o, string name) => UiProbe.Field<T>(o, name);
+    static void Set(object o, string name, object value) => UiProbe.Set(o, name, value);
     static object? Call(object o, string name, params object[] args) => o.GetType().GetMethod(name, Hidden | BindingFlags.Public)!.Invoke(o, args);
 }

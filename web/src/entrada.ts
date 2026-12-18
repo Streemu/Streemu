@@ -2,6 +2,7 @@
 // Sem sala, sem sessão, sem rede: nada daqui fala com o servidor.
 
 import "./entrada.css";
-import { guardarConviteDoEndereco } from "./entrada-convite";
+import { guardarConviteDoEndereco, guardarLiveDoEndereco } from "./entrada-convite";
 
 guardarConviteDoEndereco();
+guardarLiveDoEndereco();

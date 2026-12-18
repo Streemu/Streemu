@@ -51,7 +51,8 @@ public sealed class SalaUnida : ISala
     public void Adicionar(string grupoId, string nome, ISala sala)
     {
         Action aoMudar = Mudou;
-        Action<string, string, JsonObject> aoMensagem = (de, ap, msg) => Message?.Invoke(de, ap, msg);
+        // a mesma conta pode estar em dois grupos: o cx só vale na sala por onde veio, então a mensagem leva o grupo para a resposta voltar pela mesma
+        Action<string, string, JsonObject> aoMensagem = (de, ap, msg) => { if (msg.ContainsKey(GroupRoom.ChaveDoCx)) msg[ChaveDoGrupo] = grupoId; Message?.Invoke(de, ap, msg); };
         Action<string, JsonObject?> aoNaoEntregue = (para, msg) => AoNaoEntregue(sala, para, msg);
         Action aoTelemetria = () => TelemetryNow?.Invoke();
         Action aoAtividade = () => AtividadesMudaram?.Invoke();
@@ -262,6 +263,19 @@ public sealed class SalaUnida : ISala
         var por = Copia().FirstOrDefault(e => e.Sala.Connected && e.Sala.IsPresent(id));
         if (por != null) return por.Sala.SendTo(id, msg);
         // ninguém o tem conectado agora: o aviso de "não entregue" sobe uma vez só, como numa sala única
+        Undeliverable?.Invoke(id, msg);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Chave de uso interno: o grupo de onde veio a mensagem com <c>cx</c> (<see cref="GroupRoom.ChaveDoCx"/>). Reescrita aqui, nunca vem do amigo.</summary>
+    public const string ChaveDoGrupo = "_grupo";
+
+    public Task SendToConexao(string id, string cx, JsonObject msg)
+    {
+        string? grupo = msg[ChaveDoGrupo]?.GetValue<string>();
+        msg.Remove(ChaveDoGrupo);
+        var por = Copia().FirstOrDefault(e => e.GrupoId == grupo && e.Sala.Connected);
+        if (por != null) return por.Sala.SendToConexao(id, cx, msg);
         Undeliverable?.Invoke(id, msg);
         return Task.CompletedTask;
     }

@@ -29,7 +29,12 @@ public sealed partial class MainForm
 
     static readonly bool TestRoom = Environment.GetEnvironmentVariable("STREEMU_TEST_ROOM") == "1";
 
-    ISala? _room;
+    /// <summary>
+    /// A sessão de live (Ui/Multistream/SessaoDeLive.cs): sala, envio, ligações e palco. Criada no inicializador, antes do construtor, para que ninguém
+    /// leia a sala ou o palco sem ela. Os nomes de antes (<c>_room</c>, <c>_sender</c>, <c>_links</c>, <c>_linkViewers</c>, <c>_playerStage</c>...) apontam para cá.
+    /// </summary>
+    readonly SessaoDeLive _sessao = new();
+    ISala? _room { get => _sessao.Room; set => _sessao.Room = value; }
     DiscordPresence? _discord;
     NotifyIcon? _tray;
     string? _roomServerUrl;
@@ -43,12 +48,13 @@ public sealed partial class MainForm
     DateTime _pendingWatchAt;
     LiveInfo? _lastLive;
     int _groupTick;
-    readonly Dictionary<string, PeerLink> _links = new();
-    readonly Dictionary<string, Viewer> _linkViewers = new();
-    readonly Dictionary<string, DateTime> _linkLastGood = new();
-    readonly HashSet<string> _linkEverConnected = new();
+    /// <summary>As ligações da sessão (<see cref="SessaoDeLive.Links"/>): campo, ligado na primeira linha do construtor, porque os testes de interface o leem por reflexão.</summary>
+    readonly Dictionary<string, PeerLink> _links;
+    Dictionary<string, Viewer> _linkViewers => _sessao.LinkViewers;
+    Dictionary<string, DateTime> _linkLastGood => _sessao.LinkLastGood;
+    HashSet<string> _linkEverConnected => _sessao.LinkEverConnected;
     /// <summary>Ligações cujo amigo sumiu da sala com o túnel ainda de pé (para registrar no log uma vez só).</summary>
-    readonly HashSet<string> _linkPeerAway = new();
+    HashSet<string> _linkPeerAway => _sessao.LinkPeerAway;
 
     readonly Label _groupStatus = new() { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(0, 10, 0, 0) };
     readonly Label _liveSummaryText = new() { AutoSize = true, Font = UiTypography.TitleFont(), Text = "Ao vivo agora", Margin = new Padding(0, 4, 12, 4) };
@@ -328,6 +334,9 @@ public sealed partial class MainForm
         }
         switch (tipo)
         {
+            case "web_oferta": OnWebOferta(from, nick, msg); break; // MainForm.Navegador.cs (spec 045, B7): desligado sem STREEMU_WEB
+            case "web_candidato": OnWebCandidato(from, msg); break;
+            case "web_parar": OnWebParar(from, msg); break;
             case "quero_assistir":
                 _ = AcceptViewerAsync(from, nick, sid, msg["sala"]?.GetValue<string>() ?? "", msg["codigo"]?.GetValue<string>() ?? "", msg["codigo_convite"]?.GetValue<string>());
                 break;
@@ -427,6 +436,7 @@ public sealed partial class MainForm
     void OnUndeliverable(string to, JsonObject? msg)
     {
         string sid = msg?["sessao"]?.GetValue<string>() ?? "", tipo = msg?["tipo"]?.GetValue<string>() ?? "";
+        if (tipo.StartsWith("web_", StringComparison.Ordinal)) { OnWebNaoEntregue(msg); return; } // MainForm.Navegador.cs
         if (!_links.TryGetValue(sid, out var link)) return;
         if (tipo is "travou_aqui" or "conserto_host") return; // spec 049: um aviso perdido (sem resposta em 5 s, ou pedido sem host) nunca encerra a ligação nem vira linha de log
         if (tipo == TaxaDoEspectador.Tipo) return; // repete a cada 30 s: o amigo fora da sala por um instante não vira linha de log nem fim de ligação
@@ -506,7 +516,7 @@ public sealed partial class MainForm
             Log.Info($"{nick} pediu para assistir de novo antes de eu terminar o pedido anterior; ignorei este.");
             return;
         }
-        if (SenderLinks + _aceitandoViewer.Count >= MaxEspectadores &&
+        if (SenderLinks + _aceitandoViewer.Count + _web.Count >= MaxEspectadores && // os do navegador (MainForm.Navegador.cs) ocupam vaga dos mesmos 16
             !_links.Values.Any(l => l.IAmSender && l.PeerId == from && l.StreamId == streamId)) // quem já assiste e reabre troca a sua, não ocupa vaga nova
         {
             Log.Info($"{nick} pediu para assistir, mas já são {SenderLinks} espectadores (o máximo); recusei.");
@@ -553,8 +563,7 @@ public sealed partial class MainForm
 
     void AddLink(PeerLink link)
     {
-        _links[link.SessionId] = link;
-        _linkLastGood[link.SessionId] = DateTime.Now;
+        _sessao.RegistrarLigacao(link);
         link.Tunnel.StateChanged += (s, _) => Ui(() => OnLinkState(link, s));
         link.Tunnel.Control += msg => Ui(() => AprenderSeenAs(link, msg)); // MainForm.Abertura.cs
         // conexão só de ida (e a volta dela): era o único aviso do túnel que ia para a tela do código; agora chega como aviso da sala
@@ -569,7 +578,7 @@ public sealed partial class MainForm
     /// </summary>
     const int MaxEspectadores = 16;
 
-    int SenderLinks => _links.Values.Count(l => l.IAmSender);
+    int SenderLinks => _sessao.LigacoesDeEnvio;
 
     void OnLinkState(PeerLink link, TunnelState s)
     {
@@ -650,8 +659,8 @@ public sealed partial class MainForm
     });
     Task<string?>? _preparandoPlayerDirect3D;
 
-    /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste.</summary>
-    PlayerStage? _playerStage;
+    /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste (mora na <see cref="_sessao"/>).</summary>
+    PlayerStage? _playerStage { get => _sessao.PlayerStage; set => _sessao.PlayerStage = value; }
 
     void StartLinkViewer(PeerLink link)
     {
@@ -760,10 +769,8 @@ public sealed partial class MainForm
         // O relatório do fim da ligação sai ANTES de desmontar: gerado depois (como era), ele não achava mais a ligação nem
         // o player, e o "fim-assistir" de todo mundo saía vazio (telemetria de 10/11, live de um amigo no Hookshot).
         TelemetriaLigacao(link, comecou: false);
-        _links.Remove(sid);
+        _sessao.EsquecerLigacao(sid);
         EsquecerTaxaDoEspectador(sid); // MainForm.FpsDaLive.cs: quem sai deixa de limitar o FPS da live
-        _linkLastGood.Remove(sid);
-        _linkPeerAway.Remove(sid);
         // "saiu" só para quem chegou a entrar (tocou o "entrou"); quem desistiu antes de conectar não faz som
         if (_linkEverConnected.Remove(sid) && link.IAmSender && !_closingLive) { TocarSom(Sons.Som.EspectadorSaiu); AnunciarSaidaDaLive(link.PeerId); }
         _watchersBySession.Remove(sid);
@@ -786,6 +793,7 @@ public sealed partial class MainForm
     void OnLiveStarted(string game)
     {
         _streamId = RandomId(10);
+        _ = PrepararTurnDoNavegadorAsync(); // MainForm.Navegador.cs: com o TURN já guardado o primeiro espectador do navegador não negocia só com STUN
         PrivadaAoComecar(); // antes do primeiro UpdateLive: a privada nunca chega a ser anunciada
         _liveSinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _liveGame = game;
@@ -827,7 +835,9 @@ public sealed partial class MainForm
         }
     }
 
-    int WatchingCount => SenderLinks;
+    // Quem assiste pelo navegador (MainForm.Navegador.cs) só entra depois de conectar: o número vira o que a pessoa vê no status, na confirmação de parar e na telemetria.
+    // Desligado, _web fica vazio e o valor é o de sempre.
+    int WatchingCount => SenderLinks + _web.Values.Count(x => x.JaLigou);
 
     void UpdateLive(bool force = false)
     {
@@ -1018,6 +1028,7 @@ public sealed partial class MainForm
         KeepLiveCards(); // MainForm.Janela.cs
         AtualizarIconeAtividade(); // rede de segurança de 1 s: Cinema, player que fecha sozinho e falhas não têm um gancho só
         var now = DateTime.Now;
+        ConferirWeb(now); // MainForm.Navegador.cs
         foreach (var (sid, link) in _links.ToList())
         {
             if (link.Connected) { _linkLastGood[sid] = now; continue; }

@@ -5,7 +5,7 @@
 import "./assistir.css";
 import { armazemDoNavegador } from "./armazem-web";
 import { montarTelaDeAssistir, type GrupoNaTela, type LiveNaLista, type TelaDeAssistir } from "./assistir-tela";
-import { codigoDeConvite, convitePendente, esquecerConvitePendente, guardarConviteDoEndereco } from "./entrada-convite";
+import { codigoDeConvite, convitePendente, esquecerConvitePendente, esquecerLivePendente, guardarConviteDoEndereco, guardarLiveDoEndereco, livePendente } from "./entrada-convite";
 import { criarGruposWeb } from "./grupos-web";
 import { assistirWeb, type Assistir, type EstadoDeAssistir } from "./assistir-web";
 import { criarParWeb, servidoresIce } from "./par-web";
@@ -44,11 +44,17 @@ class PaginaDeAssistir {
   private apelido = "";
   private preferencias: PreferenciasWeb = preferenciasWeb(armazem, "");
   private grupos: readonly GrupoNaTela[] = [];
+  // a live do link "Abrir no navegador" (#live=ID): vale até achar o id em algum grupo da conta; `semAchar` são os grupos já olhados sem ela
+  private procurada = "";
+  private readonly semAchar = new Set<string>();
 
   constructor(private readonly tela: TelaDeAssistir) {}
 
   async comecar(): Promise<void> {
     guardarConviteDoEndereco(); // quem já estava logado e abriu o link com #convite= não passa pela tela de boas-vindas
+    guardarLiveDoEndereco(); // idem para o #live=
+    this.procurada = livePendente();
+    this.semAchar.clear();
     this.tela.aviso("Carregando…");
     let estado: EstadoDaSessao;
     try { estado = await sessao.estado(); }
@@ -109,12 +115,31 @@ class PaginaDeAssistir {
       agendar,
       ouvintes: {
         aoMudarEstado: (e) => this.salaMudou(e),
-        aoReceberMembros: (r) => { this.assistindo?.membros(r); this.tela.lives(livesDe(r, this.eu), (l) => this.assistir(l)); },
+        aoReceberMembros: (r) => { this.assistindo?.membros(r); this.tela.lives(livesDe(r, this.eu), (l) => this.assistir(l)); this.procurarLive(id, r); },
         aoReceberDe: (de, _apelido, msg, cx) => this.assistindo?.receberDe(de, msg, cx),
         aoNaoEntregar: (para, cx) => this.assistindo?.naoEntregue(para, cx),
         aoEncerrarLive: (conta) => this.assistindo?.liveEncerrada(conta),
       },
     });
+  }
+
+  // Acha a live do link entre os grupos da conta, um de cada vez (a página tem uma sala só). Não começa a tocar: o som só toca depois de um clique, então a pessoa clica em Assistir.
+  private procurarLive(grupo: string, retrato: RetratoDaSala): void {
+    if (!this.procurada) return;
+    const live = livesDe(retrato, this.eu).find((l) => l.sala === this.procurada);
+    if (live) return this.acharLive(live);
+    this.semAchar.add(grupo);
+    const proximo = this.grupos.find((g) => !this.semAchar.has(g.id));
+    if (proximo) return this.abrirGrupo(proximo.id);
+    this.procurada = "";
+    esquecerLivePendente();
+    this.tela.aviso("Essa transmissão já acabou ou não é de nenhum dos seus grupos.");
+  }
+
+  private acharLive(live: LiveNaLista): void {
+    this.procurada = "";
+    esquecerLivePendente();
+    this.tela.aviso(`${live.apelido} está ao vivo. Clique em Assistir para ver.`);
   }
 
   private salaMudou(estado: EstadoDaSala): void {

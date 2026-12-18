@@ -105,7 +105,7 @@ async function iniciar(): Promise<void> {
   }
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
   // ?barra=ao-vivo mostra a barra com a própria live, "Assistindo (N)", selos, seletor de grupo e versão nova (só na casca de prova)
-  const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra")) : undefined;
+  const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra"), new URLSearchParams(location.search).get("novas")) : undefined;
   await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceNova")), undefined, barra), VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
 }
 

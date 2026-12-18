@@ -18,13 +18,19 @@ internal sealed record InsigniaQueFalta(string Id, string? Nome, string? Raridad
 /// <summary>Uma pessoa da sala ou do grupo para a lista e o cartão: <see cref="Nivel"/> é o nível da moldura que ela mostra e <see cref="NivelConta"/>, o da conta (<c>nc</c>); nulos = o servidor não disse.</summary>
 internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false, bool AoVivo = false, bool Assistindo = false);
 
+/// <summary>Uma insígnia nova (recebida e ainda não virada) para a revelação no fichário (spec 054). <see cref="Origem"/>: <c>nivel</c> (carta de nível) ou <c>sorteio</c>; o servidor não diz, o app deriva pelo id.</summary>
+internal sealed record NovaParaAPagina(string Id, string Origem);
+
+/// <summary>A resposta de <c>conta.insignia.vista</c>: o que ainda é novo depois da marcação, ou a frase de por que não deu.</summary>
+internal sealed record ResultadoDasVistas(IReadOnlyList<NovaParaAPagina>? Novas, string? Erro);
+
 /// <summary>O perfil da própria pessoa (<c>conta.visual.obter</c>). <see cref="Carregando"/>: a primeira leitura da conta ainda não voltou. <see cref="Nota"/>: a frase de um aviso (salvando, falha ao salvar) para a página mostrar.</summary>
 internal sealed record PerfilProprioParaAPagina(
-    bool ComConta, bool Carregando, string? Nota, bool NotaDeErro, PessoaParaAPagina Eu, double FracaoConta, IReadOnlyList<InsigniaParaAPagina> Insignias, ProgressoDeNivel? Xp = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null);
+    bool ComConta, bool Carregando, string? Nota, bool NotaDeErro, PessoaParaAPagina Eu, double FracaoConta, IReadOnlyList<InsigniaParaAPagina> Insignias, ProgressoDeNivel? Xp = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null, IReadOnlyList<NovaParaAPagina>? Novas = null);
 
 /// <summary>O fichário de uma pessoa (<c>perfil.fichario</c>): <see cref="Carregando"/> até a resposta do servidor chegar (aí vem o evento <c>perfil.mudou</c>); <see cref="Erro"/> é a frase do motivo.</summary>
 internal sealed record FicharioParaAPagina(string Id, bool Carregando, string? Erro, IReadOnlyList<InsigniaParaAPagina> Insignias, string? EmUso, int? NivelConta,
-    bool Eu = false, IReadOnlyList<string>? Ordem = null, IReadOnlyList<InsigniaQueFalta>? Faltando = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null);
+    bool Eu = false, IReadOnlyList<string>? Ordem = null, IReadOnlyList<InsigniaQueFalta>? Faltando = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null, IReadOnlyList<NovaParaAPagina>? Novas = null);
 
 /// <summary>A resposta de <c>fichario.ordem</c>: o fichário próprio como ficou, ou a frase de por que não deu.</summary>
 internal sealed record ResultadoDaOrdem(FicharioParaAPagina? Fichario, string? Erro);
@@ -49,11 +55,12 @@ internal sealed record FonteDePerfil(
     Func<IReadOnlyList<string>, ResultadoDaOrdem>? Destacar = null,
     Func<bool>? ModoLeve = null,
     Func<bool>? Som = null,
-    Func<VisualDoFichario?, ResultadoDaOrdem>? DefinirVisual = null);
+    Func<VisualDoFichario?, ResultadoDaOrdem>? DefinirVisual = null,
+    Func<IReadOnlyList<string>, ResultadoDasVistas>? MarcarVistas = null);
 
 internal sealed partial class Ponte
 {
-    /// <summary>O evento da F7. <c>perfil.mudou</c>: <c>{ quem: "eu" | "sala" | "fichario", id? }</c> ou <c>{ quem: "leve", leve, som? }</c> (o modo leve ou o som do app mudou: o fichário e a carta em ênfase o seguem); a página pergunta de novo o que corresponde (<c>conta.visual.obter</c>, <c>sala.membros</c>, <c>perfil.fichario</c>). PROPOSTA ao dono do Motor (spec 045 D7).</summary>
+    /// <summary>O evento da F7. <c>perfil.mudou</c>: <c>{ quem: "eu" | "sala" | "fichario" | "novas", id? }</c> (<c>novas</c>, spec 054: o conjunto de insígnias novas mudou; a página pergunta <c>conta.visual.obter</c>) ou <c>{ quem: "leve", leve, som? }</c> (o modo leve ou o som do app mudou: o fichário e a carta em ênfase o seguem); a página pergunta de novo o que corresponde (<c>conta.visual.obter</c>, <c>sala.membros</c>, <c>perfil.fichario</c>). PROPOSTA ao dono do Motor (spec 045 D7).</summary>
     public const string EventoPerfilMudou = "perfil.mudou";
 
     /// <summary>De onde o Perfil lê e para onde grava (F7). Nulo = a tela não está ligada e <c>conta.*</c>, <c>sala.membros</c>, <c>perfil.*</c> são comandos desconhecidos.</summary>
@@ -69,7 +76,7 @@ internal sealed partial class Ponte
     /// <summary>O evento <c>perfil.mudou</c>, ou nulo se a tela do Perfil não está ligada. <paramref name="id"/> só vale com <c>fichario</c> (id de conta).</summary>
     public string? EventoDePerfil(string quem, string? id = null, bool? leve = null, bool? som = null)
     {
-        if (Perfil == null || quem is not ("eu" or "sala" or "fichario" or "leve")) return null;
+        if (Perfil == null || quem is not ("eu" or "sala" or "fichario" or "leve" or "novas")) return null;
         if (quem == "leve" && leve == null) return null;
         var dados = new JsonObject { ["quem"] = quem };
         if (quem == "leve") { dados["leve"] = leve; if (som != null) dados["som"] = som; }
@@ -127,6 +134,10 @@ internal sealed partial class Ponte
 
     static JsonArray DasInsignias(IEnumerable<InsigniaParaAPagina> lista) => new(lista.Take(TetoDeInsignias).Select(i => (JsonNode)DaInsignia(i)).ToArray());
 
+    /// <summary>As insígnias novas (spec 054): só ids de formato válido e a origem da lista fechada.</summary>
+    static JsonArray DasNovas(IEnumerable<NovaParaAPagina> novas) => new(novas.Where(n => IdDeInsignia().IsMatch(n.Id)).Take(TetoDeInsignias)
+        .Select(n => (JsonNode)new JsonObject { ["id"] = n.Id, ["origem"] = n.Origem == "nivel" ? "nivel" : "sorteio" }).ToArray());
+
     static JsonObject DoPerfilProprio(PerfilProprioParaAPagina p)
     {
         var saida = new JsonObject
@@ -140,6 +151,7 @@ internal sealed partial class Ponte
         if (p.Destaque is { Count: > 0 } destaque) saida["destaque"] = new JsonArray(destaque.Where(d => IdDeInsignia().IsMatch(d)).Take(PerfilDaCasca.DestaqueMax).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
         // o fichário personalizado próprio (spec 042, 7.9): `visual`, só com o que a pessoa escolheu; o fichário e as Configurações leem daqui
         if (p.Visual is { Vazio: false } visual) saida["visual"] = DoVisualDoFichario(visual);
+        if (p.Novas is { Count: > 0 } novas) saida["novas"] = DasNovas(novas);
         // XP em números: só da própria pessoa (e só com a chave ligada: quem monta o perfil já decidiu); amigo nunca recebe, só o nível
         if (p.Xp is { } xp) saida["xp"] = new JsonObject
         {
@@ -280,6 +292,7 @@ internal sealed partial class Ponte
         if (f.Destaque is { Count: > 0 } destaque) saida["destaque"] = new JsonArray(destaque.Where(d => IdDeInsignia().IsMatch(d)).Take(PerfilDaCasca.DestaqueMax).Select(d => (JsonNode)JsonValue.Create(d)!).ToArray());
         // o fichário personalizado (spec 042, 7.9): `visual: { tipo?, cor?, nome? }` só com o que a pessoa escolheu; sem a chave = padrão (couro, a cor do tema, sem nome). A página só põe o nome como texto (textContent)
         if (f.Visual is { Vazio: false } visual) saida["visual"] = DoVisualDoFichario(visual);
+        if (f.Eu && f.Novas is { Count: > 0 } novas) saida["novas"] = DasNovas(novas);
         if (f.Eu && f.Ordem != null) saida["ordem"] = new JsonArray(f.Ordem.Where(o => IdDeInsignia().IsMatch(o)).Take(TetoDaOrdem).Select(o => (JsonNode)JsonValue.Create(o)!).ToArray());
         if (f.Faltando != null)
         {
@@ -384,6 +397,30 @@ internal sealed partial class Ponte
         var r = Perfil.Ordenar(ids);
         if (r.Fichario == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Não deu para guardar a ordem agora. Tente de novo em instantes.", contar: false);
         return Ok(id, DoFichario(r.Fichario));
+    }
+
+    /// <summary>
+    /// Spec 054 (PROPOSTA), <c>conta.insignia.vista</c>: <c>{ ids: string[] }</c> (1 a 64 ids de insígnia, sem repetir) → <c>{ novas: [{ id, origem }] }</c>, o que ainda é novo. A página manda quando a carta VIRA (não quando assenta);
+    /// o app tira do aviso na hora e avisa o servidor em segundo plano, uma por vez (a mesma rota <c>POST /conta/insignia/vista</c> da WinForms). Só com o fichário ou as Configurações à vista; id que não é novo é ignorado;
+    /// sem conta, sem a leitura da conta ainda ou com as insígnias desligadas, <c>valor_invalido</c> com a frase.
+    /// </summary>
+    string InsigniaVista(string id, JsonElement dados)
+    {
+        const string Frase = "O pedido de marcar a insígnia como vista veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.";
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("ids", out var lista) || lista.ValueKind != JsonValueKind.Array || lista.GetArrayLength() is < 1 or > 64)
+            return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        var ids = new List<string>();
+        foreach (var item in lista.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } s || !IdDeInsignia().IsMatch(s) || ids.Contains(s)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+            ids.Add(s);
+        }
+        if (Perfil!.MarcarVistas == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        if (TelaAtual?.Invoke() is not ("fichario" or "configuracoes"))
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de marcar como vista veio com o fichário fora da vista. Reabra o Streemu; se continuar, avise o grupo.", contar: false);
+        var r = Perfil.MarcarVistas(ids);
+        if (r.Novas == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Não deu para marcar agora. Tente de novo em instantes.", contar: false);
+        return Ok(id, new JsonObject { ["novas"] = DasNovas(r.Novas) });
     }
 
     /// <summary>

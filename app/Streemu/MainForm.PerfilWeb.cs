@@ -33,7 +33,8 @@ public sealed partial class MainForm
         Encerrado: () => IsDisposed,
         OrdemDe: id => _state.FicharioOrdem.TryGetValue(id, out var o) ? o : [],
         GuardarOrdem: GuardarOrdemDoFichario, // F7b: a ordem do fichário, só neste PC (STREEMU_NOSTATE: AppState.Save não grava)
-        XpDeTeste: () => Binarios.SubstituicaoLiberada ? Environment.GetEnvironmentVariable("STREEMU_TEST_XP") : null)); // só Debug ou teste (mesma regra do STREEMU_TEST_INSIGNIAS07)
+        XpDeTeste: () => Binarios.SubstituicaoLiberada ? Environment.GetEnvironmentVariable("STREEMU_TEST_XP") : null, // só Debug ou teste (mesma regra do STREEMU_TEST_INSIGNIAS07)
+        NovasMudaram: novas => AplicarNovas(novas))); // spec 054: a leitura da casca e a marcação como vista mexem no selo da barra e no pontinho sem esperar a releitura da WinForms
 
     System.Windows.Forms.Timer? _ordemTimer;
     bool _ordemPendente;
@@ -106,7 +107,7 @@ public sealed partial class MainForm
         }
         var p = PerfilDaCascaWeb;
         ArtesDaCasca.Possui = p.PodeVerAArte; // secreta que esta conta não tem não entrega camada à página
-        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario);
+        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario, p.MarcarVistas);
     }
 
     /// <summary>

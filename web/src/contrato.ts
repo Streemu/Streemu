@@ -135,7 +135,8 @@ export interface EstadoDaBarra {
   readonly itens: { readonly cinema: boolean; readonly arquivos: boolean; readonly mumu: boolean; readonly grupos: boolean };
   /** O texto do item Cinema quando o app o muda (filme em andamento); nulo = "Cinema". */
   readonly rotuloCinema: string | null;
-  readonly selos: { readonly arquivos: number; readonly mumu: boolean };
+  /** `insignias` (spec 054): quantas insígnias novas a conta tem (0 = nenhuma); o item "Insígnias" mostra o número (até "9+") no lugar do `NOVO` da Mumu e o avatar do rodapé ganha um pontinho. */
+  readonly selos: { readonly arquivos: number; readonly mumu: boolean; readonly insignias: number };
   /** O texto do seletor de grupo ("Todos os grupos" ou o nome); nulo = só um grupo, sem seletor. */
   readonly filtroGrupo: string | null;
   /** O sino de silenciar e a Atividade recente juntos: `silenciado`, o texto curto e o ponto de atividade nova. */
@@ -240,6 +241,8 @@ export interface RespostaPerfilProprio {
   readonly destaque?: readonly string[];
   /** O fichário personalizado da própria pessoa (spec 042, 7.9); ausente = sem escolha. */
   readonly visual?: VisualDoFichario;
+  /** As insígnias novas da própria conta (spec 054), ainda fora de `insignias` (spoiler: entram na lista quando viram). Ausente = nenhuma (ou sem a chave das insígnias). */
+  readonly novas?: readonly NovaDoPerfil[];
 }
 
 /** Os ids de tipo e de cor do fichário personalizado (spec 042, 7.9); as listas, os nomes e os valores de cor estão em `fichario-visual-modelo.ts`. */
@@ -270,6 +273,8 @@ export interface RespostaFichario {
   readonly destaque?: readonly string[];
   /** O fichário personalizado da pessoa (spec 042, 7.9): tipo, cor e nome que ela escolheu. Ausente = sem escolha (ou app/relay sem o recurso): couro, a cor do tema, sem nome. */
   readonly visual?: VisualDoFichario;
+  /** Só do fichário próprio (spec 054): as insígnias novas, ainda fora de `insignias`. Ausente = nenhuma. */
+  readonly novas?: readonly NovaDoPerfil[];
   /** O modo leve do app e se ele deixa tocar som, no instante da resposta: o fichário nasce no modo certo (o voo da 1ª carta e o som dela), antes de qualquer aviso. Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
   readonly leve?: boolean;
   readonly som?: boolean;
@@ -298,7 +303,13 @@ export interface EscolhaDoPerfil {
 
 /** O que mudou: `eu` (releia o perfil), `sala` (releia os membros) ou `fichario` (releia o de `id`). */
 /** `leve` não pede leitura: carrega o modo leve das cartas, que a carta em ênfase segue. Só a pessoa o liga (o botão do fichário ou "Animações leves"): nada o liga sozinho. `som` falso cala os sons (sino, teste, live no ar, assistindo, Cinema, jogo em tela cheia). */
-export type QuemMudou = "eu" | "sala" | "fichario" | "leve";
+export type QuemMudou = "eu" | "sala" | "fichario" | "leve" | "novas";
+
+/** Uma insígnia nova (recebida e ainda não virada; spec 054). `origem`: `nivel` (carta de nível) vem antes do `sorteio` na fila de revelação; o servidor não diz, o app deriva pelo id. */
+export interface NovaDoPerfil {
+  readonly id: string;
+  readonly origem: "nivel" | "sorteio";
+}
 
 /** O Perfil sobre o motor. Só o motor da ponte e o falso o têm (o navegador usa `perfil-web.ts`, que não passa por aqui); a tela do Perfil não aparece sem ele. */
 export interface MotorDePerfil {
@@ -312,6 +323,8 @@ export interface MotorDePerfil {
   ficharioOrdenar(ordem: readonly string[]): Promise<RespostaFichario>;
   /** Spec 042, 7.8: grava o destaque (até 3 ids da conta, na ordem; lista vazia limpa) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app ou o servidor recusar. */
   perfilDestacar(insignias: readonly string[]): Promise<RespostaFichario>;
+  /** Spec 054: a pessoa virou estas cartas no fichário (só ids que eram novos). O app tira do aviso na hora e avisa o servidor em segundo plano; devolve o que ainda é novo. Rejeita com `ErroDaPonte` se o app recusar. */
+  insigniasVistas(ids: readonly string[]): Promise<readonly NovaDoPerfil[]>;
   /** Spec 042, 7.9: grava o fichário personalizado (tipo, cor e nome; o pedido TROCA tudo, campo ausente = padrão, vazio limpa) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app ou o servidor recusar. */
   ficharioVisualDefinir(visual: VisualDoFichario): Promise<RespostaFichario>;
   /** T2: o que o motor da carta precisa para montar a carta em ênfase; nulo = a carta não tem insígnia interativa (a página fica com a imagem parada). `dono` (opcional): o id da conta do fichário à vista, quando não é a própria; uma secreta que ELE tem abre de verdade (o app confere no fichário dele lido do relay). */

@@ -335,7 +335,7 @@ public sealed partial class MainForm
             Cinema: _side.FilmeVisivel, Arquivos: _side.ArquivosVisivel, Mumu: _side.MumuVisivel, Grupos: _side.GruposVisivel, RotuloCinema: _side.FilmeTexto,
             SeloArquivos: _side.ArquivosPendentes, SeloMumu: _side.MumuNovo, FiltroGrupo: _side.GroupFilterText,
             Silenciado: silenciado, TextoAvisos: textoSino, AtividadeNova: _side.AtividadeNovaNaBarra, Atualizacao: _side.EstadoDaAtualizacao == UpdateState.Available,
-            Engrenagem: engrenagem, Convite: convite, Cartao: _barraComCartao);
+            Engrenagem: engrenagem, Convite: convite, Cartao: _barraComCartao, SeloInsignias: _insigniasNovas.Count);
     }
 
     /// <summary>

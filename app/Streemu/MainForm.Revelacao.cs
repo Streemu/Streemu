@@ -72,6 +72,8 @@ public sealed partial class MainForm
     void AplicarNovas(IReadOnlyList<string>? novas)
     {
         _novasDoServidor = novas;
+        // uma fonte só (spec 054): a carta que a pessoa virou na casca web e o servidor ainda não confirmou não volta a ser nova por uma leitura da WinForms
+        if (novas != null && _perfilDaCasca?.VistasPendentes is { Count: > 0 } pendentes) novas = novas.Where(n => !pendentes.Contains(n)).ToList();
         // sem a chave por conta (Insignias07) nada é novo: o pontinho, a linha do cartão e a revelação só existem para quem foi liberado. A vitrine de Debug mostra sem a chave.
         _insigniasNovas = Insignias07.Ligado || _vitrineInsignias ? RevelacaoDeInsignias.NovasConhecidas(novas) : [];
         bool tem = _insigniasNovas.Count > 0;
@@ -79,6 +81,7 @@ public sealed partial class MainForm
         _settingsPage?.SetBadge("Perfil", tem);
         Visual.Menu?.DefinirNovas(_insigniasNovas); // a linha do cartão e, no mesmo passo, a fileira de insígnias sem elas (15.1)
         AtualizarFichario(); // MainForm.Fichario.cs: o selo "Insígnias · N novas" da barra e o bolso de costas da página
+        AtualizarBarraWeb(); // MainForm.BarraWeb.cs: o selo numérico do item "Insígnias" e o pontinho do avatar (só manda se mudou)
     }
 
     /// <summary>A chave por conta mudou (leitura da conta, troca ou saída): refaz o aviso a partir do que o servidor já disse e mostra ou esconde o cartão "Animações".</summary>

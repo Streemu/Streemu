@@ -14,14 +14,17 @@ export interface BarraFalsa extends MotorDaBarra {
 }
 
 /** `cenario`: `ao-vivo` (a própria live, uma live aberta no palco, selos, seletor de grupo e versão nova) `grupo-longo` (só o filtro com um nome comprido) ou nulo (o estado de sempre). */
-export function criarBarraFalsa(cenario: string | null = null): BarraFalsa {
+export function criarBarraFalsa(cenario: string | null = null, novas: string | null = null): BarraFalsa {
   let estado: EstadoDaBarra = estadoPadraoDaBarra();
   if (cenario === "ao-vivo") {
     estado = {
-      ...estado, suaTransmissao: { jogo: "Jogo de teste", espectadores: 2, minhaLiveAberta: false }, assistindo: 2, selos: { arquivos: 3, mumu: true }, filtroGrupo: "Todos os grupos",
+      ...estado, suaTransmissao: { jogo: "Jogo de teste", espectadores: 2, minhaLiveAberta: false }, assistindo: 2, selos: { arquivos: 3, mumu: true, insignias: 0 }, filtroGrupo: "Todos os grupos",
       avisos: { silenciado: true, texto: "Silenciadas até 15:30", atividadeNova: true }, atualizacao: true, engrenagem: "novidade",
     };
   }
+  // `?novas=N` (spec 054): N insígnias novas, com selo numérico e o pontinho no avatar; combina com `?barra=ao-vivo` (na live o selo não pisca)
+  const quantas = Math.max(0, Math.min(99, Math.trunc(Number(novas ?? 0)) || 0));
+  if (quantas > 0) estado = { ...estado, selos: { ...estado.selos, insignias: quantas } };
   if (cenario === "grupo-longo") estado = { ...estado, filtroGrupo: "Galera do campeonato de sexta à noite" }; // só para ver o corte do nome do grupo
   const ouvintes = new Set<(e: EstadoDaBarra) => void>();
   const chamadas: string[] = [];

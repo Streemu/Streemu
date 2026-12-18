@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "d0fd19f9b3f0a7d1621e31f220fe1d89917196ac",
-    "notas":  "- Confere o requisito no navegador e registra a decisão no app e no plano\n- Mostra o requisito na especial que falta no fichário da interface nova",
+    "privado":  "9651af42d0540c206fff5eab36b1ebc0540bb3e6",
+    "notas":  "- Corrige a fonte unica do selo de insignia nova e a leitura em voo (spec 054)\n- Mostra o selo numerico de insignia nova e o pontinho no avatar da barra web (spec 054, fatia 2)\n- Manda as insignias novas, a origem e o comando de vista a casca web (spec 054, fatia 2)\n- Adiciona o modelo puro da revelacao de carta nova no fichario (spec 054, fatia 1)",
     "obrigatoria":  false
 }

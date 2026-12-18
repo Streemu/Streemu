@@ -95,7 +95,7 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
       modo = { leve, som: som ?? modo.som, sabido: true }; // o armazém guarda: a tela do fichário nasce já sabendo
       for (const aoMudar of [...ouvintesLeve]) { try { aoMudar(leve, som); } catch { /* idem */ } }
     }
-    else if (quem === "eu") void lerProprio();
+    else if (quem === "eu" || quem === "novas") void lerProprio(); // `novas` (spec 054): o conjunto de novas mudou; `conta.visual.obter` traz a lista
     else if (quem === "sala") void lerMembros();
     else if (id !== undefined) for (const aoChegar of [...ouvintesFichario]) { try { aoChegar(id); } catch { /* idem */ } }
   });

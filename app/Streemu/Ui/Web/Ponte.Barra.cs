@@ -13,7 +13,7 @@ internal sealed record SuaTransmissaoParaAPagina(string Jogo, int Espectadores, 
 internal sealed record EstadoDaBarraParaAPagina(
     string? Vista, bool Recolhida, bool Hover, bool HoverPermitido, SuaTransmissaoParaAPagina? Sua, int Assistindo,
     bool Cinema, bool Arquivos, bool Mumu, bool Grupos, string? RotuloCinema, int SeloArquivos, bool SeloMumu,
-    string? FiltroGrupo, bool Silenciado, string TextoAvisos, bool AtividadeNova, bool Atualizacao, string? Engrenagem, string? Convite, bool Cartao = false);
+    string? FiltroGrupo, bool Silenciado, string TextoAvisos, bool AtividadeNova, bool Atualizacao, string? Engrenagem, string? Convite, bool Cartao = false, int SeloInsignias = 0);
 
 /// <summary>O que a página mandou junto com o destino do <c>barra.ir</c>, já validado quanto à forma. O retângulo é em px CSS (o app converte para a tela).</summary>
 internal sealed record PedidoDeIr(string Destino, double? X, double? Y, double? Largura, double? Altura, string? Id, string? Categoria)
@@ -93,7 +93,7 @@ internal sealed partial class Ponte
             ["assistindo"] = Math.Clamp(e.Assistindo, 0, 99),
             ["itens"] = new JsonObject { ["cinema"] = e.Cinema, ["arquivos"] = e.Arquivos, ["mumu"] = e.Mumu, ["grupos"] = e.Grupos },
             ["rotuloCinema"] = e.RotuloCinema is { Length: > 0 } rc ? Curto(rc, 60) : null,
-            ["selos"] = new JsonObject { ["arquivos"] = Math.Clamp(e.SeloArquivos, 0, 9999), ["mumu"] = e.SeloMumu },
+            ["selos"] = new JsonObject { ["arquivos"] = Math.Clamp(e.SeloArquivos, 0, 9999), ["mumu"] = e.SeloMumu, ["insignias"] = Math.Clamp(e.SeloInsignias, 0, 99) },
             ["filtroGrupo"] = e.FiltroGrupo is { } f ? Curto(f, 60) : null,
             ["avisos"] = new JsonObject { ["silenciado"] = e.Silenciado, ["texto"] = Curto(e.TextoAvisos, 80), ["atividadeNova"] = e.AtividadeNova },
             ["atualizacao"] = e.Atualizacao,

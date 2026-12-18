@@ -15,6 +15,8 @@ internal interface IContaDoPerfil
     Task<ResultadoFichario> ObterFicharioAsync(string contaId);
     Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids);
     Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual);
+    /// <summary>Avisa o servidor de que a pessoa viu virar estas insígnias (<c>POST /conta/insignia/vista</c>); a resposta traz o que ainda é novo.</summary>
+    Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids);
 }
 
 /// <summary>Uma pessoa da sala como o app a conhece: o apelido na tela (já com o apelido local) e o visual que o servidor difunde. <see cref="Online"/> falso = guardada no grupo, com o app fechado.</summary>
@@ -37,12 +39,13 @@ internal sealed class PerfilDaCasca
     /// <param name="OrdemDe">A ordem que a pessoa deu ao fichário desta conta (fichário web, F7b; guardada no estado do app, só neste PC); nulo = sem ordem guardada.</param>
     /// <param name="GuardarOrdem">Guarda a ordem da conta (id da conta, ids). Nulo = não guarda.</param>
     /// <param name="XpDeTeste">O texto de <c>STREEMU_TEST_XP</c> (<c>nível,XP</c> ou <c>sem</c>), só em Debug ou teste: troca o XP lido pelo de mentira, para ver a barra sem o servidor. Nulo ou vazio = o da conta.</param>
+    /// <param name="NovasMudaram">O conjunto de insígnias novas mudou (leitura da conta ou marcação como vista); leva a lista crua do servidor. O app a usa para o selo da barra e o pontinho (spec 054).</param>
     /// <param name="Avisar">Manda o <c>perfil.mudou</c> (<c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id).</param>
     public sealed record Ligacoes(
         Func<IContaDoPerfil?> Conta, Func<IReadOnlyList<PessoaDaSala>> Sala, Func<string> MeuApelido, Func<string?, string?> Avatar,
         Func<VisualPublico?> MeuVisualDaSala, Func<bool> Liberado, Action<string, string?> Avisar, Func<DateTime> Agora, Func<bool> Encerrado,
         Func<string, IReadOnlyList<string>>? OrdemDe = null, Action<string, IReadOnlyList<string>>? GuardarOrdem = null,
-        Func<string?>? XpDeTeste = null);
+        Func<string?>? XpDeTeste = null, Action<IReadOnlyList<string>>? NovasMudaram = null);
 
     static readonly TimeSpan Reler = TimeSpan.FromSeconds(60), TentarDeNovo = TimeSpan.FromSeconds(15);
     const string FraseSemInsignia = "Essa insígnia não está na sua conta. Escolha outra.";
@@ -70,6 +73,7 @@ internal sealed class PerfilDaCasca
         public Task<ResultadoFichario> ObterFicharioAsync(string contaId) => conta.ObterFicharioAsync(contaId);
         public Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids) => conta.DefinirDestaqueAsync(ids);
         public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) => conta.DefinirFicharioVisualAsync(visual);
+        public Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids) => conta.MarcarInsigniasVistasAsync(ids);
     }
 
     // ------------------------------------------------------------------ o que a conta tem (lido) e o que a pessoa quer (escolhido)
@@ -117,10 +121,83 @@ internal sealed class PerfilDaCasca
         _copias = new Dictionary<string, int>(); _desde = new Dictionary<string, DateTimeOffset>();
         _nota = null; _fila.Clear(); _fichas.Clear(); _buscando.Clear();
         _destaque = []; _destaquePedido = null; _destacando = false;
+        _vistasPendentes.Clear(); _novasAssinatura = ""; _enviandoVistas = false;
         _ficharioVisual = _visualPedido = null; _visualPendente = _definindoVisual = false;
     }
 
     EstadoDoVisual Estado => new(_itens, _insignia, _cor, _esconder);
+
+    // ------------------------------------------------------------------ as insígnias novas e a marcação como vista (spec 054)
+
+    /// <summary>As que a pessoa virou e o servidor ainda não confirmou: ficam fora das novas até o aviso dar certo.</summary>
+    readonly HashSet<string> _vistasPendentes = new(StringComparer.Ordinal);
+    bool _enviandoVistas;
+    string _novasAssinatura = "";
+
+    /// <summary>As que a pessoa virou e o servidor ainda não confirmou. A leitura da WinForms (<c>VisualDoPerfil</c>) as traz como novas: o <c>MainForm.AplicarNovas</c> as desconta daqui, para o selo ter uma fonte só.</summary>
+    public IReadOnlyCollection<string> VistasPendentes => _vistasPendentes;
+
+    /// <summary>As novas que este app conhece, com a origem; nulo = nenhuma (ou sem a chave das insígnias, ou a conta ainda não foi lida).</summary>
+    IReadOnlyList<NovaParaAPagina>? NovasParaAPagina() =>
+        _lido && _ligar.Liberado() && RevelacaoDeInsignias.NovasConhecidas(_novas) is { Count: > 0 } ids ? ids.Select(i => new NovaParaAPagina(i, RevelacaoDeInsignias.Origem(i))).ToList() : null;
+
+    /// <summary>O conjunto mudou desde o último aviso: avisa o app (selo da barra, pontinho) e a página (<c>perfil.mudou</c> com <c>quem: "novas"</c>). Barato: uma comparação de texto.</summary>
+    void ConferirNovas(bool forcar = false)
+    {
+        string assinatura = string.Join(",", _novas);
+        if (assinatura == _novasAssinatura && !forcar) return;
+        _novasAssinatura = assinatura;
+        _ligar.NovasMudaram?.Invoke(_novas);
+        _ligar.Avisar("novas", null);
+    }
+
+    /// <summary>
+    /// <c>conta.insignia.vista</c>: a pessoa virou estas cartas no fichário. Vale na hora (otimista: some do aviso e entra na lista do Perfil) e vai ao servidor em segundo plano, uma insígnia por vez;
+    /// se falhar, a próxima leitura tenta de novo. Id que não é novo é ignorado (marcar de novo não faz nada).
+    /// </summary>
+    public ResultadoDasVistas MarcarVistas(IReadOnlyList<string> ids)
+    {
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is not { TemConta: true }) return new(null, FraseSemConta);
+        if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
+        if (!_lido) return new(null, FraseLendo);
+        var viraveis = RevelacaoDeInsignias.NovasConhecidas(_novas);
+        var validos = ids.Where(viraveis.Contains).Distinct().ToList();
+        if (validos.Count > 0)
+        {
+            foreach (var v in validos) _vistasPendentes.Add(v);
+            _novas = _novas.Where(n => !validos.Contains(n)).ToList();
+            _geracao++; // uma leitura em voo ainda traz estas como novas
+            _ligar.Avisar("eu", null); // a lista do Perfil ganhou a carta
+            ConferirNovas();
+            if (!_enviandoVistas) _ = EnviarVistasAsync();
+        }
+        return new(NovasParaAPagina() ?? [], null);
+    }
+
+    async Task EnviarVistasAsync()
+    {
+        var conta = _ligar.Conta();
+        var daConta = _daConta;
+        if (conta == null) return;
+        int epoca = _epoca;
+        _enviandoVistas = true;
+        try
+        {
+            while (_vistasPendentes.FirstOrDefault() is { } id)
+            {
+                var r = await conta.MarcarVistasAsync([id]);
+                if (_ligar.Encerrado() || daConta != _daConta || epoca != _epoca) return;
+                if (!r.Ok) return; // sem rede ou sem a rota: segue pendente; a próxima leitura tenta de novo (nunca vira janela de erro)
+                _vistasPendentes.Remove(id);
+                _geracao++; // uma leitura em voo ainda pode trazer esta como nova
+                if (r.Novas != null) _novas = r.Novas.Where(n => !_vistasPendentes.Contains(n)).ToList(); // o que o servidor ainda tem como novo vale
+                ConferirNovas(forcar: true); // a confirmação refaz o selo mesmo sem a lista ter mudado: a WinForms pode tê-lo ligado de novo enquanto o POST voava
+            }
+        }
+        finally { if (epoca == _epoca) _enviandoVistas = false; }
+    }
 
     async Task LerAsync(bool forcar = false)
     {
@@ -138,7 +215,7 @@ internal sealed class PerfilDaCasca
             if (!r.Ok || r.Itens == null) { _falhou = true; if (!_lido) { _nota = r.Texto ?? "Não deu para ler a sua conta agora."; _notaDeErro = true; } _ligar.Avisar("eu", null); return; }
             _falhou = false;
             _lido = true;
-            _itens = r.Itens; _novas = r.Novas ?? [];
+            _itens = r.Itens; _novas = (r.Novas ?? []).Where(n => !_vistasPendentes.Contains(n)).ToList(); // a que a pessoa já virou e o servidor ainda não soube não volta a ser nova
             if (forcar || !_enviando) { _insignia = r.Insignia; _cor = r.Cor; _esconder = r.Esconder; _molduras = new(r.Molduras ?? new Dictionary<string, int>()); } // há clique por salvar: a escolha dele vale; só o que o servidor sabe sozinho se renova
             if (forcar || !_destacando) _destaque = r.Destaque ?? []; // há destaque a caminho: a escolha dele vale; o servidor antigo não manda o campo
             if (forcar || !_definindoVisual) _ficharioVisual = r.FicharioVisual; // idem para o visual do fichário (nulo = padrão ou relay sem o campo)
@@ -148,6 +225,8 @@ internal sealed class PerfilDaCasca
             _copias = r.Copias ?? new Dictionary<string, int>(); _desde = r.Desde ?? new Dictionary<string, DateTimeOffset>(); // fichário web: do GET /conta/insignia; relay sem o `desde` = sem data
             if (forcar || !_enviando) _nota = null; // o "Salvo" e a frase da falha anterior já cumpriram o papel; a releitura de 60 s as tira
             _ligar.Avisar("eu", null);
+            ConferirNovas();
+            if (_vistasPendentes.Count > 0 && !_enviandoVistas) _ = EnviarVistasAsync(); // a marcação que falhou tenta de novo na próxima leitura (spec 054, seção 7)
         }
         finally { if (epoca == _epoca) _lendo = false; }
     }
@@ -213,7 +292,7 @@ internal sealed class PerfilDaCasca
         var eu = new PessoaParaAPagina(conta?.ContaId ?? "", _ligar.MeuApelido(), _ligar.Avatar(null), emUso, cor, nivel > 0 ? nivel : null, liberado ? xp?.Nivel ?? _nivelConta ?? daSala?.NivelConta : null, true, Eu: true);
         var lista = comConta && _lido && liberado ? Escolheveis.Select(DaInsignia).ToList() : [];
         var destaque = _destaque.Where(d => lista.Any(i => i.Id == d)).ToList();
-        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, liberado ? xp?.Fracao ?? _fracao : 0, lista, xp, destaque.Count > 0 ? destaque : null, comConta && _lido && liberado ? _ficharioVisual : null);
+        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, liberado ? xp?.Fracao ?? _fracao : 0, lista, xp, destaque.Count > 0 ? destaque : null, comConta && _lido && liberado ? _ficharioVisual : null, NovasParaAPagina());
     }
 
     // ------------------------------------------------------------------ escolher (otimista, em fila)
@@ -486,7 +565,7 @@ internal sealed class PerfilDaCasca
             var lista = pronto ? Escolheveis.Select(DaInsigniaPropria).ToList() : [];
             return new(meuId, eu.Carregando, null, lista, eu.Eu.Insignia, eu.Eu.NivelConta, Eu: true,
                 Ordem: pronto ? OrdemDaConta(meuId, lista.Select(i => i.Id).ToList()) : [], Faltando: pronto ? QueFaltam(_itens) : null,
-                Destaque: pronto && _destaque.Where(d => lista.Any(i => i.Id == d)).ToList() is { Count: > 0 } meu ? meu : null, Visual: pronto ? _ficharioVisual : null);
+                Destaque: pronto && _destaque.Where(d => lista.Any(i => i.Id == d)).ToList() is { Count: > 0 } meu ? meu : null, Visual: pronto ? _ficharioVisual : null, Novas: NovasParaAPagina());
         }
         if (!_ligar.Liberado()) return new(id, false, null, [], null, null); // desligado: nada de rede nem de insígnia alheia
         var agora = _ligar.Agora();

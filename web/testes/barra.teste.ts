@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ITENS, acoesDoCartao, cabecalhoDeAmigos, deveFecharOCartao, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
+  ITENS, acoesDoCartao, cabecalhoDeAmigos, devePiscarOSelo, deveFecharOCartao, naLive, quantasInsigniasNovas, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
 } from "../src/barra-modelo";
 import { criarBarraFalsa } from "../src/barra-falsa";
 import type { PessoaDoPerfil } from "../src/contrato";
@@ -32,13 +32,50 @@ test("com a própria live o item vira 'Sua transmissão'; com N lives no palco a
 });
 
 test("Cinema, Arquivos e Insígnias só aparecem quando o app os liga; os selos (pendentes, NOVO) vêm junto", () => {
-  const e = { ...estadoPadraoDaBarra(), itens: { cinema: false, arquivos: true, mumu: true, grupos: true }, selos: { arquivos: 4, mumu: true } };
+  const e = { ...estadoPadraoDaBarra(), itens: { cinema: false, arquivos: true, mumu: true, grupos: true }, selos: { arquivos: 4, mumu: true, insignias: 0 } };
   const itens = itensVisiveis(e);
   assert.deepEqual(itens.map((i) => i.id), ["transmitir", "inicio", "arquivos", "mumu"]);
   assert.equal(itens.find((i) => i.id === "arquivos")?.selo, "4");
   assert.equal(itens.find((i) => i.id === "mumu")?.selo, "NOVO");
-  assert.equal(itensVisiveis({ ...e, selos: { arquivos: 250, mumu: false } }).find((i) => i.id === "arquivos")?.selo, "99");
+  assert.equal(itensVisiveis({ ...e, selos: { arquivos: 250, mumu: false, insignias: 0 } }).find((i) => i.id === "arquivos")?.selo, "99");
   assert.equal(itensVisiveis({ ...estadoPadraoDaBarra(), rotuloCinema: "Cinema · em exibição" }).find((i) => i.id === "cinema")?.rotulo, "Cinema · em exibição");
+});
+
+test("insígnia nova: o número (até 9+) toma o lugar do NOVO da Mumu e o nome acessível diz quantas; sem nova o NOVO volta (spec 054)", () => {
+  const base = { ...estadoPadraoDaBarra(), selos: { arquivos: 0, mumu: true, insignias: 0 } };
+  const mumu = (insignias: number) => itensVisiveis({ ...base, selos: { ...base.selos, insignias } }).find((i) => i.id === "mumu")!;
+  assert.equal(mumu(0).selo, "NOVO");
+  assert.equal(mumu(0).nomeAcessivel, undefined);
+  assert.deepEqual([1, 3, 9, 10, 40].map((n) => mumu(n).selo), ["1", "3", "9", "9+", "9+"]);
+  assert.equal(mumu(1).nomeAcessivel, "Insígnias, 1 nova");
+  assert.equal(mumu(12).nomeAcessivel, "Insígnias, 12 novas");
+  assert.equal(itensVisiveis({ ...base, selos: { arquivos: 0, mumu: false, insignias: 2 } }).find((i) => i.id === "mumu")?.selo, "2", "o número vale mesmo sem o recado da Mumu");
+  assert.equal(itensVisiveis({ ...base, selos: { arquivos: 0, mumu: false, insignias: 0 } }).find((i) => i.id === "mumu")?.selo, null);
+  // app mais velho, sem o campo novo: vale zero
+  const velho = { ...base, selos: { arquivos: 0, mumu: true } } as unknown as typeof base;
+  assert.equal(quantasInsigniasNovas(velho), 0);
+  assert.equal(itensVisiveis(velho).find((i) => i.id === "mumu")?.selo, "NOVO");
+});
+
+test("o selo pisca uma vez quando aparece ou cresce, só fora da live (spec 054, decisão 1)", () => {
+  const vazio = estadoPadraoDaBarra();
+  const com = (n: number, resto: Partial<typeof vazio> = {}) => ({ ...vazio, ...resto, selos: { ...vazio.selos, insignias: n } });
+  assert.equal(devePiscarOSelo(vazio, com(1)), true, "apareceu");
+  assert.equal(devePiscarOSelo(com(1), com(3)), true, "cresceu");
+  assert.equal(devePiscarOSelo(com(3), com(3)), false, "igual");
+  assert.equal(devePiscarOSelo(com(3), com(1)), false, "diminuiu (virou uma)");
+  assert.equal(devePiscarOSelo(com(1), vazio), false, "sumiu");
+  assert.equal(devePiscarOSelo(vazio, com(1, { suaTransmissao: { jogo: "J", espectadores: 0, minhaLiveAberta: false } })), false, "transmitindo: sem animação de entrada");
+  assert.equal(devePiscarOSelo(vazio, com(2, { assistindo: 1 })), false, "assistindo: idem");
+  assert.equal(naLive(vazio), false);
+});
+
+test("a barra falsa e o perfil falso levam ?novas=N: selo e pontinho pela barra, as cartas pelo perfil", async () => {
+  assert.equal((await criarBarraFalsa(null, "3").barraObter()).selos.insignias, 3);
+  assert.equal((await criarBarraFalsa("ao-vivo", "2").barraObter()).selos.insignias, 2, "combina com a live");
+  assert.equal((await criarBarraFalsa("ao-vivo").barraObter()).selos.insignias, 0);
+  assert.equal((await criarBarraFalsa(null, "abc").barraObter()).selos.insignias, 0, "texto vale zero");
+  assert.equal((await criarBarraFalsa(null, "500").barraObter()).selos.insignias, 99, "teto");
 });
 
 test("o cabeçalho de Amigos leva o grupo escolhido; o texto do aviso só aparece silenciado", () => {

@@ -767,6 +767,17 @@ static class CasosDaPonte
             Visual = Visual with { Destaque = ids.Count > 0 ? ids : null };
             return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Destaque: Visual.Destaque));
         }
+        public readonly List<string[]> Vistas = [];
+        public ResultadoVisual? RespostaDasVistas; // nulo = o servidor aceita e devolve o que ainda é novo
+        public TaskCompletionSource<ResultadoVisual>? VistaEmVoo; // se posto, o aviso fica esperando por ele (POST que demora)
+        public Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids)
+        {
+            Vistas.Add(ids.ToArray());
+            if (VistaEmVoo != null) return VistaEmVoo.Task;
+            if (RespostaDasVistas != null) return Task.FromResult(RespostaDasVistas);
+            Visual = Visual with { Novas = (Visual.Novas ?? []).Where(n => !ids.Contains(n)).ToList() };
+            return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Novas: Visual.Novas));
+        }
         public readonly List<VisualDoFichario?> VisuaisDoFichario = [];
         public ResultadoVisual? RespostaDoVisualDoFichario; // nulo = o servidor aceita e guarda
         public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual)
@@ -867,7 +878,7 @@ static class CasosDaPonte
         new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
         {
             TelaAtual = tela ?? (() => "configuracoes"),
-            Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, perfil.Ordenar, perfil.Carta, perfil.Destacar, ModoLeve == null ? null : () => ModoLeve!(), Som == null ? null : () => Som!(), perfil.DefinirVisualDoFichario),
+            Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, perfil.Ordenar, perfil.Carta, perfil.Destacar, ModoLeve == null ? null : () => ModoLeve!(), Som == null ? null : () => Som!(), perfil.DefinirVisualDoFichario, perfil.MarcarVistas),
         };
 
     static void RegistrarPerfil(Action<string, Action> caso)
@@ -1486,6 +1497,109 @@ static class CasosDaPonte
             Exige(sala.Avisos.Contains("eu:"), "o perfil.mudou avisa");
         });
 
+        caso("web-insignias-novas-e-vista", () =>
+        {
+            // spec 054: a página recebe as novas (com a origem), marca como vista ao virar e o app tira na hora, avisando o servidor uma por vez; falha tenta de novo na próxima leitura
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteDoFicharioWeb();
+                var (perfil, conta, sala) = NovoPerfil();
+                conta.Visual = conta.Visual with { Novas = ["mumu-shiny", "id-de-outra-versao"] };
+                var ponte = PonteComPerfil(perfil, () => "fichario");
+                string Vista(string dados, Ponte? p = null) => (p ?? ponte).Receber(Origem + "/", Cmd("conta.insignia.vista", dados: dados))!;
+                JsonNode Obter() => Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+                Obter();
+                var p1 = Obter();
+                Exige(p1["novas"]!.AsArray().Count == 1 && (string)p1["novas"]![0]!["id"]! == "mumu-shiny" && (string)p1["novas"]![0]!["origem"]! == "sorteio", "só as novas que o app conhece, com a origem: " + p1.ToJsonString());
+                Exige(p1["insignias"]!.AsArray().All(i => (string)i!["id"]! != "mumu-shiny"), "a nova ainda não está na lista do Perfil (spoiler)");
+                Exige(sala.Avisos.Contains("novas:"), "o perfil.mudou avisa que chegou carta nova");
+                Exige((string)Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"eu\"}")))["dados"]!["novas"]![0]!["id"]! == "mumu-shiny", "o fichário próprio também leva as novas");
+                Exige(RevelacaoDeInsignias.Origem("mumu-aprendiz") == "nivel" && RevelacaoDeInsignias.Origem("mumu-gruta") == "nivel" && RevelacaoDeInsignias.Origem("mumu-guardia") == "nivel" && RevelacaoDeInsignias.Origem("x") == "sorteio", "as cartas de nível são as do relay");
+                // pedido torto: nada vai ao servidor
+                foreach (var ruim in new[] { "{}", "{\"ids\":\"x\"}", "{\"ids\":[]}", "{\"ids\":[5]}", "{\"ids\":[\"Ruim Id\"]}", "{\"ids\":[\"a\",\"a\"]}" })
+                    ExigeErro(Vista(ruim), "requisicao_invalida");
+                ExigeErro(Vista("{\"ids\":[\"mumu-shiny\"]}", PonteComPerfil(perfil, () => "inicio")), "requisicao_invalida");
+                ExigeErro(Nova().Receber(Origem + "/", Cmd("conta.insignia.vista", dados: "{\"ids\":[\"a\"]}")), "comando_desconhecido");
+                var semMarcar = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario", Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario) };
+                ExigeErro(semMarcar.Receber(Origem + "/", Cmd("conta.insignia.vista", dados: "{\"ids\":[\"a\"]}")), "comando_desconhecido");
+                Exige(conta.Vistas.Count == 0, "o pedido torto não chegou ao servidor");
+                // virou: some das novas na hora, entra na lista e vai ao servidor
+                var r = Resp(Vista("{\"ids\":[\"mumu-shiny\",\"mumu-convencida\"]}"))["dados"]!; // a segunda não é nova: ignorada
+                Exige(r["novas"]!.AsArray().Count == 0, "nada mais é novo: " + r.ToJsonString());
+                Exige(conta.Vistas.Count == 1 && conta.Vistas[0].SequenceEqual(["mumu-shiny"]), "um aviso ao servidor, só da que era nova");
+                var p2 = Obter();
+                Exige(p2["novas"] == null && p2["insignias"]!.AsArray().Any(i => (string)i!["id"]! == "mumu-shiny"), "sem novas, e a carta virada entra na lista");
+                Exige(sala.Avisos.Count(a => a == "novas:") == 3, "avisou ao chegar, ao virar e ao confirmar (o aviso da confirmação é forçado)");
+                Exige(((JsonArray)Resp(Vista("{\"ids\":[\"mumu-shiny\"]}"))["dados"]!["novas"]!).Count == 0 && conta.Vistas.Count == 1, "marcar de novo não faz nada");
+
+                // falha do servidor: segue marcada como vista aqui e tenta de novo na próxima leitura
+                var (perfil2, conta2, sala2) = NovoPerfil();
+                conta2.Visual = conta2.Visual with { Novas = ["mumu-shiny"] };
+                var ponte2 = PonteComPerfil(perfil2, () => "fichario");
+                Resp(ponte2.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                conta2.RespostaDasVistas = new ResultadoVisual(FalhaDoVisual.SemRede, "Sem conexão com o servidor.");
+                Resp(ponte2.Receber(Origem + "/", Cmd("conta.insignia.vista", dados: "{\"ids\":[\"mumu-shiny\"]}")));
+                Exige(conta2.Vistas.Count == 1, "tentou uma vez");
+                conta2.RespostaDasVistas = null;
+                sala2.Agora += TimeSpan.FromMinutes(2); // a leitura de 60 s vence
+                var p3 = Resp(ponte2.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+                Exige(p3["novas"] == null, "o servidor ainda tinha como nova, mas a que a pessoa virou não volta: " + p3.ToJsonString());
+                Exige(conta2.Vistas.Count == 2 && conta2.Visual.Novas!.Count == 0, "a próxima leitura tentou de novo e o servidor aceitou");
+
+                // sem a chave das insígnias: nada de novas nem de marcação
+                var (perfil3, conta3, _) = NovoPerfil(liberado: false);
+                conta3.Visual = conta3.Visual with { Novas = ["mumu-shiny"] };
+                var ponte3 = PonteComPerfil(perfil3, () => "fichario");
+                Resp(ponte3.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+                Exige(Resp(ponte3.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!["novas"] == null, "chave desligada: sem novas");
+                ExigeErro(ponte3.Receber(Origem + "/", Cmd("conta.insignia.vista", dados: "{\"ids\":[\"mumu-shiny\"]}")), "valor_invalido");
+            }
+            finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-insignias-vista-em-voo-confirmada-refaz-o-selo-e-descarta-leitura-velha", () =>
+        {
+            // spec 054, revisão: (1) enquanto o POST voa a carta fica na lista de pendentes (o MainForm.AplicarNovas a desconta da leitura da WinForms) e a confirmação refaz o selo mesmo sem a lista ter mudado;
+            // (2) a confirmação também descarta a leitura que já estava em voo e ainda traz a carta como nova
+            var original = FonteDeInsignias.Atual;
+            Task.Run(() =>
+            {
+                var bomba = new BombaDoCaso();
+                var contextoAntigo = SynchronizationContext.Current;
+                SynchronizationContext.SetSynchronizationContext(bomba);
+                try
+                {
+                    FonteDeInsignias.Atual = new FonteDoFicharioWeb();
+                    var conta = new ContaDoPerfilDoCaso();
+                    var sala = new SalaDoCaso();
+                    var avisosDeNovas = new List<string>();
+                    conta.Visual = conta.Visual with { Novas = ["mumu-shiny"] };
+                    var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", id => null, () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => true,
+                        (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false, NovasMudaram: n => avisosDeNovas.Add(string.Join(",", n))));
+                    perfil.Obter();
+                    Exige(perfil.Obter().Novas is { Count: 1 }, "a nova chegou");
+                    var postando = conta.VistaEmVoo = new TaskCompletionSource<ResultadoVisual>();
+                    Exige(perfil.MarcarVistas(["mumu-shiny"]).Erro == null, "virou");
+                    Exige(perfil.VistasPendentes.Contains("mumu-shiny"), "enquanto o POST voa, a carta fica pendente: o AplicarNovas da WinForms a desconta");
+                    var antigo = conta.Visual; // o servidor ainda a lista como nova
+                    sala.Agora = sala.Agora.AddHours(2);
+                    var voo = conta.LeituraEmVoo = new TaskCompletionSource<ResultadoVisual>();
+                    perfil.Obter(); // a leitura periódica sai e espera o servidor
+                    avisosDeNovas.Clear();
+                    conta.Visual = antigo with { Novas = [] }; // o servidor confirma
+                    postando.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Novas: []));
+                    bomba.Bombear(() => perfil.VistasPendentes.Count == 0, TimeSpan.FromSeconds(5));
+                    Exige(perfil.VistasPendentes.Count == 0, "a confirmação tira a carta das pendentes");
+                    Exige(avisosDeNovas.Count >= 1 && avisosDeNovas[^1] == "", "a confirmação refaz o selo (aviso forçado, lista sem a carta): " + string.Join("|", avisosDeNovas));
+                    voo.SetResult(antigo); // a leitura velha termina, ainda com a carta como nova
+                    bomba.Bombear(() => false, TimeSpan.FromMilliseconds(300));
+                    Exige(perfil.Obter().Novas == null, "a leitura que já estava em voo é descartada: a carta confirmada não volta a ser nova");
+                }
+                finally { SynchronizationContext.SetSynchronizationContext(contextoAntigo); FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+            }).GetAwaiter().GetResult();
+        });
+
         caso("web-destaque-recusado-com-leitura-em-voo-nao-fica-carregando", () =>
         {
             // na thread do pool: a thread do caso tem o contexto do WinForms (sem bomba de mensagens), onde a continuação depois do Task.Delay do app nunca rodaria.
@@ -1834,13 +1948,13 @@ static class CasosDaPonte
             var (ponte, f) = ComBarra();
             f.Estado = f.Estado with
             {
-                Vista = "assistindo", Sua = new SuaTransmissaoParaAPagina("Jogo de teste", 2, true), Assistindo = 2, SeloArquivos = 3, SeloMumu = true, FiltroGrupo = "Todos os grupos", Silenciado = true,
+                Vista = "assistindo", Sua = new SuaTransmissaoParaAPagina("Jogo de teste", 2, true), Assistindo = 2, SeloArquivos = 3, SeloMumu = true, SeloInsignias = 120, FiltroGrupo = "Todos os grupos", Silenciado = true,
                 TextoAvisos = "Silenciadas até 15:30", AtividadeNova = true, Atualizacao = true, Engrenagem = "falha", Convite = null,
             };
             var r = Resp(ponte.Receber(Origem, Cmd("barra.obter", "c1", "{}")));
             var d = (JsonObject)r["dados"]!;
             Exige((bool)r["ok"]! && (string)d["vista"]! == "assistindo" && (string)d["suaTransmissao"]!["jogo"]! == "Jogo de teste" && (int)d["suaTransmissao"]!["espectadores"]! == 2 && (bool)d["suaTransmissao"]!["minhaLiveAberta"]!, "a própria live vai no estado");
-            Exige((int)d["assistindo"]! == 2 && (int)d["selos"]!["arquivos"]! == 3 && (bool)d["selos"]!["mumu"]! && (string)d["filtroGrupo"]! == "Todos os grupos" && (bool)d["atualizacao"]! && (string)d["engrenagem"]! == "falha" && d["convite"] == null, "itens, selos, filtro, atualização, engrenagem e convite");
+            Exige((int)d["assistindo"]! == 2 && (int)d["selos"]!["arquivos"]! == 3 && (bool)d["selos"]!["mumu"]! && (int)d["selos"]!["insignias"]! == 99 && (string)d["filtroGrupo"]! == "Todos os grupos" && (bool)d["atualizacao"]! && (string)d["engrenagem"]! == "falha" && d["convite"] == null, "itens, selos, filtro, atualização, engrenagem e convite");
             Exige((bool)d["avisos"]!["silenciado"]! && (string)d["avisos"]!["texto"]! == "Silenciadas até 15:30" && (bool)d["avisos"]!["atividadeNova"]!, "avisos: sino e atividade juntos");
             f.Estado = f.Estado with { Vista = "fora-da-lista", Engrenagem = "x", Convite = "y", Assistindo = 500 };
             var d2 = (JsonObject)Resp(ponte.Receber(Origem, Cmd("barra.obter", "c2", "{}")))["dados"]!;

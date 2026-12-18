@@ -8,7 +8,7 @@ import { criarMotorFalso } from "../src/motor-falso";
 import { criarMotorPonte } from "../src/motor-ponte";
 import { CORES, COR_DO_TEMA, TIPOS, comCampo, escaparComoJson, mesmoVisual, normalizarNome, resolverVisual, tiposDisponiveis, visualConhecido } from "../src/fichario-visual-modelo";
 import { criarArmazemDoPerfil } from "../src/perfil-estado";
-import { criarPerfilFalso, faixaDoNivel as faixaFalsa } from "../src/perfil-falso";
+import { criarPerfilFalso, faixaDoNivel as faixaFalsa, novasDaProva } from "../src/perfil-falso";
 import {
   FAIXAS, NIVEL_MAXIMO, cliqueNoCartao, vizinhoNoGrupo, amigosEmOrdem, contagemDeInsignias, faixaDoNivel, frasePorcentoDoNivel, inicialDe, legendaDasFaixas, molduraMostrada, nivelDaConta, nivelPorExtenso, opcaoAtual, opcoesDeMoldura,
   rotuloDoNivel, temNivelDaConta, todosOsNiveis, cartaoEscolhe,
@@ -204,6 +204,7 @@ function motorControlado(): MotorControlado {
     async salaMembros() { return []; },
     async perfilFichario(id) { return { id, carregando: false, insignias: [], emUso: null, nivelConta: null }; },
     async ficharioOrdenar(ordem) { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null, ordem }; },
+    async insigniasVistas() { return []; },
     async perfilDestacar() { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null }; },
     async ficharioVisualDefinir() { return { id: "eu", carregando: false, eu: true, insignias: [], emUso: null, nivelConta: null }; },
     async perfilMolduras() { return {}; },
@@ -395,6 +396,51 @@ test("o amigo do motor falso pode ter destaque escolhido; o que não escolheu n�
   const p = criarPerfilFalso();
   assert.deepEqual((await p.perfilFichario("c-bbbbbbbbbbbb")).destaque, ["estrela-cadente", "mumu-shiny"]);
   assert.equal((await p.perfilFichario("c-dddddddddddd")).destaque, undefined);
+});
+
+test("conta.insignia.vista sai no envelope com os ids, devolve o que ainda é novo e a recusa vira ErroDaPonte; o evento novas chega ao ouvinte (spec 054)", async () => {
+  const t = transporteFalso();
+  const perfil = criarMotorPonte(criarPonte(t)).perfil!;
+  const quem: string[] = [];
+  perfil.aoMudarPerfil((q) => quem.push(q));
+  t.chegou({ v: 1, tipo: "perfil.mudou", dados: { quem: "novas" } });
+  assert.deepEqual(quem, ["novas"]);
+  const ok = perfil.insigniasVistas(["nuvem-fofa", "lua-pipoca"]);
+  assert.equal(t.enviadas[0]!["tipo"], "conta.insignia.vista");
+  assert.deepEqual(t.enviadas[0]!["dados"], { ids: ["nuvem-fofa", "lua-pipoca"] });
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { novas: [{ id: "estrela-cadente", origem: "sorteio" }] } });
+  assert.deepEqual(await ok, [{ id: "estrela-cadente", origem: "sorteio" }]);
+  const recusada = perfil.insigniasVistas(["x"]);
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: false, erro: { codigo: "valor_invalido", frase: "Ainda estou lendo a sua conta. Tente de novo em um instante." } });
+  await assert.rejects(recusada, (e: unknown) => e instanceof ErroDaPonte && e.codigo === "valor_invalido");
+});
+
+test("o motor falso: ?novas=N escolhe as cartas da prova e marcar como vista tira só as que eram novas e avisa", async () => {
+  assert.deepEqual(novasDaProva(null), []);
+  assert.deepEqual(novasDaProva("1").map((n) => n.id), ["estrela-cadente"]);
+  assert.deepEqual(novasDaProva("3").map((n) => [n.id, n.origem]), [["nuvem-fofa", "nivel"], ["lua-pipoca", "nivel"], ["mumu-convencida", "sorteio"]], "3 = nível 5, nível 10 e o sorteio (repetida)");
+  assert.deepEqual(novasDaProva("abc"), []);
+  const globo = globalThis as { location?: { search: string } };
+  const antes = globo.location;
+  globo.location = { search: "?novas=3" };
+  try {
+    const p = criarPerfilFalso();
+    const avisos: string[] = [];
+    p.aoMudarPerfil((q) => avisos.push(q));
+    assert.equal((await p.perfilObter()).novas?.length, 3);
+    assert.equal((await p.perfilFichario("c-aaaaaaaaaaaa")).novas?.length, 3);
+    assert.equal((await p.perfilFichario("c-bbbbbbbbbbbb")).novas, undefined, "amigo nunca tem novas");
+    avisos.length = 0;
+    assert.deepEqual((await p.insigniasVistas(["nuvem-fofa", "nao-era-nova"])).map((n) => n.id), ["lua-pipoca", "mumu-convencida"]);
+    assert.ok(avisos.includes("novas"));
+    avisos.length = 0;
+    await p.insigniasVistas(["nuvem-fofa"]);
+    assert.ok(!avisos.includes("novas"), "marcar de novo não faz nada nem avisa");
+    await p.insigniasVistas(["lua-pipoca", "mumu-convencida"]);
+    assert.equal((await p.perfilObter()).novas, undefined, "sem novas a chave some");
+  } finally {
+    if (antes === undefined) delete globo.location; else globo.location = antes;
+  }
 });
 
 test("conta.destaque.definir sai no envelope com a lista e a resposta volta tipada; a recusa do app vira ErroDaPonte", async () => {

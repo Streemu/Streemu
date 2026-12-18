@@ -22,6 +22,7 @@ static class BarraEuDeMentira
             Niveis: new Dictionary<string, int> { ["mumu-convencida"] = 7, ["mumu-shiny"] = 12 }, NivelConta: 7));
         public Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids) => Task.FromResult(_visual);
         public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) => Task.FromResult(_visual);
+        public Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids) => Task.FromResult(_visual);
     }
 
     /// <summary>Põe o Perfil de mentira na janela (antes do <c>Shown</c>): os amigos continuam os de <c>STREEMU_TEST_BARRA_AMIGOS</c>.</summary>

@@ -81,7 +81,7 @@
 .barra-offline-cab:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
 
 .barra-rodape { display: flex; align-items: center; gap: 6px; padding: 8px 0 0; border-top: 1px solid var(--barra-linha); }
-.barra-eu-avatar { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
+.barra-eu-avatar { position: relative; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
 .barra-eu-texto { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; } /* o nome fica com a largura que sobra e só se corta se for mesmo longo */
 .barra-xp { position: relative; height: 5px; border-radius: 999px; background: var(--barra-xp-trilho); overflow: hidden; }
 .barra-xp-cheio { display: block; height: 100%; border-radius: inherit; background: var(--barra-xp-cheio); }
@@ -93,6 +93,12 @@
 .barra-ponto { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--barra-fundo); }
 .barra-ponto.falha { background: var(--error); }
 .barra-ponto.novidade { background: var(--barra-xp-cheio); }
+.barra-ponto.insignias { background: var(--barra-selo-fundo); top: 0; right: 0; pointer-events: none; } /* spec 054: insígnia nova, a cor do selo; sem número, para não poluir */
+/* pisca uma vez ao aparecer (fora da live: a página só põe a classe nesse caso); quem pede menos movimento não vê */
+@media (prefers-reduced-motion: no-preference) {
+  .barra-selo.pisca { animation: barra-selo-pisca 900ms ease-out 1; }
+  @keyframes barra-selo-pisca { 0% { transform: scale(1); } 25% { transform: scale(1.28); box-shadow: 0 0 0 4px color-mix(in srgb, var(--barra-selo-fundo) 45%, transparent); } 60% { transform: scale(0.96); } 100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; } }
+}
 
 /* ---- F8b: o que a barra ganhou (Sua transmissão, Assistindo, selos, seletor de grupo, fileira de ícones) e o modo do app ---- */
 

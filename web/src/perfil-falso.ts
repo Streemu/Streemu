@@ -1,7 +1,7 @@
 // O Perfil do motor de mentira (spec 048, F7): dados fictícios e ricos para as provas e as fotos no navegador, sem app. Arte de mentira em SVG `data:` (o app manda PNG; a página trata os dois do mesmo jeito).
 // A regra de escolha é a do app: só insígnia da conta, moldura só até o nível alcançado, e a que a pessoa escolhe fica até ela trocar.
 
-import type { EscolhaDoPerfil, InsigniaDoPerfil, InsigniaQueFalta, MotorDePerfil, PessoaDoPerfil, QuemMudou, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
+import type { EscolhaDoPerfil, InsigniaDoPerfil, InsigniaQueFalta, MotorDePerfil, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
 import { CORES, TIPOS, normalizarNome, visualConhecido } from "./fichario-visual-modelo";
 import { ErroDaPonte } from "./ponte";
 
@@ -152,6 +152,16 @@ const AMIGOS: readonly { id: string; apelido: string; online: boolean; insignia:
 
 const EU = "c-aaaaaaaaaaaa";
 
+/**
+ * `?novas=1` e `?novas=3` na página de prova (spec 054): as insígnias novas da conta de mentira. 3 = a carta do nível 5, a do nível 10 e uma do sorteio que a conta já tinha (a repetida). As ids são do catálogo de mentira
+ * e continuam em `insignias` (o app esconde as novas até virarem; a prova da coreografia, fatia 3, decide como mostrar).
+ */
+export function novasDaProva(q: string | null): readonly NovaDoPerfil[] {
+  const n = Math.trunc(Number(q ?? 0));
+  const todas: readonly NovaDoPerfil[] = [{ id: "nuvem-fofa", origem: "nivel" }, { id: "lua-pipoca", origem: "nivel" }, { id: "mumu-convencida", origem: "sorteio" }];
+  return n >= 3 ? todas : n === 2 ? todas.slice(0, 2) : n === 1 ? [{ id: "estrela-cadente", origem: "sorteio" }] : [];
+}
+
 /** O Perfil de mentira. `escolhaInicial`: a insígnia e as molduras escolhidas de saída (para as fotos). */
 export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; molduras?: Readonly<Record<string, number>>; destaque?: readonly string[]; visual?: VisualDoFichario } = {}): MotorDePerfil {
   let catalogo: readonly Dono[] = CATALOGO, faltando: readonly InsigniaQueFalta[] = FALTANDO, manifestos = MANIFESTOS_DE_PROVA, camadas: CamadasDeProva = CAMADAS_DE_PROVA, arteReal = false;
@@ -164,6 +174,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
   let ordem: string[] = [...ORDEM_INICIAL];
   let destaque: string[] = [...(escolhaInicial.destaque ?? [])];
   let visualProprio: VisualDoFichario | undefined = visualConhecido(escolhaInicial.visual);
+  let novas: readonly NovaDoPerfil[] = novasDaProva(typeof location !== "undefined" ? new URLSearchParams(location.search).get("novas") : null);
   const ouvintes = new Set<(quem: QuemMudou, id?: string, leve?: boolean, som?: boolean) => void>();
   const avisar = (quem: QuemMudou, id?: string): void => { for (const aoMudar of [...ouvintes]) aoMudar(quem, id); };
   // `?leve=1` na página de prova liga o modo leve do app (como a live no ar faria) e `?som=0` o calar (o sino): a tela e a carta o seguem, como pela ponte (o fichário já abre sabendo)
@@ -186,6 +197,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
     ...(nota === undefined ? {} : { nota, notaDeErro: false }),
     ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
     ...(visualProprio === undefined ? {} : { visual: visualProprio }),
+    ...(novas.length > 0 ? { novas: [...novas] } : {}),
   });
   const amigo = (a: (typeof AMIGOS)[number]): PessoaDoPerfil => {
     const n = a.insignia ? (a.niveis[a.ids.indexOf(a.insignia)] ?? 0) : 0;
@@ -221,6 +233,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
           insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
           ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
           ...(visualProprio === undefined ? {} : { visual: visualProprio }),
+          ...(novas.length > 0 ? { novas: [...novas] } : {}),
         };
       }
       const a = AMIGOS.find((x) => x.id === id);
@@ -241,6 +254,13 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
         insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
         ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
       };
+    },
+    async insigniasVistas(ids) {
+      // como o app: só o que era novo vale; o resto é ignorado
+      if (!novas.some((n) => ids.includes(n.id))) return [...novas];
+      novas = novas.filter((n) => !ids.includes(n.id));
+      avisar("novas");
+      return [...novas];
     },
     async ficharioVisualDefinir(novo): Promise<RespostaFichario> {
      

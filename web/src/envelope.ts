@@ -3,7 +3,7 @@
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
 import type {
-  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, IdDeTipoDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, PessoaDoPerfil, QuemMudou, RetanguloCss,
+  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, IdDeTipoDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RetanguloCss,
   RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio,
 } from "./contrato";
 
@@ -86,6 +86,8 @@ export interface Comandos {
   "conta.visual.obter": { entrada: Record<string, never>; saida: RespostaPerfilProprio };
   "conta.visual.escolher": { entrada: EscolhaDoPerfil; saida: RespostaPerfilProprio };
   /** Spec 042, 7.8 (PROPOSTA): grava o destaque (até 3 insígnias da conta) e devolve o fichário próprio. */
+  /** Spec 054 (PROPOSTA): a pessoa virou estas cartas no fichário; devolve o que ainda é novo. O app só aceita com o fichário ou as Configurações à vista. */
+  "conta.insignia.vista": { entrada: { readonly ids: readonly string[] }; saida: { readonly novas: readonly NovaDoPerfil[] } };
   "conta.destaque.definir": { entrada: { readonly insignias: readonly string[] }; saida: RespostaFichario };
   /** Spec 042, 7.9 (PROPOSTA): grava o fichário personalizado (tipo, cor e nome; `null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
   "fichario.visual.definir": { entrada: { readonly tipo: IdDeTipoDeFichario | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null }; saida: RespostaFichario };

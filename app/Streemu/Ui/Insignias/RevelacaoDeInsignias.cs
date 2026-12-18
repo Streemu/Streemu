@@ -45,6 +45,15 @@ public static class RevelacaoDeInsignias
         _ => "comum",
     };
 
+    /// <summary>
+    /// As cartas de nível da conta (as mesmas de <c>CARTAS_DE_NIVEL</c> em <c>relay/conquistas.js</c>): chegam ao subir de nível e nenhuma entra no sorteio. A revelação na casca web põe estas antes das do sorteio
+    /// (spec 054, decisão 5). O servidor não diz a origem de cada nova: o app deriva pelo id, e uma carta de nível futura que esta lista ainda não conhece vale como sorteio (só muda a ordem na fila).
+    /// </summary>
+    static readonly IReadOnlySet<string> CartasDeNivel = new HashSet<string>(StringComparer.Ordinal) { "mumu-aprendiz", "mumu-gruta", "mumu-guardia" };
+
+    /// <summary>De onde veio a insígnia nova: <c>nivel</c> (carta de nível) ou <c>sorteio</c>.</summary>
+    public static string Origem(string id) => CartasDeNivel.Contains(id) ? "nivel" : "sorteio";
+
     /// <summary>A posição da insígnia na ordem de raridade (0 = comum).</summary>
     public static int Posicao(string id) => Math.Max(0, Raridades.ToList().IndexOf(NomeDaRaridade(CatalogoDeInsignias.Raridade(id))));
 

@@ -2,6 +2,7 @@
 // estado lembrado (recolhida). Spec 047, seções 3 e 3.1; plano 048, F8a. A tela (barra-tela.ts) só desenha o que sai daqui.
 
 import type { EstadoDaBarra, PessoaDoPerfil } from "./contrato";
+import { nomeDoSelo, textoDoSelo } from "./fichario-revelacao-modelo";
 import type { NomeDeIcone } from "./icones";
 
 export type ItemDaBarra = "transmitir" | "inicio" | "assistindo" | "cinema" | "arquivos" | "mumu";
@@ -14,6 +15,8 @@ export interface DescricaoDoItem {
   readonly altura: number;
   /** O selo ao lado do rótulo (arquivos pendentes, NOVO do item Insígnias, id `mumu`); nulo = nenhum. */
   readonly selo: string | null;
+  /** O nome para o leitor de tela quando o selo pede um nome próprio ("Insígnias, 3 novas"); ausente = rótulo e selo. */
+  readonly nomeAcessivel?: string;
 }
 
 /**
@@ -33,10 +36,22 @@ export const ITENS: readonly Omit<DescricaoDoItem, "selo">[] = [
 export function estadoPadraoDaBarra(): EstadoDaBarra {
   return {
     vista: null, recolhida: false, hover: false, hoverPermitido: true, cartao: false, suaTransmissao: null, assistindo: 0,
-    itens: { cinema: true, arquivos: true, mumu: true, grupos: true }, rotuloCinema: null, selos: { arquivos: 0, mumu: false },
+    itens: { cinema: true, arquivos: true, mumu: true, grupos: true }, rotuloCinema: null, selos: { arquivos: 0, mumu: false, insignias: 0 },
     filtroGrupo: null, avisos: { silenciado: false, texto: "Notificações", atividadeNova: false }, atualizacao: false, engrenagem: null, convite: "iniciar",
   };
 }
+
+/** Quantas insígnias novas a conta tem (spec 054); estado de um app mais velho, sem o campo, vale zero. */
+export const quantasInsigniasNovas = (e: Pick<EstadoDaBarra, "selos">): number => {
+  const n = Number(e.selos.insignias);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+};
+
+/** A live está no ar (a própria ou uma aberta no palco): sem animação de entrada no selo (spec 054, seção 4). */
+export const naLive = (e: Pick<EstadoDaBarra, "suaTransmissao" | "assistindo">): boolean => e.suaTransmissao !== null || e.assistindo > 0;
+
+/** O selo pisca uma vez quando aparece (ou cresce), só fora da live (spec 054, decisão 1). */
+export const devePiscarOSelo = (antes: EstadoDaBarra, depois: EstadoDaBarra): boolean => quantasInsigniasNovas(depois) > quantasInsigniasNovas(antes) && !naLive(depois);
 
 /** Os itens que aparecem agora, na ordem, com o rótulo e o selo do momento. */
 export function itensVisiveis(e: EstadoDaBarra): readonly DescricaoDoItem[] {
@@ -48,12 +63,18 @@ export function itensVisiveis(e: EstadoDaBarra): readonly DescricaoDoItem[] {
     if (i.id === "mumu" && !e.itens.mumu) continue;
     let rotulo = i.rotulo;
     let selo: string | null = null;
+    let nomeAcessivel: string | undefined;
     if (i.id === "transmitir" && e.suaTransmissao !== null) rotulo = "Sua transmissão";
     else if (i.id === "assistindo") rotulo = `Assistindo (${Math.trunc(e.assistindo)})`;
     else if (i.id === "cinema" && e.rotuloCinema !== null && e.rotuloCinema !== "") rotulo = e.rotuloCinema;
     else if (i.id === "arquivos" && e.selos.arquivos > 0) selo = String(Math.min(99, Math.trunc(e.selos.arquivos)));
-    else if (i.id === "mumu" && e.selos.mumu) selo = "NOVO";
-    saida.push({ ...i, rotulo, selo });
+    else if (i.id === "mumu") {
+      // spec 054: com insígnia nova o número (até 9+) toma o lugar do NOVO da Mumu; o NOVO volta quando não há nova
+      const novas = quantasInsigniasNovas(e);
+      if (novas > 0) { selo = textoDoSelo(novas); nomeAcessivel = nomeDoSelo(novas); }
+      else if (e.selos.mumu) selo = "NOVO";
+    }
+    saida.push({ ...i, rotulo, selo, ...(nomeAcessivel === undefined ? {} : { nomeAcessivel }) });
   }
   return saida;
 }

@@ -126,6 +126,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       },
       ficharioOrdenar: (ordem) => ponte.chamar("fichario.ordem", { ordem }),
       perfilDestacar: (insignias) => ponte.chamar("conta.destaque.definir", { insignias }),
+      async insigniasVistas(ids) { return (await ponte.chamar("conta.insignia.vista", { ids })).novas; },
       ficharioVisualDefinir: (visual) => ponte.chamar("fichario.visual.definir", { tipo: visual.tipo ?? null, cor: visual.cor ?? null, nome: visual.nome ?? null }),
       async perfilCarta(id, dono) {
         const r = await ponte.chamar("insignia.carta", dono === undefined ? { id } : { id, dono });
@@ -140,7 +141,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       },
       aoMudarPerfil: (aoMudar) => { ouvintesDoLeve.add(aoMudar); const parar = ponte.aoEvento("perfil.mudou", (dados) => {
         if (dados.quem === "leve") { if (typeof dados.leve === "boolean") aoMudar("leve", undefined, dados.leve, typeof dados.som === "boolean" ? dados.som : undefined); }
-        else if (dados.quem === "eu" || dados.quem === "sala" || dados.quem === "fichario") aoMudar(dados.quem, typeof dados.id === "string" ? dados.id : undefined);
+        else if (dados.quem === "eu" || dados.quem === "sala" || dados.quem === "fichario" || dados.quem === "novas") aoMudar(dados.quem, typeof dados.id === "string" ? dados.id : undefined);
       }); return () => { ouvintesDoLeve.delete(aoMudar); parar(); }; },
     },
   };

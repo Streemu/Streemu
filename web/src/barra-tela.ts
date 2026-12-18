@@ -6,13 +6,14 @@
 // o recolhido (`barra.recolher`), o hover por cima do conteúdo (o app vê o mouse) e a vista marcada; a página só desenha o estado que o app manda e pede o espaço do cartão (`barra.hover`).
 
 import {
-  acoesDoCartao, agruparAmigos, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, estadoPadraoDaBarra, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
-  percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
+  acoesDoCartao, agruparAmigos, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
+  percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
 } from "./barra-modelo";
 import { abrirCartaoDePerfil, type CartaoAberto } from "./cartao-perfil";
 import type { DestinoDoApp, EstadoDaBarra, Motor, PessoaDoPerfil, RetanguloCss } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
+import { nomeDoSelo } from "./fichario-revelacao-modelo";
 import { dicaDoXp, percentualDoXp } from "./nivel-modelo";
 import { pintarXp } from "./nivel-xp";
 import { chavesNovas } from "./novidades-tela";
@@ -97,6 +98,18 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
   if (peloApp) trilho.dataset["peloApp"] = "1";
 
   let est: EstadoDaBarra = estadoPadraoDaBarra();
+  /**
+   * O selo de insígnias novas acabou de aparecer (ou crescer) fora da live: ele pisca uma vez (900 ms, igual ao keyframe do barra.css). A barra se redesenha por qualquer mudança (o perfil chega, o hover), e cada desenho
+   * recria o elemento; por isso o instante do começo fica guardado e o desenho de dentro da janela continua a animação de onde ela estava (`animation-delay` negativo), em vez de cortá-la ou repeti-la.
+   */
+  let piscaDesde: number | null = null;
+  const DURACAO_DO_PISCA = 900;
+  const piscando = (): number | null => {
+    if (piscaDesde === null) return null;
+    const passou = performance.now() - piscaDesde;
+    if (passou >= DURACAO_DO_PISCA) { piscaDesde = null; return null; }
+    return passou;
+  };
   let recolhidaLocal = lerRecolhida(lembranca);
   const hoverLigado = lerHover(lembranca);
   let porHoverLocal = false;
@@ -241,8 +254,13 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
   function itemDaBarra(i: ReturnType<typeof itensVisiveis>[number]): HTMLElement {
     const vivo = i.id === "transmitir" && est.suaTransmissao !== null;
     const filhos: Node[] = [icone(i.icone, 22), el("span", "barra-rotulo", i.rotulo)];
-    if (i.selo !== null) filhos.push(el("span", "barra-selo", i.selo));
-    const rotuloAcessivel = vivo && est.suaTransmissao !== null ? `${i.rotulo}, ${detalheDaTransmissao(est.suaTransmissao)}` : i.selo !== null ? `${i.rotulo}, ${i.selo}` : i.rotulo;
+    if (i.selo !== null) {
+      const passou = i.nomeAcessivel !== undefined ? piscando() : null;
+      const selo = el("span", passou !== null ? "barra-selo pisca" : "barra-selo", i.selo);
+      if (passou !== null) selo.style.animationDelay = `-${Math.round(passou)}ms`;
+      filhos.push(selo);
+    }
+    const rotuloAcessivel = vivo && est.suaTransmissao !== null ? `${i.rotulo}, ${detalheDaTransmissao(est.suaTransmissao)}` : i.nomeAcessivel ?? (i.selo !== null ? `${i.rotulo}, ${i.selo}` : i.rotulo);
     const b = com(el("button", `barra-item${i.id === "transmitir" ? " destaque" : ""}${vivo ? " ao-vivo" : ""}`, undefined, filhos), { type: "button", title: rotuloAcessivel, "aria-label": rotuloAcessivel, "data-foco": `item-${i.id}` });
     b.style.height = `${i.altura}px`; // Transmitir 42, os outros 36 (047 §3)
     if (vistaAtiva() === i.id) b.setAttribute("aria-current", "page");
@@ -383,8 +401,9 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     }
     const eu = proprio.eu;
     const nv = rotuloNv(eu.nivelConta);
-    const avatar = com(el("button", "barra-eu-avatar", undefined, [avatarComMoldura(eu, estado?.molduras ?? {}, 36)]), {
-      type: "button", "aria-label": `Abrir o seu cartão, ${eu.apelido}`, "aria-haspopup": "dialog", "data-abre-cartao": eu.id || "eu", "data-foco": "eu",
+    const novas = quantasInsigniasNovas(est);
+    const avatar = com(el("button", "barra-eu-avatar", undefined, [avatarComMoldura(eu, estado?.molduras ?? {}, 36), ...(novas > 0 ? [el("span", "barra-ponto insignias")] : [])]), {
+      type: "button", "aria-label": novas > 0 ? `Abrir o seu cartão, ${eu.apelido}, ${nomeDoSelo(novas)}` : `Abrir o seu cartão, ${eu.apelido}`, "aria-haspopup": "dialog", "data-abre-cartao": eu.id || "eu", "data-foco": "eu",
     });
     avatar.addEventListener("click", () => { void abrirParaAncora(avatar, eu.id || "eu", eu); });
     // com o XP em números (só a própria conta liberada): o detalhe vai na dica e no leitor de tela, a tela fica só com "Nv N" e a barra; sem ele, só a porcentagem de sempre
@@ -460,6 +479,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     if (mesmoEstado(novo, est)) return;
     const est0 = est;
     est = novo;
+    if (devePiscarOSelo(est0, novo)) piscaDesde = performance.now(); else if (quantasInsigniasNovas(novo) === 0 || naLive(novo)) piscaDesde = null;
     ponto = novo.engrenagem;
     if (deveFecharOCartao(est0, novo) && cartao !== null && !abrindoCartao) fecharCartao(); // o app fechou a barra por cima ou tirou o espaço (vídeo, menu): o cartão não tem onde ficar
     desenhar();

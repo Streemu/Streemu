@@ -89,6 +89,9 @@ if (-not $SoAtualizacao) {
     [IO.File]::WriteAllText((Join-Path $out 'ffmpeg\VERSAO-FFPLAY.txt'), "$FfplayVersao`r`n", (New-Object Text.UTF8Encoding $false))
 }
 Copy-Item (Join-Path $root 'diagnostico\diag-entrada.ps1') (Join-Path $out 'diagnostico')
+# A BSD da SIPSorcery exige o texto da licenca junto do programa distribuido (publico/TERCEIROS.md)
+New-Item -ItemType Directory -Force (Join-Path $out 'Licencas') | Out-Null
+Copy-Item (Join-Path $root 'app\Streemu\Licencas\*') (Join-Path $out 'Licencas')
 
 # O pacote NUNCA leva o grupo.json (spec 022): o app ja traz o endereco do servidor embutido e nao usa senha. O grupo.json da raiz
 # (fora do git) pode apontar para um servidor de teste ou ainda ter a senha antiga; empacota-lo desviaria o app de todo mundo.
@@ -111,6 +114,8 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $updDir 'diagnostico') | Out-Null
     Copy-Item (Join-Path $out 'Streemu.exe'), (Join-Path $out 'LEIA-ME.txt') $updDir
     Copy-Item (Join-Path $out 'diagnostico\diag-entrada.ps1') (Join-Path $updDir 'diagnostico')
+    # a BSD da SIPSorcery exige o texto junto do binario distribuido; quem atualizou de uma versao sem a pasta so a recebe por aqui (o Updater copia tudo do zip menos exe, grupo.json e ffmpeg)
+    Copy-Item (Join-Path $out 'Licencas') $updDir -Recurse
     Push-Location $tmp
     tar.exe -a -c -f $upd "Streemu-$ver"
     Pop-Location

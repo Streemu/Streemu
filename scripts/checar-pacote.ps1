@@ -1,8 +1,8 @@
 <#
   Trava do build (spec 046, secao 3): confere o pacote de atualizacao ANTES de publicar. So ASCII: o PowerShell 5.1 le .ps1 sem BOM como ANSI.
-    1. a pasta do publish so tem o que o zip leva (Streemu.exe, LEIA-ME.txt, diagnostico\diag-entrada.ps1; com -Completo, tambem ffmpeg\*):
+    1. a pasta do publish so tem o que o zip leva (Streemu.exe, LEIA-ME.txt, diagnostico\diag-entrada.ps1, Licencas\*; com -Completo, tambem ffmpeg\*):
        qualquer outro arquivo (uma DLL solta, por exemplo) seria descartado sem aviso pela atualizacao e o app novo nao abriria nos PCs do grupo;
-    2. o zip tem exatamente esses tres arquivos (dentro de uma pasta raiz Streemu-<versao>\);
+    2. o zip tem exatamente esses arquivos (dentro de uma pasta raiz Streemu-<versao>\);
     3. o Streemu.exe do zip, extraido numa pasta vazia, abre sozinho: roda --checar-abertura com STREEMU_TEST_DIR numa pasta temporaria, sem janela,
        teto de 120 s. Saida diferente de 0, ou passar do teto, falha o build.
   Uso: scripts/checar-pacote.ps1 -Zip dist\Streemu-X-atualizacao.zip -Publicado dist\Streemu-X [-Completo]
@@ -12,6 +12,9 @@ param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Publica
 
 $ErrorActionPreference = 'Stop'
 $esperado = @('Streemu.exe', 'LEIA-ME.txt', 'diagnostico/diag-entrada.ps1')
+# Licencas/<arquivo> vem de app/Streemu/Licencas (o texto da licenca de terceiros que o zip precisa levar, plano 045 B6): a lista nasce da pasta para nao esquecer um arquivo novo
+$licencas = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..\app\Streemu\Licencas') -File | ForEach-Object { 'Licencas/' + $_.Name })
+$esperado = @($esperado) + $licencas
 
 # o tar do Windows (bsdtar): o tar do Git for Windows nao entende "C:\..."
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
@@ -33,7 +36,7 @@ if ($faltam.Count -gt 0) { throw "checar-pacote: faltam no publish: $($faltam -j
 # 2. zip
 $lista = @(& $tar -tf $Zip | ForEach-Object { Normalizar $_ } | Where-Object { $_ })
 if ($LASTEXITCODE -ne 0) { throw "checar-pacote: o tar nao leu o zip $Zip." }
-$arquivosZip = @($lista | ForEach-Object { $partes = $_ -split '/', 2; if ($partes.Count -eq 2) { $partes[1] } else { $null } } | Where-Object { $_ } | Where-Object { $_ -ne 'diagnostico' })
+$arquivosZip = @($lista | ForEach-Object { $partes = $_ -split '/', 2; if ($partes.Count -eq 2) { $partes[1] } else { $null } } | Where-Object { $_ } | Where-Object { $_ -ne 'diagnostico' -and $_ -ne 'Licencas' })
 $sobram = @($arquivosZip | Where-Object { $esperado -notcontains $_ })
 $faltaZip = @($esperado | Where-Object { $arquivosZip -notcontains $_ })
 if ($sobram.Count -gt 0 -or $faltaZip.Count -gt 0) {

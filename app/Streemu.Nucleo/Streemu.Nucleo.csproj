@@ -31,10 +31,14 @@
   <!-- o app usa os internos do núcleo (Native, ganchos do VisualPublico); os testes, os que já usavam do app -->
   <ItemGroup>
     <InternalsVisibleTo Include="Streemu" />
+    <!-- a prova da ponte do navegador (provas/045/ponte-no-app) usa o TsSplitter, o TsPipe e a PonteSaida de verdade -->
+    <InternalsVisibleTo Include="PonteNoApp" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
+    <!-- WebRTC da ponte do navegador (spec 045); só o Media/PonteSaidaSipSorcery.cs a importa. Licença: ver publico/TERCEIROS.md -->
+    <PackageReference Include="SIPSorcery" Version="10.0.21" />
   </ItemGroup>
 
   <ItemGroup>

@@ -21,7 +21,7 @@
 }
 
 /* o que só existe com a barra à vista: rótulos, título "Amigos", o texto do logo, o grupo Offline */
-.casca-trilho[data-estado="recolhida"] :is(.barra-rotulo, .barra-secao, .barra-amigo-texto, .barra-assistir, .barra-eu-texto, .barra-insignia, .barra-offline-titulo) { display: none; }
+.casca-trilho[data-estado="recolhida"] :is(.barra-rotulo, .barra-secao, .barra-amigo-texto, .barra-assistir, .barra-eu-texto, .barra-insignia, .barra-amigo-insignia, .barra-offline-titulo) { display: none; }
 .barra-offline-n { display: none; }
 .casca-trilho[data-estado="recolhida"] .barra-offline-n { display: inline; }
 .casca-trilho[data-estado="recolhida"] .barra-offline-cab { flex-direction: column; justify-content: center; gap: 0; height: 40px; padding: 0; }
@@ -68,6 +68,8 @@
 .barra-amigo { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto); text-align: left; cursor: pointer; }
 .barra-amigo:hover { background: var(--barra-fundo-hover); }
 .barra-amigo.offline .moldurado, .barra-amigo.offline .nome { opacity: .6; }
+.barra-amigo-insignia { display: grid; flex: none; place-items: center; padding: 1px; border-radius: 999px; background: color-mix(in srgb, var(--barra-chip-fundo) 55%, transparent); }
+.barra-amigo.offline .barra-amigo-insignia { opacity: .55; }
 .barra-amigo-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .barra-amigo-nome { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .barra-amigo-apelido { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

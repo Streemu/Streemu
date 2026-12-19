@@ -106,6 +106,9 @@ export interface PessoaDoPerfil {
   readonly aoVivo?: boolean;
   /** F8b: a pessoa já está aberta no palco (o chip vira "Assistindo" e clicar a fecha). Ausente vale falso. */
   readonly assistindo?: boolean;
+  /** Barra lateral: o nome da insígnia equipada e a arte pequena (`data:` PNG); a moldura é a de `nivel`. A arte o app manda uma vez por id (`insigniaArtes` de `sala.membros`) e o motor a põe aqui. Ausentes = sem insígnia. */
+  readonly insigniaNome?: string;
+  readonly insigniaArte?: string | null;
 }
 
 // ---- Barra lateral no app (F8b; docs/CONTRATO-INTERFACE.md, 3.11). PROPOSTA ao dono do Motor: a segunda WebView2 do app mostra só a barra; o app decide e a página desenha.

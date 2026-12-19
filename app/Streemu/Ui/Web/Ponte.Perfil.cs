@@ -16,7 +16,7 @@ internal sealed record InsigniaParaAPagina(string Id, string Nome, string Rarida
 internal sealed record InsigniaQueFalta(string Id, string? Nome, string? Raridade, string? Dica);
 
 /// <summary>Uma pessoa da sala ou do grupo para a lista e o cartão: <see cref="Nivel"/> é o nível da moldura que ela mostra e <see cref="NivelConta"/>, o da conta (<c>nc</c>); nulos = o servidor não disse.</summary>
-internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false, bool AoVivo = false, bool Assistindo = false);
+internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false, bool AoVivo = false, bool Assistindo = false, string? InsigniaNome = null, string? InsigniaArte = null);
 
 /// <summary>Uma insígnia nova (recebida e ainda não virada) para a revelação no fichário (spec 054). <see cref="Origem"/>: <c>nivel</c> (carta de nível) ou <c>sorteio</c>; o servidor não diz, o app deriva pelo id.</summary>
 internal sealed record NovaParaAPagina(string Id, string Origem);
@@ -107,14 +107,20 @@ internal sealed partial class Ponte
         return o;
     }
 
-    static JsonObject DaPessoa(PessoaParaAPagina p) => new()
+    static JsonObject DaPessoa(PessoaParaAPagina p)
     {
-        ["id"] = p.Id, ["apelido"] = p.Apelido, ["avatar"] = p.Avatar, ["insignia"] = p.Insignia, ["cor"] = p.Cor,
-        ["nivel"] = p.Nivel is { } n ? Math.Clamp(n, 0, 99) : null, ["nivelConta"] = p.NivelConta is { } c ? Math.Clamp(c, 0, 9999) : null,
-        ["online"] = p.Online, ["eu"] = p.Eu, ["aoVivo"] = p.AoVivo, ["assistindo"] = p.Assistindo,
-    };
+        var o = new JsonObject
+        {
+            ["id"] = p.Id, ["apelido"] = p.Apelido, ["avatar"] = p.Avatar, ["insignia"] = p.Insignia, ["cor"] = p.Cor,
+            ["nivel"] = p.Nivel is { } n ? Math.Clamp(n, 0, 99) : null, ["nivelConta"] = p.NivelConta is { } c ? Math.Clamp(c, 0, 9999) : null,
+            ["online"] = p.Online, ["eu"] = p.Eu, ["aoVivo"] = p.AoVivo, ["assistindo"] = p.Assistindo,
+        };
+        // aditivo (barra lateral): o nome da insígnia equipada, para a linha do amigo mostrá-la; a arte vai uma vez por id no mapa `insigniaArtes` de sala.membros; ausente sem insígnia
+        if (p.InsigniaNome is { Length: > 0 } nome) o["insigniaNome"] = nome.Length <= 60 ? nome : nome[..60];
+        return o;
+    }
 
-    /// <summary>Até onde a resposta do Perfil pode crescer (o teto da mensagem é 1 MiB; sobra margem para o envelope). Acima disso as artes e os avatares ficam de fora, do último para o primeiro.</summary>
+    /// <summary>Até onde a resposta do Perfil pode crescer (o teto da mensagem é 1 MiB; sobra margem para o envelope). Acima disso as artes e os avatares ficam de fora, do último para o primeiro (em <c>sala.membros</c>, o mapa de artes das insígnias sai primeiro).</summary>
     internal const int TetoDaResposta = 900_000;
 
     /// <summary>Se o JSON passa do teto, tira (deixa nulo) a <c>arte</c> e o <c>avatar</c> dos <paramref name="candidatos"/>, na ordem dada, até caber; a página mostra o ícone ou a inicial. Registra no log, sem nome nem conteúdo.</summary>
@@ -247,7 +253,15 @@ internal sealed partial class Ponte
     /// <summary>CONTRATO 3.9, <c>sala.membros</c>: <c>{}</c> → <c>{ membros: [{ id, apelido, avatar, insignia, cor, nivel, nivelConta, online, eu }] }</c>: a própria pessoa primeiro, depois quem está online e quem está offline, em ordem de nome. Sem sala, lista vazia.</summary>
     string SalaMembros(string id)
     {
-        var saida = new JsonObject { ["membros"] = new JsonArray(Perfil!.Membros().Take(TetoDePessoas).Select(p => (JsonNode)DaPessoa(p)).ToArray()) };
+        var pessoas = Perfil!.Membros().Take(TetoDePessoas).ToList();
+        var saida = new JsonObject { ["membros"] = new JsonArray(pessoas.Select(p => (JsonNode)DaPessoa(p)).ToArray()) };
+        // aditivo (barra): a arte pequena de cada insígnia equipada, uma vez por id (várias pessoas usam a mesma); só `data:` e só de quem tem nome (o catálogo conhece)
+        var artes = new JsonObject();
+        foreach (var p in pessoas)
+            if (p.Insignia is { } ins && p.InsigniaNome is { Length: > 0 } && p.InsigniaArte is { Length: > 0 } arte && !artes.ContainsKey(ins) && IdDeInsignia().IsMatch(ins)) artes[ins] = arte;
+        if (artes.Count > 0) saida["insigniaArtes"] = artes;
+        // passou do teto: o mapa de artes sai primeiro (a barra mostra a linha sem o selo), depois os avatares
+        if (artes.Count > 0 && saida.ToJsonString().Length > TetoDaResposta) { saida.Remove("insigniaArtes"); _log("Interface web: a resposta do Perfil passava do teto; o mapa de artes das insígnias ficou de fora."); }
         CabeNaMensagem(saida, ((JsonArray)saida["membros"]!).OfType<JsonObject>().Reverse());
         return Ok(id, saida);
     }

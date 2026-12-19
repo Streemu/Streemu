@@ -119,7 +119,13 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       },
       perfilEscolher: (escolha) => ponte.chamar("conta.visual.escolher", escolha),
       async leveDefinir(leve) { return (await ponte.chamar("config.definir", { chave: "animacoesLeves", valor: leve })).valor; }, // a mesma opção das Configurações: o app a grava por conta
-      async salaMembros() { return (await ponte.chamar("sala.membros", {})).membros; },
+      async salaMembros() {
+        // a arte da insígnia equipada vem uma vez por id (`insigniaArtes`); aqui cada pessoa a recebe pelo id da sua insígnia
+        const r = await ponte.chamar("sala.membros", {});
+        const artes = r.insigniaArtes;
+        if (artes === undefined) return r.membros;
+        return r.membros.map((m) => { const a = m.insignia === null ? undefined : artes[m.insignia]; return a === undefined ? m : { ...m, insigniaArte: a }; });
+      },
       async perfilFichario(id) {
         const r = await ponte.chamar("perfil.fichario", { id });
         avisarModo(r.leve, r.som); // o fichário já abre sabendo se está em modo leve e se pode tocar som

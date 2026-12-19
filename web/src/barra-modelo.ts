@@ -158,7 +158,8 @@ export function rotuloNv(nivelConta: number | null): string | null {
 export function descricaoDoAmigo(p: PessoaDoPerfil): string {
   const estado = p.aoVivo === true ? "ao vivo" : p.online ? "online" : "offline";
   const nv = rotuloNv(p.nivelConta);
-  return `${p.apelido}, ${estado}${nv !== null ? `, ${nv}` : ""}. Abrir o cartão.`;
+  const ins = p.insignia !== null && p.insigniaNome !== undefined && p.insigniaNome !== "" ? `, insígnia ${p.insigniaNome}` : "";
+  return `${p.apelido}, ${estado}${nv !== null ? `, ${nv}` : ""}${ins}. Abrir o cartão.`;
 }
 
 /** A largura da barra de XP do rodapé, de 0 a 100 (só a própria pessoa tem XP; o de amigo nunca sai do servidor). */

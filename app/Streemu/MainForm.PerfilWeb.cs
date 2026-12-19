@@ -167,7 +167,7 @@ public sealed partial class MainForm
             string minha = $"{Nick}:{eu?.Insignia}:{eu?.Cor}:{eu?.NivelDaMoldura}:{eu?.NivelConta}:{MyAvatarImage() != null}";
             // catálogo novo ou arte nova (pacote chegou): a página relê o fichário e o perfil (nada pesado: só compara texto; o relógio de 2 s já existia)
             string catalogo = AssinaturaDoCatalogoDeInsignias();
-            if (catalogo != _perfilWebCatalogo) { bool primeira = _perfilWebCatalogo == ""; _perfilWebCatalogo = catalogo; ArteParaAPagina.Invalidar(); /* a arte guardada era da fonte antiga */ if (!primeira) { casca?.EmitirPerfilMudou("eu"); barra?.EmitirPerfilMudou("eu"); if (_ficharioDeQuem is { } alheio) casca?.EmitirPerfilMudou("fichario", alheio); } }
+            if (catalogo != _perfilWebCatalogo) { bool primeira = _perfilWebCatalogo == ""; _perfilWebCatalogo = catalogo; ArteParaAPagina.Invalidar(); /* a arte guardada era da fonte antiga */ if (!primeira) { casca?.EmitirPerfilMudou("eu"); barra?.EmitirPerfilMudou("eu"); casca?.EmitirPerfilMudou("sala"); barra?.EmitirPerfilMudou("sala"); /* a arte da insígnia dos amigos também vem dela */ if (_ficharioDeQuem is { } alheio) casca?.EmitirPerfilMudou("fichario", alheio); } }
             if (casca != null) AvisarLeveESomDaCascaWeb(casca); // o modo leve e o som só interessam ao fichário e à carta em ênfase (à vista); a conta é barata e o relógio de 2 s já existia: só avisa quando muda
             if (minha != _perfilWebEuAssinatura) { _perfilWebEuAssinatura = minha; casca?.EmitirPerfilMudou("eu"); barra?.EmitirPerfilMudou("eu"); }
         }

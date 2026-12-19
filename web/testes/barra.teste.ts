@@ -190,6 +190,20 @@ test("o motor falso deixa 2 amigos ao vivo e o resto sem o campo", async () => {
   assert.ok(membros.filter((p) => p.aoVivo === undefined).length >= 3);
 });
 
+test("o motor falso manda nome e arte da insígnia de quem tem uma; quem não tem fica sem o campo", async () => {
+  const membros = await criarPerfilFalso().salaMembros();
+  const lia = membros.find((p) => p.apelido === "Lia");
+  const nina = membros.find((p) => p.apelido === "Nina");
+  assert.ok(lia !== undefined && lia.insigniaNome !== undefined && lia.insigniaNome !== "" && typeof lia.insigniaArte === "string" && lia.insigniaArte.startsWith("data:"));
+  assert.ok(nina !== undefined && nina.insignia === null && nina.insigniaNome === undefined);
+  assert.ok(new Set(membros.filter((p) => !p.eu && p.nivel !== null).map((p) => p.nivel)).size >= 3, "níveis de moldura variados para a prova");
+});
+
+test("a descrição da linha cita a insígnia só quando há nome (o selo é aria-hidden e a dica é só o nome)", () => {
+  assert.equal(descricaoDoAmigo(pessoa({ insignia: "mumu-shiny", insigniaNome: "Mumu Shiny", insigniaArte: "data:image/png;base64,AAAA" })), "Mimi, online, insígnia Mumu Shiny. Abrir o cartão.");
+  assert.equal(descricaoDoAmigo(pessoa({})), "Mimi, online. Abrir o cartão.");
+});
+
 // ---------------------------------------------------------------- o cartão ao lado da linha (047 §5)
 
 const linha = { left: 8, right: 224, top: 200, bottom: 244 };

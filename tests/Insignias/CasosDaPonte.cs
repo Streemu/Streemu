@@ -943,6 +943,11 @@ static class CasosDaPonte
             var m = Resp(ponte.Receber(Origem + "/", Cmd("sala.membros", dados: "{}")))["dados"]!["membros"]!.AsArray();
             Exige(m.Count == 4 && (bool)m[0]!["eu"]! && (string)m[1]!["apelido"]! == "Bia" && (string)m[2]!["apelido"]! == "Lia" && (string)m[3]!["apelido"]! == "Ana", "eu primeiro, depois online e offline em ordem de nome: " + m.ToJsonString());
             Exige((int)m[2]!["nivelConta"]! == 16 && (int)m[2]!["nivel"]! == 14 && !(bool)m[3]!["online"]!, "o nc e o nv da sala chegam à lista");
+            // barra: cada pessoa leva só o nome da insígnia; a arte vem uma vez por id no mapa `insigniaArtes` (nunca repetida por pessoa)
+            var membrosResp = Resp(ponte.Receber(Origem + "/", Cmd("sala.membros", dados: "{}")))["dados"]!;
+            var artes = membrosResp["insigniaArtes"]?.AsObject();
+            Exige(!string.IsNullOrEmpty((string?)m[2]!["insigniaNome"]) && m[1]!["insigniaNome"] == null && m.All(x => x!["insigniaArte"] == null), "insigniaNome só de quem tem insígnia equipada, e nenhuma pessoa leva a arte: " + m.ToJsonString());
+            Exige(artes != null && artes.Count == 1 && ((string?)artes["mumu-shiny"] ?? "").StartsWith("data:image/png;base64,"), "o mapa insigniaArtes leva a arte (data:) uma vez por id de insígnia equipada");
 
             var f = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
             Exige((bool)f["carregando"]! && ((JsonArray)f["insignias"]!).Count == 0 && conta.LeiturasDeFichario == 1, "fichário alheio: a primeira resposta é 'carregando' e a leitura sai de fundo");

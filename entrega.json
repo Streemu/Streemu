@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "02ec206d7e5abbc315cf565134017ce6a734db1f",
-    "notas":  "- Corrige a revisao do Procurar atualizacao: testes, docs e recusa visivel\n- Adiciona o Procurar atualizacao na interface nova (Sistema e Novidades)\n- Adiciona o link \"Abrir no navegador\" na pagina /assistir/\u003cid\u003e (B8 do plano 045) [sem atualização]\n- Conta quem ja conectou pelo navegador no numero de quem assiste [sem atualização]\n- Tira o nome de pessoa de um comentário do gancho do navegador, que a trava do espelho público barra [sem atualização]\n- Dá ao app o TURN do relay para quem assiste pelo navegador (B7 do plano 045) [sem atualização]\n- Registra que o pedido de quadro-chave do navegador não vai ao encoder (B7 do plano 045) [sem atualização]\n- Faz o app ler a chave por conta do navegador e anunciar o proto conforme ela (B7 do plano 045) [sem atualização]\n- Atende quem assiste pelo navegador no app, desligado sem STREEMU_WEB (B7 do plano 045) [sem atualização]\n- Corrige a retomada da ponte do navegador depois de pacotes descartados [sem atualização]\n- Adiciona a ponte de saída para quem assiste pelo navegador (B6 do plano 045) [sem atualização]\n- Registra a SessaoDeLive na ARQUITETURA e esconde o Sender sem leitor\n- Cria o envio da sessão de live uma vez só\n- Tira a sessão de live da MainForm para a SessaoDeLive",
+    "privado":  "c5a77ca5a481f2a26255727ffa53b2930ff86c94",
+    "notas":  "- Ajusta a insignia da barra web: dica so com o nome e arte uma vez por id\n- Mostra a insignia equipada de cada amigo na barra lateral web",
     "obrigatoria":  false
 }

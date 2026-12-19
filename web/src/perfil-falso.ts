@@ -201,7 +201,11 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
   });
   const amigo = (a: (typeof AMIGOS)[number]): PessoaDoPerfil => {
     const n = a.insignia ? (a.niveis[a.ids.indexOf(a.insignia)] ?? 0) : 0;
-    return { id: a.id, apelido: a.apelido, avatar: null, insignia: a.insignia, cor: a.cor, nivel: n > 0 ? n : null, nivelConta: a.nivelConta, online: a.online, eu: false, ...(a.aoVivo === true ? { aoVivo: true } : {}) };
+    const d = a.insignia ? dono(a.insignia) : undefined;
+    return {
+      id: a.id, apelido: a.apelido, avatar: null, insignia: a.insignia, cor: a.cor, nivel: n > 0 ? n : null, nivelConta: a.nivelConta, online: a.online, eu: false, ...(a.aoVivo === true ? { aoVivo: true } : {}),
+      ...(d === undefined ? {} : { insigniaNome: d.nome, insigniaArte: arteFalsa(d.id, d.tom) }),
+    };
   };
 
   return {

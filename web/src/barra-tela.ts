@@ -303,6 +303,11 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
         el("span", `barra-amigo-estado t-apoio${estado === "online" ? " online" : ""}`, estado), // a classe só pinta a bolinha verde do "online"
       ]),
     );
+    // a insígnia equipada fecha a linha à direita, com a moldura do nível; só com arte, e a dica é só o nome (como a lista do WinForms; o leitor de tela o ouve na descrição da linha)
+    if (p.insignia !== null && p.insigniaNome !== undefined && p.insigniaNome !== "" && typeof p.insigniaArte === "string" && p.insigniaArte !== "") {
+      const nivel = p.nivel !== null && p.nivel > 0 ? Math.trunc(p.nivel) : 0;
+      b.append(com(el("span", "barra-amigo-insignia", undefined, [insigniaComMoldura({ arte: p.insigniaArte, nivel, moldura: null }, molduras, 36)]), { title: p.insigniaNome, "aria-hidden": "true" }));
+    }
     b.addEventListener("click", () => { void abrirParaAncora(b, p.id, p); });
     const li = el("li", "barra-amigo-item", undefined, [b]);
     if (vivo) {

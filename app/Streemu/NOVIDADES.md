@@ -11,6 +11,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ### Novo
 - **Procurar atualização na interface nova:** o botão agora está em Configurações > Sistema e funciona nas Novidades. Ele confere na hora se há versão nova e avisa o resultado.
+- **Insígnia dos amigos na barra:** a insígnia que cada amigo usa aparece à direita do nome, com a moldura do nível; passe o mouse para ver o nome e o nível. Só na interface nova.
 - **Insígnias novas avisadas na barra:** o item Insígnias mostra quantas são (até 9+) e o seu avatar ganha um pontinho; o número pisca uma vez ao chegar, fora de uma live. Só na interface nova.
 - **Perfil na interface nova, com cartão e molduras:** clique em você ou num amigo para ver o nível, a insígnia e as molduras de cada uma; no seu cartão, escolha a moldura que os amigos veem.
 - **Abertura nova da Mumu brilhante:** a tela escurece, o céu gira até virar um anel e a Mumu sai do centro com o mini buraco aceso, junto do acorde final. No modo leve, só um fade.

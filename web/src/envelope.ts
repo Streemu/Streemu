@@ -93,7 +93,7 @@ export interface Comandos {
   "conta.destaque.definir": { entrada: { readonly insignias: readonly string[] }; saida: RespostaFichario };
   /** Spec 042, 7.9 (PROPOSTA): grava o fichário personalizado (tipo, cor e nome; `null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
   "fichario.visual.definir": { entrada: { readonly tipo: IdDeTipoDeFichario | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null }; saida: RespostaFichario };
-  "sala.membros": { entrada: Record<string, never>; saida: { readonly membros: readonly PessoaDoPerfil[] } };
+  "sala.membros": { entrada: Record<string, never>; saida: { readonly membros: readonly PessoaDoPerfil[]; readonly insigniaArtes?: Readonly<Record<string, string>> } };
   "perfil.fichario": { entrada: { readonly id: string }; saida: RespostaFichario };
   /** F2 (PROPOSTA): grava a ordem das insígnias obtidas e devolve o fichário próprio. */
   "fichario.ordem": { entrada: { readonly ordem: readonly string[] }; saida: RespostaFichario };

@@ -388,7 +388,9 @@ internal sealed class PerfilDaCasca
         lista.AddRange(_ligar.Sala().OrderByDescending(p => p.Online).ThenBy(p => p.Apelido, StringComparer.CurrentCultureIgnoreCase)
             .Select(p => liberado
                 ? new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), p.Visual?.Insignia, p.Visual?.Cor,
-                    p.Visual?.Insignia == null || p.Visual.NivelDaMoldura <= 0 ? null : p.Visual.NivelDaMoldura, p.Visual?.NivelConta, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo)
+                    p.Visual?.Insignia == null || p.Visual.NivelDaMoldura <= 0 ? null : p.Visual.NivelDaMoldura, p.Visual?.NivelConta, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo,
+                    InsigniaNome: p.Visual?.Insignia is { } ins && CatalogoDeInsignias.Conhece(ins) ? CatalogoDeInsignias.Nome(ins) : null,
+                    InsigniaArte: p.Visual?.Insignia is { } ins2 && CatalogoDeInsignias.Conhece(ins2) ? ArteParaAPagina.DaInsignia(ins2) : null)
                 : new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), null, null, null, null, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo)));
         return lista;
     }

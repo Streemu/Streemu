@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "261be7b60524f208dde7ec40018c4dd1c1b96492",
-    "notas":  "- Corrige os textos de privacidade para dizer que existe o uso por conta\n- Manda o pulso de uso de toda conta logada, nao so da liberada",
+    "privado":  "ffecd23a8ec945d074a8b97386fc0a6508296fec",
+    "notas":  "- Corrige o granulado do logo na barra da interface nova",
     "obrigatoria":  false
 }

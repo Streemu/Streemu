@@ -92,6 +92,7 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
       ouvintesTela.add(aoAbrir);
       return () => { ouvintesTela.delete(aoAbrir); };
     },
+    aoFecharTela: () => () => {}, // na prova não há tela WinForms para onde sair: a casca do navegador troca de tela pelo `abrir`/`esconder`
     tema: () => tema,
     definirTema(modo: ModoDeTema): void {
       if (modo === tema) return;

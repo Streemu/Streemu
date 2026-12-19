@@ -27,6 +27,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
 
 ### Melhorias
+- **Fichário para de vez ao sair dele:** na interface nova, o som ambiente e as animações do fichário param assim que você troca de tela, sem pesar no PC. Ao voltar, ele abre de novo na hora.
 - **Insígnia especial que falta mostra como ganhar:** no fichário da interface nova, o bolso fechado diz o que fazer para ganhá-la, sem mostrar o nome.
 - **Descer o FPS pelo monitor de quem assiste deve perder menos quadros:** a captura segue na taxa de antes e só a saída cai. O monitor de quem assiste também passa a valer alguns segundos mais cedo.
 - **Imagem travada se recupera sozinha:** se a imagem da live travar no seu PC com a rede boa, o Streemu percebe, tenta ajustar e reabre o player sozinho. A bolinha avisa o que está fazendo.

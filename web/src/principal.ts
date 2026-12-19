@@ -137,6 +137,7 @@ async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, te
   raiz.replaceChildren();
   const telas = montarTelasDaCasca(raiz, motor, versaoApp);
   motor.aoAbrirTela((nome, id) => { void telas.abrir(nome, id); });
+  motor.aoFecharTela(() => telas.saiuDeVista()); // o app foi para uma tela WinForms: o fichário desmonta (som, laços, imagens) em vez de ficar vivo escondido
   if (!dentroDoApp()) (window as unknown as { __abrirTela?: (nome: string, id?: string) => Promise<boolean> }).__abrirTela = (nome, id) => telas.abrir(nome, id); // gancho só das provas no navegador (conferir-fichario.mjs: trocar de fichário no meio da corrida do zíper)
   await telas.abrir(tela === "configuracoes" || tela === "fichario" ? tela : "novidades", telaId ?? undefined);
 }

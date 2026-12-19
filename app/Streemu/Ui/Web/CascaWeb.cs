@@ -458,6 +458,12 @@ internal sealed class CascaWeb : IDisposable
         if (_ponte.EventoDeTela(tela, id) is { } evento) Postar(evento);
     }
 
+    /// <summary>Avisa a página de que o app saiu da casca para uma tela WinForms (<c>tela.fechada</c>): ela solta o fichário. Chame na thread da tela.</summary>
+    internal void EmitirTelaFechada()
+    {
+        if (_ponte.EventoDeTelaFechada() is { } evento) Postar(evento);
+    }
+
     // ------------------------------------------------------------------ queda do processo
 
     internal void AoCair(CoreWebView2ProcessFailedKind tipo)

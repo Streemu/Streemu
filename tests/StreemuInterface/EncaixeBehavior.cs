@@ -225,6 +225,7 @@ static class EncaixeBehavior
             // o cartão do amigo por cima da casca (campo de 2026-12-14): a lista de amigos de mentira e o fichário na casca
             await BarraCartaoBehavior.TrilhoAsync(form, problems, 700, 760, 900);
             await BarraCartaoBehavior.CartaoAsync(form, problems);
+            await BarraCartaoBehavior.SairDoFicharioAsync(form, problems); // sair do fichário (para o WinForms e para as Configurações) o desmonta; a volta o monta
             // a tela de entrada (sem conta) cobre a janela inteira: o navegador da barra, que se traz para a frente a cada posicionamento, não pode ficar por cima dela
             CallAny(form, "MostrarEntrada", true);
             CallAny(form, "PosicionarBarraWeb");

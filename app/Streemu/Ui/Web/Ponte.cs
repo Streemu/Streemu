@@ -58,7 +58,7 @@ internal sealed partial class Ponte
         "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
         "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
     };
-    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoTelaFechada, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
 
     /// <summary>
     /// A pessoa voltou à tela Novidades com a página já de pé (F5): a página pergunta <c>novidades.obter</c> de novo para refletir o que foi marcado ao sair. Existe porque o <c>visibilityState</c> da

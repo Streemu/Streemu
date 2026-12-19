@@ -97,7 +97,11 @@ public sealed partial class MainForm
         // Na primeira entrada ela mesma pergunta ao carregar (o app.iniciar devolve a tela de agora)
         string? agora = quer ? tela : null;
         bool entrou = agora != null && agora != _telaNaCasca && _cascaPaginaPronta;
+        // saiu da casca para uma tela WinForms (Início, Transmitir, Assistir, o Perfil de sempre...): a página não percebe sozinha (o visibilityState segue "visible" com o host escondido) e o fichário
+        // seguia vivo escondido, com a ambiência tocando nas outras telas. O aviso a faz soltá-lo; a volta é o tela.aberta de sempre (entrou), que o monta de novo
+        bool saiu = agora == null && _telaNaCasca != null && _cascaPaginaPronta;
         _telaNaCasca = agora;
+        if (saiu) _cascaWeb?.EmitirTelaFechada(); // antes do AtualizarOlharDaCasca: a política só suspende o navegador 5 s depois dele, tempo de sobra para a página desmontar
         if (agora != "configuracoes") _paginaNaCasca = ""; // a categoria da web só vale com as Configurações na casca; a página avisa de novo ao voltar
         if (quer && _cascaWeb == null && !_cascaIniciando && IsHandleCreated) IniciarCascaWeb();
         AtualizarOlharDaCasca(); // antes do aviso: o navegador tem de estar retomado quando a mensagem chegar

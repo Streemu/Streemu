@@ -1684,6 +1684,14 @@ static class CasosDaPonte
                 .Receber(Origem, Cmd("conta.visual.escolher", dados: "{\"insignia\":\"mumu-shiny\"}")), "requisicao_invalida");
         });
 
+        caso("web-tela-fechada-sem-dados", () =>
+        {
+            var ponte = Nova();
+            var t = Resp(ponte.EventoDeTelaFechada());
+            Exige((string)t["tipo"]! == "tela.fechada" && t["dados"] is JsonObject { Count: 0 } && (int)t["v"]! == 1, $"o tela.fechada sai na lista fechada e sem dados: {t.ToJsonString()}");
+            Exige(ponte.Contadores.Count == 0, "o tela.fechada não pode ser contado como evento desconhecido");
+        });
+
         caso("web-fichario-tela-aberta-com-id-e-iniciar", () =>
         {
             var ponte = Nova();

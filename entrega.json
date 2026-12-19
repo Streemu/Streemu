@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "c4d0d9c9ceb16caf9f15a0c4e65d38da1adb818d",
-    "notas":  "- Não deixa o prazo da barra resolver com a página escondida de novo\n- Corrige a barra lateral que sumia ao restaurar o app aberto na entrada do Windows",
+    "privado":  "f7ec7df5b69f2cfbd8614176b189f3c211fc327c",
+    "notas":  "- Desmonta o fichário da interface nova ao sair da tela",
     "obrigatoria":  false
 }

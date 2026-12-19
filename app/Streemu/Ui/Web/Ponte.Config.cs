@@ -54,6 +54,15 @@ internal sealed partial class Ponte
     /// <c>tela.aberta</c>: a pessoa entrou numa tela da casca (<c>{ tela }</c>); a página mostra a tela certa. Os dois são PROPOSTA ao dono do Motor (spec 045 D7).</summary>
     public const string EventoConfigMudou = "config.mudou", EventoTelaAberta = "tela.aberta";
 
+    /// <summary>
+    /// <c>tela.fechada</c> (PROPOSTA): o app saiu da casca para uma tela WinForms. Sem dados; a volta é um <c>tela.aberta</c>. A página solta o que pesa (o fichário: ambiência, laço de quadros, motores
+    /// das cartas, imagens), porque o <c>visibilityState</c> não muda com o host escondido e, sem o aviso, a página não sabe que ninguém a olha.
+    /// </summary>
+    public const string EventoTelaFechada = "tela.fechada";
+
+    /// <summary>O evento <c>tela.fechada</c>.</summary>
+    public string? EventoDeTelaFechada() => Evento(EventoTelaFechada, new JsonObject());
+
     /// <summary>Quem diz a tela da casca que está à vista agora (nulo = nenhuma). Entra no <c>app.iniciar</c>: a página pode abrir depois de a pessoa já ter trocado de tela e não perde o evento <c>tela.aberta</c> que já passou.</summary>
     internal Func<string?>? TelaAtual { get; set; }
 

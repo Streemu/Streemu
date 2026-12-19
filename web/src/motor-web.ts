@@ -100,6 +100,7 @@ export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
     aoMudarDiag: () => () => {},
     async abrirTela(tela): Promise<void> { notificar(telas, tela); },
     aoAbrirTela: (aoAbrir) => ouvinte(telas, aoAbrir),
+    aoFecharTela: () => () => {}, // no navegador não há tela WinForms: nunca sai da casca
     tema: () => modoGuardado(armazem),
     definirTema(modo: ModoDeTema): void {
       if (modo === modoGuardado(armazem)) return;

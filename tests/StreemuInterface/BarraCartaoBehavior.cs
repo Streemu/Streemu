@@ -150,6 +150,45 @@ static class BarraCartaoBehavior
     }
 
     /// <summary>
+    /// Sair do fichário solta tudo (2026-12-19): o fichário escondido seguia vivo (a ambiência tocava nas outras telas). Para uma tela WinForms o app manda <c>tela.fechada</c> e a página o desmonta; para as
+    /// Configurações, o <c>tela.aberta</c> da outra tela faz o mesmo; a volta monta de novo. As leituras da página saem antes dos 5 s da suspensão do navegador escondido.
+    /// </summary>
+    public static async Task SairDoFicharioAsync(MainForm form, List<string> problems)
+    {
+        CallAny(form, "AbrirFicharioNaCasca", (object?)null!);
+        if (!await Ate(() => Task.FromResult(Field<string?>(form, "_telaNaCasca") == "fichario" && Field<bool>(form, "_cascaPaginaPronta")), 30_000)) { problems.Add("sair do fichário: o fichário não abriu na casca em 30 s"); return; }
+        var casca = Field<CascaWeb>(form, "_cascaWeb");
+        const string ComFichario = "(() => { const f = document.querySelector('.fich-pagina'); return f && !f.hidden && f.childElementCount > 0 ? 'sim' : 'nao'; })()";
+        const string SemFichario = "(() => { const f = document.querySelector('.fich-pagina'); return f && f.childElementCount === 0 && !document.querySelector('.enf') ? 'sim' : 'nao'; })()";
+        if (!await Ate(async () => await Js(casca, ComFichario) == "sim", 10_000)) { problems.Add("sair do fichário: a página não montou o fichário"); return; }
+
+        // para uma tela WinForms (sai das Configurações, onde o fichário mora): tela.fechada, e o fichário sai do DOM antes de o navegador ser suspenso
+        CallAny(form, "ShowView", false);
+        bool saiu = Field<string?>(form, "_telaNaCasca") == null;
+        bool soltou = saiu && await Ate(async () => await Js(casca, SemFichario) == "sim", 4000);
+        Console.WriteLine($"sair do fichário (WinForms): telaNaCasca={Field<string?>(form, "_telaNaCasca") ?? "nenhuma"} soltou={soltou}");
+        if (!saiu) problems.Add("sair do fichário: sair das Configurações deveria deixar a casca sem tela");
+        else if (!soltou) problems.Add("sair do fichário: com o tela.fechada a página deveria desmontar o fichário (ele seguia vivo escondido)");
+        if (casca.Ponte.Contadores.Count != 0) problems.Add($"sair do fichário: a ponte recusou algo ({string.Join(", ", casca.Ponte.Contadores.Select(c => $"{c.Key}={c.Value}"))})");
+
+        // a volta monta de novo
+        CallAny(form, "AbrirFicharioNaCasca", (object?)null!);
+        bool voltou = await Ate(async () => Field<string?>(form, "_telaNaCasca") == "fichario" && await Js(casca, ComFichario) == "sim", 10_000);
+        if (!voltou) problems.Add("sair do fichário: a volta deveria montar o fichário de novo");
+
+        // para outra tela da casca (as Configurações): o tela.aberta delas o solta, e elas aparecem. Pela engrenagem de verdade (o evento da barra, que zera o pedido do fichário antes do ShowSettings)
+        var lado = Field<object>(form, "_side");
+        ((Delegate?)lado.GetType().GetField("SettingsClicked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(lado))?.DynamicInvoke();
+        bool trocou = await Ate(async () => Field<string?>(form, "_telaNaCasca") == "configuracoes" && await Js(casca, SemFichario) == "sim" && await Js(casca, "document.querySelector('.config-pagina')?.hidden === false ? 'sim' : 'nao'") == "sim", 10_000);
+        Console.WriteLine($"sair do fichário (Configurações): voltou={voltou} trocou={trocou}");
+        if (!trocou) problems.Add("sair do fichário: trocar para as Configurações deveria desmontar o fichário e mostrar as Configurações");
+
+        CallAny(form, "AbrirFicharioNaCasca", (object?)null!); // deixa como estava: o fichário na casca
+        await Ate(async () => await Js(casca, ComFichario) == "sim", 10_000);
+        await Settle(300);
+    }
+
+    /// <summary>
     /// O cartão da PRÓPRIA pessoa (campo de 2026-12-16: clicar na insígnia ou na foto do rodapé deixava a barra cortada à direita): com a conta de mentira (<see cref="BarraEuDeMentira"/>) clica o avatar e a insígnia do
     /// rodapé com a barra recolhida e aberta por cima pelo hover, e confere que todo botão desenhado da barra está dentro da região visível da janelinha.
     /// </summary>

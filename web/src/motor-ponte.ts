@@ -89,6 +89,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       await ponte.chamar("tela.abrir", { tela });
     },
     aoAbrirTela: (aoAbrir) => ponte.aoEvento("tela.aberta", (dados) => { if (typeof dados.tela === "string") aoAbrir(dados.tela, typeof dados.id === "string" ? dados.id : undefined); }),
+    aoFecharTela: (aoFechar) => ponte.aoEvento("tela.fechada", () => aoFechar()),
     // F9 (PROPOSTA ao dono do Motor): Diagnóstico
     diagObter: () => ponte.chamar("diag.obter", {}),
     async diagDefinirModo(modo) {

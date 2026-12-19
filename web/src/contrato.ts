@@ -380,6 +380,8 @@ export interface Motor {
   aoMudarDiag(aoMudar: (r: RespostaDiagnostico) => void): () => void;
   /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. `id` (F2): a pessoa de quem a tela mostra algo (o `fichario`; ausente = a própria). */
   aoAbrirTela(aoAbrir: (tela: string, id?: string) => void): () => void;
+  /** PROPOSTA: chama `aoFechar` quando o app sai da casca para uma tela WinForms (`tela.fechada`): a página solta o que pesa (o fichário). Só o motor da ponte dispara. */
+  aoFecharTela(aoFechar: () => void): () => void;
   /** Tema de agora. O motor falso o guarda; o motor da ponte o segue pelo evento `app.tema` (F5), sempre `claro` ou `escuro` (o app resolve o `auto`). */
   tema(): ModoDeTema;
   definirTema(modo: ModoDeTema): void;

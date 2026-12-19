@@ -184,6 +184,20 @@ test("tela.aberta entrega o id da pessoa (o fichário de um amigo); sem id, a pr
   assert.deepEqual(vistas, ["fichario:c-bbbbbbbbbbbb", "fichario:", "novidades:"]);
 });
 
+test("tela.fechada (o app foi para uma tela WinForms) chega só ao aoFecharTela; o tela.aberta não o dispara e cancelar para de ouvir", () => {
+  const t = transporteFalso();
+  const motor = criarMotorPonte(criarPonte(t));
+  const vistos: string[] = [];
+  motor.aoAbrirTela((tela) => vistos.push(`abriu:${tela}`));
+  const parar = motor.aoFecharTela(() => vistos.push("fechou"));
+  t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "fichario" } });
+  t.chegou({ v: 1, tipo: "tela.fechada", dados: {} });
+  t.chegou({ v: 1, tipo: "tela.fechada" }); // sem dados: vale igual
+  parar();
+  t.chegou({ v: 1, tipo: "tela.fechada", dados: {} });
+  assert.deepEqual(vistos, ["abriu:fichario", "fechou", "fechou"]);
+});
+
 // ---------------------------------------------------------------- o motor falso
 
 test("o fichário próprio do motor falso traz cópias, data, dica, ordem e as que faltam; o de um amigo não traz cópias nem data", async () => {

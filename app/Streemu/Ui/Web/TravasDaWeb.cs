@@ -69,7 +69,11 @@ internal sealed class TravasDaWeb
         s.IsWebMessageEnabled = true;
         s.IsScriptEnabled = true;
 
-        web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        // De TODA origem de pedido, não só do documento: o filtro de dois argumentos vale só para pedidos "Document". Um iframe de outro endereço que a página (NavigateToString, origem
+        // opaca) abre, como a revelação do fichário (/motor/revelacao.html), roda noutro processo; os subarquivos dele (CSS, JS) NÃO eram atendidos, ficavam parados (nem 200 nem erro) e
+        // a página nunca terminava de carregar (medido em 2026-12-19 na WebView2 de verdade: só o 1o CSS e os 2 primeiros scripts chegavam ao app; o `iniciada` nunca saía e a casca desistia em 6 s).
+        try { web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All); }
+        catch (Exception e) when (e is NotImplementedException or ArgumentException or System.Runtime.InteropServices.COMException) { web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All); Streemu.Util.Log.Info($"Interface web: filtro de pedidos por origem indisponível ({e.GetType().Name}); runtime da WebView2 antigo, a revelação do fichário pode não abrir."); } // runtime velho sem o filtro por origem: o de antes
         web.WebResourceRequested += (_, e) => _servidor.Atender(web, e);
         web.NavigationStarting += (_, e) => { if (!DeixaNavegar(e.Uri)) e.Cancel = true; };
         web.NewWindowRequested += (_, e) => { e.Handled = true; if (_aoAbrirFora != null && !string.IsNullOrEmpty(e.Uri)) _aoAbrirFora(e.Uri); };

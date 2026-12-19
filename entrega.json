@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "c5a77ca5a481f2a26255727ffa53b2930ff86c94",
-    "notas":  "- Ajusta a insignia da barra web: dica so com o nome e arte uma vez por id\n- Mostra a insignia equipada de cada amigo na barra lateral web",
+    "privado":  "b812386b09d936ee3a24bbfd0e4d1b43d8366464",
+    "notas":  "- Queda no fim da live nao vira fallback; testes e docs da queda do ffplay\n- Trata queda do ffplay com Vulkan como falha de hardware",
     "obrigatoria":  false
 }

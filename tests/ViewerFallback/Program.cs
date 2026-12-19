@@ -40,7 +40,7 @@ static class Program
         var results = new List<string>();
         int failed = 0;
         CaminhoMidia.Ligar((tipo, dados) => { lock (Midia) Midia.Add((tipo, dados)); });
-        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram" })
+        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram", "d3d11-vulkan-queda-tardia", "preview-vulkan-queda-tardia", "vulkan-queda-no-fim" })
         {
             if (Environment.GetEnvironmentVariable("VIEWER_CASE_FILTER") is { } filter && name != filter) continue;
             try { CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)); lock (Midia) Midia.Clear(); await Check(name); ConferirMidia(name); results.Add($"OK    player-{name}"); }
@@ -104,6 +104,16 @@ static class Program
             Console.Error.WriteLine("[error] VK_ERROR_OUT_OF_DEVICE_MEMORY");
             await Task.Delay(20000);
             return 0;
+        }
+        if (name.EndsWith("vulkan-queda-tardia") || name == "vulkan-queda-no-fim")
+        {
+            // 2026-12-18 (iGPU Intel, live 4K30): o vídeo aparece aos ~4,5 s e o ffplay cai com 0xC0000005 sem nenhuma linha de erro. Passou dos 4 s da regra "saiu cedo".
+            Console.Error.WriteLine(VideoLine);
+            Console.Error.WriteLine(StatusLine);
+            await Task.Delay(4300);
+            // no fim da live o SRT reclama antes de o driver derrubar o ffplay no desmonte: isso é o fim do stream, não falha do Vulkan
+            if (name == "vulkan-queda-no-fim") { Console.Error.WriteLine("Connection to srt://127.0.0.1 failed: I/O error"); await Task.Delay(100); }
+            return unchecked((int)0xC0000005);
         }
         if (name == "normal-close") { await Task.Delay(100); return 0; }
         if (name is "stop-early" or "resize") { await Task.Delay(20000); return 0; }
@@ -217,6 +227,9 @@ static class Program
             if (name == "stop-retry") viewer.Stop();
         };
         viewer.Exited += () => { Interlocked.Increment(ref exits); exited.Set(); };
+        // a queda tardia passa dos 4 s; com os 400 ms dos testes o Vulkan já valeria como "funcionou" antes dela (no app são 30 s)
+        var workedAfter = Viewer.VulkanWorkedAfter;
+        if (name.EndsWith("vulkan-queda-tardia") || name == "vulkan-queda-no-fim") Viewer.VulkanWorkedAfter = TimeSpan.FromSeconds(30);
         try
         {
             if (name.StartsWith("preview")) viewer.StartLocal(_ => new Tap(), "teste");
@@ -315,6 +328,11 @@ static class Program
                 }
                 else if (!name.StartsWith("d3d11-install"))
                     Require(preparando.Count == 0 && !viewer.IsPreparingDirect3D, "O aviso de preparo apareceu com o mpv já pronto.");
+                if (name == "d3d11-vulkan-queda-tardia")
+                {
+                    Require(motivos[0] == MotivoMidia.VulkanFalhou && !decodificacoes[0], $"A queda tardia chegou com o motivo errado ({string.Join(",", motivos)}).");
+                    Require(Log.Lines.Any(l => l.Contains("0xC0000005")), "O log não registrou o código da queda.");
+                }
                 if (name.StartsWith("d3d11-device-lost"))
                     Require(motivos[0] == MotivoMidia.DispositivoRemovido && viewer.ErrorCounts()["placa_reiniciou"]?.GetValue<int>() >= 1,
                         $"O reset do driver não chegou como DispositivoRemovido ({string.Join(",", motivos)}).");
@@ -370,7 +388,7 @@ static class Program
                 Require(vulkanFailures == 1 && motivos[0] == MotivoMidia.SemMemoria && viewer.Running && !viewer.UsingHardware, "A falha depois do primeiro quadro não foi tratada.");
                 return;
             }
-            bool shouldRetry = name is not ("normal-close" or "cpu-error" or "network-close");
+            bool shouldRetry = name is not ("normal-close" or "cpu-error" or "network-close" or "vulkan-queda-no-fim");
             if (name == "stop-early")
             {
                 await Until(() => ReadTrace(trace) == "gpu");
@@ -398,6 +416,7 @@ static class Program
             {
                 await Until(() => Volatile.Read(ref exits) == 1);
                 Require(restarts == 0 && viewer.FellBackToCpu == null, "Fechamento normal ou erro na CPU causou recuperação.");
+                Require(name != "vulkan-queda-no-fim" || vulkanFailures == 0, "A queda no fim da live contou como falha do Vulkan.");
                 Require(ReadTrace(trace) == (name == "cpu-error" ? "cpu" : "gpu"), "Abriu player extra.");
                 return;
             }
@@ -414,9 +433,9 @@ static class Program
             if (name is "surface-zero" or "surface-late" or "preview")
                 Require(viewer.ErrorCounts()["vulkan_outro"]?.GetValue<int>() == 1, "Perdeu a última linha do stderr.");
             // a falha do Vulkan chega com o motivo (também na prévia da própria live, que cai na CPU sem o Direct3D 11)
-            if (name is "vram-loop" or "preview-vram" or "vram-get-buffer" or "vram-slab" or "preview" or "surface-zero")
+            if (name is "vram-loop" or "preview-vram" or "vram-get-buffer" or "vram-slab" or "preview" or "surface-zero" or "preview-vulkan-queda-tardia")
             {
-                var esperado = name is "vram-loop" or "preview-vram" or "vram-get-buffer" or "vram-slab" ? MotivoMidia.SemMemoria : MotivoMidia.JanelaNaoAbriu;
+                var esperado = name == "preview-vulkan-queda-tardia" ? MotivoMidia.VulkanFalhou :name is "vram-loop" or "preview-vram" or "vram-get-buffer" or "vram-slab" ? MotivoMidia.SemMemoria : MotivoMidia.JanelaNaoAbriu;
                 Require(vulkanFailures == 1 && motivos[0] == esperado, $"VulkanFailed com o motivo errado: {string.Join(",", motivos)} (esperava {esperado}).");
                 // só a falta de memória seguida de get_buffer() failed é a assinatura da decodificação (RDNA3); o OOM do renderizador (VRAM cheia) não é
                 Require(decodificacoes[0] == (name == "vram-get-buffer"), $"VulkanFailed com a assinatura da decodificação errada ({decodificacoes[0]}) no caso {name}.");
@@ -425,6 +444,7 @@ static class Program
         }
         finally
         {
+            Viewer.VulkanWorkedAfter = workedAfter;
             await EsperarMidia(name);
             viewer.Stop();
             await Until(() => !viewer.Running);
@@ -468,6 +488,10 @@ static class Program
         var volta = ev.FirstOrDefault(e => e.Tipo == CaminhoMidia.TipoRecuperada);
         if (falha.Dados != null)
             Require(falha.Dados["tentativa"]?.GetValue<string>() == ev[0].Dados["tentativa"]?.GetValue<string>(), "A falha não aponta para a tentativa que falhou.");
+        if (name.EndsWith("vulkan-queda-tardia"))
+            Require(falha.Dados!["codigo_saida"]?.GetValue<string>() == "0xc0000005", "A falha da queda não leva o código de saída.");
+        else if (falha.Dados != null)
+            Require(!falha.Dados.ContainsKey("codigo_saida"), "codigo_saida só vale na queda.");
         if (name is "d3d11-queda-srt" or "d3d11-queda-conexao" or "d3d11-fim-sem-srt")
         {
             // o que o painel lê da queda: só números e códigos (a regra do laço acima proíbe texto livre), e a ligação com a sincronia do mpv e a live
@@ -508,6 +532,9 @@ static class Program
         "d3d11-queda-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/srt_estourou",
         "d3d11-queda-conexao" or "d3d11-fim-sem-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/conexao_caiu",
         "d3d11-fecha-janela" or "d3d11-live-acabou" => "tentativa:d3d11va/d3d11/inicio video",
+        "d3d11-vulkan-queda-tardia" => "tentativa:vulkan/vulkan/inicio video falha:renderizacao/vulkan_falhou tentativa:d3d11va/d3d11/recuperacao video recuperada",
+        "preview-vulkan-queda-tardia" => "tentativa:vulkan/vulkan/inicio video falha:renderizacao/vulkan_falhou tentativa:cpu/sdl/recuperacao video recuperada",
+        "vulkan-queda-no-fim" => "tentativa:vulkan/vulkan/inicio video",
         "normal-close" => "tentativa:vulkan/vulkan/inicio",
         "network-close" => "tentativa:vulkan/vulkan/inicio",
         _ => null,
@@ -575,6 +602,14 @@ static class Program
         Require(Viewer.ParseVideoFps("Stream #0:0[0x100]: Video: h264 (Main), yuv420p, 1920x1080 [SAR 1:1 DAR 16:9], 60 fps, 60 tbr, 90k tbn") == 60
             && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 2560x1440, 29.97 fps, 30 tbr") == 30 && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 1920x1080, 90k tbn") == null
             && Viewer.ParseVideoFps("Stream #0:0: Video: h264, 1920x1080, 0 fps") == null, "FPS da linha do vídeo do ffplay mal lido.");
+        // queda do ffplay (2026-12-18): código de crash do Windows conta como falha do Vulkan; saída normal e kill do app, não
+        Require(Viewer.EhQuedaDoPlayer(-1073741819) && Viewer.EhQuedaDoPlayer(unchecked((int)0xC0000409)) && Viewer.EhQuedaDoPlayer(unchecked((int)0xC000001D))
+            && Viewer.EhQuedaDoPlayer(unchecked((int)0xC0000374))
+            && !Viewer.EhQuedaDoPlayer(0) && !Viewer.EhQuedaDoPlayer(1) && !Viewer.EhQuedaDoPlayer(-1) && !Viewer.EhQuedaDoPlayer(255), "Código de queda do ffplay mal classificado.");
+        // queda no desmonte, com o SRT já dito como encerrado: fim da live, não falha do Vulkan
+        Require(!Viewer.EhQuedaDoPlayer(-1073741819, fimDoStream: true) && Viewer.LinhaDeFimDeStream("Connection to srt://127.0.0.1 failed: I/O error")
+            && Viewer.LinhaDeFimDeStream("[srt @ 0000] Connection reset by peer") && !Viewer.LinhaDeFimDeStream("[error] VK_ERROR_OUT_OF_DEVICE_MEMORY")
+            && !Viewer.LinhaDeFimDeStream(StatusLine), "Fim de stream no stderr mal reconhecido.");
         // só números e códigos nas medidas da telemetria da vigia
         var medidas = Viewer.MedidasDaVigia(new DecisaoDaVigia(AcaoDaVigia.Ressincronizar, true, 0, null, 80.7, 30, 69, 90, 60, 24, "descartes", null, 0, 2, false, 1), "detectado");
         Require(medidas["resultado"]!.GetValue<string>() == "detectado" && medidas["acao"]!.GetValue<string>() == "ressincronizar" && medidas["taxa_descartes_s"]!.GetValue<double>() == 80.7

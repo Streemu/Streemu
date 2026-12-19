@@ -594,7 +594,8 @@ public sealed class Viewer
         // decodificacao: "get_buffer() failed" depois da falta de memória é a assinatura das RDNA3 (alocação dos quadros da decodificação, com a VRAM
         // livre); a VRAM cheia de verdade dá falta de memória no renderizador (Failed creating LUT texture, No slab to serve), sem essa linha.
         // semHardware: o ffplay escreve que o hwaccel não iniciou e segue sozinho na CPU, sem sair; é decodificação de software, não "o Vulkan funcionou".
-        int decodificacao = 0, semHardware = 0;
+        int decodificacao = 0, semHardware = 0, fimDoStream = 0;
+        var ultimasLinhas = new Queue<string>(); // o fim do stderr, para o log quando o ffplay cai sem dizer o motivo (ver EhQuedaDoPlayer)
         // As placas AMD RDNA3 com falha mostravam o primeiro quadro e só então davam OUT_OF_DEVICE_MEMORY: o vídeo confirmado sozinho não prova nada,
         // por isso o Vulkan só vale como "funcionou" se este ffplay segue rodando, sem falha nem reabertura, depois de um tempo.
         async Task ConfirmVulkanWorkedAsync()
@@ -609,6 +610,11 @@ public sealed class Viewer
         p = Tools.Start(Tools.Ffplay, args, "ffplay", redirectStdin: _localTap != null, hideWindow: true, onStderr: l =>
         {
             CountSrtDrops(l);
+            if (hardware && !l.Contains(" aq=", StringComparison.Ordinal))
+            {
+                GuardarUltimaLinha(ultimasLinhas, l);
+                if (LinhaDeFimDeStream(l)) Volatile.Write(ref fimDoStream, 1);
+            }
             if (_localTap == null && l.Contains(" aq=", StringComparison.Ordinal)) FeedVigiaFfplay();
             // vídeo confirmado no ffplay: a descrição do vídeo e depois a linha de estado com vídeo (A-V/M-V), que só vem com o laço de exibição rodando
             if (!tentativa.TemVideo && !_stopRequested)
@@ -654,11 +660,27 @@ public sealed class Viewer
             if (!_reopening && ReferenceEquals(_player, p)) { _tap?.Dispose(); _tap = null; } // a prévia solta o ouvinte do vídeo (se o player reabre, liga outro)
             if (_reopening) return; // fechei este ffplay de propósito para abrir outro em outro tamanho: o player não acabou
             int code = SafeExit(p);
+            // 2026-12-18 (notebook com iGPU Intel, live 4K30): o ffplay com Vulkan mostrou vídeo aos ~4,5 s e caiu com 0xC0000005 logo depois, sem nenhuma linha de erro
+            // no stderr. Como já tinha passado de 4 s, o teste abaixo tratava como fechamento normal e as três tentativas repetiram a queda. Código de queda do
+            // Windows em hardware, a qualquer hora, é falha do Vulkan: vale o mesmo caminho de uma falha reconhecida no stderr.
+            bool queda = hardware && !_stopRequested && EhQuedaDoPlayer(code, Volatile.Read(ref fimDoStream) != 0);
+            if (queda)
+            {
+                string[] fim; lock (ultimasLinhas) fim = ultimasLinhas.ToArray();
+                Log.Info($"Player: o ffplay caiu com o código 0x{unchecked((uint)code):X8} depois de {lifetime.Elapsed.TotalSeconds:0.0} s. Últimas linhas: {(fim.Length == 0 ? "(nenhuma)" : string.Join(" | ", fim))}");
+                Interlocked.CompareExchange(ref fallback, new PlayerFailure("o player da placa de vídeo fechou por erro", Telemetria.MotivoMidia.VulkanFalhou), null);
+            }
             if (hardware && !_stopRequested && (fallback != null || lifetime.Elapsed.TotalSeconds < 4 && code != 0))
             {
                 // o Vulkan do ffplay decodifica e desenha: o erro que derruba (memória, superfície, janela) é do lado que desenha
                 var erros = ErrorCounts();
-                tentativa.Falhou(Telemetria.EtapaMidia.Renderizacao, fallback?.Motivo ?? Telemetria.MotivoMidia.SaiuCedo, medidas: () => new JsonObject { ["erros"] = erros });
+                tentativa.Falhou(Telemetria.EtapaMidia.Renderizacao, fallback?.Motivo ?? Telemetria.MotivoMidia.SaiuCedo,
+                    medidas: () =>
+                    {
+                        var m = new JsonObject { ["erros"] = erros };
+                        if (queda) m["codigo_saida"] = $"0x{unchecked((uint)code):x8}"; // minúsculo: o painel só aceita código fechado [a-z0-9_]
+                        return m;
+                    });
                 if (fallback != null)
                 {
                     // também na prévia da própria live: a falha dela vale como a de uma live de amigo (mesma placa, mesmo driver)
@@ -1381,6 +1403,32 @@ public sealed class Viewer
     }
 
     static int SafeExit(Process? p) { try { return p?.ExitCode ?? -1; } catch { return -1; } }
+
+    /// <summary>
+    /// O ffplay terminou com um código de queda do Windows (violação de acesso, estouro de pilha/fail-fast, instrução ilegal, heap corrompido), não com uma saída normal
+    /// (0, -autoexit) nem com o kill do app (que dá -1 ou 1, nunca estes). Não reaproveita o GuardaDaAtualizacao.EhQueda: aquela lista é de .NET e do carregador de DLL.
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="fimDoStream"/>: o stderr já disse que a conexão SRT acabou (<see cref="LinhaDeFimDeStream"/>), então a saída é o fim da live (-autoexit), não falha do Vulkan,
+    /// mesmo que o driver derrube o ffplay no desmonte. Limitação: o ffplay não escreve nada ao fechar pela janela ou pelo 'q', e a janela some do mesmo jeito numa queda; sem
+    /// sinal confiável de "a pessoa fechou", uma queda no desmonte depois disso ainda cai no fallback. O app não inventa heurística para isso.
+    /// </remarks>
+    internal static bool EhQuedaDoPlayer(int code, bool fimDoStream = false) => !fimDoStream && unchecked((uint)code) is 0xC0000005 or 0xC0000409 or 0xC000001D or 0xC0000374;
+
+    /// <summary>Linha do stderr do ffplay que diz que a conexão com o transmissor terminou (mesmas linhas do caso network-close dos testes).</summary>
+    internal static bool LinhaDeFimDeStream(string l) =>
+        l.Contains("I/O error", StringComparison.OrdinalIgnoreCase) || l.Contains("Connection reset", StringComparison.OrdinalIgnoreCase)
+        || l.Contains("Connection timed out", StringComparison.OrdinalIgnoreCase) || l.Contains("Broken pipe", StringComparison.OrdinalIgnoreCase)
+        || l.Contains("Connection to ", StringComparison.Ordinal) && l.Contains("failed", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Anel de 10 linhas do stderr do ffplay; sem IP, caminho nem URL com segredo (a URL srt:// da live aparece nele).</summary>
+    static void GuardarUltimaLinha(Queue<string> fila, string linha)
+    {
+        string t = Telemetria.Higiene.Limpar(System.Text.RegularExpressions.Regex.Replace(linha, @"srt://\S+", "srt://<url>")).Trim();
+        if (t.Length == 0) return;
+        if (t.Length > 200) t = t[..200];
+        lock (fila) { fila.Enqueue(t); while (fila.Count > 10) fila.Dequeue(); }
+    }
 
     public void Stop()
     {

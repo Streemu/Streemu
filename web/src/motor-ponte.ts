@@ -31,6 +31,8 @@ interface Montado {
   readonly motor: Motor;
   /** Aplica o tema que `app.iniciar` devolveu, a menos que um evento `app.tema` mais novo já tenha chegado. */
   readonly temaDoIniciar: (nome: NomeDoTema) => void;
+  /** Soma as dicas já vistas que o `app.iniciar` devolveu. */
+  readonly dicasDoIniciar: (lista: readonly string[]) => void;
 }
 
 function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
@@ -50,12 +52,14 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     mudar(dados.nome);
   });
   // quem escuta o modo leve: a resposta de `insignia.carta` o traz mesmo quando a carta é nula (sem insígnia interativa) e o avisa aqui, como o evento `perfil.mudou` faria
-  const ouvintesDoLeve = new Set<(quem: "leve", id?: string, leve?: boolean, som?: boolean) => void>();
+  const ouvintesDoLeve = new Set<(quem: "leve", id?: string, leve?: boolean, som?: boolean, transmitindo?: boolean, foco?: boolean) => void>();
   /** O modo leve e o som que uma resposta traz (carta ou fichário): avisa quem escuta, como o evento `perfil.mudou` faria. */
-  const avisarModo = (leve: unknown, som: unknown): void => {
+  const avisarModo = (leve: unknown, som: unknown, transmitindo?: unknown, foco?: unknown): void => {
     if (typeof leve !== "boolean") return;
-    for (const aviso of [...ouvintesDoLeve]) { try { aviso("leve", undefined, leve, typeof som === "boolean" ? som : undefined); } catch { /* ouvinte com defeito não derruba a carta */ } }
+    for (const aviso of [...ouvintesDoLeve]) { try { aviso("leve", undefined, leve, typeof som === "boolean" ? som : undefined, typeof transmitindo === "boolean" ? transmitindo : undefined, typeof foco === "boolean" ? foco : undefined); } catch { /* ouvinte com defeito não derruba a carta */ } }
   };
+  // as dicas da primeira vez: a lista vem no `app.iniciar` e cresce aqui na hora (a tela pode ser recriada antes de o app responder)
+  const dicasVistas = new Set<string>();
   const motor: Motor = {
     tema: (): ModoDeTema => atual,
     definirTema(_modo: ModoDeTema): void {
@@ -115,10 +119,17 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     perfil: {
       async perfilObter() {
         const r = await ponte.chamar("conta.visual.obter", {});
-        avisarModo(r.leve, r.som); // a primeira leitura já traz o modo leve e o som
+        avisarModo(r.leve, r.som, r.transmitindo, r.foco); // a primeira leitura já traz o modo leve e o som
         return r;
       },
       perfilEscolher: (escolha) => ponte.chamar("conta.visual.escolher", escolha),
+      dicasVistas: () => [...dicasVistas],
+      dicasMarcar(ids) {
+        const novas = ids.filter((i) => !dicasVistas.has(i));
+        if (novas.length === 0) return;
+        for (const i of novas) dicasVistas.add(i);
+        ponte.chamar("fichario.dicas.vistas", { ids: novas }).catch(() => { /* o app não gravou: a dica só volta na próxima abertura */ });
+      },
       async leveDefinir(leve) { return (await ponte.chamar("config.definir", { chave: "animacoesLeves", valor: leve })).valor; }, // a mesma opção das Configurações: o app a grava por conta
       async salaMembros() {
         // a arte da insígnia equipada vem uma vez por id (`insigniaArtes`); aqui cada pessoa a recebe pelo id da sua insígnia
@@ -129,7 +140,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       },
       async perfilFichario(id) {
         const r = await ponte.chamar("perfil.fichario", { id });
-        avisarModo(r.leve, r.som); // o fichário já abre sabendo se está em modo leve e se pode tocar som
+        avisarModo(r.leve, r.som, r.transmitindo, r.foco); // o fichário já abre sabendo se está em modo leve e se pode tocar som
         return r;
       },
       ficharioOrdenar: (ordem) => ponte.chamar("fichario.ordem", { ordem }),
@@ -138,7 +149,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       ficharioVisualDefinir: (visual) => ponte.chamar("fichario.visual.definir", { tipo: visual.tipo ?? null, cor: visual.cor ?? null, nome: visual.nome ?? null }),
       async perfilCarta(id, dono) {
         const r = await ponte.chamar("insignia.carta", dono === undefined ? { id } : { id, dono });
-        avisarModo(r.leve, r.som);
+        avisarModo(r.leve, r.som, r.transmitindo, r.foco);
         return r.carta === null ? null : { ...r.carta, ...(typeof r.leve === "boolean" ? { leve: r.leve } : {}), ...(typeof r.som === "boolean" ? { som: r.som } : {}) };
       },
       async perfilMolduras() {
@@ -148,12 +159,12 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
         return saida;
       },
       aoMudarPerfil: (aoMudar) => { ouvintesDoLeve.add(aoMudar); const parar = ponte.aoEvento("perfil.mudou", (dados) => {
-        if (dados.quem === "leve") { if (typeof dados.leve === "boolean") aoMudar("leve", undefined, dados.leve, typeof dados.som === "boolean" ? dados.som : undefined); }
+        if (dados.quem === "leve") { if (typeof dados.leve === "boolean") aoMudar("leve", undefined, dados.leve, typeof dados.som === "boolean" ? dados.som : undefined, typeof dados.transmitindo === "boolean" ? dados.transmitindo : undefined, typeof dados.foco === "boolean" ? dados.foco : undefined); }
         else if (dados.quem === "eu" || dados.quem === "sala" || dados.quem === "fichario" || dados.quem === "novas") aoMudar(dados.quem, typeof dados.id === "string" ? dados.id : undefined);
       }); return () => { ouvintesDoLeve.delete(aoMudar); parar(); }; },
     },
   };
-  return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); } };
+  return { motor, temaDoIniciar: (nome) => { if (!chegouEvento) mudar(nome); }, dicasDoIniciar: (lista) => { for (const i of lista) dicasVistas.add(i); } };
 }
 
 /**
@@ -161,8 +172,9 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
  * Rejeita com `ErroDaPonte` se o app recusar o início.
  */
 export async function iniciarMotorPonte(ponte: Ponte, versaoUi: string): Promise<MotorIniciado> {
-  const { motor, temaDoIniciar } = montar(ponte, "escuro");
+  const { motor, temaDoIniciar, dicasDoIniciar } = montar(ponte, "escuro");
   const r = await ponte.chamar("app.iniciar", { interface: "app", versaoUi });
   temaDoIniciar(r.tema);
+  if (Array.isArray(r.dicasVistas)) dicasDoIniciar(r.dicasVistas.filter((x): x is string => typeof x === "string"));
   return { motor, versaoApp: r.versaoApp, tela: typeof r.tela === "string" ? r.tela : null, telaId: typeof r.telaId === "string" ? r.telaId : null };
 }

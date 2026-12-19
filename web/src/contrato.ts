@@ -238,6 +238,10 @@ export interface RespostaPerfilProprio {
   /** O modo leve do app e se ele deixa tocar som, já na primeira leitura (o fichário desenha a abertura no modo certo). Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
   readonly leve?: boolean;
   readonly som?: boolean;
+  /** O app está transmitindo (live própria): nenhuma dica de gesto nem tutorial na cara de quem está ao vivo. Ausente = o app não diz. */
+  readonly transmitindo?: boolean;
+  /** O app está noutra atividade que pede sossego (assistindo uma live, Cinema, jogo em tela cheia): a dica de gesto cala. Separado de `som`, que também cai com o sino desligado. Ausente = o app não diz. */
+  readonly foco?: boolean;
   /** O XP da própria conta (ver `XpDaConta`); ausente = sem número (chave desligada, servidor antigo ou ainda lendo). */
   readonly xp?: XpDaConta;
   /** O destaque da própria pessoa (spec 042, 7.8): até 3 ids de insígnia na ordem escolhida. Ausente = ela não escolheu (a página mostra as 3 de maior nível). */
@@ -281,6 +285,10 @@ export interface RespostaFichario {
   /** O modo leve do app e se ele deixa tocar som, no instante da resposta: o fichário nasce no modo certo (o voo da 1ª carta e o som dela), antes de qualquer aviso. Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
   readonly leve?: boolean;
   readonly som?: boolean;
+  /** O app está transmitindo (live própria): nenhuma dica de gesto nem tutorial na cara de quem está ao vivo. Ausente = o app não diz. */
+  readonly transmitindo?: boolean;
+  /** O app está noutra atividade que pede sossego (assistindo uma live, Cinema, jogo em tela cheia): a dica de gesto cala. Separado de `som`, que também cai com o sino desligado. Ausente = o app não diz. */
+  readonly foco?: boolean;
 }
 
 /** O que o motor da carta (Costura) monta na carta em ênfase: o item da insígnia interativa. `base`: onde estão as camadas (`/insignia/<id>/`, servidas da memória do app); `manifest` é o JSON do motor, opaco para a página. */
@@ -295,6 +303,10 @@ export interface ItemDaCarta {
   readonly leve?: boolean;
   /** O app deixa a página tocar som (não é teste automático e o sino não está calado). Ausente = a página fica muda: tocar sem saber seria pior que não tocar. */
   readonly som?: boolean;
+  /** O app está transmitindo (live própria): nenhuma dica de gesto nem tutorial na cara de quem está ao vivo. Ausente = o app não diz. */
+  readonly transmitindo?: boolean;
+  /** O app está noutra atividade que pede sossego (assistindo uma live, Cinema, jogo em tela cheia): a dica de gesto cala. Separado de `som`, que também cai com o sino desligado. Ausente = o app não diz. */
+  readonly foco?: boolean;
 }
 
 /** O que a pessoa escolhe: a insígnia em uso (`null` = "Nenhuma") e/ou a moldura de uma insígnia (`moldura`: 0 = sem moldura, `null` = acompanhar o nível). */
@@ -312,6 +324,14 @@ export type QuemMudou = "eu" | "sala" | "fichario" | "leve" | "novas";
 export interface NovaDoPerfil {
   readonly id: string;
   readonly origem: "nivel" | "sorteio";
+  /** O que a revelação precisa para virar a carta (fatia 3): só das novas da própria conta (nunca de carta que a conta não tem). Ausentes = o app é antigo: a carta fica sem revelação, só o aviso. */
+  readonly nome?: string;
+  readonly raridade?: InsigniaDoPerfil["raridade"];
+  readonly arte?: string | null;
+  readonly nivel?: number;
+  readonly carta?: { readonly camadas: readonly string[]; readonly solo: boolean };
+  /** O que a revelação de sempre (`/motor/revelacao.html`, num iframe do fichário) precisa para virar a carta: a frase, a `base` das camadas (`/insignia/<id>/`) e o manifesto do motor (opaco para a página). Ausente = a carta não tem insígnia interativa: a página monta uma frente simples com a `arte`. */
+  readonly revelacao?: { readonly frase: string; readonly base: string; readonly manifest: Readonly<Record<string, unknown>> };
 }
 
 /** O Perfil sobre o motor. Só o motor da ponte e o falso o têm (o navegador usa `perfil-web.ts`, que não passa por aqui); a tela do Perfil não aparece sem ele. */
@@ -334,9 +354,13 @@ export interface MotorDePerfil {
   perfilCarta(id: string, dono?: string): Promise<ItemDaCarta | null>;
   /** As molduras de 1 a 17 (quadrado de 72 px; a arte da insígnia ocupa 28/36 dele), como `data:` PNG. Imutáveis: peça uma vez. */
   perfilMolduras(): Promise<Readonly<Record<number, string>>>;
-  aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string, leve?: boolean, som?: boolean) => void): () => void;
+  aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string, leve?: boolean, som?: boolean, transmitindo?: boolean, foco?: boolean) => void): () => void;
   /** O botão "leve" do fichário: o app grava a opção "Animações leves" (neste PC, dura para sempre) e devolve o valor que ficou. Ausente = sem o botão. */
   leveDefinir?(leve: boolean): Promise<boolean>;
+  /** As dicas da primeira vez do fichário já vistas neste PC (o app as guarda: a página da casca não tem `localStorage`). Ausente = o navegador, que usa o `localStorage`. */
+  dicasVistas?(): readonly string[];
+  /** Marca estas dicas como vistas (só soma; segue em segundo plano, a falha nunca chega à tela). */
+  dicasMarcar?(ids: readonly string[]): void;
 }
 
 /** Tema da interface: "auto" segue o sistema (`prefers-color-scheme`), como o modo Automático do Android. O app do PC só usa "escuro" e "claro". */

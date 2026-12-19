@@ -55,7 +55,7 @@ internal sealed partial class Ponte
         "app.iniciar", "novidades.obter", "novidades.vistas",
         "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
-        "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
+        "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", "fichario.dicas.vistas", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
         "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
     };
     static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoTelaFechada, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
@@ -187,6 +187,7 @@ internal sealed partial class Ponte
             "fichario.ordem" => FicharioOrdem(id, dados),
             "insignia.carta" => InsigniaCarta(id, dados),
             "conta.insignia.vista" => InsigniaVista(id, dados),
+            "fichario.dicas.vistas" => FicharioDicasVistas(id, dados),
             "barra.obter" => BarraObter(id),
             "barra.ir" => BarraIr(id, dados),
             "barra.recolher" => BarraRecolher(id, dados),
@@ -219,6 +220,7 @@ internal sealed partial class Ponte
             ["bloqueadas"] = new JsonObject(),
             ["tema"] = _tema(),
         };
+        if (Perfil?.DicasVistas is { } dicasVistas) saida["dicasVistas"] = new JsonArray(dicasVistas().Select(d => (JsonNode?)JsonValue.Create(d)).ToArray()); // as dicas da primeira vez já vistas neste PC (a página não tem localStorage)
         if (TelaIdAtual?.Invoke() is { } telaId && IdDeConta().IsMatch(telaId)) saida["telaId"] = telaId; // F7b: de quem é o fichário à vista (ausente = a própria)
         if (TelaAtual?.Invoke() is { Length: > 0 } tela) saida["tela"] = tela; // F6: a tela da casca à vista (a página pode abrir depois do aviso; o evento tela.aberta cobre as trocas)
         return Ok(id, saida);

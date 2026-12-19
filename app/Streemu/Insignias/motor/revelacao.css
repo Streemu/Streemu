@@ -23,3 +23,5 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--fundo);color:#e9
 .grade .m{width:150px}
 .grade .m > div{aspect-ratio:1000/1400} /* a insígnia não tem altura própria: sem isto o nome por baixo subia para cima dela */
 .grade .m small{display:block;text-align:center;margin-top:4px;opacity:.6}
+/* hospedada na casca web (spec 054, fatia 3): o fundo é da casca (um véu atrás do iframe), para a carta poder voar ao bolso por baixo dos botões */
+html.hospedada,html.hospedada body{background:transparent}

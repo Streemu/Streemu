@@ -4,7 +4,7 @@
 
 import { com, el } from "./dom";
 import {
-  dicasPendentes, DURACAO_DA_DICA, DURACAO_DA_DICA_LEVE, ESPERA_DA_DICA, gravarVistas, INTERVALO_ENTRE_DICAS, lerVistas, varianteDoPonteiro,
+  dicasPendentes, DURACAO_DA_DICA, DURACAO_DA_DICA_LEVE, ESPERA_DA_DICA, gravarVistas, INTERVALO_ENTRE_DICAS, lerVistas, PAUSA_APOS_USO, varianteDoPonteiro,
   type CenaDeDica, type DicaId, type Variante,
 } from "./fichario-gestos-modelo";
 
@@ -112,6 +112,26 @@ export function criarDicas(host: HTMLElement, o: OpcoesDeDicas): Dicas {
     aguardando = false;
     agendar(120);
   }
+  /**
+   * A pessoa mexeu no que a dica ensinava (ou em qualquer coisa): a dica na tela some na hora e já está contada como vista; a próxima da fila só vem depois de uma pausa sem mexer
+   * (`PAUSA_APOS_USO`): quem está usando a tela não precisa de mão nenhuma na cara. O mouse só conta depois de andar um tanto: um tremor ou o ponteiro parado onde a dica nasceu não a derruba.
+   */
+  let origemDoMouse: { x: number; y: number } | null = null;
+  /** Quando a pessoa mexeu em algo pela última vez: a próxima dica só vem depois de uma pausa (`PAUSA_APOS_USO`), nunca no meio do movimento. */
+  let ultimoUso = -Infinity;
+  const aoInteragir = (e: Event): void => {
+    ultimoUso = performance.now();
+    if (atual === null) { origemDoMouse = null; return; }
+    if (e.type === "pointermove") {
+      const p = e as PointerEvent;
+      if (origemDoMouse === null) { origemDoMouse = { x: p.clientX, y: p.clientY }; return; }
+      if (Math.hypot(p.clientX - origemDoMouse.x, p.clientY - origemDoMouse.y) < 14) return;
+    }
+    origemDoMouse = null;
+    esconder(true);
+  };
+  const eventosDeUso = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
+  for (const n of eventosDeUso) window.addEventListener(n, aoInteragir, { capture: true, passive: true });
   const aoVoltarAAba = (): void => { if (!document.hidden) retomar(); };
   const eventosDeFim = ["pointerup", "pointercancel"] as const;
   for (const n of eventosDeFim) window.addEventListener(n, retomar, true);
@@ -122,6 +142,8 @@ export function criarDicas(host: HTMLElement, o: OpcoesDeDicas): Dicas {
   function mostrar(): void {
     if (cenaAtual === null || fila.length === 0 || atual !== null) return;
     if (!o.pronto()) { aguardando = true; return; }
+    const faltaDePausa = PAUSA_APOS_USO - (performance.now() - ultimoUso);
+    if (faltaDePausa > 0) { agendar(faltaDePausa + 30); return; } // a pessoa acabou de mexer: espera ela parar (só enquanto ela mexe; parou, a dica vem)
     aguardando = false;
     const id = fila[0]!;
     const v = variante();
@@ -242,6 +264,7 @@ export function criarDicas(host: HTMLElement, o: OpcoesDeDicas): Dicas {
     desmontar() {
       window.clearTimeout(espera); aguardando = false; limpar(); cenaAtual = null; fila = [];
       for (const n of eventosDeFim) window.removeEventListener(n, retomar, true);
+      for (const n of eventosDeUso) window.removeEventListener(n, aoInteragir, true);
       document.removeEventListener("visibilitychange", aoVoltarAAba);
       vigia?.disconnect();
     },

@@ -515,3 +515,21 @@
 .fich-livro .fich-folha:has(~ .fich-lombada)::after { background: linear-gradient(270deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .08) 9%, transparent 22%), linear-gradient(120deg, rgba(255, 255, 255, .07), transparent 40%); }
 .fich-livro .fich-lombada ~ .fich-folha::after { background: linear-gradient(90deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, .08) 9%, transparent 22%), linear-gradient(240deg, rgba(255, 255, 255, .07), transparent 40%); }
 .fich-livro .fich-bolso:not(.vazio):not(:has(> .fich-carta.aberta)):not(:has(> .fich-carta.voltando)) { box-shadow: 0 2px 3px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -2px 3px rgba(0, 0, 0, .22); }
+
+/* ---------- a revelação de insígnia nova (spec 054, fatia 3): a revelação de sempre num iframe por cima do fichário; a carta virada voa ao bolso ---------- */
+/* O iframe é a página `/motor/revelacao.html` (mesma origem, transparente; o véu é daqui). A camada de voo fica por cima dele e não pega o mouse. Só transform e opacity. */
+.fich-rev-overlay { position: absolute; inset: 0; z-index: 50; opacity: 1; transition: opacity .15s ease-out; }
+.fich-rev-overlay[data-estado="carregando"] { opacity: 0; }
+.fich-rev-veu { position: absolute; inset: 0; background: color-mix(in srgb, var(--barra-fundo, #120d1f) 86%, transparent); }
+.fich-rev-quadro { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.fich-rev-voos { position: absolute; inset: 0; z-index: 51; pointer-events: none; overflow: hidden; }
+.fich-voo { position: absolute; container: bolso / inline-size; pointer-events: none; will-change: transform; }
+.fich-voo .fich-face { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--r) 70%, transparent), 0 8px 22px var(--barra-sombra); }
+/* o verso estático da carta que ficou de costas no bolso (a revelação fechou no meio): um brilho suave e parado (chama para virar sem mover nada) */
+.fich-rev .fich-verso { --r: #d8dde6; opacity: 1; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .28), 0 0 14px rgba(255, 255, 255, .22); }
+
+
+.fich-rev:focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 3px; }
+.fich-rev-mais { position: absolute; z-index: 6; opacity: 0; padding: 1px 9px; border-radius: 999px; font-family: var(--font-semibold); font-weight: 600; font-size: 15px; color: var(--barra-chip-texto); background: var(--barra-chip-fundo); box-shadow: 0 2px 8px var(--barra-sombra); pointer-events: none; transform: translate(-50%, 30%); }
+.fich-bolso.reservado { background: color-mix(in srgb, var(--barra-fundo) 55%, transparent); box-shadow: none; outline: 1px dashed var(--barra-linha); outline-offset: -1px; opacity: .55; }
+.fich-bolso.reservado::before { display: none; }

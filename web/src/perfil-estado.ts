@@ -34,7 +34,7 @@ export interface ArmazemDoPerfil {
   /** Chama `aoMudar` quando o app avisa que o modo leve ou o som mudou (live no ar, assistindo, Cinema, jogo em tela cheia, "Animações leves", sino). `som` ausente = o aviso não diz (fica o que já se sabe). */
   aoModoLeve(aoMudar: (leve: boolean, som?: boolean) => void): () => void;
   /** O que o app já disse do modo leve e do som (pela resposta do fichário ou da carta, ou por aviso); `sabido` falso = ainda não disse, e os sons ficam mudos. Vive mais que a tela do fichário. */
-  modoDoApp(): { readonly leve: boolean; readonly som: boolean; readonly sabido: boolean };
+  modoDoApp(): { readonly leve: boolean; readonly som: boolean; readonly sabido: boolean; readonly transmitindo: boolean; readonly foco: boolean };
   /** O botão "leve" existe? (o motor sabe gravar a opção; o navegador sem app não) */
   podeDefinirLeve(): boolean;
   /** Liga ou desliga o modo leve das cartas, que só a pessoa muda e o app lembra para sempre. Vale na hora na tela; se o app recusar, volta ao que ele tem. Devolve o valor que ficou. */
@@ -57,7 +57,7 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
   const ouvintesLeve = new Set<(leve: boolean, som?: boolean) => void>();
   const ouvintesFalhaLeve = new Set<(aviso: string) => void>();
   let sequenciaLeve = 0; // só a última chamada de definirLeve aplica a resposta: um clique duplo não deixa a resposta velha desfazer o novo
-  let modo = { leve: false, som: false, sabido: false };
+  let modo = { leve: false, som: false, sabido: false, transmitindo: false, foco: false };
   let saidasEu = 0, aplicadaEu = 0, saidasSala = 0, aplicadaSala = 0;
   let moldurasLidas = false;
   let encerrado = false;
@@ -89,10 +89,10 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
     try { const molduras = await motor.perfilMolduras(); moldurasLidas = true; mudar({ molduras }); } catch { /* sem moldura a tela mostra só a arte; tenta de novo na próxima leitura */ }
   }
 
-  const parar = motor.aoMudarPerfil((quem, id, leve, som) => {
+  const parar = motor.aoMudarPerfil((quem, id, leve, som, transmitindo, foco) => {
     if (quem === "leve") {
       if (leve === undefined) return;
-      modo = { leve, som: som ?? modo.som, sabido: true }; // o armazém guarda: a tela do fichário nasce já sabendo
+      modo = { leve, som: som ?? modo.som, sabido: true, transmitindo: transmitindo ?? modo.transmitindo, foco: foco ?? modo.foco }; // o armazém guarda: a tela do fichário nasce já sabendo
       for (const aoMudar of [...ouvintesLeve]) { try { aoMudar(leve, som); } catch { /* idem */ } }
     }
     else if (quem === "eu" || quem === "novas") void lerProprio(); // `novas` (spec 054): o conjunto de novas mudou; `conta.visual.obter` traz a lista

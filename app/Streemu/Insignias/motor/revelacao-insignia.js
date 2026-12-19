@@ -23,6 +23,10 @@
     unica: { brilho: 1, tremor: 1, ceu: 0.95 },
   };
   const ANTECIPA = 1400; // ms de antecipação entre o clique e a virada
+  /* Com o efeito novo (revelacao-efeito.js, aprovado em 2026-12-18) a antecipação é IGUAL para todas as raridades que passam por ele (todas menos a única): a mesma duração, o verso num branco quente e o mesmo
+     teto de brilho e tremor, para o verso não entregar o que vem; a raridade só aparece no pico. A duração é a do efeito (1,5 s), o tempo de subida do som. */
+  const TETO_IGUAL = { brilho: 0.6, tremor: 0.8, ceu: 0 };
+  const COR_DA_TENSAO = "#fff1dc";
 
   // a raridade vem de fora como `única` (com acento) ou como a chave interna `unica`; a normalização é a do motor (um ponto só)
   const raridadeDe = (it) => { const r = global.MotorInsignia.chaveDaRaridade(it.raridade); return ORDEM.includes(r) ? r : "comum"; };
@@ -71,6 +75,12 @@
     const tocar = (fn, ...args) => { try { return som && som[fn] ? som[fn](...args) : undefined; } catch (_) { return undefined; } };
 
     let atual = null, insignia = null, leve = !!o.leve, rodada = 0, raf = 0;
+    /* O efeito novo (o.efeito, só a janela de revelação o passa) vale para toda raridade menos a única, que segue no caminho de antes (aro, selo, chuva e o ambiente). */
+    const usaEfeito = () => !!o.efeito && !!atual && raridadeDe(atual) !== "unica";
+    // esperas que o clique adianta: `esp` dorme `ms` (ou nada, depois de `adiantar`); `adiantar` acorda todas e as próximas passam direto, até a próxima carta
+    let saltar = false, emSequencia = false;
+    const pendentes = new Set();
+    const esp = (ms) => (saltar || ms <= 0 ? Promise.resolve() : new Promise((ok) => { const fim = () => { clearTimeout(t); pendentes.delete(fim); ok(); }; const t = setTimeout(fim, ms); pendentes.add(fim); }));
     let pre = null; // a pré-montagem da frente da insígnia de agora: { it, espera }; nula se não há (ou se foi descartada)
 
     /* As camadas da insígnia são imagens grandes; decodificá-las só na hora da virada travava a abertura bem no meio. Enquanto a insígnia está de costas, a página já
@@ -122,21 +132,33 @@
       rodada++; cancelAnimationFrame(raf); raf = 0;
       verso.classList.remove("segurando");
       tocar("pararAntecipacao"); tocar("pararAmbiente");
+      if (o.efeito) o.efeito.cancelar();
+      emSequencia = false; saltar = false; for (const f of [...pendentes]) f();
+    }
+
+    /* O clique adianta (só no efeito novo): a antecipação, o silêncio e a virada passam direto e o efeito vai ao estado final; a música segue e resolve sozinha. */
+    function adiantar() {
+      if (!emSequencia || !usaEfeito()) return;
+      saltar = true; for (const f of [...pendentes]) f();
+      o.efeito.terminar();
     }
 
     function definir(p) {
-      const t = leve ? TETO.comum : TETO[raridadeDe(atual)];
+      const novo = usaEfeito();
+      const t = leve ? TETO.comum : novo ? TETO_IGUAL : TETO[raridadeDe(atual)];
       verso.style.setProperty("--p", leve ? 0 : p);
       verso.style.setProperty("--brilho", t.brilho * p);
       verso.style.setProperty("--tremor", t.tremor * p);
       verso.style.setProperty("--ceu", (t.ceu * Math.max(0, p - 0.35)) / 0.65);
-      verso.style.setProperty("--cor", corDe(atual));
+      verso.style.setProperty("--cor", novo ? COR_DA_TENSAO : corDe(atual));
     }
 
     // deixa `it` de costas, pronta para o clique: o verso volta ao começo e a frente é decodificada e pré-montada
     function apresentar(it) {
       if (atual) preparos.delete(atual); // a anterior já foi mostrada: solta as imagens guardadas
       atual = it;
+      if (o.efeito) { o.efeito.cancelar(); o.efeito.definirLeve(leve); }
+      emSequencia = false; saltar = false;
       preparar(it);
       tocar("aquecer"); // o contexto de áudio nasce antes do clique, não no primeiro quadro da antecipação
       verso.classList.remove("virando", "segurando"); verso.style.display = ""; verso.style.opacity = "";
@@ -150,21 +172,26 @@
 
     // um clique: a antecipação sobe sozinha em 1,4 s até o teto da raridade e a insígnia vira (sem segurar)
     function clicar() {
-      if (!atual || verso.classList.contains("virando") || verso.classList.contains("segurando") || frente.classList.contains("on")) return;
-      if (leve) { virar(); return; }
+      if (!atual || verso.classList.contains("virando") || verso.classList.contains("segurando") || frente.classList.contains("on")) return false;
+      const novo = usaEfeito();
+      emSequencia = novo; saltar = false;
+      if (leve) { virar(); return true; }
       const tok = ++rodada, t0 = performance.now();
+      const duracao = novo ? global.RevelacaoEfeito.TENSAO : ANTECIPA;
       verso.classList.add("segurando");
       gancho("aoComecar");
       tocar("comecarAntecipacao");
+      if (novo) o.efeito.tensao(duracao);
       const passo = (ts) => {
         if (tok !== rodada) return;
-        const p = Math.min(1, (ts - t0) / ANTECIPA);
+        const p = saltar ? 1 : Math.min(1, (ts - t0) / duracao);
         definir(p);
         verso.style.setProperty("--tx", tremorEm(ts));
         if (p >= 1) { tocar("pararAntecipacao"); virar(tok); return; }
         raf = requestAnimationFrame(passo);
       };
       raf = requestAnimationFrame(passo);
+      return true;
     }
 
     /* A música é agendada para RESOLVER exatamente quando a frente aparece (14.5). A abertura do motor tem o seu "momento da frente" por raridade; se a progressão é mais
@@ -174,26 +201,29 @@
       if (!it || frente.classList.contains("on")) return;
       const tok = tokDado || ++rodada, ativo = () => tok === rodada;
       const r = raridadeDe(it);
+      const novo = usaEfeito();
       const GIRO = (som && som.GIRO) || 0.22;
       const plano = (!leve && tocar("planejar", r)) || { espera: 0, inicio: 0 };
       tocar("revelar", r, leve ? 0 : plano.inicio);
+      const tRevelar = performance.now(); // o relógio da música: o flash cai em tRevelar + espera + virada, sem somar a deriva dos timers
       if (plano.espera > 0) {
+        if (novo) o.efeito.silencio(plano.espera * 1000); // a sala escurece um pouco até a música resolver
         const tremer = (ts) => {
           if (!ativo()) return;
           definir(1); verso.style.setProperty("--tx", tremorEm(ts || performance.now())); raf = requestAnimationFrame(tremer);
         };
         verso.classList.add("segurando"); raf = requestAnimationFrame(tremer);
-        await dormir(plano.espera * 1000);
+        await esp(plano.espera * 1000);
         cancelAnimationFrame(raf);
         if (!ativo()) return;
       }
       verso.classList.remove("segurando");
       verso.classList.add("virando");
       if (!leve) tocar("virar");
-      await dormir(leve ? 0 : GIRO * 1000);
+      await esp(leve ? 0 : GIRO * 1000);
       if (!ativo()) return;
       // quase sempre a frente já está montada e pintada atrás do verso (premontar, durante a antecipação); se não, espera um pouco, nunca mais que 300 ms
-      await Promise.race([frenteProntaDe(it), dormir(300)]);
+      await Promise.race([frenteProntaDe(it), esp(300)]);
       if (!ativo()) return;
       verso.style.display = "none";
       const m = manifestDe(it);
@@ -216,15 +246,24 @@
         gancho("aoFalhar", it, r);
         return;
       }
+      // o efeito novo: a frente gira até o flash (a mesma duração que o momentoDaFrente informa à música) e o pico acontece ali; adiantado, vai direto ao fim
+      let flip = 0;
+      if (novo) {
+        flip = leve ? 300 : Math.max(1, tRevelar + (plano.espera * 1000) + global.RevelacaoEfeito.VIRADA(r) - performance.now());
+        if (saltar) flip = 1;
+        o.efeito.virarFrente(r, flip); o.efeito.pico(r, flip);
+        if (saltar) o.efeito.terminar();
+      }
       gancho("aoFrente", it, r); // virou: a página avisa o app e mostra o nome
       if (r === "unica" && !leve) tocar("ambiente", global.MotorInsignia.momentoDaFrente("unica") + 2); // o ambiente entra depois que o pouso respira
-      if (insignia && !leve) { try { await insignia.abrir({ semAquecer: true }); } catch (_) { /* a abertura é só enfeite */ } } // a frente já foi pintada na pré-montagem; o aquecimento atrasaria a frente em relação à música
+      if (insignia && !leve) { try { await insignia.abrir({ semAquecer: true, semEntrada: novo }); } catch (_) { /* a abertura é só enfeite */ } } // a frente já foi pintada na pré-montagem; o aquecimento atrasaria a frente em relação à música
       if (!ativo()) return;
+      if (novo) { await esp(flip + (leve ? Math.min(global.RevelacaoEfeito.RESTO(r), 700) : global.RevelacaoEfeito.RESTO(r))); if (!ativo()) return; emSequencia = false; }
       gancho("aoPouso", it, r);
     }
 
     return {
-      apresentar, clicar, parar, destruirInsignia, preparar,
+      apresentar, clicar, parar, adiantar, destruirInsignia, preparar,
       pronta: () => (atual ? frenteProntaDe(atual) : Promise.resolve()),
       zerar() { if (atual) preparos.delete(atual); atual = null; },
       definirLeve(b) { leve = !!b; },

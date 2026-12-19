@@ -58,6 +58,8 @@ export interface IniciarSaida {
   readonly tela?: string;
   /** F2 (PROPOSTA): a pessoa da tela à vista (o `fichario`); ausente = a própria. */
   readonly telaId?: string;
+  /** As dicas da primeira vez do fichário que a pessoa já viu neste PC (ausente = o app não guarda: valem as do navegador). */
+  readonly dicasVistas?: readonly string[];
 }
 
 /**
@@ -90,6 +92,8 @@ export interface Comandos {
   /** Spec 042, 7.8 (PROPOSTA): grava o destaque (até 3 insígnias da conta) e devolve o fichário próprio. */
   /** Spec 054 (PROPOSTA): a pessoa virou estas cartas no fichário; devolve o que ainda é novo. O app só aceita com o fichário ou as Configurações à vista. */
   "conta.insignia.vista": { entrada: { readonly ids: readonly string[] }; saida: { readonly novas: readonly NovaDoPerfil[] } };
+  /** As dicas da primeira vez do fichário que a pessoa viu (só soma); devolve todas as guardadas neste PC. */
+  "fichario.dicas.vistas": { entrada: { readonly ids: readonly string[] }; saida: { readonly vistas: readonly string[] } };
   "conta.destaque.definir": { entrada: { readonly insignias: readonly string[] }; saida: RespostaFichario };
   /** Spec 042, 7.9 (PROPOSTA): grava o fichário personalizado (tipo, cor e nome; `null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
   "fichario.visual.definir": { entrada: { readonly tipo: IdDeTipoDeFichario | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null }; saida: RespostaFichario };
@@ -98,7 +102,7 @@ export interface Comandos {
   /** F2 (PROPOSTA): grava a ordem das insígnias obtidas e devolve o fichário próprio. */
   "fichario.ordem": { entrada: { readonly ordem: readonly string[] }; saida: RespostaFichario };
   /** T2 (PROPOSTA): o item que o motor da carta monta na carta em ênfase (`carta: null` = sem insígnia interativa). */
-  "insignia.carta": { entrada: { readonly id: string; readonly dono?: string }; saida: { readonly carta: ItemDaCarta | null; readonly leve?: boolean; readonly som?: boolean } };
+  "insignia.carta": { entrada: { readonly id: string; readonly dono?: string }; saida: { readonly carta: ItemDaCarta | null; readonly leve?: boolean; readonly som?: boolean; readonly transmitindo?: boolean; readonly foco?: boolean } };
   "perfil.molduras": { entrada: Record<string, never>; saida: { readonly molduras: Readonly<Record<string, string>> } };
   /** F8b (`Ui/Web/Ponte.Barra.cs`, CONTRATO 3.11): a barra lateral no app. */
   "barra.obter": { entrada: Record<string, never>; saida: EstadoDaBarra };
@@ -125,7 +129,7 @@ export interface Eventos {
   /** F9 (PROPOSTA): o modo, o resumo, o interruptor da série ou o histórico do diagnóstico mudaram; os dados são os do `diag.obter`. */
   "diag.mudou": RespostaDiagnostico;
   /** F7 (PROPOSTA): algo do Perfil mudou (`quem`: `eu`, `sala` ou `fichario` com o `id`); a página pergunta de novo o que corresponde. */
-  "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string; readonly leve?: boolean; readonly som?: boolean };
+  "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string; readonly leve?: boolean; readonly som?: boolean; readonly transmitindo?: boolean; readonly foco?: boolean };
   /** F8b (PROPOSTA): algo da barra mudou; os dados são os do `barra.obter` (só sai quando o estado muda de fato). */
   "barra.mudou": EstadoDaBarra;
 }

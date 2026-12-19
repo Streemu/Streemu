@@ -162,6 +162,9 @@ export function novasDaProva(q: string | null): readonly NovaDoPerfil[] {
   return n >= 3 ? todas : n === 2 ? todas.slice(0, 2) : n === 1 ? [{ id: "estrela-cadente", origem: "sorteio" }] : [];
 }
 
+/** `?novas=3`: a insígnia do sorteio que a conta já tinha (a repetida). */
+const REPETIDAS_DA_PROVA: ReadonlySet<string> = new Set(["mumu-convencida"]);
+
 /** O Perfil de mentira. `escolhaInicial`: a insígnia e as molduras escolhidas de saída (para as fotos). */
 export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; molduras?: Readonly<Record<string, number>>; destaque?: readonly string[]; visual?: VisualDoFichario } = {}): MotorDePerfil {
   let catalogo: readonly Dono[] = CATALOGO, faltando: readonly InsigniaQueFalta[] = FALTANDO, manifestos = MANIFESTOS_DE_PROVA, camadas: CamadasDeProva = CAMADAS_DE_PROVA, arteReal = false;
@@ -185,19 +188,28 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
   };
   const avisarModo = (): { leve: boolean; som: boolean } => { const m = modoDaProva(); for (const aoMudar of [...ouvintes]) aoMudar("leve", undefined, m.leve, m.som); return m; };
   const dono = (id: string): Dono | undefined => catalogo.find((d) => d.id === id);
+  // como o app: a insígnia nova (ainda não virada) fica fora da lista até virar; a repetida (a conta já tinha uma cópia) continua nela. A prova da revelação (spec 054, fatia 3) vira as que saíram daqui
+  const visiveis = (): readonly Dono[] => catalogo.filter((d) => REPETIDAS_DA_PROVA.has(d.id) || !novas.some((n) => n.id === d.id));
+  const novasComDetalhe = (): NovaDoPerfil[] => novas.map((n) => {
+    const d = dono(n.id);
+    if (d === undefined) return { ...n };
+    const i = insigniaDe(d, null, camadas, arteDe(d));
+    const m = manifestos[n.id]; // as que têm manifesto de prova viram de verdade na revelação; as outras usam a frente simples com a arte (como o app faz sem insígnia interativa)
+    return { ...n, nome: i.nome, raridade: i.raridade, arte: i.arte, nivel: i.nivel, ...(i.carta === undefined ? {} : { carta: i.carta }), ...(m === undefined ? {} : { revelacao: { frase: typeof m["frase"] === "string" ? m["frase"] : "Só quem chegou primeiro tem.", base: `/insignia/${n.id}/`, manifest: m } }) };
+  });
   const nivelMostrado = (id: string): number => { const d = dono(id); if (!d) return 0; const m = molduras.get(id); return m === undefined ? d.nivel : Math.min(m, d.nivel); };
 
   const eu = (): PessoaDoPerfil => ({
     id: EU, apelido: "Mimi", avatar: null, insignia: emUso, cor: "rosa-degrade", nivel: emUso && nivelMostrado(emUso) > 0 ? nivelMostrado(emUso) : null, nivelConta: 7, online: true, eu: true,
   });
   const proprio = (nota?: string): RespostaPerfilProprio => ({
-    comConta: true, carregando: false, eu: eu(), fracaoConta: 0.42, total: catalogo.length,
+    comConta: true, carregando: false, eu: eu(), fracaoConta: 0.42, total: visiveis().length,
     xp: { nivel: 7, atual: 28, proximo: 72, total: 364, fracao: 28 / 72, texto: "Nível 7 · 28/72 XP" }, // a página de prova mostra o XP como a conta liberada
-    insignias: catalogo.map((d) => insigniaDe(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+    insignias: visiveis().map((d) => insigniaDe(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
     ...(nota === undefined ? {} : { nota, notaDeErro: false }),
     ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
     ...(visualProprio === undefined ? {} : { visual: visualProprio }),
-    ...(novas.length > 0 ? { novas: [...novas] } : {}),
+    ...(novas.length > 0 ? { novas: novasComDetalhe() } : {}),
   });
   const amigo = (a: (typeof AMIGOS)[number]): PessoaDoPerfil => {
     const n = a.insignia ? (a.niveis[a.ids.indexOf(a.insignia)] ?? 0) : 0;
@@ -234,10 +246,10 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       if (id === EU) {
         return {
           ...modo, id, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
-          insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+          insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
           ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
           ...(visualProprio === undefined ? {} : { visual: visualProprio }),
-          ...(novas.length > 0 ? { novas: [...novas] } : {}),
+          ...(novas.length > 0 ? { novas: novasComDetalhe() } : {}),
         };
       }
       const a = AMIGOS.find((x) => x.id === id);
@@ -255,16 +267,16 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       avisar("eu");
       return {
         id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
-        insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+        insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
         ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
       };
     },
     async insigniasVistas(ids) {
       // como o app: só o que era novo vale; o resto é ignorado
-      if (!novas.some((n) => ids.includes(n.id))) return [...novas];
+      if (!novas.some((n) => ids.includes(n.id))) return novasComDetalhe();
       novas = novas.filter((n) => !ids.includes(n.id));
       avisar("novas");
-      return [...novas];
+      return novasComDetalhe();
     },
     async ficharioVisualDefinir(novo): Promise<RespostaFichario> {
      
@@ -277,7 +289,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       avisar("eu");
       return {
         id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
-        insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+        insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
         ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
         ...(visualProprio === undefined ? {} : { visual: visualProprio }),
       };
@@ -290,7 +302,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       avisar("fichario", EU);
       return {
         id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
-        insignias: catalogo.map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+        insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
       };
     },
     async perfilCarta(id, _dono) {

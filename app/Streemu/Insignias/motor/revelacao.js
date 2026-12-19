@@ -14,8 +14,30 @@
    mora em revelacao-insignia.js, que o fichário também usa (spec 043, passo 4); aqui ficam a fila, o "Virar todas" e os botões da janela. */
 (function () {
   "use strict";
-  const ponte = window.chrome && window.chrome.webview;
-  const enviar = (msg) => { try { if (ponte) ponte.postMessage(msg); } catch (_) { /* o app já fechou a janela */ } };
+  /* Hospedada na casca web (spec 054, fatia 3): a mesma página abre num iframe do fichário (`revelacao.html?casca=1&esquema=dark|light`) e fala com a casca por postMessage no lugar da ponte da
+     WebView2. Nada muda na janela do WinForms: sem `casca=1` (ou sem pai) o código segue o caminho de sempre. As mensagens a mais, só da casca:
+       página -> casca  { tipo: "voar", id, x, y, w, h }  a insígnia virada vai sair (Próxima, Fechar, Esc): a casca a leva ao bolso e responde "seguir"
+       casca -> página  { tipo: "seguir" } | { tipo: "fechar" } | { tipo: "som", ligado }   e, no "revelacao", `som` (a casca decide se pode tocar: modo leve, live, botão de som) */
+  const hospedada = window.parent !== window && /[?&]casca=1(&|$)/.test(location.search);
+  const ponte = hospedada ? null : window.chrome && window.chrome.webview;
+  const enviar = hospedada
+    ? (msg) => { try { window.parent.postMessage(msg, "*"); /* a casca pode ter origem opaca (NavigateToString); só vai id/retângulo e quem ouve confere o quadro */ } catch (_) { /* a casca já tirou a página */ } }
+    : (msg) => { try { if (ponte) ponte.postMessage(msg); } catch (_) { /* o app já fechou a janela */ } };
+  let somLigado = true;
+  if (hospedada) {
+    document.documentElement.classList.add("hospedada");
+    const esquema = (/[?&]esquema=(dark|light)(&|$)/.exec(location.search) || [])[1];
+    if (esquema) document.documentElement.style.colorScheme = esquema; // o mesmo esquema da casca: senão o navegador pinta o fundo do iframe opaco
+    somLigado = false; // até a casca dizer que pode
+    const real = window.SomRevelacao;
+    if (real) {
+      // o som só chega ao `revelacao-som.js` enquanto a casca deixa; o relógio (GIRO, planejar) e o que cala passam sempre (a animação é a mesma, só muda o áudio)
+      const sempre = new Set(["GIRO", "planejar", "resolucao", "parar", "pararAmbiente", "pararAntecipacao"]);
+      const capa = {};
+      for (const [k, v] of Object.entries(real)) capa[k] = typeof v !== "function" || sempre.has(k) ? v : (...a) => { try { return somLigado ? v.apply(real, a) : undefined; } catch (_) { return undefined; } };
+      window.SomRevelacao = capa;
+    }
+  }
   const $ = (id) => document.getElementById(id);
   const som = window.SomRevelacao;
   const tocar = (fn, ...args) => { try { return som && som[fn] ? som[fn](...args) : undefined; } catch (_) { return undefined; } };
@@ -40,8 +62,14 @@
     enviar({ tipo: "vista", ids: novas });
   }
 
+  /* O efeito novo da revelação (revelacao-efeito.js): a luz atrás da carta, a poeira e a virada de cada raridade, menos a única (que segue como antes). A música (revelacao-som.js, sem mudança) pergunta ao motor quando a
+     frente aparece; no efeito novo é o instante do FLASH, contado do começo do giro (a virada de cada raridade menos o giro do verso), para a progressão resolver exatamente nele. A única mantém a tabela do motor. */
+  const efeito = window.RevelacaoEfeito.criar({ area, frente, palco: document.querySelector(".palco"), leve });
+  { const original = window.MotorInsignia.momentoDaFrente, giro = ((window.SomRevelacao && window.SomRevelacao.GIRO) || 0.22) * 1000;
+    window.MotorInsignia.momentoDaFrente = (r) => (r === "unica" ? original(r) : Math.max(0, window.RevelacaoEfeito.VIRADA(r) - giro) / 1000); }
+
   const nucleo = window.RevelacaoInsignia.criar({
-    verso, frente, leve, enviar,
+    verso, frente, leve, enviar, efeito,
     aoComecar() { $("dica").textContent = ""; },
     aoFalhar(it) {
       dizer($("rotulo"), it.nome, "Não deu para mostrar esta insígnia. Ela continua entre as novas.");
@@ -110,12 +138,25 @@
     avisarVistas(pendentes.map((it) => it.id));
   }
 
-  function fechar() { nucleo.parar(); nucleo.destruirInsignia(); tocar("parar"); enviar({ tipo: "fechar" }); }
+  function encerrar() { nucleo.parar(); nucleo.destruirInsignia(); tocar("parar"); enviar({ tipo: "fechar" }); }
+
+  // Hospedada: a insígnia virada que está de saída (Próxima, Fechar, Esc) é entregue à casca, que a leva ao bolso (a casca responde "seguir" assim que a carta de voo está no lugar dela; sem resposta em 450 ms segue sozinha)
+  const entregues = new Set();
+  let esperaSeguir = null;
+  function entregarAtual() {
+    if (!hospedada || !atual || !nucleo.virada || entregues.has(atual.id)) return Promise.resolve();
+    entregues.add(atual.id);
+    const r = area.getBoundingClientRect();
+    enviar({ tipo: "voar", id: atual.id, x: r.left, y: r.top, w: r.width, h: r.height });
+    return new Promise((ok) => { const t = setTimeout(() => { esperaSeguir = null; ok(); }, 450); esperaSeguir = () => { clearTimeout(t); esperaSeguir = null; ok(); }; });
+  }
+  function fechar() { if (hospedada) entregarAtual().then(encerrar); else encerrar(); }
+  function seguir() { if (hospedada) { $("proxima").disabled = true; entregarAtual().then(() => { $("proxima").disabled = false; proxima(); }); } else proxima(); }
 
   function iniciar(d) {
     definirFundo(d.fundo);
     leve = !!d.leve;
-    nucleo.definirLeve(leve);
+    nucleo.definirLeve(leve); efeito.definirLeve(leve);
     const itens = Array.isArray(d.itens) ? d.itens.filter((x) => x && typeof x.id === "string") : [];
     // a mais comum primeiro, a melhor por último (a ordem estável preserva a que o app mandou entre iguais)
     fila = itens.map((it, i) => ({ it, i })).sort((a, b) => ORDEM.indexOf(raridadeDe(a.it)) - ORDEM.indexOf(raridadeDe(b.it)) || a.i - b.i).map((x) => x.it);
@@ -128,22 +169,28 @@
     proxima();
   }
 
-  verso.addEventListener("click", () => nucleo.clicar());
-  verso.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); nucleo.clicar(); } });
-  $("proxima").addEventListener("click", proxima);
+  // o clique na carta começa a revelação; durante o efeito novo, outro clique (na carta de costas ou na frente) adianta tudo para o fim
+  const tocouNaCarta = () => { if (nucleo.clicar() === false) nucleo.adiantar(); };
+  verso.addEventListener("click", tocouNaCarta);
+  frente.addEventListener("click", () => nucleo.adiantar());
+  verso.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tocouNaCarta(); } });
+  $("proxima").addEventListener("click", seguir);
   $("todas").addEventListener("click", virarTodas);
   $("fechar").addEventListener("click", fechar);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); fechar(); } });
   for (const nome of ["contextmenu", "dragstart", "selectstart"]) document.addEventListener(nome, (e) => e.preventDefault());
   window.addEventListener("error", (e) => enviar({ tipo: "erro", texto: String(e.message || "erro") }));
 
-  if (ponte) {
-    ponte.addEventListener("message", (e) => {
-      const d = e.data;
-      if (!d || typeof d !== "object") return;
-      if (d.tipo === "revelacao") iniciar(d);
-      else if (d.tipo === "fundo") definirFundo(d.fundo);
-    });
-  }
+  const receber = (d) => {
+    if (!d || typeof d !== "object") return;
+    if (d.tipo === "revelacao") { if (hospedada) somLigado = !!d.som; iniciar(d); }
+    else if (d.tipo === "fundo") definirFundo(d.fundo);
+    else if (!hospedada) return;
+    else if (d.tipo === "seguir") { if (esperaSeguir) esperaSeguir(); }
+    else if (d.tipo === "fechar") fechar();
+    else if (d.tipo === "som") { somLigado = !!d.ligado; if (!somLigado) tocar("parar"); }
+  };
+  if (hospedada) window.addEventListener("message", (e) => { if (e.source === window.parent) receber(e.data); });
+  else if (ponte) ponte.addEventListener("message", (e) => receber(e.data));
   enviar({ tipo: "iniciada" });
 })();

@@ -37,6 +37,26 @@ export function dicasPendentes(cena: CenaDeDica, vistas: ReadonlySet<DicaId>, va
   return DICAS_DA_CENA[cena].filter((d) => !vistas.has(d) && !(variante === "toque" && d === "aberto-girar"));
 }
 
+/** O que decide se a dica pode aparecer agora (nunca na cara de quem está noutra coisa). */
+export interface ContextoDeDica {
+  /** A revelação de insígnia nova está aberta por cima do fichário. */
+  readonly revelacaoAberta: boolean;
+  /** Uma carta está voando da revelação ao bolso. */
+  readonly cartaVoando: boolean;
+  /** Modo leve (escolha da pessoa) ou movimento reduzido do Windows. */
+  readonly leve: boolean;
+  /** O app já disse como está (`sabido`) e disse que está noutra atividade (`foco`: assistindo, Cinema, jogo em tela cheia). O som desligado não conta. */
+  readonly appSabido: boolean;
+  readonly appPedeSilencio: boolean;
+  /** A live própria está no ar (o app diz): o tutorial não aparece em quem transmite. */
+  readonly transmitindo: boolean;
+}
+/** Sem revelação, sem voo, sem modo leve/movimento reduzido e sem o app pedindo silêncio. Antes de o app dizer (`appSabido` falso) vale o resto (o navegador nunca diz). */
+/** O app pede sossego à dica? Só quando já disse como está E está noutra atividade (assistindo, Cinema, jogo em tela cheia): o som desligado (sino) sozinho não cala a dica. */
+export const appPedeSilencio = (modo: { readonly sabido: boolean; readonly foco: boolean }): boolean => modo.sabido && modo.foco;
+
+export const dicaPermitida = (c: ContextoDeDica): boolean => !c.revelacaoAberta && !c.cartaVoando && !c.leve && !c.transmitindo && !(c.appSabido && c.appPedeSilencio);
+
 /** Mouse ou toque: o último ponteiro que a pessoa usou manda; antes de qualquer gesto, o que o aparelho diz (`(pointer: coarse)`). */
 export function varianteDoPonteiro(ultimo: string | null, grosso: boolean): Variante {
   if (ultimo === "touch") return "toque";
@@ -47,6 +67,8 @@ export function varianteDoPonteiro(ultimo: string | null, grosso: boolean): Vari
 /** Os tempos das dicas (ms): a espera antes da primeira da cena, o intervalo entre uma e a próxima, quanto cada uma fica e a versão estática (modo leve). */
 export const ESPERA_DA_DICA: Readonly<Record<CenaDeDica, number>> = { fechado: 1600, aberto: 1800, enfase: 1500 };
 export const INTERVALO_ENTRE_DICAS = 700;
+/** A dica só nasce depois de a pessoa ficar este tempo sem mexer o mouse, clicar, rolar ou digitar (ms): ela não surge no meio do uso. */
+export const PAUSA_APOS_USO = 900;
 export const DURACAO_DA_DICA = 3400;
 export const DURACAO_DA_DICA_LEVE = 1600;
 

@@ -8,14 +8,17 @@ import { criarBolsosDeMotor, type BolsosDeMotor } from "./fichario-bolso-motor";
 import type { InsigniaDoPerfil, InsigniaQueFalta, ItemDaCarta, MotorDePerfil, RespostaFichario } from "./contrato";
 import { com, el } from "./dom";
 import { ancorar, faceDoFichario, giroDoFichario, inclinacaoDoFichario, LARGURA_NITIDA, pinca, prender, VISTA_AJUSTADA, ZOOM_VOLTA, zoomDaRoda, zoomMaximoDoFichario, type Vista } from "./fichario-zoom-modelo";
-import { somMudo, sons, type Som } from "./fichario-sfx";
+import { somDeApresentar, somMudo, sons, type Som } from "./fichario-sfx";
+import { acabou, anuncioDaVirada, assentar, deCostas, insigniaDaNova, TEMPOS_DA_REVELACAO, itemDaRevelacao, listaComRevelacao, montarFila, papelNaTela, proximaDeCostas, retomarSessao, revelacaoAbreSozinha, revelacaoEhLeve, revelacaoPodeSoar, virar, type CartaNova, type ItemDaRevelacao, type SessaoDeRevelacao } from "./fichario-revelacao-modelo";
+import { animarLote, cartaDeVoo, versoDaNova, voarParaOBolso, type Retangulo } from "./fichario-revelacao-pecas";
+import { abrirRevelacaoNaCasca, type OverlayDeRevelacao, type VooPedido } from "./fichario-revelacao-overlay";
 import { cortarSomDaCartaJa } from "./carta-motor";
 import { criarDicas, type AlvoDeDica } from "./fichario-dicas";
 import { agendarCouro, TAMANHO_DO_LADRILHO } from "./fichario-couro";
 import { criarZiper, type Ziper } from "./fichario-ziper";
 import { montarLivro3d, PERSPECTIVA_DO_ABERTO, type Livro3d } from "./fichario-livro3d";
 import { arteDaFrente, arteDoVerso, patinha } from "./fichario-capa";
-import { giroDoAberto, naBordaDoLivro, viraArrasto, type CenaDeDica, type DicaId, type Variante } from "./fichario-gestos-modelo";
+import { appPedeSilencio, CHAVE_DICAS, dicaPermitida, giroDoAberto, naBordaDoLivro, viraArrasto, type CenaDeDica, type DicaId, type Variante } from "./fichario-gestos-modelo";
 import { abrirEnfase, abrirEnfaseDaFalta, type AcoesDaEnfase, type DadosDaEnfase, type Enfase } from "./fichario-enfase";
 import { faceDaCarta, rotuloDaCarta, versoDaCarta } from "./fichario-carta";
 import {
@@ -93,7 +96,9 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const raiz = el("section", "fich");
   const anunciador = com(el("p", "fich-anuncio"), { "aria-live": "polite", "aria-atomic": "true" }); // fica fora do que se redesenha: o leitor de tela só anuncia texto que muda no mesmo nó
   const conteudo = el("div", "fich-conteudo");
-  raiz.append(anunciador, conteudo);
+  const voos = el("div", "fich-rev-voos"); // a camada das cartas que voam da revelação ao bolso (fora do que se redesenha)
+  voos.setAttribute("aria-hidden", "true");
+  raiz.append(anunciador, conteudo, voos);
 
   let alvo: string | null = null; // nulo = a própria pessoa
   let ficha: RespostaFichario | null = null;
@@ -119,13 +124,25 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   let larguraDoPalco = 0;
   let alturaDoPalco = 0;
   let observador: ResizeObserver | null = null;
+  // ---- a revelação de insígnia nova (spec 054, fatia 3): o modelo (`fichario-revelacao-modelo.ts`) decide a fila e o estado; as peças (`fichario-revelacao-pecas.ts`) montam e animam
+  let sessao: SessaoDeRevelacao | null = null;
+  let detalhesDaSessao = new Map<string, InsigniaDoPerfil>(); // as novas que ainda não estão na lista do app (nome, raridade, camadas)
+  let overlay: OverlayDeRevelacao | null = null; // a revelação de sempre (spec 042, 14), por cima do fichário
+  let dispensada = false; // a pessoa fechou a revelação com cartas ainda de costas: só reabre pelo clique no verso do bolso
+  let esperaDaFolha = 0; // até quando a folha ainda está virando
+  let emVoo = 0; // voos de carta em curso
+  const voando = new Set<string>(); // as que já pediram voo (a revelação fechada depois não as assenta de novo)
+  let filaDeVoos: Promise<void> = Promise.resolve();
+  const jaEntraram = new Set<string>(); // as que já assentaram no bolso nesta sessão do app
+  const vistasAEnviar: string[] = [];
+  let enviandoVistas = false;
   const fabrica: FabricaDeCartas = criarFabricaDeCartas(() => pintarCartas());
   const bolsosDeMotor: BolsosDeMotor = criarBolsosDeMotor({ item: (id) => carregarItem(id), leve: () => leve() });
   /** As cartas da primeira folha (a que está em uso primeiro, depois na ordem da folha) montam com o fichário ainda fechado, no ocioso: quando ele abre, a moldura já está lá. */
   function previrCartas(): void {
     if (encerrada) return;
     const m = modelo();
-    const interativas = m.obtidas.filter((i) => i.carta !== undefined && !i.carta.solo);
+    const interativas = m.obtidas.filter((i) => i.carta !== undefined && !i.carta.solo && !emRevelacao(i.id)); // a carta que ainda não assentou não monta o motor
     const primeiras = [...interativas.filter((i) => i.id === m.emUso), ...interativas.filter((i) => i.id !== m.emUso)].slice(0, POR_FOLHA).map((i) => i.id);
     if (primeiras.length > 0) bolsosDeMotor.prever(primeiras, larguraDaCarta);
   }
@@ -138,13 +155,14 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
 
   // ---------------------------------------------------------------- o que a tela mostra
 
-  function modelo(): Modelo {
+  function modelo(comRevelacao = true): Modelo {
     const proprio = armazem.estado().proprio;
     if (souEu()) {
       const base = ficha !== null && ficha.erro === undefined ? ficha.insignias : (proprio?.insignias ?? []);
       const frescas = new Map((proprio?.insignias ?? []).map((i) => [i.id, i] as const)); // a escolha de moldura volta primeiro pelo perfil: a tela não espera a leitura do fichário
       const lista = base.map((i) => { const p = frescas.get(i.id); return p === undefined ? i : { ...i, nivel: p.nivel, moldura: p.moldura }; });
-      const obtidas = ordenarObtidas(lista, ordemLocal ?? ficha?.ordem ?? []);
+      const ordenadas = ordenarObtidas(lista, ordemLocal ?? ficha?.ordem ?? []);
+      const obtidas = comRevelacao ? listaComRevelacao(ordenadas, sessao, detalhesDaSessao) : ordenadas; // as novas ainda de costas ocupam o bolso delas, no fim
       return { eu: true, obtidas, faltando: filtrarFaltando(ficha?.faltando, obtidas), emUso: proprio?.eu.insignia ?? ficha?.emUso ?? null };
     }
     return { eu: false, obtidas: ficha?.insignias ?? [], faltando: [], emUso: ficha?.emUso ?? null };
@@ -163,6 +181,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       const lida = await motor.perfilFichario(id);
       if (encerrada || minha !== leituras) return;
       ficha = lida; erroDaFicha = "";
+      prepararSessao(); reenviarVistas();
       previrCartas();
       if (pendentes === 0) ordemLocal = null;
     } catch (e) {
@@ -179,6 +198,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     ficha = null; erroDaFicha = ""; selecionada = null; ordemLocal = null; nota = ""; notaDeErro = false; vista = 0;
     anunciador.textContent = "";
     terminarEntrada(false); terminarViragem();
+    overlay?.destruir(); overlay = null; dispensada = false; voos.replaceChildren(); voando.clear(); filaDeVoos = Promise.resolve(); sessao = null; detalhesDaSessao = new Map(); esperaDaFolha = 0; // a revelação é da conta que abre: a sessão nasce de novo quando a leitura chegar
     ziperNo?.desmontar(); ziperNo = null; // a casca reaproveita esta tela (telas-casca.ts): o zíper do fichário de antes não pode abrir o de agora
     chaveDoFichario = souEu() ? "eu" : String(alvo);
     limparFechamento(); fechadoAMao = false; itensDoMotor.clear(); decodificadas.clear();
@@ -412,7 +432,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       const url = fabrica.pronta(p);
       if (url !== null) { if (img.src !== url) img.src = url; img.parentElement?.classList.add("pronta"); }
       else fabrica.pedir(p);
-      if (img.parentElement !== null) bolsosDeMotor.ligar(img.parentElement, i.id); // a carta de verdade (motor parado, com moldura) cobre a imagem quando fica pronta
+      if (img.parentElement !== null && !emRevelacao(i.id)) bolsosDeMotor.ligar(img.parentElement, i.id); // a carta de verdade (motor parado, com moldura) cobre a imagem quando fica pronta
     }
     enfase?.repintar(); // saiu uma imagem: a carta em ênfase que a esperava (voou só com a forma) a mostra
   }
@@ -499,6 +519,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const reduzido = (): boolean => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const escolhido = (): boolean => armazem.modoDoApp().leve; // o modo leve é só a escolha da pessoa (o botão da folha ou "Animações leves"): nem a live, nem o PC fraco o ligam sozinhos
   const leve = (): boolean => escolhido() || reduzido(); // o "reduzir movimento" do Windows é escolha de acessibilidade: corta as transições e cala o som, sem ligar o botão
+  const leveDaRevelacao = (): boolean => revelacaoEhLeve(leve(), armazem.modoDoApp().transmitindo); // na live a revelação (e só ela) segue leve
   const mudo = (): boolean => somMudo(armazem.modoDoApp(), reduzido());
   const tocar = (som: Som, pan?: number): void => sons.tocar(som, mudo(), pan);
   const aquecerSom = (): void => sons.aquecer(mudo());
@@ -526,14 +547,23 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       case "enfase-guardar": { const r = caixa('[data-foco="fechar-enfase"]'); return r === null ? null : { tipo: "pulso", de: ponto(r.left + r.width / 2, r.top + r.height / 2) }; }
     }
   }
+  /** O que a dica deixa de fazer: nada de gesto na cara de quem está noutra coisa (revelação aberta ou carta voando), no modo leve, com movimento reduzido ou com o app pedindo silêncio (live, assistindo, Cinema, jogo em tela cheia). */
+  const semDicas = (): boolean => !dicaPermitida({ revelacaoAberta: overlay !== null, cartaVoando: emVoo > 0, leve: leve(), appSabido: armazem.modoDoApp().sabido, appPedeSilencio: appPedeSilencio(armazem.modoDoApp()), transmitindo: armazem.modoDoApp().transmitindo });
+  /** Onde as dicas vistas moram: no app, o próprio app (a página da casca não tem `localStorage`: gravar ali falhava calado e a dica voltava a cada abertura); no navegador, o `localStorage`. */
+  const armazemDeDicas = motor.dicasVistas === undefined || motor.dicasMarcar === undefined ? undefined : {
+    getItem: (chave: string): string | null => (chave === CHAVE_DICAS ? JSON.stringify(motor.dicasVistas?.() ?? []) : null),
+    setItem: (chave: string, valor: string): void => { if (chave !== CHAVE_DICAS) return; try { const v: unknown = JSON.parse(valor); if (Array.isArray(v)) motor.dicasMarcar?.(v.filter((x): x is string => typeof x === "string")); } catch { /* valor ruim: nada a marcar */ } },
+  };
   const dicas = criarDicas(raiz, {
     leve: () => leve(),
-    pronto: () => (fechado || entrada === null) && fechamento === null && arrasto === null && !abrindoObjeto && giroAberto === null && !gestoDoObjeto && !document.hidden && raiz.getClientRects().length > 0 && (selecionada === null || (enfase !== null && enfase.parada())),
+    ...(armazemDeDicas === undefined ? {} : { armazem: armazemDeDicas }),
+    pronto: () => !semDicas() && (fechado || entrada === null) && fechamento === null && arrasto === null && !abrindoObjeto && giroAberto === null && !gestoDoObjeto && !document.hidden && raiz.getClientRects().length > 0 && (selecionada === null || (enfase !== null && enfase.parada())),
     alvo: alvoDaDica,
   });
   raiz.addEventListener("pointerdown", (e) => dicas.ponteiro(e.pointerType), { capture: true });
   /** A cena de agora: o objeto fechado, o livro aberto ou a carta em ênfase (a que falta não tem gestos). */
   function cenaDeAgora(): CenaDeDica | null {
+    if (semDicas()) return null;
     if (selecionada !== null) return selecionada.tipo === "obtida" ? "enfase" : null;
     if (fechado) return conteudo.querySelector(".fich-objeto") !== null ? "fechado" : null;
     return conteudo.querySelector(".fich-livro") !== null ? "aberto" : null;
@@ -962,6 +992,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     origemDaCapa = null;
     entrada = null;
     dicas.quieto();
+    if (sessao !== null) window.requestAnimationFrame(conduzirRevelacao); // a abertura acabou: a carta nova pode entrar
   }
 
   /** A capa sobre a folha da direita (a única, no estreito), com a dobradiça na lombada do meio no largo; devolve onde ela ficou (`f`, em px da janela) e se o livro é largo. Nulo se não há onde medir. */
@@ -1212,6 +1243,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   let escPulouAAbertura = false;
   const antesDoEsc = (e: KeyboardEvent): void => { escPulouAAbertura = e.key === "Escape" && entrada !== null && !fechado; };
   const escFechaOFichario = (e: KeyboardEvent): void => {
+    if (e.key === "Escape" && overlay !== null) { e.preventDefault(); overlay.pedirFechar(); return; } // a revelação é a camada de cima: o Esc é dela
     if (e.key !== "Escape" || e.defaultPrevented || escPulouAAbertura || fechado || selecionada !== null || arrasto !== null || raiz.getClientRects().length === 0) return;
     if (e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable]") !== null) return;
     if (conteudo.querySelector(".fich-livro") === null) return;
@@ -1413,6 +1445,188 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   conteudo.addEventListener("pointerleave", () => marcarBordaDoAberto(false));
 
 
+  // ---------------------------------------------------------------- a revelação de insígnia nova (spec 054, fatia 3)
+
+  /** Monta a sessão de revelação com as novas que o app mandou (só as que ele descreveu; uma repetida usa o bolso que já existe). A sessão em curso só muda se chegou carta que ela não conhece. */
+  function prepararSessao(): void {
+    if (!souEu() || ficha === null || ficha.erro !== undefined) return;
+    const base = modelo(false).obtidas;
+    const tem = new Map(base.map((i) => [i.id, i] as const));
+    const detalhes = new Map(detalhesDaSessao);
+    const pendentes: CartaNova[] = [];
+    for (const n of ficha.novas ?? []) {
+      if (sessao?.estados[n.id] === "virada") continue; // já virada aqui: só falta o app confirmar (reenviarVistas)
+      const i = tem.get(n.id) ?? insigniaDaNova(n);
+      if (i === null) continue; // o app não descreveu a carta: fica só com o aviso
+      if (!tem.has(n.id)) detalhes.set(n.id, i);
+      pendentes.push({ id: n.id, raridade: i.raridade, origem: n.origem });
+    }
+    if (pendentes.length === 0) {
+      const lida = new Set(base.map((i) => i.id));
+      // acabou e a lista do app já tem as viradas: a sessão sai e a ordem passa a ser a do app
+      const assentadas = (x: SessaoDeRevelacao): boolean => x.fila.every((p) => x.entrou.includes(p.id));
+      if (sessao !== null && acabou(sessao) && assentadas(sessao) && overlay === null && emVoo === 0 && vistasAEnviar.length === 0 && !enviandoVistas && sessao.fila.every((p) => p.repetida || lida.has(p.id))) { sessao = null; detalhesDaSessao = new Map(); }
+      return;
+    }
+    const atual = sessao;
+    if (atual !== null && !acabou(atual) && pendentes.every((p) => atual.estados[p.id] !== undefined)) return;
+    sessao = retomarSessao(montarFila(pendentes, base.map((i) => i.id), folhas), jaEntraram);
+    detalhesDaSessao = detalhes;
+    const primeira = proximaDeCostas(sessao);
+    const indice = primeira === null ? -1 : bolsos().findIndex((b) => b.tipo === "obtida" && b.id === primeira.id);
+    if (indice >= 0) vista = vistaDoItem(indice, folhas); // o fichário abre na folha do próximo bolso livre
+  }
+
+  /** Marcar como vista só quando a carta vira, uma por vez e em segundo plano; falhou, tenta de novo na próxima leitura (`reenviarVistas`). */
+  function enviarVistas(ids: readonly string[]): void {
+    for (const id of ids) if (!vistasAEnviar.includes(id)) vistasAEnviar.push(id);
+    if (enviandoVistas) return;
+    enviandoVistas = true;
+    void (async () => {
+      try {
+        while (vistasAEnviar.length > 0 && !encerrada) {
+          const id = vistasAEnviar[0]!;
+          try { await motor.insigniasVistas([id]); } catch { /* a próxima leitura traz de novo como nova e a tela manda outra vez */ }
+          vistasAEnviar.shift();
+        }
+      } finally { enviandoVistas = false; }
+    })();
+  }
+  function reenviarVistas(): void {
+    if (sessao === null) return;
+    const ainda = new Set((ficha?.novas ?? []).map((n) => n.id));
+    enviarVistas(Object.entries(sessao.estados).filter(([id, e]) => e === "virada" && ainda.has(id)).map(([id]) => id));
+  }
+
+  /** Esta carta está na revelação (de costas, ou virada e a caminho do bolso)? Então o bolso dela está vazio e o motor da carta não monta. A repetida nunca: o bolso dela já existe. */
+  const emRevelacao = (id: string): boolean => {
+    const s = sessao;
+    const p = s?.fila.find((x) => x.id === id);
+    return s !== null && p !== undefined && !p.repetida && papelNaTela(s, id) !== null;
+  };
+  const detalheDaNova = (id: string): InsigniaDoPerfil | undefined => detalhesDaSessao.get(id) ?? modelo().obtidas.find((x) => x.id === id);
+
+  /** O som da revelação: o do fichário (ligado, fora do modo leve e do movimento reduzido, e só com o app deixando). A live o calou pelo aviso do app (`perfil.mudou`). */
+  const podeSoar = (): boolean => revelacaoPodeSoar(!mudo() && sons.ligado, armazem.modoDoApp().transmitindo);
+
+  /** O verso da carta que ficou de costas no bolso (a revelação fechou no meio): clicar reabre a revelação. */
+  function versoNoBolso(i: InsigniaDoPerfil): HTMLElement {
+    const b = versoDaNova(i.id, i.raridade);
+    b.addEventListener("click", () => { if (suprimirClique) { suprimirClique = false; return; } abrirRevelacao(true); });
+    b.addEventListener("keydown", (e) => { if (!e.altKey && !e.ctrlKey && !e.metaKey && andarPelasCartas(b, e.key)) e.preventDefault(); });
+    return b;
+  }
+
+  /** As cartas ainda de costas, na ordem da fila, como a página da revelação as quer. */
+  function itensPendentes(): ItemDaRevelacao[] {
+    const s = sessao;
+    if (s === null) return [];
+    const novas = new Map((ficha?.novas ?? []).map((n) => [n.id, n] as const));
+    const itens: ItemDaRevelacao[] = [];
+    for (const p of deCostas(s)) {
+      const n = novas.get(p.id), i = detalheDaNova(p.id);
+      if (n !== undefined && i !== undefined) itens.push(itemDaRevelacao(n, i));
+    }
+    return itens;
+  }
+
+  /** Abre a revelação de sempre por cima do fichário, com as cartas de costas. Sozinha só uma vez por abertura (`dispensada`); o clique no verso (`pedida`) a reabre. */
+  function abrirRevelacao(pedida: boolean): void {
+    if (sessao === null || encerrada || overlay !== null || (dispensada && !pedida) || (!pedida && !revelacaoAbreSozinha(armazem.modoDoApp().transmitindo, armazem.modoDoApp().foco)) || fechado || entrada !== null || fechamento !== null || selecionada !== null || !souEu() || performance.now() < esperaDaFolha) return;
+    const itens = itensPendentes();
+    if (itens.length === 0) return;
+    dispensada = false;
+    overlay = abrirRevelacaoNaCasca(raiz, {
+      itens, leve: leveDaRevelacao(), som: podeSoar(),
+      aoVista: virarCartas, aoVoar: voarCarta, aoFechar: aoFecharARevelacao,
+      aoFalhar: () => { overlay = null; dispensada = true; desenhar(); }, // não carregou: as cartas seguem novas, de costas nos bolsos
+    });
+    desenhar(); // os bolsos das novas esperam vazios enquanto a revelação está aberta
+  }
+  function conduzirRevelacao(): void { abrirRevelacao(false); }
+
+  /** A página virou estas cartas (uma por clique; todas no "Virar todas"): a vista sai agora (e só agora). */
+  function virarCartas(ids: readonly string[]): void {
+    let s = sessao;
+    if (s === null) return;
+    const viradas: string[] = [];
+    for (const id of ids) if (s.estados[id] === "deCostas") { s = virar(s, id); viradas.push(id); }
+    if (viradas.length === 0) return;
+    sessao = s;
+    enviarVistas(viradas);
+    const primeira = detalheDaNova(viradas[0]!);
+    anunciar(viradas.length === 1 && primeira !== undefined ? anuncioDaVirada(primeira.nome, primeira.raridade) : `${viradas.length} novas insígnias reveladas.`);
+    for (const id of viradas) { const i = detalheDaNova(id); if (i !== undefined) fabrica.pedir(pedidoDe(i, GRANDE)); } // a imagem nítida já está pronta quando ela voar
+  }
+
+  /** A carta virada vai sair da revelação: nasce na camada de voo no lugar dela, a página segue para a próxima e a carta vai ao bolso (na folha certa). */
+  function voarCarta(p: VooPedido): void {
+    const ov = overlay;
+    if (ov === null) return;
+    const s = sessao;
+    const passo = s?.fila.find((x) => x.id === p.id);
+    const i = detalheDaNova(p.id);
+    if (s === null || passo === undefined || i === undefined || s.estados[p.id] !== "virada" || s.entrou.includes(p.id) || voando.has(p.id)) { ov.seguir(); return; }
+    voando.add(p.id);
+    const d = ov.deslocamento();
+    const r0 = raiz.getBoundingClientRect();
+    const de: Retangulo = { x: p.x + d.x - r0.left, y: p.y + d.y - r0.top, w: p.w, h: p.h };
+    const voo = cartaDeVoo(faceDaCarta(i, fabrica.pronta(pedidoDe(i, GRANDE)) ?? fabrica.pronta(pedidoDe(i))), de, i.raridade);
+    voos.append(voo);
+    ov.seguir();
+    filaDeVoos = filaDeVoos.then(() => levarAoBolso(voo, de, passo.id, passo.repetida));
+  }
+
+  /** O retângulo da carta no bolso (ou o que sobra do bolso vazio depois do espaço de 4%), em px da camada de voo; nulo se o bolso não está à vista. */
+  function destinoDoBolso(id: string): Retangulo | null {
+    const li = conteudo.querySelector<HTMLElement>(`[data-bolso="${CSS.escape(id)}"]`);
+    if (li === null) return null;
+    const c = li.querySelector<HTMLElement>(".fich-carta");
+    const b = (c ?? li).getBoundingClientRect();
+    if (b.width < 4) return null;
+    const folga = c === null ? b.width * 0.04 : 0;
+    const r0 = raiz.getBoundingClientRect();
+    return { x: b.left - r0.left + folga, y: b.top - r0.top + folga, w: b.width - 2 * folga, h: b.height - 2 * folga };
+  }
+
+  async function levarAoBolso(voo: HTMLElement, de: Retangulo, id: string, repetida: boolean): Promise<void> {
+    emVoo++;
+    try {
+      if (encerrada) { voo.remove(); return; }
+      const indice = bolsos().findIndex((b) => b.tipo === "obtida" && b.id === id);
+      if (indice >= 0 && !fechado) {
+        const alvoDaFolha = vistaDoItem(indice, folhas);
+        if (alvoDaFolha !== vista) { irParaVista(alvoDaFolha); await new Promise<void>((ok) => window.setTimeout(ok, leve() ? 0 : 320)); } // a folha termina de virar antes de a carta chegar
+      }
+      const para = encerrada ? null : destinoDoBolso(id);
+      if (para === null) { voo.remove(); } else {
+        if (!leveDaRevelacao()) window.setTimeout(() => { if (!encerrada) tocar("guardar"); }, Math.round(TEMPOS_DA_REVELACAO.voo * (repetida ? TEMPOS_DA_REVELACAO.fatorDaRepetida : 1) * 0.8)); // o "tuc" quando ela encosta
+        await voarParaOBolso(voo, de, para, repetida, leveDaRevelacao(), voos).fim;
+      }
+    } finally { emVoo--; }
+    if (encerrada) return;
+    if (sessao !== null) sessao = assentar(sessao, id);
+    jaEntraram.add(id);
+    desenhar();
+  }
+
+  /** A revelação fechou (botão, Esc ou o fim): as viradas que não voaram ("Virar todas") entram direto nos bolsos em sequência rápida; as de costas seguem novas e esperam o clique no verso. */
+  function aoFecharARevelacao(): void {
+    overlay = null;
+    const s = sessao;
+    const soltas = s === null ? [] : s.fila.filter((p) => s.estados[p.id] === "virada" && !s.entrou.includes(p.id) && !voando.has(p.id)).map((p) => p.id);
+    for (const id of soltas) { if (sessao !== null) sessao = assentar(sessao, id); jaEntraram.add(id); }
+    dispensada = sessao !== null && deCostas(sessao).length > 0;
+    desenhar();
+    if (soltas.length > 0) {
+      const quais = new Set(soltas);
+      const nos = [...conteudo.querySelectorAll<HTMLElement>("[data-slot]")].filter((n) => quais.has(n.dataset["slot"] ?? ""));
+      if (nos.length > 0) animarLote(nos, leveDaRevelacao());
+    }
+    const proxima = sessao === null ? null : proximaDeCostas(sessao);
+    if (proxima !== null) focarSlot(proxima.id);
+  }
+
   // ---------------------------------------------------------------- o fichário aberto
 
   /** O botão de som do fichário (um só, discreto, no topo): liga e desliga os sons do fichário e da carta (a preferência é deste PC). */
@@ -1424,7 +1638,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       b.setAttribute("aria-pressed", String(sons.ligado)); b.setAttribute("aria-label", rotulo); b.title = rotulo;
     };
     pintar();
-    b.addEventListener("click", () => { sons.definir(!sons.ligado); pintar(); if (sons.ligado) tocar("pagina"); });
+    b.addEventListener("click", () => { sons.definir(!sons.ligado); pintar(); overlay?.definirSom(podeSoar()); if (sons.ligado) tocar("pagina"); });
     return b;
   }
 
@@ -1460,7 +1674,11 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       if (b === undefined) li.classList.add("vazio");
       else if (b.tipo === "obtida") {
         li.dataset["bolso"] = b.id; li.dataset["pos"] = String(primeiro + k);
-        li.append(cartaDeObtida(b.insignia, primeiro + k, total, m));
+        const repetida = sessao?.fila.find((p) => p.id === b.id)?.repetida === true;
+        const papel = sessao === null || repetida ? null : papelNaTela(sessao, b.id);
+        if (papel === "reservado" || (papel === "costas" && overlay !== null)) li.classList.add("reservado"); // a carta está na revelação ou a caminho: o bolso espera vazio
+        else if (papel === "costas") li.append(versoNoBolso(b.insignia)); // a revelação fechou no meio: o verso reabre
+        else li.append(cartaDeObtida(b.insignia, primeiro + k, total, m));
       } else li.append(cartaDeFalta(b.falta));
       grade.append(li);
     }
@@ -1569,6 +1787,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     sincronizarEnfase(m);
     comLivroNaTela = palco !== null; sincronizarAmbiencia();
     dicas.cena(cenaDeAgora());
+    if (entrada === null) conduzirRevelacao();
     if (selecionada !== null) { /* o foco fica na carta em ênfase */ }
     else if (focoDepois !== null) { focarSlot(focoDepois); focoDepois = null; }
     else if (dentro && foco !== undefined && !comEnfase) {
@@ -1612,7 +1831,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   });
   const soltarFichario = armazem.aoFichario((id) => { if (id === idDaLeitura()) void ler(); });
   const soltarLeve = armazem.aoModoLeve((_leve, som) => {
-    if (som === false) { sons.calarJa(); cortarSomDaCartaJa(); } // o app calou o som (a live começou): corta já, sem o fade longo
+    if (som === false) { sons.calarJa(); cortarSomDaCartaJa(); }
+    overlay?.definirSom(podeSoar()); // o app calou (live) ou o modo leve mudou: a revelação só toca enquanto pode // o app calou o som (a live começou): corta já, sem o fade longo
     enfase?.definirLeve(); sincronizarAmbiencia();
   });
   const soltarFalhaDoLeve = armazem.aoFalharOLeve((aviso) => { nota = aviso; notaDeErro = true; anunciar(aviso); enfase?.aviso(aviso); desenhar(); }); // a opção não ficou gravada: diz o motivo e o que fazer
@@ -1635,7 +1855,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   return {
     elemento: raiz,
     abrir,
-    desmontar() { encerrada = true; window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
+    desmontar() { encerrada = true; overlay?.destruir(); overlay = null; voos.replaceChildren(); window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
     armazem,
   };
 }

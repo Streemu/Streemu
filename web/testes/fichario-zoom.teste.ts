@@ -168,7 +168,7 @@ test("a inspeção pelas bordas: pega só na faixa externa (20%), gira até ±40
 });
 
 test("os sons ficam mudos com o app em modo leve, sem o app ter dito como está, sem permissão de som (sino, teste automático) e com movimento reduzido", () => {
-  const ok = { leve: false, som: true, sabido: true };
+  const ok = { leve: false, som: true, sabido: true, transmitindo: false, foco: false };
   assert.equal(somMudo(ok, false), false);
   assert.equal(somMudo({ ...ok, leve: true }, false), true);
   assert.equal(somMudo({ ...ok, som: false }, false), true, "o sino calado ou o teste automático");

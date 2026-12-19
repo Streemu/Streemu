@@ -139,7 +139,21 @@ internal sealed class PerfilDaCasca
 
     /// <summary>As novas que este app conhece, com a origem; nulo = nenhuma (ou sem a chave das insígnias, ou a conta ainda não foi lida).</summary>
     IReadOnlyList<NovaParaAPagina>? NovasParaAPagina() =>
-        _lido && _ligar.Liberado() && RevelacaoDeInsignias.NovasConhecidas(_novas) is { Count: > 0 } ids ? ids.Select(i => new NovaParaAPagina(i, RevelacaoDeInsignias.Origem(i))).ToList() : null;
+        _lido && _ligar.Liberado() && RevelacaoDeInsignias.NovasConhecidas(_novas) is { Count: > 0 } ids ? ids.Select((i, k) => k < DetalhesDasNovas ? new NovaParaAPagina(i, RevelacaoDeInsignias.Origem(i), DaInsigniaPropria(i), ItemDaNova(i)) : new NovaParaAPagina(i, RevelacaoDeInsignias.Origem(i), null, null)).ToList() : null;
+
+    /// <summary>Até quantas novas levam o detalhe (insígnia e item da revelação, com o manifesto): a ponte só manda esse tanto, então montar o resto seria trabalho jogado fora. Tem de ser igual ao teto de <c>Ponte.DetalhesDasNovas</c>.</summary>
+    internal const int DetalhesDasNovas = 40;
+
+    /// <summary>O item da revelação de sempre (spec 042, 14) com o manifesto embutido e a <c>base</c> das camadas em <c>/insignia/&lt;id&gt;/</c> (servidas da memória pela casca). Nulo se a insígnia não tem insígnia interativa: a página monta uma frente simples com a arte.</summary>
+    static ItemDaRevelacao? ItemDaNova(string id)
+    {
+        try
+        {
+            if (CatalogoDeInsignias.Insignia(id) is not { } dados || System.Text.Json.Nodes.JsonNode.Parse(dados.ManifestoJson) is not { } manifesto) return null;
+            return new ItemDaRevelacao(id, CatalogoDeInsignias.Nome(id), CatalogoDeInsignias.Frase(id), RevelacaoDeInsignias.NomeDaRaridade(dados.Raridade), $"/insignia/{id}/", manifesto);
+        }
+        catch (System.Text.Json.JsonException) { return null; } // manifesto ruim do pacote: a carta fica com a frente simples
+    }
 
     /// <summary>O conjunto mudou desde o último aviso: avisa o app (selo da barra, pontinho) e a página (<c>perfil.mudou</c> com <c>quem: "novas"</c>). Barato: uma comparação de texto.</summary>
     void ConferirNovas(bool forcar = false)

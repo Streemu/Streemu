@@ -1530,6 +1530,9 @@ static class CasosDaPonte
                 var p1 = Obter();
                 Exige(p1["novas"]!.AsArray().Count == 1 && (string)p1["novas"]![0]!["id"]! == "mumu-shiny" && (string)p1["novas"]![0]!["origem"]! == "sorteio", "só as novas que o app conhece, com a origem: " + p1.ToJsonString());
                 Exige(p1["insignias"]!.AsArray().All(i => (string)i!["id"]! != "mumu-shiny"), "a nova ainda não está na lista do Perfil (spoiler)");
+                Exige((string?)p1["novas"]![0]!["nome"] is { Length: > 0 } && (string?)p1["novas"]![0]!["raridade"] is { Length: > 0 } && p1["novas"]![0]!["dica"] == null && p1["novas"]![0]!["copias"] == null, "a nova leva nome e raridade para a revelação (e nada de dica nem cópias): " + p1["novas"]!.ToJsonString());
+                var rev = p1["novas"]![0]!["revelacao"];
+                Exige(CatalogoDeInsignias.Insignia("mumu-shiny") is null ? rev == null : rev != null && (string)rev["base"]! == "/insignia/mumu-shiny/" && rev["manifest"] is JsonObject && (string?)rev["frase"] is not null, "a nova leva o item da revelação de sempre (manifesto, base e frase) para a página hospedada, quando a fonte tem o manifesto: " + p1["novas"]!.ToJsonString());
                 Exige(sala.Avisos.Contains("novas:"), "o perfil.mudou avisa que chegou carta nova");
                 Exige((string)Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"eu\"}")))["dados"]!["novas"]![0]!["id"]! == "mumu-shiny", "o fichário próprio também leva as novas");
                 Exige(RevelacaoDeInsignias.Origem("mumu-aprendiz") == "nivel" && RevelacaoDeInsignias.Origem("mumu-gruta") == "nivel" && RevelacaoDeInsignias.Origem("mumu-guardia") == "nivel" && RevelacaoDeInsignias.Origem("x") == "sorteio", "as cartas de nível são as do relay");
@@ -1573,6 +1576,35 @@ static class CasosDaPonte
                 ExigeErro(ponte3.Receber(Origem + "/", Cmd("conta.insignia.vista", dados: "{\"ids\":[\"mumu-shiny\"]}")), "valor_invalido");
             }
             finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-ponte-dicas-do-fichario-vistas-sobrevivem", () =>
+        {
+            // a página da casca (about:blank) não tem localStorage: as dicas da primeira vez moram no app. O app.iniciar devolve as vistas, o comando soma (nunca tira) e recusa id que a página não conhece
+            var (perfil, _, _) = NovoPerfil();
+            var guardadas = new List<string> { "fechado-girar" };
+            Ponte Com(List<string> lista, Func<string?>? tela = null) => new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
+            {
+                TelaAtual = tela ?? (() => "fichario"),
+                Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, DicasVistas: () => [.. lista], MarcarDicas: ids => { foreach (var i in ids) if (!lista.Contains(i)) lista.Add(i); }),
+            };
+            var ponte = Com(guardadas);
+            var inicio = Resp(ponte.Receber(Origem + "/", Cmd()))["dados"]!;
+            Exige(inicio["dicasVistas"]!.AsArray().Select(x => (string)x!).SequenceEqual(["fechado-girar"]), "o app.iniciar devolve as dicas já vistas: " + inicio.ToJsonString());
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("fichario.dicas.vistas", dados: "{\"ids\":[\"fechado-zoom\",\"fechado-girar\"]}")))["dados"]!;
+            Exige(r["vistas"]!.AsArray().Select(x => (string)x!).SequenceEqual(["fechado-girar", "fechado-zoom"]), "soma sem repetir e devolve tudo: " + r.ToJsonString());
+            Exige(guardadas.Count == 2, "o app guardou as duas");
+            // uma "nova abertura": a ponte nova lê o que ficou guardado
+            var inicio2 = Resp(Com(guardadas).Receber(Origem + "/", Cmd()))["dados"]!;
+            Exige(inicio2["dicasVistas"]!.AsArray().Count == 2, "a dica vista não volta na abertura seguinte: " + inicio2.ToJsonString());
+            foreach (var ruim in new[] { "{}", "{\"ids\":\"x\"}", "{\"ids\":[]}", "{\"ids\":[5]}", "{\"ids\":[\"dica-que-nao-existe\"]}", "{\"ids\":[\"fechado-zoom\",\"fechado-zoom\"]}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("fichario.dicas.vistas", dados: ruim)), "requisicao_invalida");
+            Exige(guardadas.Count == 2, "o pedido torto não gravou nada");
+            // app antigo (sem a fonte): o comando é desconhecido e o app.iniciar não traz a lista (a página cai no localStorage do navegador)
+            var antigo = PonteComPerfil(perfil, () => "fichario");
+            ExigeErro(antigo.Receber(Origem + "/", Cmd("fichario.dicas.vistas", dados: "{\"ids\":[\"fechado-zoom\"]}")), "comando_desconhecido");
+            Exige(Resp(antigo.Receber(Origem + "/", Cmd()))["dados"]!["dicasVistas"] == null, "sem a fonte, sem a lista");
+            ExigeErro(Nova().Receber(Origem + "/", Cmd("fichario.dicas.vistas", dados: "{\"ids\":[\"fechado-zoom\"]}")), "comando_desconhecido");
         });
 
         caso("web-insignias-vista-em-voo-confirmada-refaz-o-selo-e-descarta-leitura-velha", () =>
@@ -1807,6 +1839,29 @@ static class CasosDaPonte
                 Exige(!(bool)JsonNode.Parse(semPerfil.Receber(Origem + "/", Cmd("insignia.carta", dados: "{\"id\":\"mumu-shiny\"}")))["ok"]!, "sem perfil ligado o comando não existe");
             }
             finally { FonteDeInsignias.Atual = original; ArteParaAPagina.Invalidar(); }
+        });
+
+        caso("web-perfil-foco-vai-separado-do-som", () =>
+        {
+            // a dica de gesto cala em live de amigo, Cinema e jogo em tela cheia (`foco`), não por o som estar desligado (sino): são sinais aditivos separados
+            var (perfil, _, _) = NovoPerfil();
+            bool foco = false, som = false;
+            Ponte Com() => new(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
+            {
+                TelaAtual = () => "fichario",
+                Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, ModoLeve: () => false, Som: () => som, Foco: () => foco),
+            };
+            var ponte = Com();
+            var semFoco = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!;
+            Exige(!(bool)semFoco["som"]! && !(bool)semFoco["foco"]!, "som desligado (sino) sem foco: a resposta diz foco falso: " + semFoco.ToJsonString());
+            foco = true;
+            var comFoco = Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")))["dados"]!;
+            Exige((bool)comFoco["foco"]!, "assistindo, Cinema ou tela cheia: foco verdadeiro");
+            var ev = JsonNode.Parse(ponte.EventoDePerfil("leve", null, false, false, false, true)!)!["dados"]!;
+            Exige((bool)ev["foco"]! && !(bool)ev["som"]!, "o aviso leva o foco, separado do som: " + ev.ToJsonString());
+            Exige(JsonNode.Parse(ponte.EventoDePerfil("leve", null, false, true)!)!["dados"]!["foco"] == null, "sem foco informado o aviso não leva o campo");
+            var semFonte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null) { TelaAtual = () => "fichario", Perfil = new FonteDePerfil(perfil.Obter, perfil.Escolher, perfil.Membros, perfil.Fichario, ModoLeve: () => false) };
+            Exige(Resp(semFonte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + AmigoId + "\"}")))["dados"]!["foco"] == null, "sem fonte do foco a resposta não traz o campo");
         });
 
         caso("web-fichario-carta-secreta-so-de-quem-tem-e-manifesto-ruim", () =>

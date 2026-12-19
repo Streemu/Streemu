@@ -69,6 +69,13 @@
   function anim(e, kf, op) {
     return e.animate(kf, Object.assign({ fill: "forwards", easing: "cubic-bezier(.2,.8,.2,1)" }, op)).finished.catch(() => {});
   }
+  /**
+   * A entrada em fade da insígnia de COSTAS (rara e ultrarara) vai no pai, nunca na própria `.mc-insignia`: uma animação de opacidade nela achata o `preserve-3d` e o `backface-visibility: hidden`
+   * deixa de valer, então no giro de 180 graus a FRENTE aparecia espelhada ("etnedac alertsE") no lugar do verso. Sem `fill`: acabou, volta à opacidade de sempre.
+   */
+  function aparecer(e, ms) {
+    return e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: "cubic-bezier(.2,.8,.2,1)" }).finished.catch(() => {});
+  }
   const listaCores = (c, padrao) => (Array.isArray(c) && c.length ? c : [c || padrao]);
   // foil de textura (manifest.foil.tipo = "textura"): a mesma imagem em camadas com tamanho e profundidade próprios;
   // "tile" é o lado da imagem em fração da largura da insígnia, "deslocamento" é o ponto de partida dentro dela (fração do lado)
@@ -572,6 +579,8 @@
         if (token === S.tokenAbr) { S.abrindo = false; if (S.fx) S.fx.raios = 0; acordar(); }
       };
       if (reduz) { limpar(); return; }
+      // semEntrada: a revelação nova (revelacao-efeito.js) faz a entrada, o giro e a luz por fora; aqui só sobe o ambiente da insígnia (a única segue na abertura de sempre)
+      if (opcoes && opcoes.semEntrada && nivel < 4) { limpar(); return; }
       if (S.leve) { // modo leve: só uma entrada suave, sem canvas nem flash
         insignia.style.opacity = "0";
         await anim(insignia, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "scale(1)" }], { duration: ABERTURA.circulo.entrada });
@@ -608,7 +617,7 @@
         }
       } else if (nivel === 3) { // ultrarara: costas, treme, flash, vira
         insignia.style.opacity = "1";
-        await anim(insignia, [{ transform: "rotateY(180deg) scale(.6)", opacity: 0 }, { transform: "rotateY(180deg) scale(1)", opacity: 1 }], { duration: ab.ultrarara.entra });
+        await Promise.all([anim(insignia, [{ transform: "rotateY(180deg) scale(.6)" }, { transform: "rotateY(180deg) scale(1)" }], { duration: ab.ultrarara.entra }), aparecer(cena, ab.ultrarara.entra)]);
         if (vivo()) { S.fx.raios = 0.5; await anim(insignia, [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({ transform: "rotateY(180deg) translateX(" + (i % 2 ? 6 : -6) + "px) rotateZ(" + (i % 2 ? 2 : -2) + "deg)" })), { duration: ab.ultrarara.treme, easing: "linear" }); }
         if (vivo()) {
           anim(flash, [{ opacity: 0.85 }, { opacity: 0 }], { duration: 500 }); explosao(90, 11, [base, "#fff", "#ffd36e"]);
@@ -617,7 +626,7 @@
         }
       } else if (nivel === 2) { // rara: costas, brilho, vira com explosão
         insignia.style.opacity = "1";
-        await anim(insignia, [{ transform: "rotateY(180deg) translateY(40px)", opacity: 0 }, { transform: "rotateY(180deg)", opacity: 1 }], { duration: ab.rara.entra });
+        await Promise.all([anim(insignia, [{ transform: "rotateY(180deg) translateY(40px)" }, { transform: "rotateY(180deg)" }], { duration: ab.rara.entra }), aparecer(cena, ab.rara.entra)]);
         if (vivo()) { explosao(50, 8, [base, "#fff"]); await anim(insignia, [{ transform: "rotateY(180deg)" }, { transform: "rotateY(0deg)" }], { duration: ab.rara.giro }); }
       } else { // comum e incomum: o círculo do rosto abre até a insígnia
         const aro = criar("div", "mc-aro", cena); extras.push(aro); aroImagem(aro);

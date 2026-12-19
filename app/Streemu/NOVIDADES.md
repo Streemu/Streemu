@@ -10,9 +10,12 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Revelação leve na sua live:** durante a transmissão, a revelação da insígnia abre sem efeitos pesados e sem som, para não pesar na live. O fichário segue como você escolheu. Só na interface nova.
 - **XP também com quem ainda não usa a interface nova:** quem usa a interface nova agora ganha XP assistindo ou transmitindo para quem ainda não usa. O Streemu mostra um aviso único sobre a contagem do tempo de uso.
 - **Procurar atualização na interface nova:** o botão agora está em Configurações > Sistema e funciona nas Novidades. Ele confere na hora se há versão nova e avisa o resultado.
 - **Insígnia dos amigos na barra:** a insígnia que cada amigo usa aparece à direita do nome, com a moldura do nível; passe o mouse para ver o nome e o nível. Só na interface nova.
+- **Revelação de insígnia mais bonita:** a espera é igual para toda raridade e a carta só mostra o que é ao virar, com um clarão junto do acorde. As raras e ultrarraras ganham mais luz e poeira. Clique para adiantar.
+- **Insígnia nova se revela no fichário:** a revelação de sempre aparece por cima do fichário e a carta virada voa para o bolso dela. Só na interface nova.
 - **Insígnias novas avisadas na barra:** o item Insígnias mostra quantas são (até 9+) e o seu avatar ganha um pontinho; o número pisca uma vez ao chegar, fora de uma live. Só na interface nova.
 - **Perfil na interface nova, com cartão e molduras:** clique em você ou num amigo para ver o nível, a insígnia e as molduras de cada uma; no seu cartão, escolha a moldura que os amigos veem.
 - **Abertura nova da Mumu brilhante:** a tela escurece, o céu gira até virar um anel e a Mumu sai do centro com o mini buraco aceso, junto do acorde final. No modo leve, só um fade.
@@ -45,6 +48,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ### Correções
 - **Barra lateral não some mais ao abrir o Streemu que estava na bandeja:** aberto pelo Windows na entrada, o Streemu podia voltar da bandeja sem a barra lateral da interface nova. Agora ela aparece com a janela.
 - **Live que fechava sozinha em alguns notebooks:** em live de 4K, o player da placa de vídeo podia fechar logo depois de mostrar a imagem, e o app tentava o mesmo caminho de novo. Agora ele abre de outro jeito e, se repetir, deixa de tentar esse caminho.
+- **Dica de gesto do fichário aparece uma vez só:** a mãozinha que ensina a girar e ampliar não volta a cada abertura, some quando você mexe e não passa por cima da revelação. Só na interface nova.
 - **Selo das insígnias ultrararas sem defeito:** o relevo acolchoado do selo do gato aparecia como um disco quadriculado no canto da carta, meio fora da moldura. Agora ele fica sobre o selo.
 - **Live que travava depois de um engasgo:** quando o PC de quem transmite engasgava, a imagem podia ficar quase parada para os amigos até o fim. Agora ela volta em poucos segundos.
 - **Fechar a live mais limpo:** em alguns PCs, ao encerrar uma live, o Streemu ainda mexia na barra do player já fechada e registrava um erro. Agora não mexe, e o sinal "ao vivo" espera o monitor responder.

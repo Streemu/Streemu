@@ -17,6 +17,7 @@ internal static partial class ArtesDaCasca
     {
         "motor/motor-insignia.js", "motor/motor-insignia.css", "motor/motor-costura.js", "motor/motor-costura.css",
         "motor/revelacao-insignia.js", "motor/revelacao-insignia.css", "motor/revelacao-som.js", "motor/verso-mumu.png", // o verso da carta na abertura ("Rever a abertura")
+        "motor/revelacao.html", "motor/revelacao.js", "motor/revelacao.css", "motor/revelacao-efeito.js", "motor/revelacao-efeito.css", // a revelação de insígnia nova, a mesma página da janela do WinForms, num iframe do fichário (spec 054, fatia 3)
     };
 
     /// <summary>Os caminhos do motor que a página pode pedir.</summary>

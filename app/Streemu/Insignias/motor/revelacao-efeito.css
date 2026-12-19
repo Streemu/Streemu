@@ -1,0 +1,43 @@
+/* O efeito da revelação de insígnia nova (proposta aprovada em 2026-12-18; protótipo em web/prototipos/revelacao-efeito.*). Só a janela de revelação o usa (revelacao.html, também hospedada no fichário da casca).
+   Só transform e opacity animam; toda luz é gradiente estático (nada de filter com blur animado), para caber no PC fraco a ~30 fps. As camadas ficam atrás da carta (#efeito-tela, antes do #palco no DOM). */
+#efeito-tela{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#efeito-tela>*{pointer-events:none}
+#efeito-poeira{position:absolute;inset:0;width:100%;height:100%}
+.ef-veu,.ef-inunda{position:absolute;inset:0;opacity:0}
+.ef-veu{background:#0b0816}
+.ef-inunda{background:radial-gradient(80% 80% at 50% 45%,color-mix(in srgb,var(--ef-cor) 40%,transparent),color-mix(in srgb,var(--ef-cor) 12%,transparent) 70%,transparent)}
+/* o centro das luzes: um ponto no meio da carta (a página o põe em px, ver RevelacaoEfeito.posicionar) */
+.ef-luz{position:absolute;width:0;height:0;left:50%;top:50%}
+.ef-luz>*{position:absolute;left:0;top:0;opacity:0;will-change:transform,opacity}
+.ef-bloom{width:640px;height:640px;margin:-320px 0 0 -320px;border-radius:50%;
+  background:radial-gradient(closest-side,color-mix(in srgb,var(--ef-cor) 55%,#fff) 0,color-mix(in srgb,var(--ef-cor) 32%,transparent) 35%,transparent 100%)}
+.ef-anel{width:520px;height:520px;margin:-260px 0 0 -260px;border-radius:50%;
+  background:radial-gradient(closest-side,transparent 62%,color-mix(in srgb,var(--ef-cor2) 45%,transparent) 80%,transparent 100%)}
+.ef-feixes{width:0;height:0}
+.ef-feixes i{position:absolute;left:-70px;top:-520px;width:140px;height:520px;transform-origin:50% 100%;opacity:.85;
+  background:linear-gradient(to top,color-mix(in srgb,var(--ef-cor) 50%,#fff) 0,color-mix(in srgb,var(--ef-cor) 18%,transparent) 45%,transparent 100%);
+  -webkit-mask:radial-gradient(60% 100% at 50% 100%,#000 30%,transparent 100%);mask:radial-gradient(60% 100% at 50% 100%,#000 30%,transparent 100%)}
+.ef-feixes i:nth-child(1){transform:rotate(-38deg) scaleX(.8)}
+.ef-feixes i:nth-child(2){transform:rotate(-12deg) scaleX(1.1)}
+.ef-feixes i:nth-child(3){transform:rotate(16deg) scaleX(.9)}
+.ef-feixes i:nth-child(4){transform:rotate(41deg) scaleX(.7)}
+/* aurora (ultrarara, provisória até a reformulação): três véus que respiram e se cruzam devagar */
+.ef-aurora{width:0;height:0}
+.ef-aurora i{position:absolute;width:760px;height:260px;left:-380px;top:-130px;border-radius:50%;opacity:.5;
+  background:radial-gradient(closest-side,var(--c) 0,color-mix(in srgb,var(--c) 30%,transparent) 50%,transparent 100%)}
+.ef-aurora i:nth-child(1){--c:#d58bff;animation:ef-au1 5s ease-in-out infinite alternate}
+.ef-aurora i:nth-child(2){--c:#ffb3d1;animation:ef-au2 6.5s ease-in-out infinite alternate}
+.ef-aurora i:nth-child(3){--c:#8fd4ff;animation:ef-au3 7.5s ease-in-out infinite alternate}
+@keyframes ef-au1{from{transform:rotate(-18deg) translateY(-40px) scaleX(.9)}to{transform:rotate(-6deg) translateY(10px) scaleX(1.1)}}
+@keyframes ef-au2{from{transform:rotate(14deg) translateY(30px)}to{transform:rotate(26deg) translateY(-20px) scaleX(.85)}}
+@keyframes ef-au3{from{transform:rotate(2deg) translateY(60px) scaleX(1.15)}to{transform:rotate(-10deg) translateY(30px)}}
+.ef-flash{width:900px;height:900px;margin:-450px 0 0 -450px;border-radius:50%;
+  background:radial-gradient(closest-side,#fffaf2 0,color-mix(in srgb,var(--ef-cor2) 70%,transparent) 22%,color-mix(in srgb,var(--ef-cor) 25%,transparent) 50%,transparent 100%)}
+.ef-choque{width:600px;height:600px;margin:-300px 0 0 -300px;border-radius:50%;
+  background:radial-gradient(closest-side,transparent 74%,#fff8ee99 86%,color-mix(in srgb,var(--ef-cor) 40%,transparent) 92%,transparent 100%)}
+/* varredura de foil por cima da frente: uma faixa estreita em soft-light, que realça sem lavar a arte */
+.ef-varre{position:absolute;inset:0;border-radius:16px;overflow:hidden;pointer-events:none}
+.ef-varre i{position:absolute;inset:-40%;opacity:0;mix-blend-mode:soft-light;transform:translateX(-60%);
+  background:linear-gradient(115deg,transparent 40%,#fff8 47%,#fff 50%,#fff8 53%,transparent 60%)}
+/* a antecipação é igual para todas: o verso acende num branco quente, nunca na cor da raridade (revelacao-insignia.js) */
+@media (prefers-reduced-motion:reduce){.ef-aurora i{animation:none}}

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Streemu.Net;
+using Streemu.Ui.Insignias;
 
 namespace Streemu.Ui.Web;
 
@@ -18,8 +19,8 @@ internal sealed record InsigniaQueFalta(string Id, string? Nome, string? Raridad
 /// <summary>Uma pessoa da sala ou do grupo para a lista e o cartão: <see cref="Nivel"/> é o nível da moldura que ela mostra e <see cref="NivelConta"/>, o da conta (<c>nc</c>); nulos = o servidor não disse.</summary>
 internal sealed record PessoaParaAPagina(string Id, string Apelido, string? Avatar, string? Insignia, string? Cor, int? Nivel, int? NivelConta, bool Online, bool Eu = false, bool AoVivo = false, bool Assistindo = false, string? InsigniaNome = null, string? InsigniaArte = null);
 
-/// <summary>Uma insígnia nova (recebida e ainda não virada) para a revelação no fichário (spec 054). <see cref="Origem"/>: <c>nivel</c> (carta de nível) ou <c>sorteio</c>; o servidor não diz, o app deriva pelo id.</summary>
-internal sealed record NovaParaAPagina(string Id, string Origem);
+/// <summary>Uma insígnia nova (recebida e ainda não virada) para a revelação no fichário (spec 054). <see cref="Origem"/>: <c>nivel</c> (carta de nível) ou <c>sorteio</c>; o servidor não diz, o app deriva pelo id. <see cref="Detalhe"/> (fatia 3): nome, raridade, arte e camadas da carta, para o fichário saber qual bolso ela ocupa; <see cref="Revelacao"/>: o item da revelação de sempre (spec 042, 14) para a página dela (<c>motor/revelacao.html</c>, num iframe do fichário) virar a carta; nulo = a carta não tem insígnia interativa (a página monta uma frente simples com a <c>arte</c>). Só das novas da própria conta, que são as únicas que chegam aqui.</summary>
+internal sealed record NovaParaAPagina(string Id, string Origem, InsigniaParaAPagina? Detalhe = null, ItemDaRevelacao? Revelacao = null);
 
 /// <summary>A resposta de <c>conta.insignia.vista</c>: o que ainda é novo depois da marcação, ou a frase de por que não deu.</summary>
 internal sealed record ResultadoDasVistas(IReadOnlyList<NovaParaAPagina>? Novas, string? Erro);
@@ -56,7 +57,9 @@ internal sealed record FonteDePerfil(
     Func<bool>? ModoLeve = null,
     Func<bool>? Som = null,
     Func<VisualDoFichario?, ResultadoDaOrdem>? DefinirVisual = null,
-    Func<IReadOnlyList<string>, ResultadoDasVistas>? MarcarVistas = null);
+    Func<IReadOnlyList<string>, ResultadoDasVistas>? MarcarVistas = null,
+    Func<IReadOnlyList<string>>? DicasVistas = null,
+    Action<IReadOnlyList<string>>? MarcarDicas = null, Func<bool>? Transmitindo = null, Func<bool>? Foco = null);
 
 internal sealed partial class Ponte
 {
@@ -74,12 +77,12 @@ internal sealed partial class Ponte
     const int TetoDePessoas = 100, TetoDeInsignias = 200;
 
     /// <summary>O evento <c>perfil.mudou</c>, ou nulo se a tela do Perfil não está ligada. <paramref name="id"/> só vale com <c>fichario</c> (id de conta).</summary>
-    public string? EventoDePerfil(string quem, string? id = null, bool? leve = null, bool? som = null)
+    public string? EventoDePerfil(string quem, string? id = null, bool? leve = null, bool? som = null, bool? transmitindo = null, bool? foco = null)
     {
         if (Perfil == null || quem is not ("eu" or "sala" or "fichario" or "leve" or "novas")) return null;
         if (quem == "leve" && leve == null) return null;
         var dados = new JsonObject { ["quem"] = quem };
-        if (quem == "leve") { dados["leve"] = leve; if (som != null) dados["som"] = som; }
+        if (quem == "leve") { dados["leve"] = leve; if (som != null) dados["som"] = som; if (transmitindo != null) dados["transmitindo"] = transmitindo; if (foco != null) dados["foco"] = foco; }
         if (id != null && IdDeConta().IsMatch(id)) dados["id"] = id;
         return Evento(EventoPerfilMudou, dados);
     }
@@ -142,7 +145,25 @@ internal sealed partial class Ponte
 
     /// <summary>As insígnias novas (spec 054): só ids de formato válido e a origem da lista fechada.</summary>
     static JsonArray DasNovas(IEnumerable<NovaParaAPagina> novas) => new(novas.Where(n => IdDeInsignia().IsMatch(n.Id)).Take(TetoDeInsignias)
-        .Select(n => (JsonNode)new JsonObject { ["id"] = n.Id, ["origem"] = n.Origem == "nivel" ? "nivel" : "sorteio" }).ToArray());
+        .Select((n, k) => DaNova(n, k < DetalhesDasNovas)).ToArray());
+
+    /// <summary>Quantas novas levam o detalhe (arte em <c>data:</c>): as demais ficam só com o aviso, para a resposta não crescer sem limite.</summary>
+    internal const int DetalhesDasNovas = PerfilDaCasca.DetalhesDasNovas;
+
+    static JsonNode DaNova(NovaParaAPagina n, bool comDetalhe)
+    {
+        var o = new JsonObject { ["id"] = n.Id, ["origem"] = n.Origem == "nivel" ? "nivel" : "sorteio" };
+        if (comDetalhe && n.Detalhe is { } d)
+        {
+            // o mesmo desenho de uma insígnia da lista (nome, raridade, arte, nível e camadas); cópias, data e dica não fazem parte da revelação
+            var i = DaInsignia(d with { Propria = false, Dica = null });
+            foreach (var chave in new[] { "nome", "raridade", "arte", "nivel", "carta" })
+                if (i[chave] is { } v) { i.Remove(chave); o[chave] = v; }
+        }
+        if (comDetalhe && n.Revelacao is { Manifesto: { } manifesto } r)
+            o["revelacao"] = new JsonObject { ["frase"] = r.Frase, ["base"] = r.Base, ["manifest"] = manifesto.DeepClone() };
+        return o;
+    }
 
     static JsonObject DoPerfilProprio(PerfilProprioParaAPagina p)
     {
@@ -286,6 +307,8 @@ internal sealed partial class Ponte
     {
         if (Perfil?.ModoLeve is { } leve) resposta["leve"] = leve();
         if (Perfil?.Som is { } som) resposta["som"] = som();
+        if (Perfil?.Transmitindo is { } transmitindo) resposta["transmitindo"] = transmitindo(); // a dica de gesto do fichário não aparece em quem está ao vivo
+        if (Perfil?.Foco is { } foco) resposta["foco"] = foco(); // assistindo, Cinema ou jogo em tela cheia: a dica de gesto cala (o som desligado, sozinho, não)
     }
 
     /// <summary>
@@ -411,6 +434,32 @@ internal sealed partial class Ponte
         var r = Perfil.Ordenar(ids);
         if (r.Fichario == null) return Recusar(id, Motivo.ValorInvalido, r.Erro ?? "Não deu para guardar a ordem agora. Tente de novo em instantes.", contar: false);
         return Ok(id, DoFichario(r.Fichario));
+    }
+
+    /// <summary>As dicas da primeira vez que a página conhece (<c>fichario-gestos-modelo.ts</c>, <c>TODAS_AS_DICAS</c>); id fora daqui é recusado.</summary>
+    internal static readonly string[] DicasConhecidas =
+    [
+        "fechado-girar", "fechado-zoom", "fechado-abrir", "aberto-tirar", "aberto-girar", "enfase-inclinar", "enfase-virar", "enfase-lupa", "enfase-guardar",
+    ];
+
+    /// <summary>
+    /// <c>fichario.dicas.vistas</c>: <c>{ ids: string[] }</c> (1 a 9 ids de dica conhecidos) → <c>{ vistas: string[] }</c>, todas as que o app tem guardadas neste PC. Só soma (nunca desmarca); a lista inicial vem em <c>app.iniciar</c> (<c>dicasVistas</c>).
+    /// Não depende da tela à vista: a dica some e é marcada onde a pessoa estiver.
+    /// </summary>
+    string FicharioDicasVistas(string id, JsonElement dados)
+    {
+        const string Frase = "O pedido de marcar a dica como vista veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.";
+        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("ids", out var lista) || lista.ValueKind != JsonValueKind.Array || lista.GetArrayLength() is < 1 or > 9)
+            return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        var ids = new List<string>();
+        foreach (var item in lista.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { } s || Array.IndexOf(DicasConhecidas, s) < 0 || ids.Contains(s)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+            ids.Add(s);
+        }
+        if (Perfil!.MarcarDicas == null || Perfil.DicasVistas == null) return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
+        Perfil.MarcarDicas(ids);
+        return Ok(id, new JsonObject { ["vistas"] = new JsonArray(Perfil.DicasVistas().Select(d => (JsonNode?)JsonValue.Create(d)).ToArray()) });
     }
 
     /// <summary>

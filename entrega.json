@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "ffecd23a8ec945d074a8b97386fc0a6508296fec",
-    "notas":  "- Corrige o granulado do logo na barra da interface nova",
+    "privado":  "7fc75b8cedee6d4ea6d41922911a4b0544c53db6",
+    "notas":  "- Tira a leitura extra depois do nivel: o relay grava nivel e carta juntos\n- Le a conta de novo logo depois de o nivel subir\n- Deixa a revelacao leve na propria live\n- Nao abre a revelacao sozinha ao assistir nem em tela cheia\n- Fecha a revelacao sozinha se a pagina travar depois de iniciada\n- Corrige a documentacao da revelacao: origem do iframe, fatia da live e CHANGELOG\n- Trava a revelacao na propria live, separa a dica do som e limita os detalhes das novas\n- Corrige o postMessage da revelacao na casca real e prova com origens diferentes\n- Troca o raio de sol da revelacao pelo efeito novo (antecipacao igual, flash na resolucao da musica)\n- Cala a dica de gesto do fichario em quem esta transmitindo\n- Grava as dicas de gesto do fichario no app e tira a dica da frente da revelacao (spec 054)\n- Corrige o texto espelhado da frente da carta no giro de costas da revelacao (spec 054)\n- Troca a virada nova do fichario web pela revelacao de sempre num iframe e faz a carta voar ao bolso (spec 054, fatia 3)\n- Revela a insígnia nova no fichário da casca web: carta de costas, virada e efeito por raridade (spec 054, fatia 3)",
     "obrigatoria":  false
 }

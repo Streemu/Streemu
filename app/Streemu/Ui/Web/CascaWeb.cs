@@ -441,9 +441,9 @@ internal sealed class CascaWeb : IDisposable
     }
 
     /// <summary>Manda o <c>perfil.mudou</c> (<c>quem</c>: <c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id): a página pergunta de novo o que corresponde. Sem fonte do Perfil não manda nada. Chame na thread da tela.</summary>
-    internal void EmitirPerfilMudou(string quem, string? id = null, bool? leve = null, bool? som = null)
+    internal void EmitirPerfilMudou(string quem, string? id = null, bool? leve = null, bool? som = null, bool? transmitindo = null, bool? foco = null)
     {
-        if (_ponte.EventoDePerfil(quem, id, leve, som) is { } evento) Postar(evento);
+        if (_ponte.EventoDePerfil(quem, id, leve, som, transmitindo, foco) is { } evento) Postar(evento);
     }
 
     /// <summary>Manda o <c>barra.mudou</c> com o estado dado (a barra lateral mudou). Sem fonte da barra não manda nada. Chame na thread da tela.</summary>

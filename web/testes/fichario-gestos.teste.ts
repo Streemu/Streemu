@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  CHAVE_DICAS, dicasPendentes, giroDoAberto, GIRO_ABERTO_X, GIRO_ABERTO_Y, gravarVistas, lerVistas, LIMIAR_DO_ARRASTO, naBordaDoLivro, TODAS_AS_DICAS, varianteDoPonteiro, viraArrasto, type DicaId,
+  appPedeSilencio, CHAVE_DICAS, dicaPermitida, dicasPendentes, giroDoAberto, GIRO_ABERTO_X, GIRO_ABERTO_Y, gravarVistas, lerVistas, LIMIAR_DO_ARRASTO, naBordaDoLivro, TODAS_AS_DICAS, varianteDoPonteiro, viraArrasto, type DicaId,
 } from "../src/fichario-gestos-modelo";
 
 const memoria = (inicial?: string): Pick<Storage, "getItem" | "setItem"> & { valor: string | null } => {
@@ -35,6 +35,56 @@ test("armazém bloqueado, conteúdo inválido e ids desconhecidos nunca quebram 
   assert.deepEqual([...lerVistas(memoria('["fechado-girar","nao-existe",3]'))], ["fechado-girar"]);
   gravarVistas({ setItem: () => { throw new Error("bloqueado"); } }, new Set()); // não lança
   gravarVistas(null, new Set()); // nem sem armazém
+});
+
+test("a dica nunca aparece com a revelação aberta, carta voando, modo leve, movimento reduzido ou o app pedindo silêncio", () => {
+  const livre = { revelacaoAberta: false, cartaVoando: false, leve: false, appSabido: false, appPedeSilencio: false, transmitindo: false };
+  assert.equal(dicaPermitida(livre), true, "fichário quieto: a dica pode vir");
+  assert.equal(dicaPermitida({ ...livre, revelacaoAberta: true }), false, "revelação aberta: nunca (a dica passava por cima dela)");
+  assert.equal(dicaPermitida({ ...livre, cartaVoando: true }), false, "carta voando ao bolso");
+  assert.equal(dicaPermitida({ ...livre, leve: true }), false, "modo leve ou movimento reduzido");
+  assert.equal(dicaPermitida({ ...livre, appSabido: true, appPedeSilencio: true }), false, "live, assistindo, Cinema ou jogo em tela cheia (o app pediu silêncio)");
+  assert.equal(dicaPermitida({ ...livre, transmitindo: true }), false, "live própria no ar: o tutorial não aparece em quem transmite");
+  assert.equal(dicaPermitida({ ...livre, appSabido: true, appPedeSilencio: false }), true, "o app disse que pode");
+  assert.equal(dicaPermitida({ ...livre, appSabido: false, appPedeSilencio: true }), true, "antes de o app dizer (e no navegador) o silêncio ainda não vale");
+  // quem desligou o som (sino) mas não está noutra atividade continua vendo a dica: o app só pede silêncio com `foco`
+  assert.equal(appPedeSilencio({ sabido: true, foco: false }), false, "som desligado, sem foco: a dica vem");
+  assert.equal(appPedeSilencio({ sabido: true, foco: true }), true, "assistindo, Cinema ou jogo em tela cheia: a dica cala");
+  assert.equal(appPedeSilencio({ sabido: false, foco: true }), false, "antes de o app dizer como está, o silêncio não vale");
+});
+
+test("a dica vista no app volta a ser vista na abertura seguinte: o app é o armazém (a página da casca não tem localStorage)", async () => {
+  const { iniciarMotorPonte } = await import("../src/motor-ponte");
+  const { criarPonte } = await import("../src/ponte");
+  const montar = () => {
+    const enviadas: Array<Record<string, unknown>> = [];
+    const ouvintes = new Set<(m: unknown) => void>();
+    return { enviadas, chegou: (m: unknown): void => { for (const o of [...ouvintes]) o(m); }, transporte: { enviar: (m: object): void => { enviadas.push(m as Record<string, unknown>); }, aoReceber: (o: (m: unknown) => void): (() => void) => { ouvintes.add(o); return () => { ouvintes.delete(o); }; } } };
+  };
+  // 1a abertura: nada visto; a tela marca duas dicas e a ponte manda uma vez só cada
+  const t1 = montar();
+  const ponte1 = criarPonte(t1.transporte);
+  const aberta = iniciarMotorPonte(ponte1, "teste");
+  t1.chegou({ v: 1, re: t1.enviadas[0]!["id"], ok: true, dados: { versaoApp: "0.7.0", versaoContrato: 1, capacidades: {}, bloqueadas: {}, tema: "escuro", dicasVistas: [] } });
+  const perfil1 = (await aberta).motor.perfil!;
+  assert.deepEqual(perfil1.dicasVistas?.(), []);
+  perfil1.dicasMarcar?.(["fechado-girar", "fechado-zoom"]);
+  assert.equal(t1.enviadas[1]!["tipo"], "fichario.dicas.vistas");
+  assert.deepEqual(t1.enviadas[1]!["dados"], { ids: ["fechado-girar", "fechado-zoom"] });
+  perfil1.dicasMarcar?.(["fechado-girar"]); // já vista: nada vai ao app de novo
+  assert.equal(t1.enviadas.length, 2);
+  assert.deepEqual(perfil1.dicasVistas?.(), ["fechado-girar", "fechado-zoom"], "a tela recriada na mesma sessão já as vê");
+  ponte1.encerrar();
+  // 2a abertura do app: o app devolve o que guardou e a lista que a tela lê já vem com elas (e a tela monta `lerVistas` sobre isso)
+  const t2 = montar();
+  const ponte2 = criarPonte(t2.transporte);
+  const aberta2 = iniciarMotorPonte(ponte2, "teste");
+  t2.chegou({ v: 1, re: t2.enviadas[0]!["id"], ok: true, dados: { versaoApp: "0.7.0", versaoContrato: 1, capacidades: {}, bloqueadas: {}, tema: "escuro", dicasVistas: ["fechado-girar", "fechado-zoom", "desconhecida", 3] } });
+  const perfil2 = (await aberta2).motor.perfil!;
+  const armazemDaTela = { getItem: () => JSON.stringify(perfil2.dicasVistas?.() ?? []) };
+  const vistas = lerVistas(armazemDaTela);
+  assert.deepEqual(dicasPendentes("fechado", vistas, "mouse"), ["fechado-abrir"], "as duas vistas não voltam; só a que faltava");
+  ponte2.encerrar();
 });
 
 test("no toque o que só o mouse faz não aparece (o dedo vira a página)", () => {

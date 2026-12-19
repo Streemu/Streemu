@@ -15,7 +15,7 @@ public sealed partial class MainForm
     PerfilDaCasca? _perfilDaCasca;
     System.Windows.Forms.Timer? _perfilWebTimer;
     string _perfilWebAssinatura = "", _perfilWebEuAssinatura = "", _perfilWebCatalogo = "";
-    bool _perfilWebLeve, _perfilWebSom;
+    bool _perfilWebLeve, _perfilWebSom, _perfilWebAoVivo, _perfilWebFoco;
 
     PerfilDaCasca PerfilDaCascaWeb => _perfilDaCasca ??= PerfilDaCasca.Criar(new(
         Conta: () => PerfilDaCasca.DaConta(_conta),
@@ -107,7 +107,15 @@ public sealed partial class MainForm
         }
         var p = PerfilDaCascaWeb;
         ArtesDaCasca.Possui = p.PodeVerAArte; // secreta que esta conta não tem não entrega camada à página
-        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario, p.MarcarVistas);
+        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario, p.MarcarVistas, () => [.. _state.FicharioDicasVistas], MarcarDicasDoFichario, () => _sender.Running || _fakeLive, () => FocoDaCascaWeb);
+    }
+
+    /// <summary>As dicas da primeira vez do fichário que a pessoa viu: só soma, grava na hora (são no máximo 9 em toda a vida do PC, então o <c>Save</c> inteiro na thread da janela não pesa).</summary>
+    void MarcarDicasDoFichario(IReadOnlyList<string> ids)
+    {
+        bool mudou = false;
+        foreach (var i in ids) if (!_state.FicharioDicasVistas.Contains(i)) { _state.FicharioDicasVistas.Add(i); mudou = true; }
+        if (mudou) _state.Save();
     }
 
     /// <summary>
@@ -117,7 +125,10 @@ public sealed partial class MainForm
     bool LeveDaCascaWeb => RevelacaoDeInsignias.LeveDaCascaWeb(Insignias07.Ligado, _state.AnimacoesLeves);
 
     /// <summary>Os sons do fichário web calam com o sino/teste (<see cref="IModoLeveDaInsignia.SomDaInsignia"/>) e também assistindo, no Cinema e em jogo em tela cheia (não misturar com o que a pessoa está ouvindo). Na minha live o som segue tocando de propósito (decisão de 2026-12-16): quem transmite quer mostrar o fichário com som; se não quiser, fecha o fichário ou desliga o som nele. O corte é só de som, não de imagem.</summary>
-    bool SomDaCascaWeb => RevelacaoDeInsignias.SomDaCascaWeb(((IModoLeveDaInsignia)this).SomDaInsignia, AssistindoLiveDeAmigo || NoCinema || JogoEmTelaCheiaExclusiva());
+    bool SomDaCascaWeb => RevelacaoDeInsignias.SomDaCascaWeb(((IModoLeveDaInsignia)this).SomDaInsignia, FocoDaCascaWeb);
+
+    /// <summary>O app está noutra atividade que pede silêncio e sossego da página (assistindo uma live de amigo, Cinema ou jogo em tela cheia exclusiva): a dica de gesto do fichário não aparece. É o que o `som` falso mistura com o sino desligado; sem o sino, quem silenciou o som ainda vê a dica.</summary>
+    bool FocoDaCascaWeb => AssistindoLiveDeAmigo || NoCinema || JogoEmTelaCheiaExclusiva();
 
     /// <summary>Quem está no grupo além de mim: online primeiro (a ordem final é da <see cref="PerfilDaCasca"/>). Só lê a sala; uma pessoa em dois grupos aparece uma vez.</summary>
     IReadOnlyList<PessoaDaSala> PessoasDaSalaParaOPerfil()
@@ -147,8 +158,8 @@ public sealed partial class MainForm
     /// <summary>Só avisa a página quando o modo leve ou o som mudaram desde o último aviso.</summary>
     void AvisarLeveESomDaCascaWeb(CascaWeb casca)
     {
-        bool leve = LeveDaCascaWeb, som = SomDaCascaWeb;
-        if (_perfilWebLeve != leve || _perfilWebSom != som) { _perfilWebLeve = leve; _perfilWebSom = som; casca.EmitirPerfilMudou("leve", null, leve, som); }
+        bool leve = LeveDaCascaWeb, som = SomDaCascaWeb, ao = _sender.Running || _fakeLive, foco = FocoDaCascaWeb;
+        if (_perfilWebLeve != leve || _perfilWebSom != som || _perfilWebAoVivo != ao || _perfilWebFoco != foco) { _perfilWebLeve = leve; _perfilWebSom = som; _perfilWebAoVivo = ao; _perfilWebFoco = foco; casca.EmitirPerfilMudou("leve", null, leve, som, ao, foco); }
     }
 
     /// <summary>A cada 2 s, com a aba Perfil à vista na casca OU com a barra lateral web de pé (F8b: a barra mostra quem entrou, saiu ou foi ao vivo mesmo fora da aba Perfil): se alguém entrou, saiu, foi ao vivo, trocou de insígnia, de cor ou de nível (ou o avatar chegou), avisa a página. Barato: uma comparação de texto.</summary>

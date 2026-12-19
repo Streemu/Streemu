@@ -609,16 +609,22 @@ test("o som do app (sino, teste automático) vai junto do modo leve: no aviso, n
 });
 
 test("o armazém guarda o modo leve e o som que o app disse (a tela do fichário nasce sabendo) e só diz 'sabido' depois do primeiro aviso", () => {
-  let ouvinte: ((q: string, id?: string, leve?: boolean, som?: boolean) => void) | null = null;
+  let ouvinte: ((q: string, id?: string, leve?: boolean, som?: boolean, transmitindo?: boolean, foco?: boolean) => void) | null = null;
   const motor = { perfilObter: async () => ({}), salaMembros: async () => [], perfilMolduras: async () => ({}), aoMudarPerfil: (f: typeof ouvinte) => { ouvinte = f; return () => { ouvinte = null; }; } } as unknown as MotorDePerfil;
   const armazem = criarArmazemDoPerfil(motor);
-  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: false });
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: false, transmitindo: false, foco: false });
   ouvinte!("leve", undefined, false, true);
-  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: true, sabido: true });
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: true, sabido: true, transmitindo: false, foco: false });
   ouvinte!("leve", undefined, true); // um aviso sem som mantém o que já se sabia
-  assert.deepEqual(armazem.modoDoApp(), { leve: true, som: true, sabido: true });
+  assert.deepEqual(armazem.modoDoApp(), { leve: true, som: true, sabido: true, transmitindo: false, foco: false });
   ouvinte!("leve", undefined, false, false);
-  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: true });
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: true, transmitindo: false, foco: false });
+  ouvinte!("leve", undefined, false, false, false, true); // assistindo/Cinema/tela cheia: o foco vem separado do som
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: false, sabido: true, transmitindo: false, foco: true });
+  ouvinte!("leve", undefined, false, false); // aviso sem foco mantém o que já se sabia
+  assert.equal(armazem.modoDoApp().foco, true);
+  ouvinte!("leve", undefined, false, true, false, false); // saiu do foco; o som ligou
+  assert.deepEqual(armazem.modoDoApp(), { leve: false, som: true, sabido: true, transmitindo: false, foco: false });
   armazem.encerrar();
 });
 

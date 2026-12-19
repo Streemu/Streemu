@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **XP também com quem ainda não usa a interface nova:** quem usa a interface nova agora ganha XP assistindo ou transmitindo para quem ainda não usa. O Streemu mostra um aviso único sobre a contagem do tempo de uso.
 - **Procurar atualização na interface nova:** o botão agora está em Configurações > Sistema e funciona nas Novidades. Ele confere na hora se há versão nova e avisa o resultado.
 - **Insígnia dos amigos na barra:** a insígnia que cada amigo usa aparece à direita do nome, com a moldura do nível; passe o mouse para ver o nome e o nível. Só na interface nova.
 - **Insígnias novas avisadas na barra:** o item Insígnias mostra quantas são (até 9+) e o seu avatar ganha um pontinho; o número pisca uma vez ao chegar, fora de uma live. Só na interface nova.

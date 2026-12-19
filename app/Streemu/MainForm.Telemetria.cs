@@ -302,7 +302,7 @@ public sealed partial class MainForm
         TrocarModoDoDiagnostico(ligado ? ModoEnvio.Completo : ModoEnvio.Desligado);
         MostrarOpcaoAnonima(!ligado);
         Log.Info(ligado ? "Diagnóstico automático ligado (vale a partir da próxima abertura para o que já passou)."
-            : "Diagnóstico automático desligado: nada de log nem de dados do PC sai mais; segue só a contagem de uso, sem guardar quem foi.");
+            : "Diagnóstico automático desligado: nada de log nem de dados do PC sai mais; seguem só as contagens (sem guardar quem foi) e os minutos de uso da conta.");
     }
 
     /// <summary>"Enviar diagnóstico anônimo" (só visível com o principal desligado): liga o Anônimo, ou volta ao Desligado.</summary>

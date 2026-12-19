@@ -49,7 +49,7 @@ public sealed partial class MainForm
     Control PaginaDiagnostico() => SettingsSection("Diagnóstico",
         B.Cartao(_diagnosisSummary),
         B.Cartao(B.Legenda("Envio"), _teleEnviar,
-            B.Nota("Dados do PC e logs para a equipe do Streemu, sem IP ou senhas. Desligado, nenhum log nem dado do PC sai; segue só a contagem de uso, sem guardar quem foi."),
+            B.Nota("Dados do PC e logs para a equipe do Streemu, sem IP ou senhas. Desligado, nenhum log nem dado do PC sai; seguem só as contagens (sem guardar quem foi) e os minutos de uso da conta."),
             _teleAnonimo, _teleAnonimoDica,
             _teleIaLinha,
             B.Botoes(_teleMarcar, _teleVer, _teleSobre)),

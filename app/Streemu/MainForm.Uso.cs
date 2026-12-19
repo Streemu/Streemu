@@ -1,7 +1,6 @@
 using Streemu.Arquivos;
 using Streemu.Net;
 using Streemu.Telemetria;
-using Streemu.Ui.Insignias;
 using Streemu.Util;
 
 namespace Streemu;
@@ -17,10 +16,11 @@ public sealed partial class MainForm
     readonly PulsoDeUso _pulsoUso = new();
 
     /// <summary>
-    /// Há conta logada com a sala de grupo da conta conectada (sala sem conta ou desconectada não tem a quem mandar) <b>e</b> a conta está liberada para as insígnias da 0.7.0
-    /// (<see cref="Insignias07.Ligado"/>): o pulso e o aviso do uso só chegam a quem testa, até o texto do aviso (spec 018, D39) ser fechado. No lançamento geral a chave sai e vale para todos.
+    /// Há conta logada com a sala de grupo da conta conectada (sala sem conta ou desconectada não tem a quem mandar). Vale para toda conta, liberada ou não: a prova do bloco
+    /// (relay/uso.js) exige o pulso dos dois lados, e com o pulso preso à chave quem aceitou a interface nova não ganhava XP ao assistir a quem não aceitou (campo, 2026-12-19).
+    /// Quem decide o crédito é o servidor: só conta liberada ganha XP e sorteio.
     /// </summary>
-    bool PodeMandarUso => Insignias07.Ligado && _salaDeConta && _room is { Connected: true };
+    bool PodeMandarUso => _salaDeConta && _room is { Connected: true };
 
     /// <summary>Chamado a cada segundo pelo <see cref="GroupTick"/>.</summary>
     void TickUso()
@@ -82,7 +82,6 @@ public sealed partial class MainForm
     /// </summary>
     void AtualizarAvisoDoUso()
     {
-        if (!Insignias07.Ligado) return; // conta fora da chave: nem o pulso nem o aviso (a consulta fica para quando a conta for liberada)
         _avisoUsoPendente ??= !Automated && !_state.UsoAvisoVisto;
         if (_avisoUsoPendente != true || _avisoDiagnosticoPendente || _faixaDiagnostico.Visible) return;
         if (!Visible || WindowState == FormWindowState.Minimized || !PodeMostrarFaixaDiagnostico) return;

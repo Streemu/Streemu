@@ -33,7 +33,7 @@ public static class TextoDiagnostico
     /// A faixa única do tempo de uso por conta (spec 018, D39, N28; spec 042, 7.7), mostrada uma vez a todos, nos três estados do diagnóstico, na primeira abertura da versão
     /// que manda o pulso. Sem botão de desligar: o uso por conta não se desliga (a saída é excluir a conta). A política (link da faixa) é a fonte do texto completo.
     /// </summary>
-    public const string FaixaDoUso = "Para o nível da sua conta subir, o Streemu conta o tempo em que você transmite, assiste, usa o filme ou troca arquivo. Entram só os minutos e o tipo de uso, nunca o que aparece na tela, o áudio ou o nome de um arquivo, e vale mesmo com o diagnóstico desligado.";
+    public const string FaixaDoUso = "O Streemu conta o tempo em que você transmite, assiste, usa o filme ou troca arquivo, para os níveis das contas e para cuidar do grupo. Entram só os minutos e o tipo de uso, nunca o que aparece na tela, o áudio ou o nome de um arquivo, e vale mesmo com o diagnóstico desligado.";
 
     /// <summary>A dica da faixa do uso (o mesmo aviso, com o porquê e o que a pessoa pode fazer).</summary>
     public const string AvisoDoUso = "A equipe do Streemu guarda, por conta, quantos minutos você usou cada recurso por dia (transmitir, assistir, filme e arquivo). Isso serve para os níveis e para a equipe cuidar do espaço do grupo. Não entra imagem, áudio, nome de jogo nem nome de arquivo. Esse tempo não tem interruptor: para parar de contar, a saída é excluir a conta. O que ficar guardado apaga junto com a conta.";
@@ -57,7 +57,7 @@ public static class TextoDiagnostico
     /// </summary>
     public static string Faixa(ModoEnvio modo) => modo switch
     {
-        ModoEnvio.Desligado => "Você tinha desligado o diagnóstico e continua assim: nenhum log nem dado do seu PC sai. O Streemu só conta que o app abriu, que uma live aconteceu ou que algo grave falhou, sem guardar quem foi. Isso não desliga: é o mínimo para a conta e o grupo funcionarem em segurança.",
+        ModoEnvio.Desligado => "Você tinha desligado o diagnóstico e continua assim: nenhum log nem dado do seu PC sai. O Streemu só conta (sem guardar quem foi) que o app abriu, que uma live aconteceu ou que algo grave falhou, e guarda os minutos de uso da sua conta. Isso não desliga: é o mínimo para a conta e o grupo funcionarem em segurança.",
         ModoEnvio.Anonimo => "Você escolheu o diagnóstico anônimo: o Streemu manda dados técnicos sem o seu nome, o seu Discord nem o nome dos amigos. Anônimo não é anonimato completo. Dá para desligar em Ajustes.",
         _ => "Cada PC é de um jeito. Para o Streemu rodar liso no seu, ele manda uns dados técnicos para a gente caçar bugs que só aparecem em certas combinações de placa, driver e Windows. Prefere não mandar? Pode desligar.",
     };
@@ -65,7 +65,7 @@ public static class TextoDiagnostico
     /// <summary>O aviso mais longo, na dica da faixa. Quem tinha desligado lê outra coisa: para essa pessoa o que mudou é o que a camada essencial manda.</summary>
     public static string Aviso(ModoEnvio modo) => modo switch
     {
-        ModoEnvio.Desligado => "Você tinha desligado o diagnóstico e continua desligado: nenhum log, dado do PC nem série de quadros sai do seu PC, a não ser que você marque um problema e confirme o envio. A camada essencial, que não desliga, só conta que o app abriu e fechou, que uma live começou e acabou e que algo grave falhou, e não guarda quem foi (o servidor soma 1 no dia e descarta o pedido). O resto dela é a sua conta, os grupos e a moderação, que o serviço precisa para funcionar com segurança. Se quiser ajudar sem dizer quem é, ligue o diagnóstico anônimo em Ajustes > Diagnóstico.",
+        ModoEnvio.Desligado => "Você tinha desligado o diagnóstico e continua desligado: nenhum log, dado do PC nem série de quadros sai do seu PC, a não ser que você marque um problema e confirme o envio. A camada essencial, que não desliga, só conta que o app abriu e fechou, que uma live começou e acabou e que algo grave falhou, e não guarda quem foi (o servidor soma 1 no dia e descarta o pedido). Fora elas, guarda os minutos de uso da sua conta por recurso e por dia, para os níveis e para cuidar do grupo (apaga com a conta). O resto dela é a sua conta, os grupos e a moderação, que o serviço precisa para funcionar com segurança. Se quiser ajudar sem dizer quem é, ligue o diagnóstico anônimo em Ajustes > Diagnóstico.",
         ModoEnvio.Anonimo => "Você escolheu o diagnóstico anônimo: o Streemu manda log e dados do PC sem o seu nome, o seu Discord nem o nome dos amigos que ele conhece. Anônimo não é anonimato completo: o jogo, o horário e o hardware ainda podem te reconhecer para quem procure. Só a equipe do Streemu lê. Para não mandar nada, desligue em Ajustes > Diagnóstico.",
         _ => $"O Streemu manda diagnóstico para a equipe do Streemu consertar bugs: log do app, dados do PC (processador, placa de vídeo, Windows, rede) e métricas das lives, ligados ao seu nome e ao seu Discord. Sem IP, sem senhas, sem o nome do seu usuário do Windows. Só a equipe lê. Os logs ficam guardados {DiasDeGuarda} dias. Se desligar, nada de diagnóstico sai do PC. Dá para pedir para apagar tudo.",
     };
@@ -112,9 +112,10 @@ Cada parte tem a sua base na LGPD:
 - Moderação (denúncias e bloqueios, com um código irreversível do aparelho no login): legítimo interesse da comunidade segura e exercício regular de direitos (art. 7º, VI e IX). Se alguém se opuser, a segurança dos outros prevalece.
 - O diagnóstico: legítimo interesse de consertar o app que você usa (art. 7º, IX). Por isso ele vem ligado, mas você desliga quando quiser.
 - Contagem de uso e de falhas graves: o servidor soma 1 no contador do dia e descarta o pedido. O que fica guardado não é dado de pessoa.
+- Uso por conta (minutos por recurso e por dia): execução do contrato e legítimo interesse de cuidar do grupo; serve para os níveis da conta.
 
 O QUE NUNCA DESLIGA (CAMADA ESSENCIAL)
-Conta, grupos, moderação e a contagem de uso: que o app abriu e fechou, que uma live começou e acabou (se você transmitiu ou assistiu, e se era privada) e o tipo de uma falha grave. Sem log, sem hardware, sem nome de jogo nem de amigo. Vale mesmo com o diagnóstico desligado.
+Conta, grupos, moderação e a contagem de uso: que o app abriu e fechou, que uma live começou e acabou (se você transmitiu ou assistiu, e se era privada) e o tipo de uma falha grave. Sem log, sem hardware, sem nome de jogo nem de amigo. Essas contagens não guardam quem foi. Além delas, o Streemu guarda por conta os minutos de uso por recurso e por dia (transmitir, assistir, filme e arquivo), para os níveis e para cuidar do grupo, sem interruptor. Vale mesmo com o diagnóstico desligado.
 
 O QUE OS AMIGOS E O DISCORD VEEM
 Isto não é diagnóstico, mas é bom saber:
@@ -135,13 +136,14 @@ POR QUANTO TEMPO
 - Logs, métricas e relatórios: {DiasDeGuarda} dias; depois o servidor apaga.
 - A lista de quem é cada PC (id, nomes, provedor, perfil do PC): {DiasDePerfil} dias depois do último diagnóstico que o seu PC mandou; depois o servidor apaga, ou antes, se você pedir. No Desligado só sai a camada essencial, que não conta como diagnóstico.
 - Contadores de uso: não guardam pessoa, então não têm prazo.
+- Minutos de uso da conta: o detalhe de cada 5 minutos some em 2 dias; o total por dia fica enquanto a conta existir e se apaga junto com ela.
 - No seu PC: o log fica {Manutencao.DiasDeLog} dias; a série segundo a segundo da live, 7 dias; o histórico do que foi enviado, 30 dias; o avatar guardado, {Manutencao.DiasDeAvatar} dias sem aparecer.
 
 ONDE FICA
 No servidor do grupo, na Cloudflare (Workers e R2), que pode guardar fora do Brasil. Uma cópia fica no seu PC, na pasta que ""Ver o que é enviado"" abre, até ser enviada e por alguns dias depois. O que tem gente dentro (log, histórico, nome e conta) fica cifrado no seu PC: só a sua conta do Windows abre. Um programa rodando como você ainda consegue ler.
 
 SE VOCÊ DESLIGAR
-Nenhum log, dado do PC ou série sai sozinho do seu PC, nem anônimo. A única exceção é você marcar um problema e apertar ""Enviar só isto"" depois de ver o que vai: sobe só aquela marcação, e o diagnóstico continua desligado. O que ainda não tinha subido não sobe mais. A camada essencial segue (só contagem, sem guardar quem foi). O que já tinha sido enviado continua guardado até acabar o prazo ou você pedir para apagar.
+Nenhum log, dado do PC ou série sai sozinho do seu PC, nem anônimo. A única exceção é você marcar um problema e apertar ""Enviar só isto"" depois de ver o que vai: sobe só aquela marcação, e o diagnóstico continua desligado. O que ainda não tinha subido não sobe mais. A camada essencial segue (contagem sem guardar quem foi, mais os minutos de uso da sua conta). O que já tinha sido enviado continua guardado até acabar o prazo ou você pedir para apagar.
 
 DIAGNÓSTICO ANÔNIMO (SÓ SE VOCÊ LIGAR)
 Com o diagnóstico desligado, você pode ligar ""Enviar diagnóstico anônimo"" para ajudar sem dizer quem é. O log e os dados do PC sobem, mas o seu nome, o seu Discord e o nome dos amigos que o app conhece viram ""pessoa-1"", ""pessoa-2""...; o id do PC e da instalação são outros, que não se ligam ao que você já mandou; e a nota do ""Marcar problema"" não sobe.

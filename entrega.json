@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "f7ec7df5b69f2cfbd8614176b189f3c211fc327c",
-    "notas":  "- Desmonta o fichário da interface nova ao sair da tela",
+    "privado":  "261be7b60524f208dde7ec40018c4dd1c1b96492",
+    "notas":  "- Corrige os textos de privacidade para dizer que existe o uso por conta\n- Manda o pulso de uso de toda conta logada, nao so da liberada",
     "obrigatoria":  false
 }

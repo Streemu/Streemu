@@ -196,7 +196,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         var enviados = HistoricoEnvios.Listar();
         t.AppendLine($"JÁ ENVIADO (série da live, 30 dias): {enviados.Count} envio(s). A lista está em Ajustes > Diagnóstico, com \"Ver o que foi\" e \"Apagar\".");
         t.AppendLine();
-        t.AppendLine("Só a camada essencial sobe sempre: contagem de uso e de falhas graves, sem guardar quem foi.");
+        t.AppendLine("Só a camada essencial sobe sempre: contagem de uso e de falhas graves, sem guardar quem foi, e os minutos de uso da sua conta.");
         MostrarJanelaDeTexto("O que é enviado", t.ToString(), ("Abrir a pasta local", AbrirPastaDiagnostico));
     }
 

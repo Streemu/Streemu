@@ -145,7 +145,24 @@ public sealed partial class MainForm
     }
 
     /// <summary>A barra web está à vista? Janela visível e não minimizada: senão, a política de suspensão conta 5 s e suspende o navegador (minimizado ou na bandeja). Com a barra sempre à vista, não suspende de outro jeito.</summary>
-    void AtualizarOlharDaBarra() => _barraWeb?.DefinirOlhando(Visible && WindowState != FormWindowState.Minimized);
+    void AtualizarOlharDaBarra()
+    {
+        if (_barraWeb is not { } casca) return;
+        bool olhando = Visible && WindowState != FormWindowState.Minimized;
+        casca.DefinirOlhando(olhando);
+        bool voltou = olhando && !_barraOlhando;
+        _barraOlhando = olhando;
+        // janela que estava escondida (bandeja, entrada do Windows) e voltou: a barra web ganha o retângulo e o estado de agora (adiado: PosicionarBarraWeb chama este método)
+        if (voltou && !IsDisposed && IsHandleCreated) BeginInvoke(() =>
+        {
+            if (IsDisposed || _barraWeb != casca) return;
+            PosicionarBarraWeb();
+            _barraAssinatura = "";
+            AtualizarBarraWeb();
+        });
+    }
+
+    bool _barraOlhando;
 
     /// <summary>
     /// Põe o navegador da barra por cima do <c>_side</c>: o mesmo retângulo (ou, aberta por cima, mais larga). Enquanto a página não está pronta o navegador fica VIVO (visível para o Windows) mas fora da janela, para a barra de sempre
@@ -410,7 +427,9 @@ public sealed partial class MainForm
         PerformLayout();
         _playerStage?.Relayout();
         AtualizarBarraWeb();
-        Log.Info("Interface web: a barra lateral da interface nova está à vista.");
+        Log.Info(Visible && WindowState != FormWindowState.Minimized
+            ? "Interface web: a barra lateral da interface nova está à vista."
+            : "Interface web: a barra lateral da interface nova ficou pronta com a janela escondida.");
     }
 
     /// <summary>Adiado como o <c>barra.ir</c>: recolher refaz o layout da janela, e isso de dentro do evento do navegador da barra poderia reentrar. Devolve o que a página pediu; o estado de verdade chega por <c>barra.mudou</c>.</summary>

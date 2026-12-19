@@ -2,6 +2,7 @@
 // montagem roda (a barra e mais nada). O estado, a largura, o recolhido e o hover são do app: aqui só se desenha o que ele manda e se devolvem os cliques (`barra.*`, `sala.assistir`...). Qualquer
 // recusa do app (ele mesmo já avisou a pessoa) é ignorada: a barra nunca vira janela de erro.
 
+import { aguardarDoisQuadros, ambienteDoNavegador } from "./barra-quadros";
 import { intencaoDoChip, lembrancaEmMemoria } from "./barra-modelo";
 import { criarBarraLateral } from "./barra-tela";
 import type { Motor } from "./contrato";
@@ -9,11 +10,8 @@ import { criarArmazemDoPerfil } from "./perfil-estado";
 
 const semErro = (): void => undefined;
 
-/** Dois quadros: o app só mostra a janelinha depois que a barra foi desenhada (sem piscar em branco no lugar da barra de sempre). Com a janela minimizada ou na bandeja o navegador não pinta quadro nenhum: o prazo evita esperar para sempre. */
-const doisQuadros = (): Promise<void> => new Promise((fim) => {
-  const prazo = setTimeout(fim, 400);
-  requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(prazo); fim(); }));
-});
+/** Dois quadros de verdade: o app só mostra a janelinha depois que a barra foi desenhada. Com a janela escondida (bandeja, entrada do Windows) o navegador não pinta: espera ficar visível (`barra-quadros.ts`); o prazo só vale com a página visível. */
+const doisQuadros = (): Promise<void> => aguardarDoisQuadros(ambienteDoNavegador());
 
 export async function montarBarraNoApp(raiz: HTMLElement, motor: Motor): Promise<void> {
   const b = motor.barra;

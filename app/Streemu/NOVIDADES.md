@@ -41,6 +41,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Barra lateral não some mais ao abrir o Streemu que estava na bandeja:** aberto pelo Windows na entrada, o Streemu podia voltar da bandeja sem a barra lateral da interface nova. Agora ela aparece com a janela.
 - **Live que fechava sozinha em alguns notebooks:** em live de 4K, o player da placa de vídeo podia fechar logo depois de mostrar a imagem, e o app tentava o mesmo caminho de novo. Agora ele abre de outro jeito e, se repetir, deixa de tentar esse caminho.
 - **Selo das insígnias ultrararas sem defeito:** o relevo acolchoado do selo do gato aparecia como um disco quadriculado no canto da carta, meio fora da moldura. Agora ele fica sobre o selo.
 - **Live que travava depois de um engasgo:** quando o PC de quem transmite engasgava, a imagem podia ficar quase parada para os amigos até o fim. Agora ela volta em poucos segundos.

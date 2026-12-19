@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "b812386b09d936ee3a24bbfd0e4d1b43d8366464",
-    "notas":  "- Queda no fim da live nao vira fallback; testes e docs da queda do ffplay\n- Trata queda do ffplay com Vulkan como falha de hardware",
+    "privado":  "c4d0d9c9ceb16caf9f15a0c4e65d38da1adb818d",
+    "notas":  "- Não deixa o prazo da barra resolver com a página escondida de novo\n- Corrige a barra lateral que sumia ao restaurar o app aberto na entrada do Windows",
     "obrigatoria":  false
 }

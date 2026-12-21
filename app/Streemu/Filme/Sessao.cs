@@ -166,6 +166,7 @@ public sealed class Sessao : IDisposable
     void TalvezComecar()
     {
         if (!Aguardando || !TodosProntos) return;
+        if (Amigos.Count == 0 && FluxoIds?.Invoke().Any() != true) return; // o último que faltava saiu: não começa sozinho sem ninguém; o ▶ de novo começa
         Aguardando = false;
         ComecouCom = Lista();
         Log.Info($"[filme] todos prontos ({ComecouCom}): começando.");

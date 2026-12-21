@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "1dbb53ae6e849eff22e1db7a650f7fa597198320",
-    "notas":  "- Filme: o pedido de recarga so abre depois do quadro-chave seguinte chegar\n- Descarta o pedido de recarga enquanto a época alcança e guarda um por espectador\n- Guarda o pedido de recarga do filme sem temporizador e limita o laço C parado\n- Para de reabrir o envio do filme em laço e pede recarga quando o fluxo para",
+    "privado":  "815ef87f6ec46a937d7bfee1e67d5b26c9221a21",
+    "notas":  "- Corrige o anfitrião do filme que nunca soltava a ligação de quem morreu",
     "obrigatoria":  false
 }

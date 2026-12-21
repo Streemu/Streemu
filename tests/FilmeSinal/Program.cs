@@ -122,4 +122,45 @@ Caso("sinal-tempo-sem-sinal", () =>
 
 Caso("sinal-limite-padrao-30-s", () => Exige(SinalDoAnfitriao.Limite == TimeSpan.FromSeconds(30), "o limite combinado é 30 s"));
 
+// ------------------------------------------------------------------ sinal do espectador (quem serve), caso de 2026-12-21
+
+Caso("espectador-corte-de-20-s-volta-na-mesma-ligacao", () =>
+{
+    var s = new SinalDoEspectador(() => hora); s.Conectou(); hora = hora.AddMinutes(3);
+    for (int corte = 0; corte < 6; corte++) // cortes repetidos não somam
+    {
+        s.Perdeu(); hora = hora.AddSeconds(20);
+        Exige(!s.Passou, $"corte {corte}: 20 s não encerram");
+        s.Conectou(); hora = hora.AddSeconds(5);
+        Exige(!s.Passou && s.PerdidaHa == null, "voltou: viva");
+    }
+});
+
+Caso("espectador-morto-e-solto-aos-75-s", () =>
+{
+    var s = new SinalDoEspectador(() => hora); s.Conectou(); s.Perdeu();
+    hora = hora.AddSeconds(40); s.Perdeu(); // Lost repetido não reinicia
+    hora = hora.AddMilliseconds(34900); Exige(!s.Passou, "aos 74,9 s ainda não");
+    hora = hora.AddMilliseconds(100); Exige(s.Passou, "aos 75 s solta");
+});
+
+Caso("espectador-que-nunca-conectou-tambem-e-solto", () =>
+{
+    var s = new SinalDoEspectador(() => hora);
+    hora = hora.AddSeconds(29); Exige(s.PerdidaHa == null && !s.Passou, "nascendo: quem entra ainda espera por ela");
+    hora = hora.AddSeconds(1); Exige(s.PerdidaHa != null, "aos 30 s pode dar lugar");
+    hora = hora.AddSeconds(45); Exige(s.Passou, "aos 75 s solta");
+});
+
+Caso("espectador-limite-acima-do-de-quem-assiste", () =>
+    Exige(SinalDoEspectador.Limite >= SinalDoAnfitriao.Limite * 2, "o anfitrião só solta bem depois de quem assiste desistir"));
+
+Caso("teto-cheio-so-a-perdida-mais-antiga-da-lugar", () =>
+{
+    TimeSpan? S(int s) => TimeSpan.FromSeconds(s);
+    Exige(SinalDoEspectador.ParaDarLugar([("viva", null), ("nova", S(3)), ("velha", S(40)), ("meio", S(20))]) == "velha", "a perdida há mais tempo");
+    Exige(SinalDoEspectador.ParaDarLugar([("player", null), ("download", null)]) == null, "ligações vivas nunca dão lugar");
+    Exige(SinalDoEspectador.ParaDarLugar([]) == null, "sem ligações");
+});
+
 return falhas == 0 ? 0 : 1;

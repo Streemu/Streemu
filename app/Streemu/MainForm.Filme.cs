@@ -203,6 +203,10 @@ public partial class MainForm
                 _filmeErro = msg["motivo"]?.GetValue<string>() ?? $"{nick} recusou.";
                 FimLigacaoFilme(sid);
                 break;
+            // o anfitrião soltou a minha ligação perdida (este PC dormiu, por exemplo) antes de eu dar os 30 s: a janela do filme com o arquivo precisa pausar e dizer
+            case "filme_parar" when link is { IAmSender: false } && sid == _filmeSessaoSid && _filmeForm is { IsDisposed: false, Sessao.Anfitriao: false }:
+                FilmeAnfitriaoCaiu(link, TextoLigacaoSolta);
+                break;
             case "filme_parar" when link != null:
                 FimLigacaoFilme(sid);
                 _filmeForm?.AmigoSaiu(from);
@@ -215,6 +219,7 @@ public partial class MainForm
     {
         if (_filmeMeu != null && _room is { Connected: true } room)
             foreach (var f in room.Friends) _ = room.SendTo(f.Id, AnuncioSala(_filmeMeu));
+        AvisarSoltas(); // MainForm.FilmeSinal.cs
         int antes = _filmeAbertos.Count;
         foreach (var k in _filmeAbertos.Where(kv => DateTime.Now - kv.Value.Visto > TimeSpan.FromSeconds(20)).Select(kv => kv.Key).ToList()) _filmeAbertos.Remove(k);
         if (_filmeAbertos.Count != antes) AtualizarFilmeLateral();
@@ -365,10 +370,17 @@ public partial class MainForm
         // ou dois players, caso de 11/11). Então só há tetos folgados, para um app adulterado não abrir ligações sem fim (socket, threads e relay cada).
         // Os pedidos em andamento também contam (o CreateAsync leva segundos e o link só entra em _filmeLinks depois dele: uma rajada passaria toda).
         // OnFilmeSala roda na thread da tela (Ui) e o await volta para ela: sem lock.
-        var doAmigo = _filmeLinks.Values.Count(l => l.IAmSender && l.PeerId == from) + _filmeAceitando.GetValueOrDefault(from);
-        if (doAmigo >= MaxLigacoesFilmePorPessoa || _filmeLinks.Values.Count(l => l.IAmSender) + _filmeAceitando.Values.Sum() >= MaxLigacoesFilme)
+        int DoAmigo() => _filmeLinks.Values.Count(l => l.IAmSender && l.PeerId == from) + _filmeAceitando.GetValueOrDefault(from);
+        bool Cheio() => DoAmigo() >= MaxLigacoesFilmePorPessoa || _filmeLinks.Values.Count(l => l.IAmSender) + _filmeAceitando.Values.Sum() >= MaxLigacoesFilme;
+        // app que morre à força não avisa ninguém: a ligação dele só é solta 75 s depois (MainForm.FilmeSinal.cs). Quem reabre antes disso toma o lugar da própria ligação morta.
+        if (Cheio() && LigacaoPerdidaDoAmigo(from) is { } perdida)
         {
-            Log.Info($"[filme] {nick} pediu para entrar, mas já há ligações demais ({doAmigo} dele); recusei.");
+            Log.Info($"[filme] {nick} pediu para entrar com o teto cheio; soltei a ligação perdida mais antiga dele.");
+            SoltarPerdida(perdida);
+        }
+        if (Cheio())
+        {
+            Log.Info($"[filme] {nick} pediu para entrar, mas já há ligações demais ({DoAmigo()} dele); recusei.");
             await _room.SendTo(from, new JsonObject { ["tipo"] = "filme_recusado", ["sessao"] = sid, ["motivo"] = $"{Nick} já tem gente demais ligada neste filme. Feche o filme aberto aí e tente de novo." });
             return;
         }
@@ -397,6 +409,7 @@ public partial class MainForm
         finally
         {
             if (_filmeAceitando.GetValueOrDefault(from) <= 1) _filmeAceitando.Remove(from); else _filmeAceitando[from]--;
+            TirarSeNaoSobrouLigacao(from); // a entrada falhou e as ligações antigas dele já foram soltas: não fica na lista como se estivesse aqui
         }
     }
 

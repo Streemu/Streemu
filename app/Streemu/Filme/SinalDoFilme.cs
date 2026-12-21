@@ -80,3 +80,48 @@ public sealed class SinalDoAnfitriao
         return true;
     }
 }
+
+/// <summary>
+/// O sinal de UMA ligação de quem assiste, visto pelo anfitrião (só a lógica do tempo; o MainForm.FilmeSinal.cs liga isto ao túnel). Caso de 2026-12-21: o app de quem assistia
+/// foi fechado à força (nenhum filme_parar pela sala) e a ligação ficou Lost para sempre, contando no teto por pessoa: a quinta entrada era recusada até o filme fechar.
+/// O relógio também conta para a ligação que nunca conectou: quem morre antes de conectar deixaria a dele presa do mesmo jeito.
+/// </summary>
+public sealed class SinalDoEspectador
+{
+    /// <summary>
+    /// Quanto tempo seguido sem sinal (contado desde o Lost, que já esperou 8 s) até o anfitrião encerrar a ligação. Bem acima dos 30 s em que quem assiste desiste
+    /// (<see cref="SinalDoAnfitriao.Limite"/>): a queda curta de rede sempre volta na mesma ligação.
+    /// </summary>
+    public static readonly TimeSpan Limite = TimeSpan.FromSeconds(75);
+
+    /// <summary>Antes disso, a ligação que ainda não conectou está nascendo e não é dada por perdida (quem entra espera 25 s por ela).</summary>
+    public static readonly TimeSpan EsperaDaEntrada = TimeSpan.FromSeconds(30);
+
+    readonly Func<DateTime> _agora;
+    DateTime? _desde;
+    bool _conectou;
+
+    public SinalDoEspectador(Func<DateTime>? agora = null)
+    {
+        _agora = agora ?? (() => DateTime.UtcNow);
+        _desde = _agora();
+    }
+
+    /// <summary>O túnel está Connected: a contagem zera.</summary>
+    public void Conectou() { _conectou = true; _desde = null; }
+
+    /// <summary>O túnel está Lost ou Failed. Repetido não reinicia a contagem.</summary>
+    public void Perdeu() => _desde ??= _agora();
+
+    /// <summary>Há quanto tempo a ligação está perdida; nulo se está viva ou ainda nascendo.</summary>
+    public TimeSpan? PerdidaHa => _desde is { } d && _agora() - d is var ha && (_conectou || ha >= EsperaDaEntrada) ? ha : null;
+
+    /// <summary>Passou do <see cref="Limite"/>: encerrar a ligação.</summary>
+    public bool Passou => _desde is { } d && _agora() - d >= Limite;
+
+    /// <summary>
+    /// A mesma pessoa pediu para entrar com o teto cheio: qual ligação dela dar lugar (a perdida há mais tempo). Nulo se todas estão vivas ou nascendo, e aí o teto vale.
+    /// </summary>
+    public static string? ParaDarLugar(IEnumerable<(string Sid, TimeSpan? PerdidaHa)> ligacoesDela) =>
+        ligacoesDela.Where(l => l.PerdidaHa != null).OrderByDescending(l => l.PerdidaHa).Select(l => l.Sid).FirstOrDefault();
+}

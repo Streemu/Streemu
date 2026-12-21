@@ -62,6 +62,7 @@ public sealed partial class MainForm
     {
         if (TesteRetomarTelemetria) _ = RunTestRetomadaAsync();
         else if (TestRoom) _ = RunRoomTestAsync();
+        else if (TesteSandbox) _ = RunSandboxAsync(); // MainForm.Conta.cs: sandbox de dev, fica aberto
         else
         {
             Log.Info("teste por código não existe mais: use STREEMU_TEST_ROOM=1 (a conexão só acontece pela sala do grupo).");

@@ -122,11 +122,47 @@ public sealed partial class MainForm
         try { return c.AcessoAsync(renovar).GetAwaiter().GetResult(); } catch { return null; }
     }
 
+    /// <summary>STREEMU_TEST_SANDBOX=1 (só com STREEMU_TEST_CONTA=1 e STREEMU_TEST_DIR): instância do sandbox de dev (scripts/sandbox.ps1). Entra na sala com a sessão
+    /// injetada (STREEMU_TEST_SESSAO) e FICA aberta, sem roteiro nem fim, para o agente agir por fora; o log diz quando a sala abriu.</summary>
+    static bool TesteSandbox => TestConta && Environment.GetEnvironmentVariable("STREEMU_TEST_SANDBOX") == "1" && SandboxSemEstado("STREEMU_TEST_SANDBOX");
+
+    /// <summary>As variáveis do sandbox só valem com STREEMU_NOSTATE=1: sem isso uma conta de teste poderia ir parar no estado.json real. Sem NOSTATE, o log explica e ignora.</summary>
+    static bool SandboxSemEstado(string variavel)
+    {
+        if (Environment.GetEnvironmentVariable("STREEMU_NOSTATE") == "1") return true;
+        Log.Info("Sandbox: " + variavel + " ignorada, falta STREEMU_NOSTATE=1 (nunca grava conta de teste no estado real).");
+        return false;
+    }
+
+    async Task RunSandboxAsync()
+    {
+        await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 120);
+        var nomes = _conta?.Grupos.Select(g => g.Nome).ToArray() ?? Array.Empty<string>();
+        Log.Info(_salaDeConta && _room is { Connected: true }
+            ? "Sandbox: na sala do grupo (" + string.Join(", ", nomes) + "), conta " + _conta?.ContaId + "."
+            : "Sandbox: a sala não abriu em 120 s (grupos da conta: " + nomes.Length + ").");
+    }
+
     // ---- estado de teste (arquivo no lugar do estado.json)
     void CarregarContaDeTeste()
     {
         try
         {
+            // STREEMU_TEST_SESSAO=<arquivo>: sessão injetada pelo sandbox de dev (scripts/sandbox.ps1), sem login: o app só renova e entra.
+            // Só vale com STREEMU_TEST_CONTA=1 + STREEMU_TEST_DIR (TestConta); o segredo é guardado no cofre local como o login faria.
+            if (Environment.GetEnvironmentVariable("STREEMU_TEST_SESSAO") is { Length: > 0 } sessao && File.Exists(sessao) && SandboxSemEstado("STREEMU_TEST_SESSAO"))
+            {
+                var j = JsonNode.Parse(File.ReadAllText(sessao, System.Text.Encoding.UTF8));
+                string? conta = j?["conta"]?.GetValue<string>(), disp = j?["dispositivo"]?.GetValue<string>(), seg = j?["segredo"]?.GetValue<string>();
+                if (!string.IsNullOrEmpty(conta) && !string.IsNullOrEmpty(disp) && !string.IsNullOrEmpty(seg))
+                {
+                    _state.ContaId = conta; _state.DispositivoId = disp; _state.ContaSegredoProtegido = Cofre.Proteger(seg);
+                    _state.ContaMetodo = "password";
+                    if (j?["apelido"]?.GetValue<string>() is { Length: > 0 } ap) _state.ContaNome = ap;
+                    Log.Info("Conta de teste: sessão injetada por STREEMU_TEST_SESSAO.");
+                    return;
+                }
+            }
             string p = TestArq("conta.json");
             if (!File.Exists(p)) return;
             var s = JsonSerializer.Deserialize<AppState>(File.ReadAllText(p));

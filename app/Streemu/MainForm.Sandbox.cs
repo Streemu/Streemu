@@ -77,6 +77,7 @@ public sealed partial class MainForm
                 Log.Info("Sandbox: rede " + (InjecaoDeRede.Cortada ? "CORTADA" : "religada") + ".");
                 if (arg == "off") { _sbBuracoMax = 0; _sbSaltoMax = 0; } // cada corte tem a sua medida
                 break;
+            case "rede-estado": return SandboxEstadoRede(); // o que o `sandbox.ps1 rede <nome> lenta|normal|estado` junta com o estado do TURN local
             case "abrir": // anfitrião: abre o arquivo como no botão do Cinema; a abertura liga a transmissão sozinha
             {
                 if (string.IsNullOrEmpty(arg) || !File.Exists(arg)) return new JsonObject { ["erro"] = "arquivo nao existe: " + arg };
@@ -134,6 +135,32 @@ public sealed partial class MainForm
             default: return new JsonObject { ["erro"] = "comando desconhecido: " + cmd };
         }
         return SandboxEstadoFilme();
+    }
+
+    /// <summary>Uma linha da rede desta instância: o corte, se ela só fala pelo relay e cada ligação (filme e live) com o caminho que o túnel usa agora.</summary>
+    JsonObject SandboxEstadoRede()
+    {
+        var ligacoes = new JsonArray();
+        void Add(string tipo, IEnumerable<PeerLink> links)
+        {
+            foreach (var l in links.ToList())
+            {
+                var t = l.Tunnel;
+                string? caminho = t.Target is { } c ? c.Kind switch { CandKind.Direct => "direto", CandKind.PeerRelay => "relay-do-amigo", _ => "meu-relay" } : null;
+                long viaRelay = t.Counters["pacotes_pelo_meu_relay"]?.GetValue<long>() ?? 0;
+                ligacoes.Add(new JsonObject
+                {
+                    ["amigo"] = l.PeerNick, ["tipo"] = tipo, ["estado"] = t.State.ToString(), ["caminho"] = caminho, ["confirmado"] = t.TargetValidated,
+                    ["rtt_ms"] = t.RttMs < 0 ? null : Math.Round(t.RttMs, 1), ["pacotes_pelo_relay"] = viaRelay,
+                });
+            }
+        }
+        Add("filme", _filmeLinks.Values);
+        Add("live", _links.Values);
+        return new JsonObject
+        {
+            ["pessoa"] = TestRole, ["rede_cortada"] = InjecaoDeRede.Cortada, ["sala"] = _room is { Connected: true }, ["so_relay"] = InjecaoDeRede.SoRelay, ["ligacoes"] = ligacoes,
+        };
     }
 
     /// <summary>Resposta de erro com o último aviso que o app mostrou (o do status da sala), para o script dizer por que não deu.</summary>

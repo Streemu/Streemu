@@ -456,7 +456,8 @@ public sealed partial class MainForm
     // nem privado e por isso não passa pelo filtro): é a prova de que um alternativo que ninguém alcança não atrapalha a conexão pelo endereço normal.
     IPAddress? CarrierIp => _localMode ? (TestDir != null && Environment.GetEnvironmentVariable("STREEMU_TEST_ALT") == "1" ? _alt : null)
                                        : _alt != null && Upnp.IsCarrierOrPrivate(_alt) ? _alt : null;
-    RelayConfig.Settings? LinkRelay => Automated ? null : RelayConfig.Load(_state);
+    // Teste automático não usa o relay do grupo; só o sandbox com TURN local (InjecaoDeRede.TurnDeTeste, rede ruim) o liga, e aí o FetchAsync devolve o TURN local.
+    RelayConfig.Settings? LinkRelay => Automated && InjecaoDeRede.TurnDeTeste == null ? null : RelayConfig.Load(_state);
 
     static string RandomId(int len)
     {

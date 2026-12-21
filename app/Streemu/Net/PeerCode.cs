@@ -90,7 +90,7 @@ public sealed class PeerCode
     {
         if (!IsPublicUnicast(Address))
             throw new FormatException($"o código aponta para um endereço que não é público na internet ({Tunnel.Mask(Endpoint)}); peça ao amigo para gerar o código de novo (ou o app dele está adulterado)");
-        if (Relay != null && !IsPublicUnicast(Relay.Address))
+        if (Relay != null && !IsPublicUnicast(Relay.Address) && !InjecaoDeRede.RelayLocal(Relay.Address)) // RelayLocal: só no sandbox com TURN local de teste; no app normal é sempre falso
             throw new FormatException($"o relay do código aponta para um endereço que não é público na internet ({Tunnel.Mask(Relay)}); peça ao amigo para gerar o código de novo");
         var alt = Alt;
         if (alt != null && !IsAcceptableAlt(alt.Address))

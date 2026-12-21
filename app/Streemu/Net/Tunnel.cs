@@ -527,6 +527,7 @@ public sealed class Tunnel : IDisposable
                 HandleStun(span);
                 continue;
             }
+            if (InjecaoDeRede.SoRelay) continue; // só no sandbox de dev com TURN local: o que chega direto do amigo some, só vale o que vem pelo relay (Turn.Handle, acima); no app normal é sempre falso
             ProcessPacket(span, ep);
         }
     }
@@ -623,6 +624,7 @@ public sealed class Tunnel : IDisposable
     void Transmit(ReadOnlySpan<byte> pkt, Cand c)
     {
         if (InjecaoDeRede.Cortada) return; // só no sandbox de dev (Net/InjecaoDeRede.cs); no app normal é sempre falso
+        if (InjecaoDeRede.SoRelay && c.Kind == CandKind.Direct) return; // idem: com TURN local de teste não sai UDP direto do túnel (o relay do amigo e o meu seguem)
         try
         {
             // Pelo meu relay, quem conta os bytes é o envio do TurnClient (EnableRelayAsync), com o cabeçalho do TURN: contar aqui também

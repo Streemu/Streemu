@@ -102,6 +102,7 @@ public static class RelayConfig
 
     public static async Task<Credentials> FetchAsync(Settings s)
     {
+        if (ModoTeste && InjecaoDeRede.TurnDeTeste is { } teste) return teste; // sandbox de dev: o TURN local que limita a rede (Net/InjecaoDeRede.cs); nulo no app normal
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
         HttpResponseMessage resp;
         try { resp = await EnviarAsync(http, () => new HttpRequestMessage(HttpMethod.Get, s.Url.TrimEnd('/') + "/turn") ); }

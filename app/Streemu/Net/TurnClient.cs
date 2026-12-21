@@ -123,7 +123,7 @@ public sealed class TurnClient
         if (Relayed == null || ip.AddressFamily != AddressFamily.InterNetwork) return;
         // Teste 0.1.9: pedir permissão para 100.90.x.x (endereço interno da operadora) fazia a Cloudflare recusar o pedido
         // INTEIRO com 403 (todos os IPs vão juntos), inclusive o público do amigo. Endereço não público nunca passa pelo relay.
-        if (!IsPublic(ip)) return;
+        if (!IsPublic(ip) && !InjecaoDeRede.RelayLocal(ip)) return; // RelayLocal: só no sandbox com TURN local de teste (o amigo chega ao TURN como 127.0.0.1)
         lock (_gate) { if (!_permitted.Add(ip.ToString())) return; }
         _ = SendPermissionsAsync();
     }

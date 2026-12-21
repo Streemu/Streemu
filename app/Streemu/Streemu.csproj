@@ -183,7 +183,7 @@
     <InternalsVisibleTo Include="LiveSyncTests" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Remove="Net\Atividade.cs;Net\GroupRoom.cs;Net\ISala.cs;Net\LocalRelay.cs;Net\MesmaPessoa.cs;Net\PeerCode.cs;Net\PeerLink.cs;Net\PulsoDeUso.cs" />
+    <Compile Remove="Net\Atividade.cs;Net\GroupRoom.cs;Net\InjecaoDeRede.cs;Net\ISala.cs;Net\LocalRelay.cs;Net\MesmaPessoa.cs;Net\PeerCode.cs;Net\PeerLink.cs;Net\PulsoDeUso.cs" />
     <Compile Remove="Net\RelayConfig.cs;Net\SalaPrivada.cs;Net\SalaUnida.cs;Net\SeloControle.cs;Net\SomNaLive.cs;Net\Tunnel.cs;Net\TurnClient.cs;Net\Upnp.cs;Net\VisualPublico.cs" />
     <Compile Remove="Media\*.cs" />
     <Compile Include="Media\CaptureTest.cs" />

@@ -141,6 +141,7 @@ public sealed partial class MainForm
         Log.Info(_salaDeConta && _room is { Connected: true }
             ? "Sandbox: na sala do grupo (" + string.Join(", ", nomes) + "), conta " + _conta?.ContaId + "."
             : "Sandbox: a sala não abriu em 120 s (grupos da conta: " + nomes.Length + ").");
+        await SandboxComandosAsync(); // MainForm.Sandbox.cs: filme e corte de rede pedidos por fora; só termina quando o app fecha
     }
 
     // ---- estado de teste (arquivo no lugar do estado.json)
@@ -160,6 +161,7 @@ public sealed partial class MainForm
                     _state.ContaMetodo = "password";
                     if (j?["apelido"]?.GetValue<string>() is { Length: > 0 } ap) _state.ContaNome = ap;
                     Log.Info("Conta de teste: sessão injetada por STREEMU_TEST_SESSAO.");
+                    InjecaoDeRede.Habilitar(); // Net/InjecaoDeRede.cs: o corte de rede de teste só existe aqui, com as três travas do sandbox
                     return;
                 }
             }

@@ -209,7 +209,7 @@ public sealed class Tunnel : IDisposable
             var tcs = new TaskCompletionSource<IPEndPoint>(TaskCreationOptions.RunContinuationsAsynchronously);
             string key = Convert.ToHexString(txid);
             lock (_stunGate) _stunPending[key] = tcs;
-            _sock.SendTo(req, target);
+            if (!InjecaoDeRede.Cortada) _sock.SendTo(req, target); // só no sandbox de dev (Net/InjecaoDeRede.cs): rede cortada de teste não manda STUN; no app normal é sempre falso
             var done = await Task.WhenAny(tcs.Task, Task.Delay(timeout));
             lock (_stunGate) _stunPending.Remove(key);
             if (done == tcs.Task) return await tcs.Task;
@@ -251,6 +251,7 @@ public sealed class Tunnel : IDisposable
     {
         var turn = new TurnClient(server, (bytes, to) =>
         {
+            if (InjecaoDeRede.Cortada) return; // só no sandbox de dev (Net/InjecaoDeRede.cs): rede cortada de teste; no app normal é sempre falso
             try { _sock.SendTo(bytes, to); Interlocked.Add(ref _txBytes, bytes.Length); } catch { }
         });
         turn.DataReceived = (peer, data) =>
@@ -516,6 +517,7 @@ public sealed class Tunnel : IDisposable
             try { n = _sock.ReceiveFrom(buf, ref from); }
             catch (SocketException) { continue; }
             catch (ObjectDisposedException) { break; }
+            if (InjecaoDeRede.Cortada) continue; // só no sandbox de dev: o que chega durante o corte de teste some, como cabo desligado
             var span = buf.AsSpan(0, n);
             var ep = (IPEndPoint)from;
             var turn = Turn;
@@ -620,6 +622,7 @@ public sealed class Tunnel : IDisposable
 
     void Transmit(ReadOnlySpan<byte> pkt, Cand c)
     {
+        if (InjecaoDeRede.Cortada) return; // só no sandbox de dev (Net/InjecaoDeRede.cs); no app normal é sempre falso
         try
         {
             // Pelo meu relay, quem conta os bytes é o envio do TurnClient (EnableRelayAsync), com o cabeçalho do TURN: contar aqui também

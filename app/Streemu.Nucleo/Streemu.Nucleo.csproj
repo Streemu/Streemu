@@ -44,6 +44,7 @@
   <ItemGroup>
     <Compile Include="..\Streemu\Net\Atividade.cs" Link="Net\Atividade.cs" />
     <Compile Include="..\Streemu\Net\GroupRoom.cs" Link="Net\GroupRoom.cs" />
+    <Compile Include="..\Streemu\Net\InjecaoDeRede.cs" Link="Net\InjecaoDeRede.cs" />
     <Compile Include="..\Streemu\Net\ISala.cs" Link="Net\ISala.cs" />
     <Compile Include="..\Streemu\Net\LocalRelay.cs" Link="Net\LocalRelay.cs" />
     <Compile Include="..\Streemu\Net\MesmaPessoa.cs" Link="Net\MesmaPessoa.cs" />

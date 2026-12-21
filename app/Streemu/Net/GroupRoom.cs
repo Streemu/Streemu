@@ -204,6 +204,8 @@ public sealed class GroupRoom : ISala
         bool loggedDown = false;
         while (!_cts.IsCancellationRequested)
         {
+            // só no sandbox de dev (Net/InjecaoDeRede.cs, Habilitada nunca é verdadeira no app normal): rede cortada de teste = nem tenta conectar
+            if (InjecaoDeRede.Habilitada) while (InjecaoDeRede.Cortada && !_cts.IsCancellationRequested) { try { await Task.Delay(300, _cts.Token); } catch { break; } }
             var ws = new ClientWebSocket();
             bool opened = false;
             bool encerrou = false;
@@ -243,6 +245,7 @@ public sealed class GroupRoom : ISala
                 delay = TimeSpan.FromSeconds(2);
                 using var pingCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
                 _ = PingLoopAsync(ws, pingCts.Token);
+                if (InjecaoDeRede.Habilitada) _ = VigiarCorteDeTesteAsync(ws, pingCts.Token); // só no sandbox de dev: derruba esta conexão quando a rede for cortada
                 await ReceiveLoopAsync(ws);
                 pingCts.Cancel();
                 // fechamentos do servidor que NÃO se reconectam: 4003 removido, 4004 sessão encerrada, 4005 saiu do grupo
@@ -297,6 +300,20 @@ public sealed class GroupRoom : ISala
     }
 
     bool _renovarToken;
+
+    /// <summary>Só no sandbox de dev: com a rede cortada de teste (Net/InjecaoDeRede.cs) a conexão aberta cai de verdade (Abort, como um cabo puxado) e o laço do RunAsync espera o religamento.</summary>
+    static async Task VigiarCorteDeTesteAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+            {
+                if (InjecaoDeRede.Cortada) { ws.Abort(); return; }
+                await Task.Delay(200, ct);
+            }
+        }
+        catch { }
+    }
 
     async Task PingLoopAsync(ClientWebSocket ws, CancellationToken ct)
     {

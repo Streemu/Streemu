@@ -425,15 +425,22 @@ public sealed class StreamTela : Form
 
     List<(double A, double B)> _faixas = new();
 
-    /// <summary>O que o mpv tem guardado e dá para procurar (demuxer-cache-state/seekable-ranges), em s do filme.</summary>
-    static async Task<List<(double A, double B)>> FaixasAsync(Mpv mpv)
+    /// <summary>
+    /// O fim do que chegou ao cache do mpv (<c>cache-end</c> do mesmo demuxer-cache-state), em s do filme; NaN sem leitura. Diferente do fim da faixa procurável: esta só cresce quando chega o quadro-chave SEGUINTE
+    /// (medido com o mpv real: recebido até 20,5 s, faixa até 11,38; recebido até 22,5 s, faixa até 21,38) e fica parada 7 a 10 s entre quadros-chave com o fluxo chegando.
+    /// </summary>
+    double _cacheEnd = double.NaN;
+
+    /// <summary>O que o mpv tem guardado e dá para procurar (demuxer-cache-state/seekable-ranges), em s do filme. Guarda também o <c>cache-end</c> em <see cref="_cacheEnd"/>.</summary>
+    async Task<List<(double A, double B)>> FaixasAsync(Mpv mpv)
     {
         var l = new List<(double, double)>();
         string? json = await mpv.TextoAsync("demuxer-cache-state");
-        if (json == null) return l;
+        if (json == null) { _cacheEnd = double.NaN; return l; }
         try
         {
             using var d = JsonDocument.Parse(json);
+            _cacheEnd = d.RootElement.TryGetProperty("cache-end", out var ce) && ce.ValueKind == JsonValueKind.Number ? ce.GetDouble() : double.NaN;
             if (d.RootElement.TryGetProperty("seekable-ranges", out var r) && r.ValueKind == JsonValueKind.Array)
                 foreach (var f in r.EnumerateArray())
                     if (f.TryGetProperty("start", out var a) && f.TryGetProperty("end", out var b) && a.ValueKind == JsonValueKind.Number && b.ValueKind == JsonValueKind.Number)
@@ -442,6 +449,12 @@ public sealed class StreamTela : Form
         catch (JsonException) { }
         return l;
     }
+
+    /// <summary>
+    /// O fim do que CHEGOU ao mpv (s do filme), para o <see cref="VigiaDoFluxo"/>: o <c>cache-end</c> da última leitura; sem ele, o fim das faixas procuráveis (que fica parado entre quadros-chave com o fluxo chegando,
+    /// e por isso só serve de reserva); NaN sem nada. A decisão de PROCURAR segue usando as faixas.
+    /// </summary>
+    double FimGuardado() { double ce = _cacheEnd; if (!double.IsNaN(ce)) return ce; var f = _faixas; return f.Count == 0 ? double.NaN : f.Max(a => a.B); }
 
     readonly System.Diagnostics.Stopwatch _pediuRecarregar = new();
 
@@ -463,11 +476,14 @@ public sealed class StreamTela : Form
 
     /// <summary>
     /// A correção contínua da Sessao (7.4): até 15 ms nada; até 1 s muda a velocidade (±5%); mais de 1 s procura no cache. Sem os dados do ponto, espera (o mpv para
-    /// sozinho até chegarem); com o ponto para trás do que chegou, pede uma época nova.
+    /// sozinho até chegarem); com o ponto para trás do que chegou, pede uma época nova. Se o ponto não chega e o fim do que foi guardado não cresce há 5 s (o SRT caiu no meio da
+    /// época e ninguém reabriu: o mpv toca o que guardou e congela), pede uma época nova também (<see cref="VigiaDoFluxo"/>).
     /// </summary>
     async Task CorrigirAsync(int gen, Mpv mpv)
     {
         await Task.Delay(300);
+        var vigia = new VigiaDoFluxo();
+        var relogioVigia = System.Diagnostics.Stopwatch.StartNew();
         while (gen == _gen && _tlTocando && !mpv.Exited)
         {
             long? a0 = _relogio();
@@ -475,8 +491,10 @@ public sealed class StreamTela : Form
             long? a1 = _relogio();
             if (double.IsNaN(p)) p = await mpv.NumAsync("time-pos");
             if (gen != _gen) break;
+            bool esperando = true; // o ponto de agora ainda não chegou (ou o mpv nem tem posição)
             if (!double.IsNaN(p) && a0 is long x && a1 is long y)
             {
+                esperando = false;
                 double esperado = Alvo((x + y) / 2);
                 double err = p - esperado;
                 UltimoErroMs = err * 1000;
@@ -489,6 +507,7 @@ public sealed class StreamTela : Form
                     var r = await PosicionarAsync(mpv, esperado + 0.3, gen);
                     if (r == Lugar.Pronto) { _pulosCorrecao++; Log.Info($"[filme] fora da linha do tempo {err * 1000:N0} ms: pulo dentro do que chegou."); }
                     else if (r == Lugar.Antes) PedirRecarregar("ficou para trás do que chegou");
+                    else esperando = true;
                 }
                 else
                 {
@@ -496,6 +515,8 @@ public sealed class StreamTela : Form
                     if (Math.Abs(v - _vel) >= 0.001) { _vel = v; await mpv.Set("speed", v); }
                 }
             }
+            if (gen == _gen && vigia.Parou(relogioVigia.Elapsed.TotalSeconds, _tlTocando, !esperando, FimGuardado(), _relogio() is long agora ? Alvo(agora) : _tlPos, _duracao, _anfitriaoCaiu))
+                PedirRecarregar("o filme parou de chegar");
             await Task.Delay(250);
         }
     }

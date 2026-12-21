@@ -308,8 +308,10 @@ internal sealed class TransmissaoDoFilme(TransmissaoDoFilme.Ligacoes ligar)
                 Log.Info($"[filme] {link.PeerNick} assiste pela transmissão ({e.Perfil}).");
                 break;
             case "filme_stream_recarregar" when link.IAmSender && _filmeStream is { } e:
-                Log.Info($"[filme] {link.PeerNick} não tem o ponto do filme guardado: reabrindo o envio.");
-                e.Recarregar(link.PeerNick);
+                // o envio decide (RegraDeEpoca.DecidirPedido): reabre, guarda o pedido enquanto o freio ou um pulo pendente o seguram, ou descarta (época ainda alcançando: sem o quadro-chave seguinte entregue,
+                // o mpv de quem assiste ainda não tem o ponto, e reabrir só o faria esperar de novo); ele registra o que fez
+                Log.Info($"[filme] {link.PeerNick} pediu para reabrir o envio do filme (não tem o ponto guardado).");
+                e.Recarregar(link.SessionId, link.PeerNick);
                 break;
             case "filme_stream_carregado" when link.IAmSender:
                 // D4: quem assiste pela transmissão já está no ponto do pulo; vira o filme_carregado da Sessao com o id da ligação (o mesmo do FluxoIds)

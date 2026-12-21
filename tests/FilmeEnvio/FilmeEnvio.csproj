@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Só a regra pura de quando o envio do filme abre uma época (spec 011): sem janela, sem rede, sem ffmpeg, sem mpv, sem relógio de verdade. -->
+    <Compile Include="../../app/Streemu/Filme/RegraDeEpoca.cs" Link="RegraDeEpoca.cs" />
+  </ItemGroup>
+</Project>

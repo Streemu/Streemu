@@ -22,6 +22,7 @@ namespace Streemu.Filme;
 /// Por que não o <c>TsSplitter</c>/<c>TsPipe</c> da live: eles descartam a fila quando uma escrita fica parada mais de 400 ms e esperam o próximo quadro-chave, que num
 /// filme vem a cada 2 a 10 s. Aqui o distribuidor guarda o trecho desde o último quadro-chave e cada espectador começa dele (<see cref="MaxGopBytes"/>).
 /// Quem manda no tempo é a <see cref="Sessao"/> do anfitrião; este objeto só segue o que ela diz (<see cref="Seguir"/>).
+/// Quando uma época abre e quando NÃO abre (o freio contra laços de reabertura) é a <see cref="RegraDeEpoca"/>, pura e testada em <c>tests/FilmeEnvio</c>.
 /// Uso: <c>var e = new EnvioStream(info, perfil); e.Adicionar(link); e.Seguir(sessao.Posicao, sessao.Tocando);</c>
 /// </summary>
 internal sealed partial class EnvioStream : IDisposable
@@ -34,7 +35,7 @@ internal sealed partial class EnvioStream : IDisposable
     /// Quanto atrás da posição o mpv de quem assiste ainda tem (o <c>--demuxer-max-back-bytes</c> da <see cref="StreamTela"/> segura ~45 s até ~34 Mbps): pular para trás
     /// dentro disso não recarrega.
     /// </summary>
-    public const double AtrasS = 40;
+    public const double AtrasS = RegraDeEpoca.AtrasS;
     /// <summary>Folga da leitura logo depois de abrir a época (s de filme mandados de uma vez), como o 0,5 s do -re de antes, um pouco maior para o primeiro quadro chegar logo.</summary>
     const double RajadaS = 1.0;
     const int Ts = 188, VideoPid = 0x100, PatPid = 0, PmtPid = 0x1000; // PIDs padrão do muxer mpegts do ffmpeg (o vídeo é o 1º stream), como no TsPipe
@@ -65,7 +66,10 @@ internal sealed partial class EnvioStream : IDisposable
     double _gopPts = double.NaN;
     // até onde a época já mandou (s do filme, pelo PTS do vídeo; sob _dist): o maior carimbo e o do último quadro-chave (só se pula até um quadro-chave guardado)
     double _ptsMax = double.NaN, _ptsChave = double.NaN;
-    Process? _fonte;
+    /// <summary>Quando o maior carimbo mandado subiu pela última vez (Environment.TickCount64; sob <c>_dist</c>): fonte atrasada que ainda anda não é motivo para reabrir a época.</summary>
+    long _avancouEm = Environment.TickCount64;
+    // o ffmpeg da época em curso; nulo = parada. Volátil e zerado ANTES de limpar o cache: a leitura da fonte velha confere isto sob _dist e não escreve depois da limpeza
+    volatile Process? _fonte;
     // a posição da Sessão (o que o envio segue) e quando ela foi lida, para andar entre uma leitura e outra
     double _pos;
     bool _tocando;
@@ -74,6 +78,18 @@ internal sealed partial class EnvioStream : IDisposable
     double _maiorPos;
     readonly Stopwatch _epocaRelogio = new();
     bool _fimDoArquivo, _fonteParou;
+    // freio das reaberturas sem pulo (sob _gate): quantas vieram seguidas e se o log já avisou que uma foi segurada nesta época
+    int _reabertSeguidas;
+    bool _avisouFreio, _pedidoAvisado; // _pedidoAvisado: o log já falou de um pedido nesta época
+    // quando o envio "alcançou" nesta época (Environment.TickCount64; 0 = ainda não; sob _gate): o último quadro-chave mandado ficou 2 s à frente da Sessão (RegraDeEpoca.Alcancou) ou o arquivo acabou.
+    // É um trinco: depois de alcançar não volta atrás (tocando, o último quadro-chave volta a ficar perto da posição entre um quadro-chave e o seguinte). Atualizado a cada passada do Seguir e a cada Recarregar
+    long _alcancouEm;
+    // quantas reaberturas seguidas, com a Sessão parada, recomeçaram no mesmo ponto (laço C pausado); sob _gate
+    int _noMesmoPonto;
+    // os pedidos de recarga guardados (um por espectador, o último de cada; sob _gate): quem, em que época e quando chegou. Só se guarda o que espera o freio ou um pulo pendente;
+    // são reavaliados a cada passada do Seguir, sem temporizador, e a época nova limpa todos
+    sealed record PedidoGuardado(string Nick, int Epoca, long Em);
+    readonly Dictionary<string, PedidoGuardado> _pedidos = new();
     volatile int _epoca;
     volatile bool _fim;
 
@@ -120,6 +136,7 @@ internal sealed partial class EnvioStream : IDisposable
             _posAntes = pos; _tocandoAntes = tocando; _passada.Restart();
             _pos = pos; _tocando = tocando; _posLida.Restart();
             _maiorPos = Math.Max(_maiorPos, pos);
+            if (tocando) _noMesmoPonto = 0;
             if (salto)
             {
                 // rajada = outro pulo há menos de 1,5 s (seta segurada, cliques seguidos na linha do tempo)
@@ -128,60 +145,93 @@ internal sealed partial class EnvioStream : IDisposable
                 _saltoPendente = true;
             }
             if (_saidas.Count == 0) return; // ninguém assistindo: nada a ler (a primeira época abre quando alguém entra)
-            string? motivo = null;
-            if (_fonte == null) motivo = "alguém começou a assistir";
-            else if (_fonteParou && _epocaRelogio.Elapsed.TotalSeconds > 3) motivo = "o ffmpeg do envio parou";
-            else if (!TemGuardadoLocked(pos, _saltoPendente, out string porque)) motivo = porque;
-            else { if (_saltoPendente && _saltosJuntos == 0) Log.Info($"[filme] pulo para {pos:0.#} s sem reabrir o envio: quem assiste já tem esse trecho."); _saltoPendente = false; _saltosJuntos = 0; return; }
+            var d = RegraDeEpoca.Decidir(EstadoLocked(pos));
+            if (!d.Abrir)
+            {
+                // sem pulo e com o ponto guardado (ou a reabertura segurada pelo freio): nada a abrir
+                if (d.Segurou != null && !_avisouFreio) { _avisouFreio = true; Log.Info($"[filme] {d.Segurou}."); }
+                if (_saltoPendente && _saltosJuntos == 0 && d.Segurou == null) Log.Info($"[filme] pulo para {pos:0.#} s sem reabrir o envio: quem assiste já tem esse trecho.");
+                bool pulouSemEpoca = _saltoPendente;
+                _saltoPendente = false; _saltosJuntos = 0;
+                // pulo atendido sem época nova (quem assiste já tem o trecho): os pedidos guardados eram de antes dele e não valem mais, mesmo pausado
+                if (pulouSemEpoca) _pedidos.Clear();
+                else AvaliarPedidosLocked(); // sem época nova a abrir: os pedidos de recarga guardados são reavaliados
+                return;
+            }
             // caso de 11/11: 13 pulos de +10 s em 2,5 s (seta segurada) reabriam o envio 5 vezes. O primeiro pulo vale na hora; numa rajada, o ponto vale só depois de
             // 600 ms sem pulo novo (este método roda a cada mudança da Sessão, inclusive entre um pulo e outro, e a cada 400 ms).
             if (_saltoPendente && _emRajada && _ultimoSalto.ElapsedMilliseconds < 600) { if (salto) _saltosJuntos++; return; }
             if (_saltosJuntos > 0) Log.Info($"[filme] {_saltosJuntos + 1} pulos seguidos juntados numa época só.");
             _saltosJuntos = 0; _saltoPendente = false;
-            IniciarEpocaLocked(pos, motivo);
+            ReabrirLocked(pos, d.Motivo, d.Pulo, d.Livre, d.Parou);
+        }
+    }
+
+    /// <summary>Abre uma época por decisão da <see cref="RegraDeEpoca"/> e atualiza a conta do freio (sob <c>_gate</c>).</summary>
+    void ReabrirLocked(double pos, string motivo, bool pulo, bool livre, bool parou = false)
+    {
+        _noMesmoPonto = RegraDeEpoca.ProximoNoMesmoPonto(_noMesmoPonto, _tocando, pulo, livre, parou, pos, _epocaInicio);
+        _reabertSeguidas = livre ? 0 : RegraDeEpoca.ProximaContagem(_reabertSeguidas, pulo, _epocaRelogio.Elapsed.TotalSeconds);
+        IniciarEpocaLocked(pos, motivo);
+    }
+
+    /// <summary>
+    /// O que a <see cref="RegraDeEpoca"/> precisa para decidir se quem assiste tem o ponto guardado (sob <c>_gate</c>; pega <c>_dist</c> só para ler). Para trás vale o primeiro quadro-chave que o
+    /// espectador que entrou por último recebeu (e <see cref="AtrasS"/>); para frente, o que já foi mandado; num pulo, só o último quadro-chave mandado (o mpv só procura entre
+    /// quadros-chave guardados; medido no teste de 11/11).
+    /// </summary>
+    EstadoDeEpoca EstadoLocked(double pos)
+    {
+        double idade = _epocaRelogio.Elapsed.TotalSeconds;
+        lock (_dist)
+        {
+            double inicio = double.NaN; // o começo do que TODOS os espectadores conectados têm (o maior "primeiro quadro-chave" entre eles)
+            foreach (var s in _ativas) if (!double.IsNaN(s.Inicio) && (double.IsNaN(inicio) || s.Inicio > inicio)) inicio = s.Inicio;
+            long agora = Environment.TickCount64;
+            double semAvanco = (agora - _avancouEm) / 1000.0;
+            if (_alcancouEm == 0 && _fonte != null && RegraDeEpoca.Alcancou(_ptsChave, pos, _fimDoArquivo)) _alcancouEm = agora;
+            double haQuanto = _alcancouEm == 0 ? double.NaN : (agora - _alcancouEm) / 1000.0;
+            return new EstadoDeEpoca(pos, _saltoPendente, _fonte != null, _fonteParou, _epocaInicio, idade, semAvanco, _ptsMax, _ptsChave, inicio, _maiorPos, _fimDoArquivo, _reabertSeguidas, _tocando, _noMesmoPonto, haQuanto);
         }
     }
 
     /// <summary>
-    /// Quem assiste tem o ponto guardado? Para trás, até o primeiro quadro-chave que o espectador que entrou por último recebeu (e <see cref="AtrasS"/>). Para frente, até
-    /// o que já foi mandado; num pulo, só até o último quadro-chave mandado (o mpv só procura entre quadros-chave guardados; medido no teste de 11/11).
+    /// Quem assiste (<paramref name="sessionId"/>) não tem o ponto (o cache dele começa depois, ou o fluxo parou de chegar): a <see cref="RegraDeEpoca.DecidirPedido"/> decide já e a cada passada do
+    /// <see cref="Seguir"/>, sem temporizador. Abrir uma época nova no ponto da Sessão (se qualquer pedido guardado mandar), esperar (só se guarda o pedido que espera o freio ou um pulo pendente; o último
+    /// de cada espectador vale, com a hora) ou desistir (época alcançando a posição, época com menos de 1,5 s, quem pediu saiu, pedido vencido com a Sessão tocando). O espectador repete o pedido enquanto precisa.
     /// </summary>
-    bool TemGuardadoLocked(double pos, bool salto, out string porque)
-    {
-        porque = "";
-        lock (_dist)
-        {
-            if (double.IsNaN(_ptsMax))
-            {
-                // a época acabou de abrir: os dados do ponto dela estão vindo
-                if (Math.Abs(pos - _epocaInicio) < 2) return true;
-                porque = $"pulo para {pos:0.#} s antes de a época anterior mandar algo"; return false;
-            }
-            // Voltar não devolve ao mpv os dados já descartados: o limite segue o ponto mais distante desta época.
-            double atras = Math.Max(_ptsChaveInicio(), _maiorPos - AtrasS);
-            if (pos < atras - 0.2) { porque = $"pulo para {pos:0.#} s, antes do que quem assiste tem guardado ({atras:0.#} s)"; return false; }
-            double frente = _fimDoArquivo ? double.MaxValue : salto ? _ptsChave : _ptsMax + 2;
-            if (pos > frente) { porque = $"pulo para {pos:0.#} s, além do que já foi mandado ({(salto ? _ptsChave : _ptsMax):0.#} s)"; return false; }
-            return true;
-        }
-    }
-
-    /// <summary>Sob <c>_dist</c>: o começo do que TODOS os espectadores conectados têm (o maior "primeiro quadro-chave" entre eles).</summary>
-    double _ptsChaveInicio()
-    {
-        double inicio = double.NegativeInfinity;
-        foreach (var s in _ativas) if (!double.IsNaN(s.Inicio) && s.Inicio > inicio) inicio = s.Inicio;
-        return double.IsNegativeInfinity(inicio) ? _epocaInicio - 10 : inicio;
-    }
-
-    /// <summary>Quem assiste não tem o ponto (o cache dele começa depois, ou o fluxo não chegou): abre uma época nova no ponto da Sessão, no máximo uma a cada 3 s.</summary>
-    public void Recarregar(string quem)
+    public void Recarregar(string sessionId, string quem)
     {
         lock (_gate)
         {
-            if (_fim || _saidas.Count == 0 || _epocaRelogio.Elapsed.TotalSeconds < 3 || _saltoPendente) return; // com um pulo pendente, a época dele já vem
-            IniciarEpocaLocked(PosicaoLocked(), $"{quem} não tinha o trecho guardado");
+            if (_fim || _saidas.Count == 0 || _fonte == null) return; // sem fonte, a primeira época ainda vai abrir
+            _pedidos[sessionId] = new PedidoGuardado(quem, _epoca, Environment.TickCount64);
+            AvaliarPedidosLocked();
         }
+    }
+
+    /// <summary>Reavalia os pedidos de recarga guardados (sob <c>_gate</c>): abre uma época se qualquer um mandar; tira os que desistiram; os que esperam ficam.</summary>
+    void AvaliarPedidosLocked()
+    {
+        if (_pedidos.Count == 0) return;
+        double pos = PosicaoLocked();
+        var e = EstadoLocked(pos);
+        string? abrirPor = null;
+        List<string>? tirar = null;
+        foreach (var (sid, p) in _pedidos)
+        {
+            var r = RegraDeEpoca.DecidirPedido(e, p.Epoca, _epoca, _saidas.ContainsKey(sid), (Environment.TickCount64 - p.Em) / 1000.0);
+            if (r == PedidoDeRecarga.Abrir) abrirPor ??= p.Nick;
+            else if (r == PedidoDeRecarga.Desistir) (tirar ??= new()).Add(sid);
+            if (r != PedidoDeRecarga.Abrir && !_pedidoAvisado)
+            {
+                // uma linha por época (o espectador repete o pedido a cada 4 a 6 s)
+                _pedidoAvisado = true;
+                Log.Info($"[filme] pedido de {p.Nick} para reabrir o envio {(r == PedidoDeRecarga.Desistir ? "descartado" : "esperando")} (época {_epoca} com {e.IdadeS:0.#} s; intervalo mínimo {RegraDeEpoca.IntervaloMinimoS(_reabertSeguidas):0} s; pulo pendente {(e.PuloPendente ? "sim" : "não")}; envio {(double.IsNaN(e.PtsMax) ? "sem nada mandado" : $"em {e.PtsMax:0.#} s")}, Sessão em {e.Pos:0.#} s, {(_tocando ? "tocando" : "pausada")}).");
+            }
+        }
+        if (tirar != null) foreach (var sid in tirar) _pedidos.Remove(sid);
+        if (abrirPor != null) ReabrirLocked(pos, $"{abrirPor} não tinha o trecho guardado", pulo: false, livre: false); // a época nova limpa os pedidos
     }
 
     // ------------------------------------------------------------------ telemetria (spec 009)
@@ -286,7 +336,7 @@ internal sealed partial class EnvioStream : IDisposable
             Info = nova; Perfil = perfil; _audio = audio;
             _pos = _maiorPos = _epocaInicio = 0; _tocando = false; _posLida.Restart();
             _posAntes = double.NaN; _tocandoAntes = false; _saltoPendente = false; _emRajada = false; _saltosJuntos = 0;
-            _fimDoArquivo = _fonteParou = false;
+            _fimDoArquivo = _fonteParou = false; _reabertSeguidas = _noMesmoPonto = 0;
             // ninguém assistindo: nada a ler, a primeira época abre quando alguém entrar (Seguir)
             if (_saidas.Count > 0) IniciarEpocaLocked(0, "próximo da fila");
         }
@@ -295,7 +345,7 @@ internal sealed partial class EnvioStream : IDisposable
     public void Adicionar(PeerLink link)
     {
         var s = new Saida { Link = link };
-        lock (_gate) { if (_fim || !_saidas.TryAdd(link.SessionId, s)) return; }
+        lock (_gate) { if (_fim || !_saidas.TryAdd(link.SessionId, s)) return; _reabertSeguidas = _noMesmoPonto = 0; } // quem entra pode precisar de uma época: o freio recomeça
         new Thread(() => LacoSaida(s)) { IsBackground = true, Name = "filme-stream-" + link.SessionId[..Math.Min(6, link.SessionId.Length)] }.Start();
     }
 
@@ -320,7 +370,7 @@ internal sealed partial class EnvioStream : IDisposable
     {
         PararFonteLocked();
         _epoca++;
-        _epocaInicio = _maiorPos = pos; _epocaRelogio.Restart(); _fimDoArquivo = _fonteParou = false;
+        _epocaInicio = _maiorPos = pos; _epocaRelogio.Restart(); _fimDoArquivo = _fonteParou = _avisouFreio = false;
         Log.Info($"[filme] época {_epoca}: envio a partir de {pos:0.#} s ({motivo}), {_saidas.Count} espectador(es), {(_tocando ? "tocando" : "pausado")}.");
         // as saídas de quem já assiste são derrubadas: cada uma abre um listener novo para a conexão nova do espectador
         foreach (var s in _saidas.Values) Tools.KillQuietly(s.Srt);
@@ -341,12 +391,15 @@ internal sealed partial class EnvioStream : IDisposable
 
     void PararFonteLocked()
     {
-        var p = _fonte; _fonte = null;
+        var p = _fonte; _fonte = null; // antes da limpeza: a leitura desta fonte confere _fonte sob _dist e não escreve no cache já limpo (a época nova só incrementa _epoca depois)
+        _fonteParou = false;
+        _alcancouEm = 0;
+        _pedidos.Clear(); _pedidoAvisado = false; // época nova (ou nenhuma): os pedidos de recarga de antes não valem mais
         if (p != null) Tools.KillQuietly(p);
         lock (_dist)
         {
             _gop.Clear(); _gopBytes = 0; _gopValido = false; _gopPts = double.NaN; _pat = _pmt = null;
-            _ptsMax = _ptsChave = double.NaN;
+            _ptsMax = _ptsChave = double.NaN; _avancouEm = Environment.TickCount64;
             foreach (var s in _saidas.Values) s.Inicio = double.NaN;
         }
     }
@@ -371,8 +424,8 @@ internal sealed partial class EnvioStream : IDisposable
             {
                 // ritmo: o crédito (s de filme) enche a RitmoAgora por segundo, até a rajada
                 double dt = relogio.Elapsed.TotalSeconds; relogio.Restart();
-                credito = Math.Min(Math.Max(RajadaS, credito), credito + dt * RitmoAgora());
                 double adiantado = Adiantado;
+                credito = Math.Min(Math.Max(RajadaS, credito), credito + dt * RitmoAgora(adiantado));
                 if (adiantado > AdiantadoS) { Interlocked.Exchange(ref _segurouEm, Environment.TickCount64); Thread.Sleep(100); continue; }
                 if (credito <= 0) { Thread.Sleep(15); continue; }
                 if ((n = stdout.Read(buf, resto, buf.Length - resto)) <= 0) break;
@@ -382,7 +435,7 @@ internal sealed partial class EnvioStream : IDisposable
                 {
                     var pedaco = buf.AsSpan(0, inteiros).ToArray();
                     double pts;
-                    lock (_dist) { if (_epoca != epoca) return; Guardar(pedaco); foreach (var s in _ativas) s.Fila!.TryAdd(pedaco); pts = _ptsMax; }
+                    lock (_dist) { if (_epoca != epoca || !ReferenceEquals(_fonte, p)) return; Guardar(pedaco); foreach (var s in _ativas) s.Fila!.TryAdd(pedaco); pts = _ptsMax; }
                     if (!double.IsNaN(pts)) { if (!double.IsNaN(ultimoPts) && pts > ultimoPts) credito -= pts - ultimoPts; ultimoPts = double.IsNaN(ultimoPts) ? pts : Math.Max(ultimoPts, pts); }
                 }
                 resto = total - inteiros;
@@ -403,7 +456,7 @@ internal sealed partial class EnvioStream : IDisposable
             }
             return;
         }
-        if (!placa) { lock (_gate) if (_epoca == epoca) _fonteParou = true; return; }
+        if (!placa) { lock (_gate) if (_epoca == epoca && ReferenceEquals(_fonte, p)) _fonteParou = true; return; }
         // o ffmpeg saiu sem escrever nada usando a placa (driver ou placa sem suporte): tenta a mesma época pelo caminho seguinte, e as próximas já vão por ele
         lock (_gate)
         {
@@ -425,14 +478,13 @@ internal sealed partial class EnvioStream : IDisposable
     }
 
     /// <summary>
-    /// S de filme por s de relógio: o upload (com 30% de folga) dividido pelo fluxo de cada espectador, entre 1,1 e 2. Com 1 espectador num 1080p recomprimido (6 Mbps) é 2:
-    /// o buffer de quem assiste cresce 1 s por s tocando e 2 s por s pausado. Na cópia direta que mal cabe, fica perto de 1,1 (cresce devagar, mas não estoura o upload).
+    /// S de filme por s de relógio (<see cref="RegraDeEpoca.Ritmo"/>): o upload (com 30% de folga) dividido pelo fluxo de cada espectador, entre 1,1 e 2, e até 4 enquanto o envio
+    /// ainda não está 2 s à frente da posição (alcançando, no começo de cada época). Na cópia direta que mal cabe, fica perto de 1,1 (cresce devagar, mas não estoura o upload).
     /// </summary>
-    double RitmoAgora()
+    double RitmoAgora(double adiantado)
     {
         int n; lock (_gate) n = Math.Max(1, _saidas.Count);
-        double r = UploadMbps * 0.7 / (Fonte.MbpsDoFluxo(Info, Perfil) * n);
-        return Math.Clamp(double.IsFinite(r) ? r : 1.1, 1.1, 2.0);
+        return RegraDeEpoca.Ritmo(UploadMbps, Fonte.MbpsDoFluxo(Info, Perfil), n, adiantado);
     }
 
     static string SaidaDe(Process p) { try { return p.WaitForExit(2000) ? p.ExitCode.ToString() : "?"; } catch { return "?"; } }
@@ -448,7 +500,7 @@ internal sealed partial class EnvioStream : IDisposable
             if (pid == PmtPid) { _pmt = pacote; continue; }
             if (pid == VideoPid && (pedaco[i + 1] & 0x40) != 0 && Pts(pedaco, i) is double pts)
             {
-                if (double.IsNaN(_ptsMax) || pts > _ptsMax) _ptsMax = pts;
+                if (double.IsNaN(_ptsMax) || pts > _ptsMax) { _ptsMax = pts; _avancouEm = Environment.TickCount64; }
                 if (IsKeyStart(pedaco, i))
                 {
                     _ptsChave = pts; _gopPts = pts;
@@ -516,9 +568,17 @@ internal sealed partial class EnvioStream : IDisposable
             lock (_dist) { s.Fila = null; _ativas.Remove(s); s.Inicio = double.NaN; }
             fila.CompleteAdding();
             Tools.KillQuietly(s.Srt);
-            rapidas = aberto.Elapsed.TotalSeconds < 3 ? rapidas + 1 : 0;
-            Thread.Sleep(rapidas >= 5 ? 5000 : 100);
+            // troca de época não é queda do SRT: não conta como "rápida" (RegraDeEpoca.DepoisDaSaida) e a espera acorda quando a época muda
+            (rapidas, int espera) = RegraDeEpoca.DepoisDaSaida(rapidas, _epoca == epoca, aberto.Elapsed.TotalSeconds);
+            EsperarSaida(s, epoca, espera);
         }
+    }
+
+    /// <summary>Espera até <paramref name="ms"/>, mas acorda logo se a época mudou (o espectador vai reconectar), a saída foi removida ou o envio acabou.</summary>
+    void EsperarSaida(Saida s, int epoca, int ms)
+    {
+        var t = Stopwatch.StartNew();
+        while (t.ElapsedMilliseconds < ms && !_fim && !s.Removida && _epoca == epoca) Thread.Sleep(Math.Clamp((int)(ms - t.ElapsedMilliseconds), 1, 50));
     }
 
     /// <summary>Liga a fila do espectador ao distribuidor: primeiro o trecho desde o último quadro-chave (para ele começar no quadro-chave da época), depois o que vier ao vivo.</summary>

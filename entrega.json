@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "dbddf77637563917db7ea51a7cbb1eab887f7484",
-    "notas":  "- Registra o filtro antigo no log e liga o caso da revelacao ao mapa\n- Atende os arquivos de iframes de outro processo na casca web",
+    "privado":  "1dbb53ae6e849eff22e1db7a650f7fa597198320",
+    "notas":  "- Filme: o pedido de recarga so abre depois do quadro-chave seguinte chegar\n- Descarta o pedido de recarga enquanto a época alcança e guarda um por espectador\n- Guarda o pedido de recarga do filme sem temporizador e limita o laço C parado\n- Para de reabrir o envio do filme em laço e pede recarga quando o fluxo para",
     "obrigatoria":  false
 }

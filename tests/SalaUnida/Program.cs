@@ -287,6 +287,7 @@ sealed class Falsa : ISala
     public Member? Find(string id) => Online.FirstOrDefault(m => m.Id == id);
     public Member? FindByStream(string s) => Online.FirstOrDefault(m => m.Live?.StreamId == s);
     public void SetNick(string nick) => Nick = nick;
+    public void AnunciarDeNovo() { }
     public void SetLive(LiveInfo? live) => Live = live;
     public Task SendTo(string id, JsonObject msg) { Enviados.Add((id, msg)); return Task.CompletedTask; }
     public Task SendTelemetryNow(IEnumerable<string> ids) { Telemetria.AddRange(ids); return Task.CompletedTask; }

@@ -33,6 +33,8 @@ public interface ISala : IDisposable
     Member? Find(string id);
     Member? FindByStream(string streamId);
     void SetNick(string nick);
+    /// <summary>Repete o <c>ola</c> (e o estado da live) na conexão aberta: a chave do navegador chega depois da sala (<see cref="GroupRoom.AnunciarDeNovo"/>).</summary>
+    void AnunciarDeNovo();
     void SetLive(LiveInfo? live);
     Task SendTo(string id, JsonObject msg);
     /// <summary>Manda só à conexão <paramref name="cx"/> da conta <paramref name="id"/> (o <c>cx</c> do <c>de</c>; <see cref="GroupRoom.ChaveDoCx"/>). Salas falsas de teste caem no <see cref="SendTo"/>.</summary>

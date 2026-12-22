@@ -216,6 +216,7 @@ static class IdentityBehavior
         public Member? Find(string id) => membros.FirstOrDefault(m => m.Id == id);
         public Member? FindByStream(string streamId) => null;
         public void SetNick(string nick) { }
+        public void AnunciarDeNovo() { }
         public void SetLive(LiveInfo? live) { }
         public Task SendTo(string id, JsonObject msg) => Task.CompletedTask;
         public Task SendTelemetryNow(IEnumerable<string> ids) => Task.CompletedTask;

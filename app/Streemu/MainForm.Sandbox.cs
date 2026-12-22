@@ -77,6 +77,9 @@ public sealed partial class MainForm
                 Log.Info("Sandbox: rede " + (InjecaoDeRede.Cortada ? "CORTADA" : "religada") + ".");
                 if (arg == "off") { _sbBuracoMax = 0; _sbSaltoMax = 0; } // cada corte tem a sua medida
                 break;
+            case "live-iniciar": return await SandboxLiveIniciarAsync(arg); // MainForm.SandboxLive.cs
+            case "live-parar": return await SandboxLivePararAsync();
+            case "live-estado": return SandboxEstadoLive();
             case "rede-estado": return SandboxEstadoRede(); // o que o `sandbox.ps1 rede <nome> lenta|normal|estado` junta com o estado do TURN local
             case "abrir": // anfitrião: abre o arquivo como no botão do Cinema; a abertura liga a transmissão sozinha
             {

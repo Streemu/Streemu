@@ -138,6 +138,17 @@ public sealed class GroupRoom : ISala
         _ = SendAsync(Hello());
     }
 
+    /// <summary>
+    /// Repete o <c>ola</c> na conexão aberta (e o estado da live, que o <c>ola</c> do relay zera). Existe porque a chave do navegador (<see cref="AnunciaNavegador"/>)
+    /// chega da conta depois de a sala já ter dito <c>ola</c> sem <c>proto</c>: sem isto quem assiste pelo navegador lê "ainda não transmite" até a sala reconectar
+    /// (achado na prova local da B9, 2026-12-21). Uso: <c>sala.AnunciarDeNovo()</c> quando a chave liga.
+    /// </summary>
+    public void AnunciarDeNovo()
+    {
+        _ = SendAsync(Hello());
+        if (_live != null) _ = SendAsync(LiveMessage());
+    }
+
     public void SetLive(LiveInfo? live)
     {
         _live = live;

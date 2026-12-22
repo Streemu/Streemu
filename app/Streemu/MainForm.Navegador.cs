@@ -38,7 +38,7 @@ public sealed partial class MainForm
         // a chave foi desligada (conta trocada, saiu da lista): quem já assistia pelo navegador não fica sem a regra que o liberou
         ChaveNavegador.Mudou += () => Ui(() =>
         {
-            if (NavegadorLigado) return;
+            if (NavegadorLigado) { _room?.AnunciarDeNovo(); return; } // a chave chegou depois do `ola` da sala: sem repetir, o navegador não vê o proto até a sala reconectar
             _turnDoNavegador = null; // a credencial é da conta que saiu
             EncerrarTodosOsWeb("a chave do navegador foi desligada");
         });

@@ -221,6 +221,8 @@ public sealed class SalaUnida : ISala
 
     // ---- o que o app manda
 
+    public void AnunciarDeNovo() { foreach (var e in Copia()) e.Sala.AnunciarDeNovo(); }
+
     public void SetNick(string nick)
     {
         _nick = nick;

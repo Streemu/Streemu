@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Só a regra pura de quando o envio do filme abre uma época (spec 011): sem janela, sem rede, sem ffmpeg, sem mpv, sem relógio de verdade. -->
+    <!-- A regra pura de quando o envio do filme abre uma época (spec 011): sem janela, sem rede, sem ffmpeg, sem mpv, sem relógio de verdade. -->
     <Compile Include="../../app/Streemu/Filme/RegraDeEpoca.cs" Link="RegraDeEpoca.cs" />
+    <!-- O trecho guardado e a fila de quem assiste: o que ele recebe ao voltar de uma queda. -->
+    <Compile Include="../../app/Streemu/Filme/TrechoDaEpoca.cs" Link="TrechoDaEpoca.cs" />
   </ItemGroup>
 </Project>

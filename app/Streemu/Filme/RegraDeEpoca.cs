@@ -225,3 +225,137 @@ internal sealed class VigiaDoFluxo
 
     void Zerar() { _fimVisto = double.NaN; }
 }
+
+/// <summary>
+/// Quem assiste: o fluxo MORREU e a ligação com o anfitrião já voltou? Então o próprio player reabre o fluxo (loadfile da mesma URL) no ouvinte da MESMA época, sem pedir nada ao anfitrião.
+/// Medido no sandbox (2026-12-21): uns 5 s depois da queda o SRT cai dos dois lados (o ffmpeg do anfitrião sai e o laço dele abre outro ouvinte; o do mpv desiste), e o mpv, que fez um único loadfile,
+/// não reconecta: toca os ~30 s guardados, congela, e o <see cref="VigiaDoFluxo"/> só conta DEPOIS disso e pede época nova (~9 s de imagem parada, e reinicia o fluxo de TODOS os espectadores).
+/// O sinal de "morreu" é direto: o demuxer do mpv chegou ao fim do fluxo (<c>demuxer-cache-state.eof</c>) longe do fim do filme, ou o mpv ficou ocioso (a abertura falhou). Pausado, cheio e segurado de
+/// propósito pelo anfitrião (ele para de mandar além do adiantado, mas a ligação SRT segue viva) NÃO dão eof. Sem laço: <see cref="MaxTentativas"/> por época, com espera crescente entre elas; o que
+/// passar disso fica com o <see cref="VigiaDoFluxo"/> (pedido de época de sempre). Sem relógio: quem chama passa o tempo (s).
+/// </summary>
+internal sealed class ReconexaoDoFluxo
+{
+    /// <summary>Quanto o eof (ou o mpv ocioso) tem que durar antes de valer: uma troca de época do anfitrião mata o ffmpeg dele um instante antes de a época nova chegar.</summary>
+    public const double MorreuS = 1.5;
+    /// <summary>Quanto a ligação tem que estar chegando (bytes do túnel crescendo) antes de reconectar: o ouvinte novo do anfitrião só alcança quem tem caminho.</summary>
+    public const double LigacaoVoltouS = 0.5;
+    public const int MaxTentativas = 3;
+    /// <summary>Fluxo vivo por esse tempo depois de uma reconexão: a próxima queda é outra, com tentativas novas (uma live de 2 h tem várias quedas na mesma época).</summary>
+    public const double SaudavelS = 10;
+    /// <summary>Perto do fim do filme o fluxo acaba de propósito (o anfitrião leu o arquivo até o fim).</summary>
+    public const double PertoDoFimS = 5;
+
+    double _mortoDesde = double.NaN, _viaDesde = double.NaN, _vivoDesde = double.NaN, _ultima = double.NaN;
+    int _tentativas;
+
+    /// <summary>Tentativas gastas desde o último fluxo saudável (para o log e o teste).</summary>
+    public int Tentativas => _tentativas;
+
+    /// <summary>
+    /// Ainda há tentativa de reconexão para gastar. Com o fluxo morto e isto verdadeiro, o <see cref="VigiaDoFluxo"/> espera: o pedido de época dele reinicia o fluxo de TODOS os espectadores e, medido no
+    /// sandbox (corte de 34 s), disparava no instante em que a rede voltava, antes de a reconexão (que pede 1 s de ligação de volta) agir. Gastas as tentativas, ou sem sinal de eof, o vigia volta a valer.
+    /// </summary>
+    public bool PodeTentar => _tentativas < MaxTentativas;
+
+    /// <summary>Guardado que sobra no fim (s) para abrir o fluxo novo POR TRÁS (pré-carga: <c>loadfile append</c> com <c>--prefetch-playlist</c>) em vez de trocar na hora: abaixo disso não dá tempo de encher o cache novo.</summary>
+    public const double SobraMinS = 2.0;
+    /// <summary>Troca para a entrada pré-carregada quando o guardado da atual chega a esse tanto (s); o mpv também troca sozinho no fim dela.</summary>
+    public const double TrocaComSobraS = 1.0;
+
+    /// <summary>Há guardado de sobra para a pré-carga (NaN conta como sem sobra: troca na hora, como sem guardado).</summary>
+    public static bool ComPreCarga(double sobraS) => !double.IsNaN(sobraS) && sobraS >= SobraMinS;
+
+    /// <summary>A posição do mpv parada por esse tempo (s) com a pré-carga pendente: ele não consome o guardado (pausado esperando dados de uma entrada que morreu, como medido na oscilação de rede), então "sobra 1 s" nunca chegaria.</summary>
+    public const double ParadoParaTrocarS = 1.5;
+
+    /// <summary>Hora de passar para a entrada pré-carregada: o guardado da atual quase acabou, o mpv já passou sozinho, ou a posição parou de andar (<see cref="ParadoParaTrocarS"/>).</summary>
+    public static bool HoraDeTrocar(double sobraS, bool mpvJaTrocou, bool posicaoParada = false) => mpvJaTrocou || posicaoParada || double.IsNaN(sobraS) || sobraS <= TrocaComSobraS;
+
+    /// <summary>Época nova (ou troca de episódio): o ouvinte é outro e as contas recomeçam.</summary>
+    public void Zerar() { _mortoDesde = _viaDesde = _vivoDesde = _ultima = double.NaN; _tentativas = 0; }
+
+    /// <summary>Espera antes da tentativa de número <paramref name="feitas"/> + 1 (a primeira é logo): 4 s, depois 10 s.</summary>
+    public static double EsperaS(int feitas) => feitas <= 0 ? 0 : feitas == 1 ? 4 : 10;
+
+    /// <param name="agoraS">Relógio, em s.</param>
+    /// <param name="tocando">A linha do tempo do anfitrião está tocando (pausado, o guardado segue na tela: reconectar só o descartaria).</param>
+    /// <param name="fluxoMorto">O demuxer chegou ao eof ou o mpv ficou ocioso depois de a época tocar.</param>
+    /// <param name="fluxoSaudavel">Há demuxer e ele NÃO está em eof (nada lido ainda não conta como saudável nem como morto).</param>
+    /// <param name="ligacaoViva">Chegaram pacotes do anfitrião agora há pouco (e o túnel está conectado).</param>
+    /// <param name="fimGuardadoS">O fim do que o mpv guardou (NaN sem nada); perto do fim do filme o fluxo acaba de propósito.</param>
+    public bool Reconectar(double agoraS, bool tocando, bool fluxoMorto, bool fluxoSaudavel, bool ligacaoViva, double fimGuardadoS, double duracaoS, bool anfitriaoCaiu)
+    {
+        if (anfitriaoCaiu || !tocando) { _mortoDesde = double.NaN; _viaDesde = double.NaN; return false; }
+        if (!ligacaoViva) _viaDesde = double.NaN; else if (double.IsNaN(_viaDesde)) _viaDesde = agoraS;
+        if (!fluxoMorto)
+        {
+            _mortoDesde = double.NaN;
+            if (!fluxoSaudavel) { _vivoDesde = double.NaN; return false; }
+            if (double.IsNaN(_vivoDesde)) _vivoDesde = agoraS;
+            else if (_tentativas > 0 && agoraS - _vivoDesde >= SaudavelS) _tentativas = 0;
+            return false;
+        }
+        _vivoDesde = double.NaN;
+        if (double.IsNaN(_mortoDesde)) _mortoDesde = agoraS;
+        if (duracaoS > 0 && !double.IsNaN(fimGuardadoS) && fimGuardadoS >= duracaoS - PertoDoFimS) return false;
+        if (agoraS - _mortoDesde < MorreuS || double.IsNaN(_viaDesde) || agoraS - _viaDesde < LigacaoVoltouS) return false;
+        if (_tentativas >= MaxTentativas) return false;
+        if (!double.IsNaN(_ultima) && agoraS - _ultima < EsperaS(_tentativas)) return false;
+        _tentativas++; _ultima = agoraS; _mortoDesde = double.NaN; // a abertura nova tem que provar que vive: o eof só vale de novo depois de MorreuS
+        return true;
+    }
+}
+
+/// <summary>
+/// A ligação com o anfitrião voltou de verdade? Um pacote isolado não basta (rede que pisca): são precisas <see cref="LeiturasMin"/> leituras seguidas do contador de bytes do túnel, espaçadas de
+/// <see cref="EspacoS"/>, cada uma maior que a anterior (o túnel manda um ping por segundo, então uma ligação saudável cresce a cada leitura). Uma leitura sem crescer zera a conta. Sem relógio: quem chama passa o tempo (s).
+/// </summary>
+internal sealed class LigacaoViva
+{
+    public const int LeiturasMin = 3;
+    public const double EspacoS = 1.0;
+    double _ultimaS = double.NaN;
+    long _ultimoBytes = -1;
+    int _seguidas;
+
+    /// <summary>Registra o contador de bytes recebidos agora; devolve se a ligação está viva.</summary>
+    public bool Amostrar(double agoraS, long bytes)
+    {
+        if (double.IsNaN(_ultimaS)) { _ultimaS = agoraS; _ultimoBytes = bytes; return false; }
+        if (agoraS - _ultimaS >= EspacoS)
+        {
+            _seguidas = bytes > _ultimoBytes ? _seguidas + 1 : 0;
+            _ultimaS = agoraS; _ultimoBytes = bytes;
+        }
+        return _seguidas >= LeiturasMin;
+    }
+}
+
+/// <summary>
+/// Quem assiste, esperando os dados do ponto depois de abrir uma época (ou reconectar): quando desistir e pedir época nova. Pedir época reinicia o fluxo de TODOS os espectadores e reabre no mesmo ritmo, então
+/// não ajuda enquanto o que chega ainda cresce (medido: com 7 Mbps o trecho sai a ~1,5x e o ponto só entra na faixa procurável quando chega o quadro-chave seguinte, passando dos 12 s fixos de antes).
+/// Passou de <see cref="EsperaMinS"/> e o fim do guardado (cache-end) parou de crescer há <see cref="ParouHaS"/>, ou passou do teto de <see cref="TetoS"/> (o adiantado do anfitrião é de 30 s de filme: mais espera que isso é fluxo preso).
+/// </summary>
+internal static class EsperaDoPonto
+{
+    public const double EsperaMinS = 12, ParouHaS = 3, TetoS = 30;
+    /// <summary>Janela depois de uma reconexão do fluxo (ou da pré-carga dela) em que a espera estendida vale.</summary>
+    public const double JanelaReconexaoS = 90;
+    /// <summary>
+    /// <paramref name="aposReconexao"/>: o mecanismo de reconexão agiu há pouco (ou está em andamento). Só então vale a espera estendida (fim guardado crescendo, até o teto): fora disso é o comportamento de antes, pedir época aos 12 s.
+    /// </summary>
+    public static bool Desistir(double esperaS, double haQuantoCresceuS, bool aposReconexao)
+        => aposReconexao ? (esperaS > TetoS || (esperaS > EsperaMinS && haQuantoCresceuS > ParouHaS)) : esperaS > EsperaMinS;
+
+    /// <summary>Até quanto atrás do ponto (s) o player começa em vez de ficar parado esperando o quadro-chave seguinte.</summary>
+    public const double AtrasMaxS = 3;
+    /// <summary>Quanto já precisa ter chegado depois de onde ele começa (s): sem isso a imagem pararia de novo logo adiante.</summary>
+    public const double ChegouDepoisS = 1;
+    /// <summary>
+    /// De onde começar quando o ponto ainda não dá para procurar: o fim da faixa procurável que fica logo atrás dele; NaN = esperar. Caso de 2026-12-23 (`sandbox-filme`): o quadro-chave de 110 s chegou uns
+    /// 0,1 s depois de a Sessão passar por ele, e o player ficou 5 s parado até o de 120 s. Tocar um pouco atrás e deixar a correção de sempre acertar (velocidade até 1 s, pulo quando o ponto chega) não para a imagem.
+    /// </summary>
+    public static double ComecarAtras(double alvoS, double fimProcuravelS, double fimGuardadoS)
+        => alvoS > fimProcuravelS && alvoS - fimProcuravelS <= AtrasMaxS && fimGuardadoS - fimProcuravelS >= ChegouDepoisS ? fimProcuravelS - 0.05 : double.NaN;
+}

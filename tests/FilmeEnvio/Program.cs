@@ -370,6 +370,168 @@ Caso("fluxo-pede-de-novo-so-depois-de-mais-5-s", () =>
     for (double t = 5; t < 9.5; t += 0.25) Exige(!w.Parou(t, true, false, 130, 131, 7200, false), "a contagem deveria ter recomeçado do zero");
 });
 
+// ------------------------------------------------------------------ quem assiste: o SRT caiu na queda de rede e a ligação voltou (reconecta no ouvinte da mesma época)
+
+// Roda a regra de 0,5 em 0,5 s: o fluxo morre em morreEm (eof), a ligação cai em [foraDe, foraAte); devolve os instantes em que mandou reconectar.
+// Cada reconexão "abre" o fluxo de novo: com fluxoRevive o eof some (o ouvinte novo atendeu); sem ele o eof continua (o anfitrião não atendeu).
+List<double> Reconexoes(double ate, double morreEm, double foraDe, double foraAte, bool fluxoRevive, bool tocando = true, double duracao = 7200, double fim = 150, bool caiu = false, ReconexaoDoFluxo? regra = null)
+{
+    var r = regra ?? new ReconexaoDoFluxo();
+    var l = new List<double>(); double reviveu = double.NaN;
+    for (double t = 0; t < ate; t += 0.5)
+    {
+        bool eof = t >= morreEm && (double.IsNaN(reviveu) || !fluxoRevive);
+        bool viva = !(t >= foraDe && t < foraAte);
+        if (r.Reconectar(t, tocando, eof, !eof, viva, fim, duracao, caiu)) { l.Add(t); reviveu = t; }
+    }
+    return l;
+}
+
+Caso("reconexao-do-fluxo-espera-a-ligacao-voltar", () =>
+{
+    // medido no sandbox: o SRT cai uns 5 s depois do corte; a rede volta em 13 s. Não reconecta com a ligação fora; reconecta logo depois de ela voltar (1,5 s de pacotes chegando)
+    var l = Reconexoes(40, morreEm: 5, foraDe: 0, foraAte: 13, fluxoRevive: true);
+    Exige(l.Count == 1, $"deveria reconectar uma vez e reconectou {l.Count}");
+    Exige(l[0] >= 13 + ReconexaoDoFluxo.LigacaoVoltouS - 1e-9 && l[0] <= 13 + ReconexaoDoFluxo.LigacaoVoltouS + 0.6, $"reconectou em {l[0]:0.0} s (a ligação voltou em 13 s)");
+    // com a ligação fora o tempo todo nada acontece (a rede de segurança é o pedido de época, não esta regra)
+    Exige(Reconexoes(60, 5, 0, 1000, true).Count == 0, "reconectou com a ligação fora");
+    // ligação que pisca: precisa ficar de volta por LigacaoVoltouS inteiros
+    var r = new ReconexaoDoFluxo(); bool algum = false;
+    for (double t = 0; t < 30; t += 0.5) algum |= r.Reconectar(t, true, true, false, ((int)(t * 2)) % 2 == 0, 150, 7200, false);
+    Exige(!algum, "reconectou com a ligação piscando a cada 0,5 s");
+});
+
+Caso("reconexao-do-fluxo-so-com-o-fluxo-morto", () =>
+{
+    // fluxo vivo (saudável): pausado, cheio e segurado de propósito pelo anfitrião não dão eof, e o mpv não é tocado
+    var r = new ReconexaoDoFluxo(); bool algum = false;
+    for (double t = 0; t < 120; t += 0.5) algum |= r.Reconectar(t, true, false, true, true, 150, 7200, false);
+    Exige(!algum, "reconectou com o fluxo saudável");
+    // sem leitura (nem morto nem saudável: mpv abrindo o fluxo) também não
+    algum = false;
+    for (double t = 0; t < 120; t += 0.5) algum |= r.Reconectar(t, true, false, false, true, 150, 7200, false);
+    Exige(!algum, "reconectou sem saber se o fluxo morreu");
+    // com tudo certo para reconectar, cada guarda sozinha impede
+    Exige(Reconexoes(40, 5, 0, 0, true).Count == 1, "controle: o caso básico reconecta");
+    Exige(Reconexoes(40, 5, 0, 0, true, tocando: false).Count == 0, "pausado: o guardado segue na tela, reconectar só o jogaria fora");
+    Exige(Reconexoes(40, 5, 0, 0, true, caiu: true).Count == 0, "anfitrião caído: não reconecta");
+    Exige(Reconexoes(40, 5, 0, 0, true, duracao: 7200, fim: 7197).Count == 0, "perto do fim do filme o fluxo acaba de propósito");
+    Exige(Reconexoes(40, 5, 0, 0, true, duracao: 0, fim: 150).Count == 1, "sem a duração do filme a regra ainda vale");
+    Exige(Reconexoes(40, 5, 0, 0, true, fim: double.NaN).Count == 1, "sem fim guardado a regra ainda vale");
+});
+
+Caso("reconexao-do-fluxo-aguarda-a-troca-de-epoca-do-anfitriao", () =>
+{
+    // a troca de época mata o ffmpeg do anfitrião um instante antes da época nova chegar: o eof de menos de MorreuS não vale
+    var r = new ReconexaoDoFluxo(); bool algum = false;
+    for (double t = 0; t < 1.4; t += 0.25) algum |= r.Reconectar(t, true, true, false, true, 150, 7200, false);
+    Exige(!algum, "reconectou com o eof de 1 s");
+    for (double t = 1.5; t < 3; t += 0.25) r.Reconectar(t, true, false, true, true, 150, 7200, false); // o fluxo voltou (época nova): a contagem zera
+    for (double t = 3; t < 4.4; t += 0.25) algum |= r.Reconectar(t, true, true, false, true, 150, 7200, false);
+    Exige(!algum, "o eof recomeçou do zero e já valeu com 1,2 s");
+    // época nova: tentativas e contagens recomeçam
+    var s = new ReconexaoDoFluxo();
+    Reconexoes(200, 5, 0, 0, false, regra: s);
+    Exige(s.Tentativas == ReconexaoDoFluxo.MaxTentativas, "controle: gastou as tentativas");
+    s.Zerar();
+    Exige(s.Tentativas == 0, "a época nova deveria zerar as tentativas");
+    Exige(Reconexoes(20, 5, 0, 0, false, regra: s).Count >= 1, "depois de zerar deveria poder reconectar");
+});
+
+Caso("reconexao-do-fluxo-nao-faz-laco", () =>
+{
+    // o anfitrião nunca atende (app antigo, ouvinte que não abre): três tentativas, com espera crescente, e depois silêncio (o VigiaDoFluxo e o pedido de época seguem de rede de segurança)
+    var gasta = new ReconexaoDoFluxo();
+    Exige(gasta.PodeTentar, "sem tentativa gasta ainda pode tentar (o vigia espera a reconexão)");
+    var l = Reconexoes(600, morreEm: 5, foraDe: 0, foraAte: 0, fluxoRevive: false, regra: gasta);
+    Exige(!gasta.PodeTentar, "gastas as tentativas o vigia do fluxo volta a valer (pedido de época)");
+    Exige(l.Count == ReconexaoDoFluxo.MaxTentativas, $"deveria parar em {ReconexaoDoFluxo.MaxTentativas} tentativas e fez {l.Count}");
+    for (int i = 1; i < l.Count; i++) Exige(l[i] - l[i - 1] >= ReconexaoDoFluxo.EsperaS(i) - 1e-9, $"tentativas {i} e {i + 1} com {l[i] - l[i - 1]:0.0} s de distância (mínimo {ReconexaoDoFluxo.EsperaS(i)})");
+    Exige(l[0] <= 5 + ReconexaoDoFluxo.MorreuS + 0.6, $"a primeira deveria ser logo (foi em {l[0]:0.0} s)");
+});
+
+Caso("reconexao-do-fluxo-nova-queda-tem-tentativas-novas", () =>
+{
+    // depois de uma reconexão que deu certo e 10 s de fluxo vivo, a queda seguinte (live longa, vária quedas na mesma época) recomeça a conta; com menos que isso, não
+    var r = new ReconexaoDoFluxo(); int n = 0;
+    void Anda(double de, double ate, bool morto) { for (double t = de; t < ate; t += 0.5) if (r.Reconectar(t, true, morto, !morto, true, 150, 7200, false)) n++; }
+    Anda(0, 3, true); Exige(n == 1, "primeira queda: uma reconexão");
+    Anda(3, 9, false); // vivo por 6 s só
+    Anda(9, 40, true); Exige(r.Tentativas >= 2, "com 6 s de fluxo vivo a conta não zera");
+    var s = new ReconexaoDoFluxo(); n = 0; r = s;
+    Anda(0, 3, true); Anda(3, 3 + ReconexaoDoFluxo.SaudavelS + 1, false);
+    Exige(s.Tentativas == 0, $"{ReconexaoDoFluxo.SaudavelS} s de fluxo vivo deveriam zerar as tentativas");
+    n = 0; Anda(30, 33, true); Exige(n == 1, "a queda seguinte reconecta de novo");
+    // queda sem fim: por mais quedas que haja, nunca passa de MaxTentativas por queda
+    var q = new ReconexaoDoFluxo(); int total = 0;
+    for (int k = 0; k < 3; k++)
+    {
+        double b = k * 200;
+        for (double t = b; t < b + 100; t += 0.5) if (q.Reconectar(t, true, true, false, true, 150, 7200, false)) total++;
+        for (double t = b + 100; t < b + 130; t += 0.5) q.Reconectar(t, true, false, true, true, 150, 7200, false);
+    }
+    Exige(total == 3 * ReconexaoDoFluxo.MaxTentativas, $"três quedas sem atendimento deveriam gastar {3 * ReconexaoDoFluxo.MaxTentativas} tentativas e gastaram {total}");
+});
+
+Caso("ligacao-viva-exige-leituras-seguidas-crescendo", () =>
+{
+    // um pacote isolado não basta
+    var l = new LigacaoViva(); bool viva = false; long b = 1000;
+    for (double t = 0; t < 10; t += 0.2) { if (Math.Abs(t - 4) < 0.01) b += 60; viva |= l.Amostrar(t, b); }
+    Exige(!viva, "um pacote isolado deu a ligação por viva");
+    // ligação saudável (um ping por segundo): viva depois de 3 leituras espaçadas, e não antes
+    l = new LigacaoViva(); b = 1000; double quando = double.NaN;
+    for (double t = 0; t < 10 && double.IsNaN(quando); t += 0.2) { b += 12; if (l.Amostrar(t, b)) quando = t; }
+    Exige(!double.IsNaN(quando) && quando >= (LigacaoViva.LeiturasMin) * LigacaoViva.EspacoS - 0.01 && quando <= (LigacaoViva.LeiturasMin + 1) * LigacaoViva.EspacoS, $"ligação saudável ficou viva em {quando:0.0} s");
+    // oscila: duas leituras crescendo e uma parada, e assim por diante: nunca chega a 3 seguidas
+    l = new LigacaoViva(); b = 1000; viva = false; l.Amostrar(0, b);
+    for (int k = 1; k <= 60; k++) { if (k % 3 != 0) b += 5; viva |= l.Amostrar(k, b); }
+    Exige(!viva, "a ligação que oscila (2 leituras crescendo, 1 parada) deu por viva");
+    // depois de viva, uma leitura sem crescer já a apaga
+    l = new LigacaoViva(); b = 0; l.Amostrar(0, b);
+    for (int k = 1; k <= 5; k++) { b += 12; l.Amostrar(k, b); }
+    Exige(l.Amostrar(5.5, b), "ainda viva entre duas leituras");
+    Exige(!l.Amostrar(6, b), "sem pacote novo na leitura seguinte já não é viva");
+});
+
+Caso("espera-do-ponto-so-pede-epoca-com-o-fim-parado-ou-no-teto", () =>
+{
+    // depois de uma reconexão (ou com a pré-carga dela): espera estendida
+    Exige(!EsperaDoPonto.Desistir(8, 8, true), "antes dos 12 s nunca desiste");
+    Exige(!EsperaDoPonto.Desistir(20, 1, true), "20 s com o fim guardado crescendo não pede época (medido: 7 Mbps, ponto fora da faixa até o quadro-chave seguinte)");
+    Exige(EsperaDoPonto.Desistir(15, 4, true), "fim guardado parado há mais de 3 s depois de 12 s pede");
+    Exige(!EsperaDoPonto.Desistir(15, 2.9, true), "parado há menos que isso, não");
+    Exige(EsperaDoPonto.Desistir(31, 0, true), "o teto de 30 s vale mesmo crescendo");
+    Exige(!EsperaDoPonto.Desistir(29, 0.1, true), "perto do teto, crescendo, ainda espera");
+    // fora de reconexão: comportamento de antes, pede aos 12 s mesmo com o fim crescendo
+    Exige(!EsperaDoPonto.Desistir(12, 0, false), "até 12 s ainda espera");
+    Exige(EsperaDoPonto.Desistir(12.5, 0, false), "passou de 12 s pede época");
+    Exige(EsperaDoPonto.Desistir(20, 0.1, false), "20 s com o fim crescendo pede, como na main");
+});
+
+Caso("ponto-logo-depois-do-procuravel-comeca-um-pouco-atras", () =>
+{
+    // caso de 2026-12-23: Sessão em 110,1 s, procurável até 109,9 s e o quadro-chave de 110 s já chegando; antes ficava parado até o de 120 s
+    Exige(Math.Abs(EsperaDoPonto.ComecarAtras(110.1, 109.9, 111) - 109.85) < 1e-9, "começa no fim do que dá para procurar");
+    Exige(!double.IsNaN(EsperaDoPonto.ComecarAtras(112.9, 109.9, 113)), "até 3 s atrás");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(113, 109.9, 114)), "mais atrás que isso espera: seria repetir filme já visto");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, 109.9, 110.2)), "sem 1 s de filme depois dali a imagem pararia de novo");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(109.5, 109.9, 112)), "o ponto já dá para procurar");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, double.NaN, 112)) && double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, 109.9, double.NaN)), "sem leitura do mpv, espera");
+});
+
+Caso("reconexao-por-tras-so-com-guardado-de-sobra", () =>
+{
+    Exige(ReconexaoDoFluxo.ComPreCarga(15) && ReconexaoDoFluxo.ComPreCarga(ReconexaoDoFluxo.SobraMinS), "com guardado de sobra abre por trás");
+    Exige(!ReconexaoDoFluxo.ComPreCarga(0.5) && !ReconexaoDoFluxo.ComPreCarga(0) && !ReconexaoDoFluxo.ComPreCarga(-3) && !ReconexaoDoFluxo.ComPreCarga(double.NaN), "sem sobra (corte de 34 s) troca na hora");
+    Exige(!ReconexaoDoFluxo.HoraDeTrocar(12, false), "com 12 s guardados segue vendo o guardado");
+    Exige(ReconexaoDoFluxo.HoraDeTrocar(ReconexaoDoFluxo.TrocaComSobraS, false) && ReconexaoDoFluxo.HoraDeTrocar(0.2, false), "o guardado quase acabou: troca");
+    Exige(ReconexaoDoFluxo.HoraDeTrocar(30, true), "o mpv já trocou sozinho no fim do guardado: segue");
+    Exige(ReconexaoDoFluxo.HoraDeTrocar(double.NaN, false), "sem leitura troca (não fica com a entrada pendente para sempre)");
+    Exige(ReconexaoDoFluxo.HoraDeTrocar(4.8, false, posicaoParada: true), "posição parada (mpv pausado esperando dados de entrada morta): troca já, a sobra nunca vai gastar");
+    Exige(!ReconexaoDoFluxo.HoraDeTrocar(4.8, false, posicaoParada: false), "andando com sobra, não troca");
+});
+
 // ------------------------------------------------------------------ pedido de recarga de quem assiste (guardado no anfitrião, reavaliado a cada passada, sem temporizador)
 
 EstadoDeEpoca Est(double idade = 10, double ptsMax = 100, double pos = 110, double semAvanco = 0.4, int seguidas = 0, bool tocando = true, bool pulo = false, int noMesmoPonto = 0, double epocaInicio = 109.9, double alcancou = 10)
@@ -588,6 +750,10 @@ Caso("pulo-com-ffmpeg-parado-abre-na-hora-e-zera", () =>
     s.Pular(500); s.Passo();
     Exige(s.Epocas == antes + 1 && s.Aberturas[^1].Pulo && s.Seguidas == 0, "o pulo com ffmpeg que não abre abriu na hora, como pulo, e zerou o freio");
 });
+
+// ------------------------------------------------------------------ a volta de quem caiu (FilaVencida.cs)
+
+FilaVencida.Rodar(Caso);
 
 Console.WriteLine(falhas == 0 ? "OK    filme-envio (todos os casos)" : $"FALHA filme-envio : {falhas} caso(s)");
 return falhas == 0 ? 0 : 1;

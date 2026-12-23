@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using Streemu.Media;
@@ -20,7 +19,7 @@ namespace Streemu.Filme;
 /// Cada "época" é um ponto de partida do ffmpeg: abre quando alguém começa a assistir, quando a Sessão pula para fora do que já foi mandado (ou para antes do que todos
 /// guardam), ao trocar o perfil ou a faixa de áudio. Os espectadores abrem a conexão de novo (spike C1: o mpv recarregado volta a tocar em 0,5 a 1,5 s).
 /// Por que não o <c>TsSplitter</c>/<c>TsPipe</c> da live: eles descartam a fila quando uma escrita fica parada mais de 400 ms e esperam o próximo quadro-chave, que num
-/// filme vem a cada 2 a 10 s. Aqui o distribuidor guarda o trecho desde o último quadro-chave e cada espectador começa dele (<see cref="MaxGopBytes"/>).
+/// filme vem a cada 2 a 10 s. Aqui o distribuidor guarda o trecho desde o último quadro-chave antes da posição (<see cref="TrechoDaEpoca"/>) e cada espectador começa dele quando CONECTA.
 /// Quem manda no tempo é a <see cref="Sessao"/> do anfitrião; este objeto só segue o que ela diz (<see cref="Seguir"/>).
 /// Quando uma época abre e quando NÃO abre (o freio contra laços de reabertura) é a <see cref="RegraDeEpoca"/>, pura e testada em <c>tests/FilmeEnvio</c>.
 /// Uso: <c>var e = new EnvioStream(info, perfil); e.Adicionar(link); e.Seguir(sessao.Posicao, sessao.Tocando);</c>
@@ -38,17 +37,15 @@ internal sealed partial class EnvioStream : IDisposable
     public const double AtrasS = RegraDeEpoca.AtrasS;
     /// <summary>Folga da leitura logo depois de abrir a época (s de filme mandados de uma vez), como o 0,5 s do -re de antes, um pouco maior para o primeiro quadro chegar logo.</summary>
     const double RajadaS = 1.0;
-    const int Ts = 188, VideoPid = 0x100, PatPid = 0, PmtPid = 0x1000; // PIDs padrão do muxer mpegts do ffmpeg (o vídeo é o 1º stream), como no TsPipe
-    /// <summary>Teto do trecho guardado para quem conecta depois do início da época (~3,5 s a 6 Mbps); acima disso quem entra começa no próximo quadro-chave.</summary>
-    const int MaxGopBytes = 2_500_000;
-    const int FilaMaxChunks = 400, Chunk = Ts * 256;
+    const int Ts = TrechoDaEpoca.Ts, Chunk = Ts * 256;
 
     sealed class Saida
     {
         public required PeerLink Link;
         public volatile bool Removida;
         public Process? Srt;
-        public BlockingCollection<byte[]>? Fila;
+        /// <summary>Só existe com o espectador conectado no SRT (sob <c>_dist</c>).</summary>
+        public FilaDoEspectador? Fila;
         /// <summary>Carimbo (s do filme) do primeiro quadro-chave que este espectador recebeu na época: antes disso ele não tem nada guardado. NaN até saber.</summary>
         public double Inicio = double.NaN;
     }
@@ -56,16 +53,10 @@ internal sealed partial class EnvioStream : IDisposable
     readonly object _gate = new();
     readonly object _dist = new();
     readonly Dictionary<string, Saida> _saidas = new();
-    /// <summary>As saídas com fila aberta; só mexe sob <c>_dist</c> (nunca pega <c>_gate</c> lá dentro: a ordem das travas é sempre _gate e depois _dist).</summary>
+    /// <summary>As saídas com o espectador conectado no SRT (fila aberta); só mexe sob <c>_dist</c> (nunca pega <c>_gate</c> lá dentro: a ordem das travas é sempre _gate e depois _dist).</summary>
     readonly List<Saida> _ativas = new();
-    // cache da época (sempre sob _dist): últimas tabelas PAT/PMT e os pacotes desde o último quadro-chave do vídeo
-    byte[]? _pat, _pmt;
-    readonly List<byte[]> _gop = new();
-    int _gopBytes;
-    bool _gopValido;
-    double _gopPts = double.NaN;
-    // até onde a época já mandou (s do filme, pelo PTS do vídeo; sob _dist): o maior carimbo e o do último quadro-chave (só se pula até um quadro-chave guardado)
-    double _ptsMax = double.NaN, _ptsChave = double.NaN;
+    /// <summary>O trecho da época para quem conecta e até onde ela já mandou (sempre sob <c>_dist</c>).</summary>
+    readonly TrechoDaEpoca _trecho = new();
     /// <summary>Quando o maior carimbo mandado subiu pela última vez (Environment.TickCount64; sob <c>_dist</c>): fonte atrasada que ainda anda não é motivo para reabrir a época.</summary>
     long _avancouEm = Environment.TickCount64;
     // o ffmpeg da época em curso; nulo = parada. Volátil e zerado ANTES de limpar o cache: a leitura da fonte velha confere isto sob _dist e não escreve depois da limpeza
@@ -112,7 +103,7 @@ internal sealed partial class EnvioStream : IDisposable
     double PosicaoLocked() => _tocando ? _pos + _posLida.Elapsed.TotalSeconds : _pos;
 
     /// <summary>Quantos s do filme o envio já mandou à frente da posição (NaN sem época ou antes do primeiro quadro).</summary>
-    public double Adiantado { get { double p = Posicao; lock (_dist) return _ptsMax - p; } }
+    public double Adiantado { get { double p = Posicao; lock (_dist) return _trecho.PtsMax - p; } }
 
     // ------------------------------------------------------------------ seguir a Sessão
 
@@ -189,9 +180,9 @@ internal sealed partial class EnvioStream : IDisposable
             foreach (var s in _ativas) if (!double.IsNaN(s.Inicio) && (double.IsNaN(inicio) || s.Inicio > inicio)) inicio = s.Inicio;
             long agora = Environment.TickCount64;
             double semAvanco = (agora - _avancouEm) / 1000.0;
-            if (_alcancouEm == 0 && _fonte != null && RegraDeEpoca.Alcancou(_ptsChave, pos, _fimDoArquivo)) _alcancouEm = agora;
+            if (_alcancouEm == 0 && _fonte != null && RegraDeEpoca.Alcancou(_trecho.PtsChave, pos, _fimDoArquivo)) _alcancouEm = agora;
             double haQuanto = _alcancouEm == 0 ? double.NaN : (agora - _alcancouEm) / 1000.0;
-            return new EstadoDeEpoca(pos, _saltoPendente, _fonte != null, _fonteParou, _epocaInicio, idade, semAvanco, _ptsMax, _ptsChave, inicio, _maiorPos, _fimDoArquivo, _reabertSeguidas, _tocando, _noMesmoPonto, haQuanto);
+            return new EstadoDeEpoca(pos, _saltoPendente, _fonte != null, _fonteParou, _epocaInicio, idade, semAvanco, _trecho.PtsMax, _trecho.PtsChave, inicio, _maiorPos, _fimDoArquivo, _reabertSeguidas, _tocando, _noMesmoPonto, haQuanto);
         }
     }
 
@@ -398,14 +389,13 @@ internal sealed partial class EnvioStream : IDisposable
         if (p != null) Tools.KillQuietly(p);
         lock (_dist)
         {
-            _gop.Clear(); _gopBytes = 0; _gopValido = false; _gopPts = double.NaN; _pat = _pmt = null;
-            _ptsMax = _ptsChave = double.NaN; _avancouEm = Environment.TickCount64;
+            _trecho.Zerar(); _avancouEm = Environment.TickCount64;
             foreach (var s in _saidas.Values) s.Inicio = double.NaN;
         }
     }
 
     /// <summary>
-    /// Lê o mpegts do ffmpeg em pacotes inteiros de 188 bytes, guarda o trecho desde o último quadro-chave e reparte para as filas dos espectadores, na mesma ordem.
+    /// Lê o mpegts do ffmpeg em pacotes inteiros de 188 bytes, guarda o trecho para quem conectar e reparte para as filas dos espectadores conectados, na mesma ordem.
     /// O ritmo é daqui: no máximo <see cref="RitmoAgora"/> s de filme por s (para caber no upload; uma rajada solta no SRT "live" vira pacote descartado por atraso) e
     /// nunca mais de <see cref="AdiantadoS"/> à frente da Sessão. Parar de ler segura o ffmpeg no pipe, sem matar a época.
     /// </summary>
@@ -424,7 +414,8 @@ internal sealed partial class EnvioStream : IDisposable
             {
                 // ritmo: o crédito (s de filme) enche a RitmoAgora por segundo, até a rajada
                 double dt = relogio.Elapsed.TotalSeconds; relogio.Restart();
-                double adiantado = Adiantado;
+                double pos = Posicao, adiantado;
+                lock (_dist) adiantado = _trecho.PtsMax - pos;
                 credito = Math.Min(Math.Max(RajadaS, credito), credito + dt * RitmoAgora(adiantado));
                 if (adiantado > AdiantadoS) { Interlocked.Exchange(ref _segurouEm, Environment.TickCount64); Thread.Sleep(100); continue; }
                 if (credito <= 0) { Thread.Sleep(15); continue; }
@@ -435,7 +426,14 @@ internal sealed partial class EnvioStream : IDisposable
                 {
                     var pedaco = buf.AsSpan(0, inteiros).ToArray();
                     double pts;
-                    lock (_dist) { if (_epoca != epoca || !ReferenceEquals(_fonte, p)) return; Guardar(pedaco); foreach (var s in _ativas) s.Fila!.TryAdd(pedaco); pts = _ptsMax; }
+                    List<string>? encheram;
+                    lock (_dist)
+                    {
+                        if (_epoca != epoca || !ReferenceEquals(_fonte, p)) return;
+                        encheram = Repartir(pedaco, pos);
+                        pts = _trecho.PtsMax;
+                    }
+                    if (encheram != null) Log.Info($"[filme] [aviso] a fila de {string.Join(", ", encheram)} encheu (a rede não acompanha): continua no próximo quadro-chave.");
                     if (!double.IsNaN(pts)) { if (!double.IsNaN(ultimoPts) && pts > ultimoPts) credito -= pts - ultimoPts; ultimoPts = double.IsNaN(ultimoPts) ? pts : Math.Max(ultimoPts, pts); }
                 }
                 resto = total - inteiros;
@@ -489,44 +487,23 @@ internal sealed partial class EnvioStream : IDisposable
 
     static string SaidaDe(Process p) { try { return p.WaitForExit(2000) ? p.ExitCode.ToString() : "?"; } catch { return "?"; } }
 
-    /// <summary>Sob <c>_dist</c>: atualiza PAT/PMT, o trecho desde o último quadro-chave do vídeo e até onde a época já mandou (PTS).</summary>
-    void Guardar(byte[] pedaco)
+    /// <summary>Sob <c>_dist</c>: guarda o que a fonte leu e o põe na fila de cada espectador conectado. Devolve de quem a fila encheu (o log fica para fora da trava).</summary>
+    List<string>? Repartir(byte[] lido, double pos)
     {
-        for (int i = 0; i + Ts <= pedaco.Length; i += Ts)
+        double antes = _trecho.PtsMax;
+        var pedacos = _trecho.Guardar(lido, pos);
+        if (!_trecho.PtsMax.Equals(antes)) _avancouEm = Environment.TickCount64;
+        List<string>? encheram = null;
+        foreach (var s in _ativas)
         {
-            int pid = ((pedaco[i + 1] & 0x1F) << 8) | pedaco[i + 2];
-            var pacote = pedaco.AsSpan(i, Ts).ToArray();
-            if (pid == PatPid) { _pat = pacote; continue; }
-            if (pid == PmtPid) { _pmt = pacote; continue; }
-            if (pid == VideoPid && (pedaco[i + 1] & 0x40) != 0 && Pts(pedaco, i) is double pts)
+            foreach (var p in pedacos)
             {
-                if (double.IsNaN(_ptsMax) || pts > _ptsMax) { _ptsMax = pts; _avancouEm = Environment.TickCount64; }
-                if (IsKeyStart(pedaco, i))
-                {
-                    _ptsChave = pts; _gopPts = pts;
-                    // quem conectou sem o trecho guardado começa a ter o que procurar daqui
-                    foreach (var s in _ativas) if (double.IsNaN(s.Inicio)) s.Inicio = pts;
-                }
+                // quem conectou antes do primeiro quadro-chave começa a ter o que procurar daqui
+                if (p.Chave && double.IsNaN(s.Inicio)) s.Inicio = p.Pts;
+                if (!s.Fila!.Por(p)) (encheram ??= new()).Add(s.Link.PeerNick);
             }
-            if (pid == VideoPid && IsKeyStart(pedaco, i)) { _gop.Clear(); _gopBytes = 0; _gopValido = true; }
-            if (!_gopValido) continue;
-            _gop.Add(pacote); _gopBytes += Ts;
-            if (_gopBytes > MaxGopBytes) { _gop.Clear(); _gopBytes = 0; _gopValido = false; } // GOP grande demais para guardar: quem entra agora começa no próximo
         }
-    }
-
-    /// <summary>Início de quadro-chave: payload_unit_start + campo de adaptação com random_access_indicator (o mesmo teste do TsPipe).</summary>
-    static bool IsKeyStart(byte[] b, int i) => (b[i + 1] & 0x40) != 0 && (b[i + 3] & 0x20) != 0 && b[i + 4] > 0 && (b[i + 5] & 0x40) != 0;
-
-    /// <summary>O PTS (s) do cabeçalho PES que começa neste pacote TS; nulo se o pacote não traz um.</summary>
-    internal static double? Pts(byte[] b, int i)
-    {
-        int af = (b[i + 3] >> 4) & 3;
-        if (af == 2) return null; // só campo de adaptação, sem dados
-        int p = i + 4 + (af == 3 ? 1 + b[i + 4] : 0);
-        if (p + 14 > i + Ts || b[p] != 0 || b[p + 1] != 0 || b[p + 2] != 1 || (b[p + 7] & 0x80) == 0) return null;
-        long pts = ((long)((b[p + 9] >> 1) & 7) << 30) | ((long)b[p + 10] << 22) | ((long)(b[p + 11] >> 1) << 15) | ((long)b[p + 12] << 7) | ((long)b[p + 13] >> 1);
-        return pts / 90000.0;
+        return encheram;
     }
 
     // ------------------------------------------------------------------ uma saída por espectador
@@ -534,6 +511,7 @@ internal sealed partial class EnvioStream : IDisposable
     /// <summary>
     /// ffmpeg copiando o mpegts para SRT (listener) na porta local do relay da ligação dele. Quando o player dele reconecta (época nova) ou fecha, o ffmpeg sai e um novo
     /// fica esperando. A senha vem do túnel dele: sem ela (túnel ainda não conectou) espera.
+    /// A fila só é ligada quando ele CONECTA (<see cref="Conectou"/>): ligada antes, uma queda de rede a enchia de filme vencido (<see cref="TrechoDaEpoca"/>).
     /// </summary>
     void LacoSaida(Saida s)
     {
@@ -546,27 +524,33 @@ internal sealed partial class EnvioStream : IDisposable
             int porta = LocalRelay.FreeUdpPort();
             s.Link.Relay.FixedTarget = new IPEndPoint(IPAddress.Loopback, porta);
             var aberto = Stopwatch.StartNew();
-            var fila = new BlockingCollection<byte[]>(FilaMaxChunks);
+            FilaDoEspectador? fila = null;
+            using var conectou = new ManualResetEventSlim();
             try
             {
                 // caso de 11/11: o ffmpeg do SRT morria ao abrir ("Could not write header") e a época não tocava para ninguém; o log dele não vira evento
                 // (é de ffmpeg), então a primeira linha de erro de cada abertura vira "falhou" no log do app, que sobe como evento "falha"
                 int avisou = 0;
-                void Erro(string l)
+                void Linha(string l)
                 {
+                    if (Conectou(l)) { try { conectou.Set(); } catch (ObjectDisposedException) { } }
                     if ((l.Contains("Could not write header") || l.Contains("Error opening output")) && Interlocked.Exchange(ref avisou, 1) == 0)
                         Log.Info($"[filme] o envio do filme para {s.Link.PeerNick} falhou na época {epoca}: {Tools.ForLog(l.Length > 200 ? l[..200] : l)}");
                 }
-                var srt = Tools.Start(Tools.Ffmpeg, ArgsSrt(porta, pass), "ffmpeg-srt-filme", redirectStdin: true, onStderr: Erro);
+                var srt = Tools.Start(Tools.Ffmpeg, ArgsSrt(porta, pass), "ffmpeg-srt-filme", redirectStdin: true, onStderr: Linha);
                 s.Srt = srt;
-                var escritor = new Thread(() => Escrever(fila, srt)) { IsBackground = true, Name = "filme-stream-escrita" };
-                escritor.Start();
-                Anexar(s, fila);
-                while (!_fim && !s.Removida && _epoca == epoca && !srt.WaitForExit(250)) { }
+                bool Vale() => !_fim && !s.Removida && _epoca == epoca;
+                while (Vale() && !srt.HasExited && !conectou.Wait(100)) { }
+                if (Vale() && conectou.IsSet)
+                {
+                    fila = Anexar(s, epoca);
+                    if (fila is { } f) new Thread(() => Escrever(f, srt)) { IsBackground = true, Name = "filme-stream-escrita" }.Start();
+                    while (Vale() && !srt.WaitForExit(250)) { }
+                }
             }
             catch (Exception e) { Log.Info($"[filme] o envio do filme para {s.Link.PeerNick} falhou: {e.Message}"); }
             lock (_dist) { s.Fila = null; _ativas.Remove(s); s.Inicio = double.NaN; }
-            fila.CompleteAdding();
+            fila?.Fechar();
             Tools.KillQuietly(s.Srt);
             // troca de época não é queda do SRT: não conta como "rápida" (RegraDeEpoca.DepoisDaSaida) e a espera acorda quando a época muda
             (rapidas, int espera) = RegraDeEpoca.DepoisDaSaida(rapidas, _epoca == epoca, aberto.Elapsed.TotalSeconds);
@@ -581,34 +565,54 @@ internal sealed partial class EnvioStream : IDisposable
         while (t.ElapsedMilliseconds < ms && !_fim && !s.Removida && _epoca == epoca) Thread.Sleep(Math.Clamp((int)(ms - t.ElapsedMilliseconds), 1, 50));
     }
 
-    /// <summary>Liga a fila do espectador ao distribuidor: primeiro o trecho desde o último quadro-chave (para ele começar no quadro-chave da época), depois o que vier ao vivo.</summary>
-    void Anexar(Saida s, BlockingCollection<byte[]> fila)
+    /// <summary>
+    /// O espectador conectou: o ffmpeg ouvinte só escreve o cabeçalho da saída ("Output #0") depois que alguém conecta no SRT, e até lá não precisa de nenhum byte de entrada
+    /// (medido em 2026-12-21: ouvinte aberto há 4 s sem linha nenhuma da saída, e ela aparece na conexão).
+    /// </summary>
+    static bool Conectou(string linha) => linha.Contains("Output #0", StringComparison.Ordinal);
+
+    /// <summary>Liga o espectador que conectou ao distribuidor: primeiro o trecho desde o último quadro-chave antes da posição, depois o que a fonte for lendo. Nulo se a época já é outra.</summary>
+    FilaDoEspectador? Anexar(Saida s, int epoca)
     {
+        double pos = Posicao; // antes do _dist: pega o _gate
+        FilaDoEspectador fila;
+        double inicio;
         lock (_dist)
         {
-            s.Inicio = double.NaN;
-            if (_gopValido && _pat != null && _pmt != null)
-            {
-                fila.TryAdd(_pat); fila.TryAdd(_pmt);
-                for (int i = 0; i < _gop.Count; i += Chunk / Ts)
-                {
-                    int quantos = Math.Min(Chunk / Ts, _gop.Count - i);
-                    var junto = new byte[quantos * Ts];
-                    for (int k = 0; k < quantos; k++) Buffer.BlockCopy(_gop[i + k], 0, junto, k * Ts, Ts);
-                    fila.TryAdd(junto);
-                }
-                s.Inicio = _gopPts;
-            }
-            s.Fila = fila; _ativas.Add(s);
+            if (_epoca != epoca) return null;
+            (var trecho, inicio, int urgentes) = _trecho.Desde(pos);
+            fila = new FilaDoEspectador(trecho, bytesUrgentes: urgentes);
+            s.Inicio = inicio; s.Fila = fila; _ativas.Add(s);
         }
+        var (mbpsUrgente, _) = Ritmos();
+        Log.Info($"[filme] {s.Link.PeerNick} conectou no envio (época {epoca}): começa em {(double.IsNaN(inicio) ? "um quadro-chave que ainda vem" : $"{inicio:0.#} s")}, Sessão em {pos:0.#} s, {fila.BytesDoTrecho / 1e6:0.0} MB guardados, {fila.BytesUrgentes / 1e6:0.0} MB urgentes a {mbpsUrgente:0.#} Mbps.");
+        return fila;
     }
 
-    void Escrever(BlockingCollection<byte[]> fila, Process srt)
+    /// <summary>Os ritmos deste momento (parte urgente e resto). Sem trava na mão: pega o <c>_gate</c> e depois o <c>_dist</c>, um de cada vez.</summary>
+    (double Urgente, double Resto) Ritmos()
+    {
+        double upload = UploadMbps, fluxo = Fonte.MbpsDoFluxo(Info, Perfil);
+        int n = Espectadores, u = 0;
+        lock (_dist) foreach (var s in _ativas) if (s.Fila!.NaUrgencia) u++;
+        return (FilaDoEspectador.RitmoUrgente(upload, fluxo, n, u), FilaDoEspectador.RitmoDoTrecho(upload, fluxo, n));
+    }
+
+    void Escrever(FilaDoEspectador fila, Process srt)
     {
         try
         {
             var stdin = srt.StandardInput.BaseStream;
-            foreach (var pedaco in fila.GetConsumingEnumerable()) { stdin.Write(pedaco, 0, pedaco.Length); stdin.Flush(); Interlocked.Add(ref _bytes, pedaco.Length); }
+            var relogio = Stopwatch.StartNew();
+            while (fila.Proximo() is { } pedaco)
+            {
+                stdin.Write(pedaco, 0, pedaco.Length); stdin.Flush();
+                Interlocked.Add(ref _bytes, pedaco.Length);
+                if (fila.EmDia) continue; // o ritmo já é o da fonte: nada a calcular
+                var (urgente, resto) = Ritmos(); // a cada pedaço: quantos estão na parte urgente muda durante o envio
+                int espera = fila.Mandou(pedaco.Length, relogio.Elapsed.TotalSeconds, urgente, resto);
+                if (espera > 0) fila.Esperar(espera);
+            }
         }
         catch { /* o ffmpeg do SRT saiu (o espectador fechou ou a época mudou): o laço abre outro */ }
     }
@@ -621,10 +625,11 @@ internal sealed partial class EnvioStream : IDisposable
     /// o começo do quadro-chave guardado ("non-existing PPS 0 referenced"). Repassando, o primeiro byte sai na hora e nada se perde; quem lê o mpegts é o mpv.
     /// Pacotes de 1316 bytes (7 de 188, o pkt_size do SRT): o que chega no pipe já começa num pacote TS inteiro, então cada mensagem do SRT leva pacotes TS inteiros.
     /// </summary>
+    /// <remarks><c>level+info</c>: a linha de quando o espectador conecta é [info] (<see cref="Conectou"/>); o Tools não leva linhas [info] para o log.</remarks>
     static List<string> ArgsSrt(int porta, string pass)
     {
         Tools.PassphraseHint = pass;
-        return new List<string> { "-hide_banner", "-loglevel", "warning", "-nostats", "-f", "data", "-raw_packet_size", "1316", "-i", "pipe:0",
+        return new List<string> { "-hide_banner", "-loglevel", "level+info", "-nostats", "-f", "data", "-raw_packet_size", "1316", "-i", "pipe:0",
             "-map", "0", "-c", "copy", "-f", "data", "-flush_packets", "1",
             $"srt://127.0.0.1:{porta}?mode=listener&latency={LatenciaMs * 1000L}&passphrase={pass}&pbkeylen=16&transtype=live&pkt_size=1316" };
     }

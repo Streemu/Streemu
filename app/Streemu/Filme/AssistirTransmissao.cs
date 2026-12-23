@@ -151,6 +151,7 @@ internal sealed class AssistirTransmissao(AssistirTransmissao.Ligacoes ligar)
             };
             tela.Carregado += (seq, filme) => link.Tunnel.SendControl(new JsonObject { ["type"] = "filme_stream_carregado", ["seq"] = seq, ["filme"] = filme });
             tela.Recarregar += () => link.Tunnel.SendControl(new JsonObject { ["type"] = "filme_stream_recarregar" });
+            tela.BytesRecebidos = () => link.Tunnel.RxBytes;
             // quem assiste pela transmissão não tem Sessao: os eventos filme e filme_fim (papel "stream") saem daqui, para a análise não ficar cega deste lado
             string? Caminho() => link.Tunnel.Target is { } c ? (c.Kind == CandKind.Direct ? "direto" : "relay") : null;
             var filmeId = anuncio["filme"]?.DeepClone();

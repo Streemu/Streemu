@@ -173,6 +173,34 @@ public sealed class StreamTela : Form
     int _reabriuNaEpoca;
     /// <summary>Quantas vezes o fluxo foi aberto de novo porque a época não mostrou imagem (vai no filme_fim).</summary>
     public int Reaberturas { get; private set; }
+    /// <summary>Quantas vezes o player abriu o fluxo de novo no ouvinte da MESMA época porque o SRT morreu na queda de rede (vai no filme_fim; ver <see cref="ReconexaoDoFluxo"/>).</summary>
+    public int Reconexoes { get; private set; }
+    /// <summary>Quantas dessas reconexões abriram o fluxo por trás (pré-carga, sem parar a imagem); o resto foi na hora.</summary>
+    public int ReconexoesPorTras { get; private set; }
+    readonly ReconexaoDoFluxo _reconexao = new();
+    readonly System.Diagnostics.Stopwatch _relogioReconexao = System.Diagnostics.Stopwatch.StartNew();
+    /// <summary>demuxer-cache-state.eof da última leitura: -1 sem leitura, 0 não, 1 sim (o fluxo SRT acabou ou caiu). Escrito pelo laço de leitura, lido pelo relógio da tela.</summary>
+    volatile int _fluxoEof = -1;
+    /// <summary>O mpv ficou ocioso (idle-active): a abertura do fluxo falhou.</summary>
+    volatile bool _ocioso;
+    bool _fluxoMortoLogado;
+    readonly LigacaoViva _ligacao = new();
+    long _urlSeq;
+    /// <summary>
+    /// A URL do fluxo para um loadfile novo. Medido no mpv real: um <c>loadfile</c> de URL IGUAL à de uma entrada pré-carregada reaproveita a conexão dela, mesmo depois de <c>playlist-clear</c> ou de o anfitrião
+    /// trocar o ouvinte (a conexão morta voltava a tocar e a época nova nunca conectava). Uma URL diferente a cada abertura (o <c>connect_timeout</c> sobe 1 ms; opção desconhecida o libsrt recusa) escapa disso.
+    /// </summary>
+    string UrlNova() => System.Text.RegularExpressions.Regex.Replace(_url, @"connect_timeout=(\d+)", m => "connect_timeout=" + (long.Parse(m.Groups[1].Value) + Interlocked.Increment(ref _urlSeq)), System.Text.RegularExpressions.RegexOptions.None);
+    /// <summary>Há uma entrada pré-carregada na lista do mpv (<c>loadfile append</c> com <c>--prefetch-playlist</c>) esperando a hora de trocar; a regra de reconexão fica quieta até ela sair.</summary>
+    volatile bool _preCarga;
+    /// <summary>Segundos (de <see cref="_relogioReconexao"/>) da última reconexão deste mecanismo; NaN se nunca houve. Só perto dela a espera do ponto é estendida (EsperaDoPonto).</summary>
+    double _reconexaoEmS = double.NaN;
+    bool ReconexaoRecente() => _preCarga || (!double.IsNaN(_reconexaoEmS) && _relogioReconexao.Elapsed.TotalSeconds - _reconexaoEmS < EsperaDoPonto.JanelaReconexaoS);
+    double _preCargaPos = double.NaN;
+    readonly System.Diagnostics.Stopwatch _preCargaParado = new();
+    /// <summary>Bytes recebidos do anfitrião pelo túnel (cresce com qualquer pacote, até os pings de 1 s): diz se a ligação voltou. Sem ele (testes sem túnel) a ligação conta como viva.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<long>? BytesRecebidos { get; set; }
 
     /// <summary>Por que a janela fechou (a pessoa, o mpv saiu, o app); vai no log e no filme_fim.</summary>
     public string? MotivoFechou { get; private set; }
@@ -219,6 +247,7 @@ public sealed class StreamTela : Form
         double d = await mpv.NumAsync("frame-drop-count");
         if (!double.IsNaN(d)) { if (d < _dropsUltimo) _dropsBase += _dropsUltimo; _dropsUltimo = d; }
         _faixas = await FaixasAsync(mpv);
+        _ocioso = await mpv.BoolAsync("idle-active");
     }
 
     /// <summary>Resumo para o evento filme_fim de quem assiste.</summary>
@@ -226,7 +255,7 @@ public sealed class StreamTela : Form
     {
         ["minutos"] = Math.Round(_aberta.Elapsed.TotalMinutes, 1), ["epocas"] = EpocasRecebidas, ["epocas_sem_tocar"] = EpocasSemTocar,
         ["primeiro_quadro_ms"] = new JsonArray(PrimeiroQuadroMs.Select(v => (JsonNode?)v).ToArray()),
-        ["travadas"] = Travadas, ["quadros_perdidos"] = QuadrosPerdidos, ["motivo_fechou"] = MotivoFechou, ["reaberturas"] = Reaberturas,
+        ["travadas"] = Travadas, ["quadros_perdidos"] = QuadrosPerdidos, ["motivo_fechou"] = MotivoFechou, ["reaberturas"] = Reaberturas, ["reconexoes"] = Reconexoes,
         ["erro_p95_ms"] = ErroP95Ms, ["amostras_erro"] = AmostrasErro, ["pulos_correcao"] = _pulosCorrecao,
     };
 
@@ -244,6 +273,9 @@ public sealed class StreamTela : Form
             "--demuxer=lavf", "--demuxer-lavf-format=mpegts", "--demuxer-lavf-o-append=format_whitelist=mpegts", "--stream-lavf-o-append=protocol_whitelist=srt",
             "--demuxer-lavf-probesize=250000", "--demuxer-lavf-analyzeduration=0.3", "--cache=yes", "--rebase-start-time=no", "--demuxer-seekable-cache=yes",
             "--demuxer-max-bytes=256MiB", "--demuxer-max-back-bytes=192MiB", "--cache-pause-wait=0.5",
+            // --idle=yes: um loadfile que não conecta fazia o mpv SAIR (código 2) e a janela do filme fechar; assim ele fica vivo e ocioso (idle-active), a reconexão tenta de novo,
+            // e --prefetch-playlist=yes abre a entrada nova por trás ao fim da atual (ReconexaoDoFluxo). Só aqui: o player do filme local não usa.
+            "--idle=yes", "--prefetch-playlist=yes",
         });
         if (_encerrada) { _ = Task.Run(aberto.Dispose); return; }
         _mpv = aberto;
@@ -271,11 +303,12 @@ public sealed class StreamTela : Form
         EpocasRecebidas++;
         _epocaNumero = numero; _epocaAberta = true; _epocaTocou = _epocaAvisou = _epocaCarregada = false; _epocaRelogio.Restart();
         _reabriuNaEpoca = 0; _tentativa.Restart(); _mpvTempo = null; _faixas = new();
+        _reconexao.Zerar(); _reconexaoEmS = double.NaN; _fluxoEof = -1; _ocioso = false; _fluxoMortoLogado = false; _preCarga = false; // o loadfile replace abaixo leva junto a entrada pré-carregada
         Log.Info($"[filme] época {numero} recebida: o anfitrião manda a partir de {pos:0.#} s.");
         try
         {
             await mpv.Set("pause", true);
-            await mpv.Cmd("loadfile", _url, "replace");
+            await mpv.Cmd("loadfile", UrlNova(), "replace");
             if (_epocaNumero == numero) _epocaCarregada = true;
         }
         catch (Exception e) { Log.Info($"[filme] não deu para abrir a época {numero} no mpv: {e.Message}"); }
@@ -345,6 +378,8 @@ public sealed class StreamTela : Form
             long inicio;
             await mpv.Set("pause", true);
             var espera = System.Diagnostics.Stopwatch.StartNew();
+            var cresceu = System.Diagnostics.Stopwatch.StartNew();
+            double fimVisto = double.NaN;
             while (true)
             {
                 if (gen != _gen) return;
@@ -352,11 +387,22 @@ public sealed class StreamTela : Form
                 inicio = _tlT - now >= 150_000 ? _tlT : now + 400_000;
                 var r = await PosicionarAsync(mpv, Alvo(inicio), gen);
                 if (r == Lugar.Pronto) break;
+                // já passou da hora e só falta o quadro-chave seguinte: começa um pouco atrás em vez de ficar parado (a correção acerta o resto)
+                if (r == Lugar.Esperar && inicio != _tlT && _faixas is { Count: > 0 } fs && EsperaDoPonto.ComecarAtras(Alvo(inicio), fs.Max(f => f.B), FimGuardado()) is var atras && !double.IsNaN(atras)
+                    && await PosicionarAsync(mpv, atras, gen) == Lugar.Pronto)
+                {
+                    Log.Info($"[filme] o ponto ({Alvo(inicio):0.#} s) espera o próximo quadro-chave: começo em {atras:0.#} s e alcanço tocando.");
+                    break;
+                }
+                // o que chega ainda crescendo (cache-end andando) não é fluxo preso: pedir época reinicia o fluxo de todos e abre no mesmo ritmo (EsperaDoPonto)
+                double fim = FimGuardado();
+                if (!double.IsNaN(fim) && (double.IsNaN(fimVisto) || fim > fimVisto + 0.2)) { fimVisto = fim; cresceu.Restart(); }
                 // 2 s de folga: num pulo para fora do que chegou, a época nova do anfitrião já vem (ele junta os pulos de uma rajada por até ~1 s)
-                if ((r == Lugar.Antes && espera.ElapsedMilliseconds > 2000) || espera.ElapsedMilliseconds > 12000)
-                    PedirRecarregar(r == Lugar.Antes ? "o ponto ficou antes do que chegou" : "os dados do ponto não chegaram em 12 s");
+                if ((r == Lugar.Antes && espera.ElapsedMilliseconds > 2000) || (EsperaDoPonto.Desistir(espera.Elapsed.TotalSeconds, cresceu.Elapsed.TotalSeconds, ReconexaoRecente()) && !_preCarga && !ReconexaoPorTentar()))
+                    PedirRecarregar(r == Lugar.Antes ? "o ponto ficou antes do que chegou" : $"os dados do ponto não chegaram em {espera.Elapsed.TotalSeconds:0} s (fim guardado parado há {cresceu.Elapsed.TotalSeconds:0} s)");
                 await Task.Delay(150);
             }
+            if (espera.ElapsedMilliseconds > 1500) Log.Info($"[filme] os dados do ponto levaram {espera.ElapsedMilliseconds} ms para chegar (ponto {Alvo(inicio):0.#} s; guardado até {FimGuardado():0.#} s; procurável até {(_faixas.Count > 0 ? _faixas.Max(f => f.B) : double.NaN):0.#} s).");
             await EsperarAte(inicio);
             if (gen != _gen) return;
             await mpv.Set("pause", false);
@@ -436,11 +482,12 @@ public sealed class StreamTela : Form
     {
         var l = new List<(double, double)>();
         string? json = await mpv.TextoAsync("demuxer-cache-state");
-        if (json == null) { _cacheEnd = double.NaN; return l; }
+        if (json == null) { _cacheEnd = double.NaN; _fluxoEof = -1; return l; }
         try
         {
             using var d = JsonDocument.Parse(json);
             _cacheEnd = d.RootElement.TryGetProperty("cache-end", out var ce) && ce.ValueKind == JsonValueKind.Number ? ce.GetDouble() : double.NaN;
+            _fluxoEof = d.RootElement.TryGetProperty("eof", out var eof) && eof.ValueKind is JsonValueKind.True or JsonValueKind.False ? (eof.ValueKind == JsonValueKind.True ? 1 : 0) : -1;
             if (d.RootElement.TryGetProperty("seekable-ranges", out var r) && r.ValueKind == JsonValueKind.Array)
                 foreach (var f in r.EnumerateArray())
                     if (f.TryGetProperty("start", out var a) && f.TryGetProperty("end", out var b) && a.ValueKind == JsonValueKind.Number && b.ValueKind == JsonValueKind.Number)
@@ -515,7 +562,8 @@ public sealed class StreamTela : Form
                     if (Math.Abs(v - _vel) >= 0.001) { _vel = v; await mpv.Set("speed", v); }
                 }
             }
-            if (gen == _gen && vigia.Parou(relogioVigia.Elapsed.TotalSeconds, _tlTocando, !esperando, FimGuardado(), _relogio() is long agora ? Alvo(agora) : _tlPos, _duracao, _anfitriaoCaiu))
+            if (gen == _gen && vigia.Parou(relogioVigia.Elapsed.TotalSeconds, _tlTocando, !esperando, FimGuardado(), _relogio() is long agora ? Alvo(agora) : _tlPos, _duracao, _anfitriaoCaiu)
+                && !_preCarga && !ReconexaoPorTentar()) // fluxo caído com reconexão por tentar: ela vem antes de reiniciar o fluxo de todos (ReconexaoDoFluxo.PodeTentar)
                 PedirRecarregar("o filme parou de chegar");
             await Task.Delay(250);
         }
@@ -558,6 +606,8 @@ public sealed class StreamTela : Form
         Interlocked.Increment(ref _gen); // para a correção do episódio velho
         lock (_erros) _errosNaTroca = _erros.Count;
         Trocas++;
+        _reconexaoEmS = double.NaN; // a espera estendida do ponto vale só depois de uma reconexão do episódio atual
+        _preCarga = false; // a época nova (loadfile replace com URL nova) leva junto a entrada pré-carregada; um playlist-clear aqui deixaria a conexão dela presa no ouvinte do anfitrião
         AtualizarBotao();
         Log.Info($"[filme] o anfitrião passou para o próximo da fila ({m["indice"]} de {m["total"]}); a janela continua a mesma.");
     }
@@ -664,6 +714,98 @@ public sealed class StreamTela : Form
         finally { _atualizando = false; }
     }
 
+    /// <summary>
+    /// O SRT caiu na queda de rede (o ffmpeg do anfitrião saiu e abriu outro ouvinte, e o mpv fez um único loadfile e não reconecta): com a ligação de volta, abre o fluxo de novo no ouvinte da
+    /// mesma época (<see cref="ReconexaoDoFluxo"/>), sem mensagem ao anfitrião, e a linha do tempo põe o mpv no lugar como numa época (Aplicar).
+    /// Com guardado de sobra (<see cref="ReconexaoDoFluxo.ComPreCarga"/>) a abertura vai POR TRÁS: <c>loadfile append</c> com <c>--prefetch-playlist</c> (o mpv abre a entrada nova ao chegar ao fim da atual,
+    /// que é o nosso eof) e o cache dela enche enquanto a pessoa segue vendo o guardado; a troca (<see cref="AcompanharPreCargaAsync"/>) só vem quando o guardado quase acabou. Medido no spike com o mpv real:
+    /// conectou em 0,2 s, encheu 14 s antes da troca e a troca levou 0,12 s. Sem sobra, <c>loadfile replace</c> na hora (o guardado se perde e o cache novo começa do zero).
+    /// </summary>
+    async Task ReconectarSeMorreuAsync(Mpv mpv)
+    {
+        if (_anfitriaoCaiu) return;
+        if (_preCarga) { await AcompanharPreCargaAsync(mpv); return; }
+        double agora = _relogioReconexao.Elapsed.TotalSeconds;
+        bool viva = BytesRecebidos is not { } bytes || _ligacao.Amostrar(agora, bytes());
+        bool morto = _fluxoEof == 1 || _ocioso, saudavel = _fluxoEof == 0 && !_ocioso;
+        if (morto != _fluxoMortoLogado)
+        {
+            _fluxoMortoLogado = morto;
+            Log.Info($"[filme] o fluxo do anfitrião {(morto ? $"acabou ou caiu (eof {_fluxoEof}, ocioso {_ocioso}, cache {CacheS:0.#} s)" : "voltou a chegar")} (época {_epocaNumero}).");
+        }
+        if (!_reconexao.Reconectar(agora, _tlTocando, morto, saudavel, viva, FimGuardado(), _duracao, _anfitriaoCaiu)) return;
+        int numero = _epocaNumero, troca = Trocas;
+        // época nova, troca de episódio, janela fechada ou anfitrião caído no meio dos comandos: quem chegou depois manda; aqui nada a refazer
+        bool Mudou() => _epocaNumero != numero || Trocas != troca || _encerrada || _anfitriaoCaiu;
+        double sobra = FimGuardado() - (_mpvTempo ?? double.NaN);
+        bool porTras = ReconexaoDoFluxo.ComPreCarga(sobra) && !_ocioso;
+        Reconexoes++; _reconexaoEmS = _relogioReconexao.Elapsed.TotalSeconds;
+        Log.Info($"[filme] a ligação voltou e o fluxo da época {numero} está caído: abrindo o fluxo de novo no mesmo ouvinte, {(porTras ? $"por trás (sobram {sobra:0.#} s guardados)" : "na hora")} (reconexão {_reconexao.Tentativas} de {ReconexaoDoFluxo.MaxTentativas}).");
+        if (porTras)
+        {
+            try
+            {
+                await mpv.Cmd("loadfile", UrlNova(), "append");
+            }
+            catch { return; }
+            ReconexoesPorTras++;
+            if (Mudou()) return; // época nova ou troca de episódio: o loadfile replace dela (URL nova) leva a entrada pendente junto
+            _preCargaPos = double.NaN; _preCargaParado.Restart(); _preCarga = true;
+            return;
+        }
+        _epocaCarregada = false; _fluxoEof = -1; _ocioso = false;
+        try
+        {
+            await mpv.Set("pause", true);
+            if (Mudou()) return;
+            await mpv.Cmd("loadfile", UrlNova(), "replace");
+        }
+        catch { }
+        if (Mudou()) return;
+        _epocaCarregada = true;
+        Aplicar();
+    }
+
+    /// <summary>
+    /// Com a entrada pré-carregada na lista: troca para ela quando o guardado da atual quase acabou (ou quando o mpv já passou sozinho, no fim dela) e põe o mpv no ponto pela linha do tempo. Pausa, pulo da
+    /// Sessão, época nova e troca de episódio: pausa e pulo dentro do guardado deixam a entrada pendente onde está (cancelar com <c>playlist-clear</c> deixa a conexão presa no ouvinte do anfitrião, que só aceita um chamador); época nova e troca de episódio a levam junto no <c>loadfile replace</c> (com URL nova, <see cref="UrlNova"/>).
+    /// Se a entrada nova não abrir, o mpv fica ocioso (<c>--idle=yes</c>) e a regra conta mais uma tentativa, já sem guardado, com <c>loadfile replace</c>.
+    /// </summary>
+    async Task AcompanharPreCargaAsync(Mpv mpv)
+    {
+        int numero = _epocaNumero, troca = Trocas;
+        bool Mudou() => _epocaNumero != numero || Trocas != troca || _encerrada || _anfitriaoCaiu;
+        if (Mudou()) { _preCarga = false; return; } // Epoca() e Trocar() já limparam a lista
+        // pausa: nada a fazer (o guardado fica na tela e a entrada pendente segue conectada; ao voltar a tocar a troca vem quando sobrar 1 s). Não se cancela a pré-carga com playlist-clear: medido no mpv real, a
+        // conexão pré-carregada continua presa no ouvinte do anfitrião (que só aceita um chamador) e a tentativa seguinte nunca conecta. Pulo da Sessão: dentro do guardado o mpv só procura nele; fora, vem época nova.
+        if (!_tlTocando) { _preCargaParado.Restart(); return; }
+        await FaixasAsync(mpv); // atualiza o cache-end da entrada atual
+        double pos = await mpv.NumAsync("time-pos"), pl = await mpv.NumAsync("playlist-pos");
+        bool jaTrocou = pl >= 1;
+        double sobra = FimGuardado() - pos;
+        // posição parada (mpv pausado esperando dados de uma entrada que morreu): o guardado não gasta e a troca por sobra nunca chegaria
+        if (double.IsNaN(pos) || double.IsNaN(_preCargaPos) || Math.Abs(pos - _preCargaPos) > 0.05) { _preCargaPos = pos; _preCargaParado.Restart(); }
+        bool parada = _preCargaParado.Elapsed.TotalSeconds > ReconexaoDoFluxo.ParadoParaTrocarS;
+        if (!ReconexaoDoFluxo.HoraDeTrocar(sobra, jaTrocou, parada) || Mudou()) return;
+        _preCarga = false; _epocaCarregada = false;
+        Log.Info($"[filme] passando para o fluxo pré-carregado ({(jaTrocou ? "o mpv já trocou no fim do guardado" : $"{(parada ? "a imagem parou" : $"sobram {sobra:0.#} s guardados")}")}).");
+        try
+        {
+            await mpv.Set("pause", true);
+            if (Mudou()) return;
+            if (!jaTrocou) await mpv.Cmd("playlist-next", "weak"); // weak: se o mpv já avançou sozinho entre a leitura e o comando, não recarrega
+            await mpv.Cmd("playlist-clear"); // tira a entrada velha (já tocada): a lista volta a ter só a atual
+        }
+        catch { }
+        if (Mudou()) return;
+        _fluxoEof = -1; _ocioso = false; _faixas = new(); _cacheEnd = double.NaN; _mpvTempo = null;
+        _epocaCarregada = true;
+        Aplicar();
+    }
+
+    /// <summary>O fluxo está caído e a reconexão ainda vai agir (só depois de a época ter tocado; antes disso quem reabre é a conta da época sem imagem).</summary>
+    bool ReconexaoPorTentar() => _epocaCarregada && _epocaTocou && (_fluxoEof == 1 || _ocioso) && _reconexao.PodeTentar;
+
     async Task AtualizarTempoAsync(Mpv mpv)
     {
         // o mpv devolve NaN até a primeira imagem chegar; antes do loadfile voltar, o time-pos ainda é o do fluxo da época anterior
@@ -676,13 +818,21 @@ public sealed class StreamTela : Form
         else if (_epocaAberta && !_epocaTocou && _epocaCarregada && _tentativa.ElapsedMilliseconds > ReabrirMs && _reabriuNaEpoca < 3)
         {
             // caso de 11/11: o ffmpeg do SRT do anfitrião morria ao abrir, o laço dele abria outro listener 100 ms depois, mas o mpv tinha feito um único loadfile e
-            // ficava parado até o próximo comando ("pausou e bugou"). Abrir de novo conecta ao listener novo, que começa do último quadro-chave.
+            // ficava parado até o próximo comando ("pausou e bugou"). Abrir de novo conecta ao listener novo, que começa do último quadro-chave antes da posição.
             _reabriuNaEpoca++; Reaberturas++; _tentativa.Restart(); _epocaCarregada = false;
             int numero = _epocaNumero;
             Log.Info($"[filme] a época {numero} não mostrou imagem em {_epocaRelogio.ElapsedMilliseconds} ms: abrindo o fluxo de novo (tentativa {_reabriuNaEpoca}).");
-            try { await mpv.Set("pause", true); await mpv.Cmd("loadfile", _url, "replace"); } catch { }
+            try { await mpv.Set("pause", true); await mpv.Cmd("loadfile", UrlNova(), "replace"); } catch { }
             if (_epocaNumero == numero) _epocaCarregada = true;
             Aplicar();
+        }
+        else if (_epocaAberta && !_epocaTocou && _epocaCarregada && _ocioso && _reabriuNaEpoca >= 3 && _tentativa.ElapsedMilliseconds > ReabrirMs && !_encerrada)
+        {
+            // com --idle=yes o mpv não sai mais quando a abertura falha (antes saía com código 2 e a janela fechava sozinha): sem imagem depois das tentativas e ocioso, fecha como antes
+            Log.Info($"[filme] [aviso] o player não conseguiu abrir o fluxo da época {_epocaNumero} nem depois de {_reabriuNaEpoca} tentativas (mpv ocioso); fechando a janela.");
+            MotivoFechou ??= "o player não conseguiu abrir o fluxo";
+            Close();
+            return;
         }
         else if (_epocaAberta && !_epocaTocou && !_epocaAvisou && _epocaRelogio.ElapsedMilliseconds > 5000)
         {
@@ -691,6 +841,8 @@ public sealed class StreamTela : Form
                 + "Provável: o envio dele não abriu para esta época; o log dele mostra o motivo.");
         }
         if (++_ticks % 5 == 0) { try { await AmostrarAsync(mpv); } catch { } }
+        if (_encerrada) return;
+        if (_epocaCarregada && _epocaTocou) await ReconectarSeMorreuAsync(mpv);
         if (_encerrada) return;
         double p = Posicao();
         if (!_arrastando) _linha.Value = Math.Clamp((int)p, 0, _linha.Maximum);

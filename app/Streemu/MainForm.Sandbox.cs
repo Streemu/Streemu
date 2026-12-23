@@ -193,7 +193,7 @@ public sealed partial class MainForm
             r["parado_ms"] = _sbBuracoMs; r["buraco_max_ms"] = _sbBuracoMax; r["salto_max_s"] = Math.Round(_sbSaltoMax, 1);
             // motivo_fim: a tela está viva mas já tem motivo (o espectador desistiu do anfitrião ou o app vai fechá-la); vem junto de tocando=false, que sem isto parece uma pausa
             if (t.MotivoFechou != null) r["motivo_fim"] = t.MotivoFechou;
-            r["cache_s"] = double.IsNaN(t.CacheS) ? null : Math.Round(t.CacheS, 1); r["travadas"] = t.Travadas; r["epocas_sem_tocar"] = t.EpocasSemTocar; r["reaberturas"] = t.Reaberturas;
+            r["cache_s"] = double.IsNaN(t.CacheS) ? null : Math.Round(t.CacheS, 1); r["travadas"] = t.Travadas; r["epocas_sem_tocar"] = t.EpocasSemTocar; r["reaberturas"] = t.Reaberturas; r["reconexoes"] = t.Reconexoes; r["reconexoes_por_tras"] = t.ReconexoesPorTras;
         }
         else
         {

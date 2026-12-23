@@ -47,6 +47,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ### Correções
 - **Voltar ao filme depois de o app fechar sozinho:** quem teve o app encerrado várias vezes durante o filme não é mais recusado com "já tem gente demais"; é só entrar de novo.
+- **Filme pela transmissão volta certo depois de uma queda:** se a sua internet cair por alguns segundos, o player reconecta sozinho e a imagem para pouco ou nada. Quedas longas ainda param a imagem.
 - **Filme pela transmissão sem congelar a cada poucos segundos:** o envio do anfitrião reabria a transmissão sozinho e o filme travava para quem assistia. Agora só reabre quando precisa; se parar de chegar, quem assiste pede para reabrir.
 - **Barra lateral não some mais ao abrir o Streemu que estava na bandeja:** aberto pelo Windows na entrada, o Streemu podia voltar da bandeja sem a barra lateral da interface nova. Agora ela aparece com a janela.
 - **Live que fechava sozinha em alguns notebooks:** em live de 4K, o player da placa de vídeo podia fechar logo depois de mostrar a imagem, e o app tentava o mesmo caminho de novo. Agora ele abre de outro jeito e, se repetir, deixa de tentar esse caminho.

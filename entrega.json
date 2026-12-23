@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "815ef87f6ec46a937d7bfee1e67d5b26c9221a21",
-    "notas":  "- Corrige o anfitrião do filme que nunca soltava a ligação de quem morreu",
+    "privado":  "4a17213d0a6e249eefdfbbfae175acd8e39b9bad",
+    "notas":  "- Manda o trecho guardado do filme em ritmo constante e começa perto do ponto\n- Registra quanto os dados do ponto do filme demoraram e encurta a novidade\n- Prova local da versao navegador (B9): comando live no sandbox e correcao do ola sem proto [sem atualização]\n- Endurece a prova do sandbox-filme e ajusta a espera do ponto apos reconexao\n- Restringe a espera estendida do ponto a depois de uma reconexao e ajusta a troca da pre-carga\n- Corrige a pre-carga do fluxo: URL nova a cada abertura, sem cancelar a entrada pendente e troca com a imagem parada\n- Reabre o fluxo do filme por tras quando sobra guardado e exige ligacao de volta de verdade\n- Zera as tentativas de reconexao do fluxo depois de 10 s de fluxo vivo\n- Faz o vigia do fluxo esperar a reconexao e espera o guardado antes do corte no caso sandbox-filme\n- Faz o player do filme reconectar no mesmo ouvinte quando o SRT cai e a ligacao volta\n- Adiciona a regra pura de reconexao do fluxo do filme depois da queda de rede\n- Adiciona a rede ruim ao sandbox de DEV por um TURN local\n- Corrige o vigia do filme no sandbox e devolve erro quando nao ha transmissao\n- Faz o anfitriao do sandbox tocar sozinho ao abrir o filme\n- Adiciona comandos de filme e corte de rede ao sandbox de dev (lado do app)",
     "obrigatoria":  false
 }

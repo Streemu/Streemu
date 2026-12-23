@@ -302,6 +302,7 @@ public sealed class StreamTela : Form
         FecharEpoca();
         EpocasRecebidas++;
         _epocaNumero = numero; _epocaAberta = true; _epocaTocou = _epocaAvisou = _epocaCarregada = false; _epocaRelogio.Restart();
+        _fluxoNovo = true; _vistoS = _mpvTempo ?? _vistoS; // época nova no meio do filme (outra pessoa pediu): quem estava bem não revê
         _reabriuNaEpoca = 0; _tentativa.Restart(); _mpvTempo = null; _faixas = new();
         _reconexao.Zerar(); _reconexaoEmS = double.NaN; _fluxoEof = -1; _ocioso = false; _fluxoMortoLogado = false; _preCarga = false; // o loadfile replace abaixo leva junto a entrada pré-carregada
         Log.Info($"[filme] época {numero} recebida: o anfitrião manda a partir de {pos:0.#} s.");
@@ -388,11 +389,15 @@ public sealed class StreamTela : Form
                 var r = await PosicionarAsync(mpv, Alvo(inicio), gen);
                 if (r == Lugar.Pronto) break;
                 // já passou da hora e só falta o quadro-chave seguinte: começa um pouco atrás em vez de ficar parado (a correção acerta o resto)
-                if (r == Lugar.Esperar && inicio != _tlT && _faixas is { Count: > 0 } fs && EsperaDoPonto.ComecarAtras(Alvo(inicio), fs.Max(f => f.B), FimGuardado()) is var atras && !double.IsNaN(atras)
-                    && await PosicionarAsync(mpv, atras, gen) == Lugar.Pronto)
+                if (r == Lugar.Esperar && inicio != _tlT)
                 {
-                    Log.Info($"[filme] o ponto ({Alvo(inicio):0.#} s) espera o próximo quadro-chave: começo em {atras:0.#} s e alcanço tocando.");
-                    break;
+                    double procuravel = _faixas is { Count: > 0 } fs ? fs.Max(f => f.B) : double.NaN;
+                    double atras = _fluxoNovo && _epocaCarregada ? EsperaDoPonto.ComecarAtras(Alvo(inicio), procuravel, FimGuardado(), await mpv.NumAsync("time-pos"), _vistoS) : EsperaDoPonto.ComecarAtras(Alvo(inicio), procuravel, FimGuardado());
+                    if (!double.IsNaN(atras) && await PosicionarAsync(mpv, atras, gen) == Lugar.Pronto)
+                    {
+                        Log.Info($"[filme] o ponto ({Alvo(inicio):0.#} s) espera o próximo quadro-chave: começo em {atras:0.#} s e alcanço tocando.");
+                        break;
+                    }
                 }
                 // o que chega ainda crescendo (cache-end andando) não é fluxo preso: pedir época reinicia o fluxo de todos e abre no mesmo ritmo (EsperaDoPonto)
                 double fim = FimGuardado();
@@ -424,6 +429,11 @@ public sealed class StreamTela : Form
 
     /// <summary>Falhas seguidas ao seguir a linha do tempo do anfitrião (zera quando o mpv chega a tocar na hora marcada ou a parar no ponto da pausa).</summary>
     int _falhasAplicar;
+
+    /// <summary>O fluxo acabou de abrir (época nova, reconexão ou troca para a pré-carga) e o mpv ainda não chegou à linha do tempo: nada mais há para mostrar, então vale começar bem atrás (<see cref="EsperaDoPonto.AtrasFluxoNovoS"/>).</summary>
+    volatile bool _fluxoNovo;
+    /// <summary>Até onde a pessoa tinha visto quando o fluxo foi reaberto (s do filme; NaN = nada): começar atrás não pode repetir muito disso.</summary>
+    double _vistoS = double.NaN;
 
     enum Lugar { Pronto, Esperar, Antes }
 
@@ -547,7 +557,8 @@ public sealed class StreamTela : Form
                 UltimoErroMs = err * 1000;
                 if (Math.Abs(err) < 0.015) _alinhado = true;
                 if (_alinhado) lock (_erros) { _erros.Add(Math.Abs(err) * 1000); if (_erros.Count > 20000) _erros.RemoveRange(0, 10000); }
-                if (Math.Abs(err) > 1)
+                if (Math.Abs(err) <= 1) _fluxoNovo = false;
+                else
                 {
                     _alinhado = false;
                     if (_vel != 1) { await mpv.Set("speed", 1.0); _vel = 1; }
@@ -556,7 +567,7 @@ public sealed class StreamTela : Form
                     else if (r == Lugar.Antes) PedirRecarregar("ficou para trás do que chegou");
                     else esperando = true;
                 }
-                else
+                if (Math.Abs(err) <= 1)
                 {
                     double v = Math.Abs(err) > 0.015 ? Math.Clamp(1 - err / 2, 0.95, 1.05) : Math.Abs(err) < 0.005 ? 1 : _vel;
                     if (Math.Abs(v - _vel) >= 0.001) { _vel = v; await mpv.Set("speed", v); }
@@ -602,7 +613,7 @@ public sealed class StreamTela : Form
         if (dur > 0) { _duracao = dur; _linha.Maximum = Math.Max(1, (int)dur); }
         _seq = -1; _filme = para;
         _tlTocando = _tocando = false; _tlPos = 0; _tlT = 0; _tlPulo = false;
-        _epocaCarregada = false; _mpvTempo = null; _alinhado = false; UltimoErroMs = double.NaN;
+        _epocaCarregada = false; _mpvTempo = null; _vistoS = double.NaN; _alinhado = false; UltimoErroMs = double.NaN;
         Interlocked.Increment(ref _gen); // para a correção do episódio velho
         lock (_erros) _errosNaTroca = _erros.Count;
         Trocas++;
@@ -754,6 +765,7 @@ public sealed class StreamTela : Form
             return;
         }
         _epocaCarregada = false; _fluxoEof = -1; _ocioso = false;
+        _vistoS = _mpvTempo ?? _vistoS; _fluxoNovo = true;
         try
         {
             await mpv.Set("pause", true);
@@ -783,11 +795,14 @@ public sealed class StreamTela : Form
         double pos = await mpv.NumAsync("time-pos"), pl = await mpv.NumAsync("playlist-pos");
         bool jaTrocou = pl >= 1;
         double sobra = FimGuardado() - pos;
+        double posAntes = _preCargaPos; // a última da entrada velha: se o mpv já trocou, `pos` é da nova
         // posição parada (mpv pausado esperando dados de uma entrada que morreu): o guardado não gasta e a troca por sobra nunca chegaria
         if (double.IsNaN(pos) || double.IsNaN(_preCargaPos) || Math.Abs(pos - _preCargaPos) > 0.05) { _preCargaPos = pos; _preCargaParado.Restart(); }
         bool parada = _preCargaParado.Elapsed.TotalSeconds > ReconexaoDoFluxo.ParadoParaTrocarS;
         if (!ReconexaoDoFluxo.HoraDeTrocar(sobra, jaTrocou, parada) || Mudou()) return;
         _preCarga = false; _epocaCarregada = false;
+        double visto = jaTrocou ? posAntes : pos;
+        _vistoS = !double.IsNaN(visto) ? visto : _relogio() is long agora ? Alvo(agora) : _vistoS; _fluxoNovo = true;
         Log.Info($"[filme] passando para o fluxo pré-carregado ({(jaTrocou ? "o mpv já trocou no fim do guardado" : $"{(parada ? "a imagem parou" : $"sobram {sobra:0.#} s guardados")}")}).");
         try
         {

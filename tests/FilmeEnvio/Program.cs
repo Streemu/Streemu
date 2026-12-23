@@ -515,6 +515,18 @@ Caso("ponto-logo-depois-do-procuravel-comeca-um-pouco-atras", () =>
     Exige(Math.Abs(EsperaDoPonto.ComecarAtras(110.1, 109.9, 111) - 109.85) < 1e-9, "começa no fim do que dá para procurar");
     Exige(!double.IsNaN(EsperaDoPonto.ComecarAtras(112.9, 109.9, 113)), "até 3 s atrás");
     Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(113, 109.9, 114)), "mais atrás que isso espera: seria repetir filme já visto");
+    // fluxo recém-aberto (corte de 34 s medido em 2026-12-23: parou em 108 s, a Sessão em 120,5 s, o envio começa em 110 s)
+    Exige(EsperaDoPonto.ComecarAtras(120.5, double.NaN, 111.2, 110, 108) == 110, "sem faixa procurável, começa onde o fluxo abriu");
+    Exige(EsperaDoPonto.ComecarAtras(120.5, 110, 111.2, 110, 108) == 110, "faixa que ainda é só o primeiro quadro-chave: a posição do mpv");
+    Exige(Math.Abs(EsperaDoPonto.ComecarAtras(124, 119.9, 121.5, 110, 108) - 119.85) < 1e-9, "com dois lugares, o mais perto do ponto");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(120.5, double.NaN, 110.6, 110, 108)), "menos de 1 s de filme chegado: espera");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(123, double.NaN, 112, 110, 108)), "mais de 12 s atrás: espera");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(98, double.NaN, 92, 90, 97)), "queda curta: não repete 7 s já vistos");
+    Exige(EsperaDoPonto.ComecarAtras(98, 95.05, 97, 90, 97) == 95, "queda curta: até 3 s, como antes");
+    Exige(EsperaDoPonto.ComecarAtras(98, double.NaN, 92, 90, double.NaN) == 90, "abertura: nada visto");
+    Exige(EsperaDoPonto.ComecarAtras(98, double.NaN, 92, 90, 300) == 90, "pulo para trás: o que foi visto lá na frente não conta");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(98, 99, 101, 90, double.NaN)), "o ponto já dá para procurar");
+    Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(98, double.NaN, double.NaN, 90, double.NaN)) && double.IsNaN(EsperaDoPonto.ComecarAtras(98, double.NaN, 101, double.NaN, double.NaN)), "sem leitura do mpv, espera");
     Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, 109.9, 110.2)), "sem 1 s de filme depois dali a imagem pararia de novo");
     Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(109.5, 109.9, 112)), "o ponto já dá para procurar");
     Exige(double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, double.NaN, 112)) && double.IsNaN(EsperaDoPonto.ComecarAtras(110.1, 109.9, double.NaN)), "sem leitura do mpv, espera");

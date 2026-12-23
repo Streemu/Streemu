@@ -358,4 +358,23 @@ internal static class EsperaDoPonto
     /// </summary>
     public static double ComecarAtras(double alvoS, double fimProcuravelS, double fimGuardadoS)
         => alvoS > fimProcuravelS && alvoS - fimProcuravelS <= AtrasMaxS && fimGuardadoS - fimProcuravelS >= ChegouDepoisS ? fimProcuravelS - 0.05 : double.NaN;
+
+    /// <summary>
+    /// O mesmo limite com o fluxo RECÉM-ABERTO (abertura, época nova, reconexão), quando não há mais nada para mostrar: o envio começa no quadro-chave antes da Sessão, com 10 s entre eles o começo fica até 10 s atrás,
+    /// mais o que leva para chegar. Medido em 2026-12-23 com corte de 34 s: a imagem esperava 5 a 10 s depois de reabrir, com filme chegando que dava para mostrar.
+    /// </summary>
+    public const double AtrasFluxoNovoS = 12;
+    /// <summary>
+    /// <see cref="ComecarAtras(double,double,double)"/> com o fluxo recém-aberto: vale também a posição em que o mpv abriu (<paramref name="posicaoS"/>, o primeiro quadro do fluxo, antes de haver faixa procurável) e
+    /// até <see cref="AtrasFluxoNovoS"/> atrás, desde que não repita mais de <see cref="AtrasMaxS"/> do que a pessoa já viu (<paramref name="vistoS"/>; NaN = nada visto).
+    /// </summary>
+    public static double ComecarAtras(double alvoS, double fimProcuravelS, double fimGuardadoS, double posicaoS, double vistoS)
+    {
+        if (fimProcuravelS >= alvoS) return double.NaN; // o ponto está no que dá para procurar (ou o que chegou começa depois dele)
+        double de = double.IsNaN(fimProcuravelS) ? double.NaN : fimProcuravelS - 0.05;
+        if (posicaoS <= alvoS && !(de >= posicaoS)) de = posicaoS;
+        if (double.IsNaN(de) || !(fimGuardadoS - de >= ChegouDepoisS)) return double.NaN;
+        double limite = vistoS <= alvoS && de < vistoS - AtrasMaxS ? AtrasMaxS : AtrasFluxoNovoS;
+        return alvoS - de <= limite ? de : double.NaN;
+    }
 }

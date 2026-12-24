@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ITENS, acoesDoCartao, cabecalhoDeAmigos, devePiscarOSelo, deveFecharOCartao, naLive, quantasInsigniasNovas, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
+  ITENS, acoesDoCartao, descricaoDoProprio, cabecalhoDeAmigos, devePiscarOSelo, deveFecharOCartao, naLive, quantasInsigniasNovas, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
 } from "../src/barra-modelo";
 import { criarBarraFalsa } from "../src/barra-falsa";
 import type { PessoaDoPerfil } from "../src/contrato";
@@ -45,7 +45,7 @@ test("insígnia nova: o número (até 9+) toma o lugar do NOVO da Mumu e o nome 
   const base = { ...estadoPadraoDaBarra(), selos: { arquivos: 0, mumu: true, insignias: 0 } };
   const mumu = (insignias: number) => itensVisiveis({ ...base, selos: { ...base.selos, insignias } }).find((i) => i.id === "mumu")!;
   assert.equal(mumu(0).selo, "NOVO");
-  assert.equal(mumu(0).nomeAcessivel, undefined);
+  assert.equal(mumu(0).nomeAcessivel, "Insígnias, novidade");
   assert.deepEqual([1, 3, 9, 10, 40].map((n) => mumu(n).selo), ["1", "3", "9", "9+", "9+"]);
   assert.equal(mumu(1).nomeAcessivel, "Insígnias, 1 nova");
   assert.equal(mumu(12).nomeAcessivel, "Insígnias, 12 novas");
@@ -68,6 +68,26 @@ test("o selo pisca uma vez quando aparece ou cresce, só fora da live (spec 054,
   assert.equal(devePiscarOSelo(vazio, com(1, { suaTransmissao: { jogo: "J", espectadores: 0, minhaLiveAberta: false } })), false, "transmitindo: sem animação de entrada");
   assert.equal(devePiscarOSelo(vazio, com(2, { assistindo: 1 })), false, "assistindo: idem");
   assert.equal(naLive(vazio), false);
+});
+
+test("o NOVO também pisca uma vez ao aparecer, fora da live", () => {
+  const vazio = estadoPadraoDaBarra();
+  const novo = { ...vazio, selos: { ...vazio.selos, mumu: true } };
+  assert.equal(devePiscarOSelo(vazio, novo), true);
+  assert.equal(devePiscarOSelo(novo, novo), false, "igual");
+  assert.equal(devePiscarOSelo(novo, vazio), false, "sumiu");
+  assert.equal(devePiscarOSelo(vazio, { ...novo, assistindo: 1 }), false, "na live");
+  assert.equal(devePiscarOSelo({ ...vazio, selos: { ...vazio.selos, insignias: 2 } }, novo), false, "o número deu lugar ao NOVO: o selo não apareceu agora");
+});
+
+test("o rodapé é um botão só: o nome acessível diz nível, XP, insígnia e novas, e pula o que não há", () => {
+  assert.equal(descricaoDoProprio({ apelido: "Mimi", nivelConta: 12, xp: "40 de 100 XP", insignia: "Mumu Pipoca", novas: 2 }), "Abrir o seu cartão, Mimi, Nv 12, 40 de 100 XP, insígnia em uso: Mumu Pipoca, Insígnias, 2 novas");
+  assert.equal(descricaoDoProprio({ apelido: "Mimi", nivelConta: null, xp: null, insignia: null, novas: 0 }), "Abrir o seu cartão, Mimi");
+});
+
+test("?barra=novidade mostra o NOVO no item Insígnias", async () => {
+  const e = await criarBarraFalsa("novidade").barraObter();
+  assert.equal(itensVisiveis(e).find((i) => i.id === "mumu")?.selo, "NOVO");
 });
 
 test("a barra falsa e o perfil falso levam ?novas=N: selo e pontinho pela barra, as cartas pelo perfil", async () => {

@@ -13,7 +13,7 @@ export interface BarraFalsa extends MotorDaBarra {
   definir(parte: Partial<EstadoDaBarra>): void;
 }
 
-/** `cenario`: `ao-vivo` (a própria live, uma live aberta no palco, selos, seletor de grupo e versão nova) `grupo-longo` (só o filtro com um nome comprido) ou nulo (o estado de sempre). */
+/** `cenario`: `novidade` (o NOVO do Ateliê no item Insígnias, fora da live), `ao-vivo` (a própria live, uma live aberta no palco, selos, seletor de grupo e versão nova) `grupo-longo` (só o filtro com um nome comprido) ou nulo (o estado de sempre). */
 export function criarBarraFalsa(cenario: string | null = null, novas: string | null = null): BarraFalsa {
   let estado: EstadoDaBarra = estadoPadraoDaBarra();
   if (cenario === "ao-vivo") {
@@ -22,6 +22,7 @@ export function criarBarraFalsa(cenario: string | null = null, novas: string | n
       avisos: { silenciado: true, texto: "Silenciadas até 15:30", atividadeNova: true }, atualizacao: true, engrenagem: "novidade",
     };
   }
+  if (cenario === "novidade") estado = { ...estado, selos: { ...estado.selos, mumu: true } };
   // `?novas=N` (spec 054): N insígnias novas, com selo numérico e o pontinho no avatar; combina com `?barra=ao-vivo` (na live o selo não pisca)
   const quantas = Math.max(0, Math.min(99, Math.trunc(Number(novas ?? 0)) || 0));
   if (quantas > 0) estado = { ...estado, selos: { ...estado.selos, insignias: quantas } };

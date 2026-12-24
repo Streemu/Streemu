@@ -8,6 +8,7 @@ internal sealed record SuaTransmissaoParaAPagina(string Jogo, int Espectadores, 
 
 /// <summary>
 /// O estado da barra lateral como a página a vê (F8b; CONTRATO 3.11). Texto só do que o app já mostra na barra de sempre: nada de endereço, bilhete nem id do servidor.
+/// <c>SeloMumu</c>: o NOVO do item Insígnias (a Mumu virou fichário, ou o Ateliê é novidade: <see cref="Ponte.AtelieEhNovidade"/>).
 /// <see cref="Cartao"/>: o app deu à janelinha o espaço do cartão de perfil (verdadeiro enquanto vale o <c>barra.hover</c> aberto); a página fecha o cartão quando ele volta a falso. <see cref="Vista"/> é um destino da lista de <see cref="Ponte.VistasDaBarra"/> (ou nulo); <see cref="Convite"/> é <c>iniciar</c>, <c>enviar</c> ou nulo; <see cref="Engrenagem"/> é <c>falha</c>, <c>novidade</c> ou nulo.
 /// </summary>
 internal sealed record EstadoDaBarraParaAPagina(

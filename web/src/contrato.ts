@@ -144,7 +144,7 @@ export interface EstadoDaBarra {
   readonly itens: { readonly cinema: boolean; readonly arquivos: boolean; readonly mumu: boolean; readonly grupos: boolean };
   /** O texto do item Cinema quando o app o muda (filme em andamento); nulo = "Cinema". */
   readonly rotuloCinema: string | null;
-  /** `insignias` (spec 054): quantas insígnias novas a conta tem (0 = nenhuma); o item "Insígnias" mostra o número (até "9+") no lugar do `NOVO` da Mumu e o avatar do rodapé ganha um pontinho. */
+  /** `mumu`: o item "Insígnias" leva o selo `NOVO` (a Mumu virou fichário, ou o Ateliê chegou à conta e a pessoa ainda não entrou em Insígnias: `atelie-novidade`). `insignias` (spec 054): quantas insígnias novas a conta tem (0 = nenhuma); o item "Insígnias" mostra o número (até "9+") no lugar do `NOVO` da Mumu e o avatar do rodapé ganha um pontinho. */
   readonly selos: { readonly arquivos: number; readonly mumu: boolean; readonly insignias: number };
   /** O texto do seletor de grupo ("Todos os grupos" ou o nome); nulo = só um grupo, sem seletor. */
   readonly filtroGrupo: string | null;

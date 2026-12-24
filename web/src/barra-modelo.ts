@@ -50,8 +50,12 @@ export const quantasInsigniasNovas = (e: Pick<EstadoDaBarra, "selos">): number =
 /** A live está no ar (a própria ou uma aberta no palco): sem animação de entrada no selo (spec 054, seção 4). */
 export const naLive = (e: Pick<EstadoDaBarra, "suaTransmissao" | "assistindo">): boolean => e.suaTransmissao !== null || e.assistindo > 0;
 
-/** O selo pisca uma vez quando aparece (ou cresce), só fora da live (spec 054, decisão 1). */
-export const devePiscarOSelo = (antes: EstadoDaBarra, depois: EstadoDaBarra): boolean => quantasInsigniasNovas(depois) > quantasInsigniasNovas(antes) && !naLive(depois);
+/** O selo do item Insígnias (número ou NOVO) está à vista neste estado. */
+export const temSeloNasInsignias = (e: Pick<EstadoDaBarra, "selos">): boolean => e.selos.mumu || quantasInsigniasNovas(e) > 0;
+
+/** O selo pisca uma vez quando aparece (o número ou o NOVO) ou quando o número cresce, só fora da live (spec 054, decisão 1). */
+export const devePiscarOSelo = (antes: EstadoDaBarra, depois: EstadoDaBarra): boolean =>
+  (quantasInsigniasNovas(depois) > quantasInsigniasNovas(antes) || (!temSeloNasInsignias(antes) && temSeloNasInsignias(depois))) && !naLive(depois);
 
 /** Os itens que aparecem agora, na ordem, com o rótulo e o selo do momento. */
 export function itensVisiveis(e: EstadoDaBarra): readonly DescricaoDoItem[] {
@@ -72,7 +76,7 @@ export function itensVisiveis(e: EstadoDaBarra): readonly DescricaoDoItem[] {
       // spec 054: com insígnia nova o número (até 9+) toma o lugar do NOVO da Mumu; o NOVO volta quando não há nova
       const novas = quantasInsigniasNovas(e);
       if (novas > 0) { selo = textoDoSelo(novas); nomeAcessivel = nomeDoSelo(novas); }
-      else if (e.selos.mumu) selo = "NOVO";
+      else if (e.selos.mumu) { selo = "NOVO"; nomeAcessivel = `${i.rotulo}, novidade`; }
     }
     saida.push({ ...i, rotulo, selo, ...(nomeAcessivel === undefined ? {} : { nomeAcessivel }) });
   }
@@ -160,6 +164,12 @@ export function descricaoDoAmigo(p: PessoaDoPerfil): string {
   const nv = rotuloNv(p.nivelConta);
   const ins = p.insignia !== null && p.insigniaNome !== undefined && p.insigniaNome !== "" ? `, insígnia ${p.insigniaNome}` : "";
   return `${p.apelido}, ${estado}${nv !== null ? `, ${nv}` : ""}${ins}. Abrir o cartão.`;
+}
+
+/** A frase do leitor de tela do rodapé: o botão é um só, então ela diz tudo o que está desenhado nele (e o detalhe do XP, que só vai na dica). `xp` é a frase de `dicaDoXp`, quando há números. */
+export function descricaoDoProprio(p: { readonly apelido: string; readonly nivelConta: number | null; readonly xp: string | null; readonly insignia: string | null; readonly novas: number }): string {
+  const partes = [`Abrir o seu cartão, ${p.apelido}`, rotuloNv(p.nivelConta), p.xp, p.insignia !== null ? `insígnia em uso: ${p.insignia}` : null, p.novas > 0 ? nomeDoSelo(p.novas) : null];
+  return partes.filter((t) => t !== null && t !== "").join(", ");
 }
 
 /** A largura da barra de XP do rodapé, de 0 a 100 (só a própria pessoa tem XP; o de amigo nunca sai do servidor). */

@@ -122,7 +122,9 @@ public sealed partial class MainForm
     {
         bool mudou = false;
         foreach (var i in ids) if (!_state.FicharioDicasVistas.Contains(i)) { _state.FicharioDicasVistas.Add(i); mudou = true; }
-        if (mudou) _state.Save();
+        if (!mudou) return;
+        _state.Save();
+        AtualizarBarraWeb(); // o NOVO do item Insígnias some na hora (atelie-novidade), sem esperar o tique de 1 s
     }
 
     /// <summary>

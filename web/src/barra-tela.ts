@@ -1,5 +1,5 @@
 // A barra lateral da casca (spec 047, seções 3 e 3.1; plano 048, F8a e F8b): logo e recolher, Transmitir ("Sua transmissão" na live), Início, "Assistindo (N)", Cinema/Arquivos/Insígnias, o cabeçalho
-// "Amigos · grupo" com a lista, a fileira de Avisos/Marcar problema/Atualizar e o rodapé com o próprio perfil e a engrenagem. Só desenha e avisa quem a usa; os dados do perfil vêm do armazém da F7
+// "Amigos · grupo" com a lista, a fileira de Avisos/Marcar problema/Atualizar/Configurações e o rodapé com o próprio perfil (um botão só, com o nome na linha inteira). Só desenha e avisa quem a usa; os dados do perfil vêm do armazém da F7
 // (uma fonte só da lista, do cartão e das molduras) e o resto do estado, do `motor.barra` (no app, a ponte; no navegador, o motor falso). Nenhum texto do app vira HTML.
 //
 // Dois modos. No NAVEGADOR (motor falso, `?tela=casca`) a barra decide sozinha o recolhido (lembrança) e o hover, como na F8a. No APP (`peloApp`) quem decide é o app: a largura da janelinha da barra,
@@ -7,7 +7,7 @@
 
 import {
   acoesDoCartao, agruparAmigos, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
-  percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
+  percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, temSeloNasInsignias, descricaoDoProprio, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
 } from "./barra-modelo";
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { DestinoDoApp, EstadoDaBarra, Motor, PessoaDoPerfil, RetanguloCss } from "./contrato";
@@ -50,7 +50,7 @@ export interface BarraLateral {
   fecharTudo(): void;
   /** Lê de novo o ponto da engrenagem (diagnóstico e novidades vistas). */
   atualizarPonto(): Promise<void>;
-  /** Devolve o foco ao que abriu o fichário (a linha do amigo ou o avatar); sem ele, a engrenagem. */
+  /** Devolve o foco ao que abriu o fichário (a linha do amigo ou o próprio perfil); sem ele, a engrenagem. */
   devolverFoco(): void;
   /** Lê o estado do app e começa a escutar as mudanças; devolve quando o primeiro desenho com ele saiu. */
   iniciar(): Promise<void>;
@@ -93,7 +93,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
 
   let est: EstadoDaBarra = estadoPadraoDaBarra();
   /**
-   * O selo de insígnias novas acabou de aparecer (ou crescer) fora da live: ele pisca uma vez (900 ms, igual ao keyframe do barra.css). A barra se redesenha por qualquer mudança (o perfil chega, o hover), e cada desenho
+   * O selo do item Insígnias (o número ou o NOVO) acabou de aparecer (ou crescer) fora da live: ele pisca uma vez (900 ms, igual ao keyframe do barra.css). A barra se redesenha por qualquer mudança (o perfil chega, o hover), e cada desenho
    * recria o elemento; por isso o instante do começo fica guardado e o desenho de dentro da janela continua a animação de onde ela estava (`animation-delay` negativo), em vez de cortá-la ou repeti-la.
    */
   let piscaDesde: number | null = null;
@@ -245,17 +245,24 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     return el("div", "barra-topo", undefined, [logo, recolher]);
   }
 
+  /** A dica nativa só onde o rótulo não está à vista (o trilho): com a barra aberta ela repetiria o que já se lê, por cima da própria barra. */
+  function dicaNoTrilho(b: HTMLElement, texto: string): void {
+    if (!aberta()) b.title = texto;
+  }
+
   function itemDaBarra(i: ReturnType<typeof itensVisiveis>[number]): HTMLElement {
     const vivo = i.id === "transmitir" && est.suaTransmissao !== null;
     const filhos: Node[] = [icone(i.icone, 22), el("span", "barra-rotulo", i.rotulo)];
     if (i.selo !== null) {
-      const passou = i.nomeAcessivel !== undefined ? piscando() : null;
+      const passou = i.id === "mumu" ? piscando() : null;
       const selo = el("span", passou !== null ? "barra-selo pisca" : "barra-selo", i.selo);
       if (passou !== null) selo.style.animationDelay = `-${Math.round(passou)}ms`;
-      filhos.push(selo);
+      // no trilho o selo some: fica um ponto no canto do ícone, para o aviso não se perder
+      filhos.push(selo, el("span", "barra-ponto do-item"));
     }
     const rotuloAcessivel = vivo && est.suaTransmissao !== null ? `${i.rotulo}, ${detalheDaTransmissao(est.suaTransmissao)}` : i.nomeAcessivel ?? (i.selo !== null ? `${i.rotulo}, ${i.selo}` : i.rotulo);
-    const b = com(el("button", `barra-item${i.id === "transmitir" ? " destaque" : ""}${vivo ? " ao-vivo" : ""}`, undefined, filhos), { type: "button", title: rotuloAcessivel, "aria-label": rotuloAcessivel, "data-foco": `item-${i.id}` });
+    const b = com(el("button", `barra-item${i.id === "transmitir" ? " destaque" : ""}${vivo ? " ao-vivo" : ""}`, undefined, filhos), { type: "button", "aria-label": rotuloAcessivel, "data-foco": `item-${i.id}` });
+    dicaNoTrilho(b, rotuloAcessivel);
     b.style.height = `${i.altura}px`; // Transmitir 42, os outros 36 (047 §3)
     if (vistaAtiva() === i.id) b.setAttribute("aria-current", "page");
     b.addEventListener("click", () => ir(i.id));
@@ -267,10 +274,12 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     const t = est.suaTransmissao;
     if (t === null) return item;
     const minha = com(el("button", "barra-mini", undefined, [icone("olho", 16), el("span", "barra-mini-rotulo", t.minhaLiveAberta ? "Fechar prévia" : "Minha live")]), {
-      type: "button", title: t.minhaLiveAberta ? "Fechar a prévia da sua live" : "Ver a prévia da sua live", "aria-label": t.minhaLiveAberta ? "Fechar a prévia da sua live" : "Ver a prévia da sua live", "aria-pressed": String(t.minhaLiveAberta), "data-foco": "minha-live",
+      type: "button", "aria-label": t.minhaLiveAberta ? "Fechar a prévia da sua live" : "Ver a prévia da sua live", "aria-pressed": String(t.minhaLiveAberta), "data-foco": "minha-live",
     });
+    dicaNoTrilho(minha, t.minhaLiveAberta ? "Fechar a prévia da sua live" : "Ver a prévia da sua live");
     minha.addEventListener("click", () => ir("minhaLive"));
-    const encerrar = com(el("button", "barra-mini perigo", undefined, [icone("falha", 16), el("span", "barra-mini-rotulo", "Encerrar live")]), { type: "button", title: "Encerrar a sua live", "aria-label": "Encerrar a sua live", "data-foco": "encerrar-live" });
+    const encerrar = com(el("button", "barra-mini perigo", undefined, [icone("falha", 16), el("span", "barra-mini-rotulo", "Encerrar live")]), { type: "button", "aria-label": "Encerrar a sua live", "data-foco": "encerrar-live" });
+    dicaNoTrilho(encerrar, "Encerrar a sua live");
     encerrar.addEventListener("click", () => ir("encerrarLive"));
     return el("div", "barra-transmissao", undefined, [item, el("p", "barra-detalhe t-apoio", detalheDaTransmissao(t)), el("div", "barra-minis", undefined, [minha, encerrar])]);
   }
@@ -293,8 +302,11 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     b.append(
       avatarComMoldura(p, molduras, 36),
       el("span", "barra-amigo-texto", undefined, [
-        el("span", "barra-amigo-nome", undefined, [nomeNaCor(p, "barra-amigo-apelido"), ...(nv !== null ? [el("span", "etiqueta-nv", nv)] : [])]),
-        el("span", `barra-amigo-estado t-apoio${estado === "online" ? " online" : ""}`, estado), // a classe só pinta a bolinha verde do "online"
+        el("span", "barra-amigo-nome", undefined, [nomeNaCor(p, "barra-amigo-apelido")]), // o nome tem a linha inteira
+        el("span", "barra-amigo-meta", undefined, [
+          el("span", `barra-amigo-estado t-apoio${estado === "online" ? " online" : ""}`, estado), // a classe só pinta a bolinha verde do "online"
+          ...(!vivo && nv !== null ? [el("span", "etiqueta-nv", nv)] : []), // ao vivo o chip ocupa a linha; o nível segue no aria-label
+        ]),
       ]),
     );
     // a insígnia equipada fecha a linha à direita, com a moldura do nível; só com arte, e a dica é só o nome (como a lista do WinForms; o leitor de tela o ouve na descrição da linha)
@@ -355,8 +367,9 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
       const idLista = "barra-offline";
       // no trilho o título some e fica o "+N" (o nome acessível é sempre o título, pelo aria-label)
       const cab = com(el("button", "barra-offline-cab", undefined, [icone(offlineAberto ? "setaBaixo" : "setaDireita", 14), el("span", "barra-offline-titulo", tituloDoOffline(g.offline.length)), el("span", "barra-offline-n", `+${g.offline.length}`)]), {
-        type: "button", "aria-expanded": String(offlineAberto), "aria-controls": idLista, "aria-label": tituloDoOffline(g.offline.length), title: tituloDoOffline(g.offline.length), "data-foco": "offline",
+        type: "button", "aria-expanded": String(offlineAberto), "aria-controls": idLista, "aria-label": tituloDoOffline(g.offline.length), "data-foco": "offline",
       });
+      dicaNoTrilho(cab, tituloDoOffline(g.offline.length));
       cab.addEventListener("click", () => { offlineAberto = !offlineAberto; desenhar(); });
       rolagem.append(cab);
       const lista = com(el("ul", "barra-lista"), { id: idLista });
@@ -367,7 +380,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     return secao;
   }
 
-  /** Avisos (o sino e a Atividade recente, no mesmo menu), Marcar problema e, só com versão nova, Atualizar. */
+  /** Avisos (o sino e a Atividade recente, no mesmo menu), Marcar problema, só com versão nova Atualizar, e as Configurações por último. Células de largura igual. */
   function fileira(): HTMLElement {
     const f = el("div", "barra-fileira");
     const rotuloAvisos = est.avisos.silenciado ? `Avisos silenciados: ${rotuloDosAvisos(est.avisos)}` : est.avisos.atividadeNova ? "Avisos: há atividade nova do grupo" : "Avisos";
@@ -382,49 +395,55 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
       atualizar.addEventListener("click", () => ir("atualizar"));
       f.append(atualizar);
     }
+    const engrenagem = com(el("button", "barra-icone barra-engrenagem", undefined, [icone("engrenagem", 20)]), { type: "button", "aria-label": rotuloDaEngrenagem(ponto), title: rotuloDaEngrenagem(ponto), "data-foco": "engrenagem" });
+    if (vistaAtiva() === "configuracoes") engrenagem.setAttribute("aria-current", "page");
+    if (ponto !== null) engrenagem.append(el("span", `barra-ponto ${ponto}`));
+    engrenagem.addEventListener("click", () => ir("configuracoes"));
+    f.append(engrenagem);
     return f;
   }
 
+  /** O próprio perfil: UM botão na linha inteira (avatar, nome sozinho na primeira linha, nível e XP na segunda, a insígnia em uso à direita). Clicar em qualquer ponto abre o cartão; a placa do nome veste o botão todo. */
   function rodape(): HTMLElement {
     const estado = armazem?.estado();
     const proprio = estado?.proprio ?? null;
     const linha = el("div", "barra-rodape");
-    const engrenagem = com(el("button", "barra-icone barra-engrenagem", undefined, [icone("ajustes", 20)]), { type: "button", "aria-label": rotuloDaEngrenagem(ponto), title: rotuloDaEngrenagem(ponto), "data-foco": "engrenagem" });
-    if (vistaAtiva() === "configuracoes") engrenagem.setAttribute("aria-current", "page");
-    if (ponto !== null) engrenagem.append(el("span", `barra-ponto ${ponto}`));
-    engrenagem.addEventListener("click", () => ir("configuracoes"));
     if (proprio === null) {
       const aviso = armazem === null ? el("span", "barra-eu-vazio t-apoio", FRASE_SEM_PERFIL)
         : estado?.erro ? com(el("span", "barra-eu-vazio erro-texto", estado.erro), { role: "alert" }) : el("span", "barra-eu-vazio t-apoio", "Lendo o seu perfil...");
-      linha.append(aviso, engrenagem);
+      linha.append(aviso);
       return linha;
     }
     const eu = proprio.eu;
+    const id = eu.id || "eu";
+    const molduras = estado?.molduras ?? {};
     const nv = rotuloNv(eu.nivelConta);
     const novas = quantasInsigniasNovas(est);
-    const avatar = com(el("button", "barra-eu-avatar", undefined, [avatarComMoldura(eu, estado?.molduras ?? {}, 36), ...(novas > 0 ? [el("span", "barra-ponto insignias")] : [])]), {
-      type: "button", "aria-label": novas > 0 ? `Abrir o seu cartão, ${eu.apelido}, ${nomeDoSelo(novas)}` : `Abrir o seu cartão, ${eu.apelido}`, "aria-haspopup": "dialog", "data-abre-cartao": eu.id || "eu", "data-foco": "eu",
-    });
-    avatar.addEventListener("click", () => { void abrirParaAncora(avatar, eu.id || "eu", eu); });
+    const emUso = insigniaEmUso(proprio.insignias, eu.insignia);
     // com o XP em números (só a própria conta liberada): o detalhe vai na dica e no leitor de tela, a tela fica só com "Nv N" e a barra; sem ele, só a porcentagem de sempre
     const dadosDeXp = proprio.xp ?? null;
+    const temNivel = temNivelDaConta(eu.nivelConta, dadosDeXp); // sem nível (sem a chave das insígnias) não há segunda linha e o nome centraliza
     const pct = Math.round(dadosDeXp !== null ? percentualDoXp(dadosDeXp) : percentualDeXp(proprio.fracaoConta));
-    const xp = com(el("div", "barra-xp", undefined, [el("span", "barra-xp-cheio")]), { role: "progressbar", "aria-label": dadosDeXp !== null ? dicaDoXp(dadosDeXp) : "Progresso do nível da conta", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(pct) });
-    pintarXp(xp.firstElementChild as HTMLElement, "barra", dadosDeXp, proprio.fracaoConta);
-    const texto = el("div", "barra-eu-texto", undefined, [
-      el("span", "barra-amigo-nome", undefined, [nomeNaCor(eu, "barra-amigo-apelido"), ...(nv !== null ? [el("span", "etiqueta-nv", nv)] : [])]),
-      ...(temNivelDaConta(eu.nivelConta, dadosDeXp) ? [xp] : []), // sem nível (sem a chave das insígnias) não há barra
-    ]);
-    if (dadosDeXp !== null) texto.title = dicaDoXp(dadosDeXp);
-    vestirLinha(texto, eu);
-    const emUso = insigniaEmUso(proprio.insignias, eu.insignia);
-    linha.append(avatar, texto, engrenagem);
-    if (emUso !== null) {
-      // a insígnia abre o mesmo cartão do avatar (ancorado nele); o CartaoDaInsignia fica para depois
-      const ins = com(el("button", "barra-insignia", undefined, [insigniaComMoldura(emUso, estado?.molduras ?? {}, 32)]), { type: "button", "aria-label": `Insígnia em uso: ${emUso.nome}. Abrir o seu cartão.`, title: emUso.nome, "aria-haspopup": "dialog", "data-abre-cartao": eu.id || "eu", "data-foco": "insignia" });
-      ins.addEventListener("click", () => { void abrirParaAncora(avatar, eu.id || "eu", eu); });
-      linha.append(ins);
+    const fraseDoXp = dadosDeXp !== null ? dicaDoXp(dadosDeXp) : temNivel ? `${pct}% do nível` : null;
+
+    const texto = el("span", "barra-eu-texto", undefined, [el("span", "barra-amigo-nome", undefined, [nomeNaCor(eu, "barra-amigo-apelido")])]);
+    if (temNivel) {
+      const xp = com(el("span", "barra-xp", undefined, [el("span", "barra-xp-cheio")]), { "aria-hidden": "true" });
+      pintarXp(xp.firstElementChild as HTMLElement, "barra", dadosDeXp, proprio.fracaoConta);
+      texto.append(el("span", "barra-eu-nivel", undefined, [...(nv !== null ? [el("span", "etiqueta-nv", nv)] : []), xp]));
     }
+    const botao = com(el("button", "barra-eu", undefined, [
+      el("span", "barra-eu-avatar", undefined, [avatarComMoldura(eu, molduras, 36), ...(novas > 0 ? [el("span", "barra-ponto insignias")] : [])]),
+      texto,
+      ...(emUso !== null ? [com(el("span", "barra-eu-insignia", undefined, [insigniaComMoldura(emUso, molduras, 32)]), { "aria-hidden": "true" })] : []),
+    ]), {
+      type: "button", "aria-label": descricaoDoProprio({ apelido: eu.apelido, nivelConta: eu.nivelConta, xp: fraseDoXp, insignia: emUso?.nome ?? null, novas }), "aria-haspopup": "dialog", "data-abre-cartao": id, "data-foco": "eu",
+    });
+    const dica = !aberta() ? [eu.apelido, nv].filter((x) => x !== null).join(" · ") : dadosDeXp !== null ? dicaDoXp(dadosDeXp) : "";
+    if (dica !== "") botao.title = dica;
+    vestirLinha(botao, eu);
+    botao.addEventListener("click", () => { void abrirParaAncora(botao, id, eu); });
+    linha.append(botao);
     return linha;
   }
 
@@ -480,7 +499,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     if (mesmoEstado(novo, est)) return;
     const est0 = est;
     est = novo;
-    if (devePiscarOSelo(est0, novo)) piscaDesde = performance.now(); else if (quantasInsigniasNovas(novo) === 0 || naLive(novo)) piscaDesde = null;
+    if (devePiscarOSelo(est0, novo)) piscaDesde = performance.now(); else if (!temSeloNasInsignias(novo) || naLive(novo)) piscaDesde = null;
     ponto = novo.engrenagem;
     if (deveFecharOCartao(est0, novo) && cartao !== null && !abrindoCartao) fecharCartao(); // o app fechou a barra por cima ou tirou o espaço (vídeo, menu): o cartão não tem onde ficar
     desenhar();

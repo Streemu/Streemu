@@ -14,13 +14,7 @@
 /* o contador N/M: um chip discreto (o resumo por extenso está na dica) */
 .fich-contador { padding: 1px 9px; border-radius: 999px; font-size: var(--tipo-caption); font-variant-numeric: tabular-nums; color: var(--barra-chip-texto); background: var(--barra-chip-fundo); }
 /* o botão de som do fichário: um só, discreto, no canto de cima */
-.fich-acoes-topo { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-.botao.fich-ico { flex: none; width: 34px; height: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: transparent; color: var(--barra-texto-suave); transition: background-color .12s ease, color .12s ease; }
-.botao.fich-ico:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
-.botao.fich-ico:active { background: var(--barra-ativo); color: var(--barra-texto); }
-.botao.fich-ico:focus-visible { outline: 2px solid var(--barra-foco); outline-offset: 2px; }
-.botao.fich-ico .icone { width: 16px; height: 16px; display: block; }
-.botao.fich-ico[aria-pressed="true"] { color: var(--accent, currentColor); }
+.fich-acoes-topo { margin-left: auto; }
 .fich-titulo { margin: 0; font-family: var(--font-semibold); font-weight: 600; font-size: var(--tipo-heading, 17px); overflow-wrap: anywhere; }
 .fich-vazio { margin: 0; color: var(--text-muted); }
 
@@ -109,14 +103,14 @@
 .fich-arrastando, .fich-arrastando .fich-carta { cursor: grabbing; }
 
 /* as setas e as bolinhas */
-.fich-seta { flex: none; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 0; background: var(--barra-fundo-hover); color: var(--text); cursor: pointer; }
-.fich-seta:hover:not(:disabled) { background: var(--selection-soft); }
+.bt.fich-seta { --h: 36px; width: 36px; padding: 0; }
 .fich-seta:disabled { visibility: hidden; }
 .fich-seta:focus-visible, .fich-bolinha:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fich-seta .icone { width: 18px; height: 18px; }
-.fich-bolinhas { display: flex; justify-content: center; align-items: center; gap: 8px; flex: none; min-height: 18px; }
-.fich-bolinha { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--card-border, #888); cursor: pointer; }
-.fich-bolinha.on { background: var(--accent); transform: scale(1.3); }
+.fich-bolinhas { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; min-height: 18px; }
+.fich-bolinha { position: relative; width: 9px; height: 9px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--barra-texto-suave) 45%, transparent); cursor: pointer; }
+.fich-bolinha::after { content: ""; position: absolute; inset: -6px -3px; }
+.fich-bolinha.on { width: 20px; background: var(--barra-realce); }
 
 /* ---------- a carta em ênfase (T2): sai do bolso, voa para o centro; o motor Costura só mora aqui ---------- */
 .enf { position: absolute; inset: 0; z-index: 30; container: enf / size; display: flex; opacity: 1; transition: opacity .18s ease; border-radius: 18px; overflow: hidden; --assenta: cubic-bezier(.22, .8, .25, 1); --sai: cubic-bezier(.4, 0, .7, .2); }
@@ -137,7 +131,7 @@
 .enf.troca-motor .enf-motor { opacity: 0; transition: opacity .1s linear; }
 .enf.troca-motor .enf-img { transition: opacity .1s linear; }
 /* O palco reserva as faixas dos controles: em cima o X (56 px), embaixo um respiro; a carta é dimensionada pelo que sobra MENOS a fileira de botões (--acoes, 36 px ou duas linhas no estreito), o vão até ela e um respiro uniforme, então nada passa por cima da carta no ajuste (1x). */
-.enf-palco { --topo: 56px; --base: 18px; --acoes: 36px; --vao: 16px; --respiro: 14px; position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: var(--topo) 16px var(--base); overflow: hidden; }
+.enf-palco { --topo: 56px; --base: 18px; --acoes: 44px; --vao: 16px; --respiro: 14px; position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: var(--topo) 16px var(--base); overflow: hidden; }
 /* o quadro da carta: ocupa o que sobra; depois que ela pousa, a inclinação e o que a arte põe para fora da moldura (as orelhas) são cortados um pouco além da borda dele, para não passarem por cima dos botões. Durante o voo não corta (ela sai do bolso, que está fora). */
 .enf-centro { flex: 1 1 auto; min-height: 0; width: 100%; position: relative; display: grid; place-items: center; }
 /* a folga do corte: as orelhas da moldura sobem ~12% da altura da carta (reserva de 15%) e a inclinação (do motor, até ~14°, e da mão, até 40°) faz a quina que vem para perto da câmera crescer uns 5% e avançar ~3% do lado. Só o TOPO tem folga larga (22% da altura da tela, como a carta; 44 px cortavam as orelhas numa janela de 768 px de altura); os outros três lados ficam com 44 px. Só vale no ajuste: na tela cheia do zoom o quadro nem corta. */
@@ -145,13 +139,13 @@
 /* o zoom é a tela cheia: a carta cresce até caber inteira na tela toda (as orelhas, quando não cabem, passam da borda da tela e ficam cortadas só enquanto ampliada), então o quadro dela não corta (nem enquanto cresce ou encolhe); a coluna (ações e painel) e o canto (folha, som e o X) saem do caminho e fica só o controle discreto para sair, no canto de cima à ESQUERDA: o X é do outro lado, e o zoom nunca deixa a carta chegar a ele. Sem animação no modo leve e com o movimento reduzido. */
 .enf.pousou.zoom-pleno:not(.saindo) .enf-centro { clip-path: none; }
 .enf-coluna { transition: opacity .16s ease; }
-.enf.ampliada .enf-coluna, .enf.ampliada .enf-canto { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, visibility 0s .16s; }
+.enf.ampliada .enf-coluna, .enf.ampliada .enf-acoes, .enf.ampliada .enf-canto { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .16s ease, visibility 0s .16s; }
 .enf-sair-zoom { position: absolute; top: 10px; left: 10px; z-index: 6; opacity: .55; transition: opacity .16s ease; }
 .enf-sair-zoom:hover, .enf-sair-zoom:focus-visible { opacity: 1; }
-.enf.enf-leve .enf-coluna, .enf.enf-leve .enf-canto, .enf.enf-leve .enf-sair-zoom { transition: opacity .12s linear !important; }
+.enf.enf-leve .enf-coluna, .enf.enf-leve .enf-acoes, .enf.enf-leve .enf-canto, .enf.enf-leve .enf-sair-zoom { transition: opacity .12s linear !important; }
 .enf.enf-leve, .enf.enf-leve .enf-veu { transition-duration: .13s; }
-@media (prefers-reduced-motion: reduce) { .enf.ampliada .enf-coluna, .enf.ampliada .enf-canto, .enf-coluna, .enf-sair-zoom { transition: opacity .12s linear; } }
-/* a coluna das ações e do painel: embaixo da carta no estreito; no largo, à direita, com a fileira de ações em cima do painel */
+@media (prefers-reduced-motion: reduce) { .enf.ampliada .enf-coluna, .enf.ampliada .enf-acoes, .enf.ampliada .enf-canto, .enf-coluna, .enf-sair-zoom { transition: opacity .12s linear; } }
+/* as ações moram embaixo da carta, centradas nela; a coluna (aviso e painel) vem depois no estreito e fica à direita no largo */
 .enf-coluna { position: relative; z-index: 4; flex: none; width: min(420px, 100%); display: flex; flex-direction: column; align-items: center; gap: 10px; }
 /* a carta é o centro da tela: o painel (à direita no largo, embaixo no estreito) nunca a descentraliza */
 /* a carta é dimensionada pelo que sobra de altura ou por 120% da largura (dividida por 1,12 para deixar às orelhas da moldura o lugar em cima, no estreito) */
@@ -186,18 +180,10 @@
 .enf-carta.em-abertura .enf-img { visibility: hidden; } /* a imagem parada (com as orelhas) não fica atrás do verso */
 .enf-carta.em-abertura.em-abertura { overflow: visible; background: none; box-shadow: none; }
 .enf-carta.em-abertura > .fich-motor { visibility: hidden; } /* a carta emprestada do bolso (por baixo) não aparece pelas bordas do verso */
-.enf-canto { position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 4px; }
-.botao.fich-ico[hidden] { display: none; }
+.enf-canto { position: absolute; top: 0; right: 0; z-index: 5; } /* a mesma bandeja e o mesmo canto do fichário */
 .enf-aviso { position: relative; z-index: 4; flex: none; margin: 0; max-width: min(420px, 100%); text-align: center; font-size: 12.5px; line-height: 1.35; padding: 6px 10px; border-radius: 10px; color: var(--barra-texto); background: color-mix(in srgb, var(--barra-fundo) 88%, transparent); }
-.enf-acoes { position: relative; z-index: 4; flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 100%; }
-.enf-botao { min-height: 34px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--tipo-caption); transition: transform .12s ease, background-color .12s ease, border-color .12s ease; }
-.enf-botao .icone { width: 16px; height: 16px; flex: none; }
-.enf-botao.enf-ico { width: 36px; min-height: 36px; padding: 0; border-radius: 50%; }
-.enf-botao[hidden] { display: none; }
-.enf-botao:hover:not(:disabled) { transform: translateY(-1px); }
-.enf-botao:active:not(:disabled) { transform: scale(.93); }
-.enf-botao.ativo, .enf-botao[aria-pressed="true"] { background: var(--selection-soft); }
-.enf-destaque[aria-pressed="true"] .icone path { fill: currentColor; }
+.enf-acoes { position: relative; z-index: 4; flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; max-width: 100%; margin-top: 6px; min-height: var(--acoes); } /* o vão: o motor desce a carta 2,5% */
+@container enf (max-width: 559px) { .enf-acoes .bt-secundario .bt-rotulo { display: none; } .enf-acoes .bt-secundario { width: var(--h); padding: 0; } }
 .enf-painel { position: relative; z-index: 4; flex: none; width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--card-border); background: color-mix(in srgb, var(--surface) 86%, transparent); box-shadow: 0 6px 18px var(--barra-sombra); max-height: 26cqh; overflow-y: auto; scrollbar-width: thin; }
 .enf-nome { margin: 0; font-size: 1.05em; line-height: 1.25; overflow-wrap: anywhere; }
 .enf-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -209,14 +195,16 @@
 .enf-marco.atual { opacity: 1; outline: 2px solid var(--accent); outline-offset: -2px; }
 /* largo: o painel é uma coluna slim à direita, colada ao centro vertical, sem empurrar a carta */
 @container enf (min-width: 860px) {
-  .enf-coluna { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); width: 216px; max-height: calc(100cqh - 90px); }
+  .enf-coluna { position: absolute; right: max(16px, calc(50cqw - 540px)); top: 50%; transform: translateY(-50%); width: 216px; max-height: calc(100cqh - 90px); }
   .enf-painel { flex: 0 1 auto; min-height: 0; max-height: none; }
-  .enf-coluna .enf-acoes { width: 100%; }
   /* a altura que sobra MAIS a faixa de cima (as orelhas da moldura sobem até lá, ~15% da carta, com a sombra que anda ao inclinar) dividida por 1,30: (sobra + topo) / 1,30. Sem isto as orelhas saíam da tela numa janela de 768 px de altura */
-  .enf-voo { height: clamp(150px, min(calc((100cqh + var(--topo) - var(--base) - var(--respiro)) / 1.30), calc((100cqw - 480px) * 1.08)), 700px); }
+  .enf-voo { height: clamp(150px, min(calc((100cqh + var(--topo) - var(--base) - var(--acoes) - var(--vao) - var(--respiro)) / 1.30), calc(100cqh - var(--topo) - var(--base) - var(--acoes) - var(--vao)), calc((100cqw - 480px) * 1.08)), 700px); }
   /* o quadro da carta sai da faixa da coluna (16 px de borda + 216 px + 16 px de vão = 232 px de cada lado, simétrico: a carta segue centrada); a inclinação é cortada nele e nunca passa por baixo dos botões */
-  .enf-centro { width: calc(100% - 432px); }
+  .enf-centro, .enf-acoes { width: min(calc(100% - 432px), 632px); } /* o teto: em tela bem larga o painel fica perto da insígnia (até 324 px do centro), e o quadro para antes dele */
+  .enf.pousou:not(.saindo) .enf-centro { clip-path: inset(-22cqh -44px calc(-52px - var(--acoes)) -44px); } /* as ações ficam por cima: a carta inclinada passa por baixo delas sem ser cortada */
 }
+@container enf (min-width: 930px) and (max-width: 1059px) { .enf-acoes .bt-secundario { padding: 0 11px; } } /* mais justos, mas ainda com o nome */
+@container enf (min-width: 860px) and (max-width: 929px) { .enf-acoes .bt-secundario .bt-rotulo { display: none; } .enf-acoes .bt-secundario { width: var(--h); padding: 0; } }
 .enf-leque { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; padding: 2px 0; }
 .enf-opcao { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px 4px; border: 1px solid var(--card-border); border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: var(--tipo-caption); cursor: pointer; transition: background-color .12s ease, transform .12s ease; }
 .enf-opcao:hover { background: var(--selection-soft); }
@@ -243,7 +231,7 @@
 .fich-info-linha dt { font-size: var(--tipo-caption); font-weight: 700; color: var(--accent-soft); }
 .fich-info-linha dd { margin: 0; overflow-wrap: anywhere; }
 .fich-info-linha dd.fich-neutro { color: var(--text-muted); }
-@media (prefers-reduced-motion: reduce) { .enf, .enf-veu, .enf-painel, .enf-acoes, .enf-canto { transition: opacity .12s linear !important; } .enf-botao, .enf-opcao { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .enf, .enf-veu, .enf-painel, .enf-acoes, .enf-canto { transition: opacity .12s linear !important; } .enf-opcao { transition: none !important; } }
 
 /* Sem seleção de texto (e sem o arrasto nativo dela, ver o dragstart na tela): arrastar o objeto ou a borda do livro aberto selecionava o rótulo e o navegador passava a arrastar a seleção, com o cursor de bloqueado e o giro travado. Mesmo padrão do .enf-voo. */
 .fich-fechado, .fich-objeto, .fich-face, .fich-conteudo, .fich-livro { user-select: none; -webkit-user-select: none; }
@@ -359,8 +347,6 @@
 .zp-aro { stroke: rgba(20, 10, 40, .6); stroke-width: 1; }
 .zp-furo { fill: rgba(8, 3, 16, .88); }
 .zp-esmalte, .zp-brilho, .zp-brilho-carrinho, .zp-sombra-furo { pointer-events: none; }
-.fich-fechado-acoes { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; }
-.botao.fich-abrir { height: 34px; min-height: 34px; padding: 0 18px; border-radius: 999px; }
 /* a abertura e a página virando (WAAPI, só transform e opacity; o JS cria e some com estes elementos): a capa de tecido com costura, argolas e a gravação; as cópias das folhas de antes; a sombra que a folha leva ao girar */
 .fich-capa, .l3-capa-fora { position: absolute; inset: 0; z-index: 9; border-radius: 22px; transform-origin: 0% 50%; backface-visibility: hidden; display: grid; place-items: center; overflow: hidden;
   border: 1px solid var(--barra-linha); box-shadow: 0 10px 26px var(--barra-sombra), inset 0 0 0 7px rgba(0, 0, 0, .08);
@@ -473,6 +459,8 @@
 /* a ênfase: o fichário segue visível atrás e só desfoca e escurece, como a câmera focando na carta. O blur entra uma vez, na camada parada (will-change só durante a transição); no modo leve só escurece, sem blur */
 .fich-conteudo { transition: filter .38s var(--assenta, cubic-bezier(.22, .8, .25, 1)), transform .38s var(--assenta, cubic-bezier(.22, .8, .25, 1)); transform-origin: 50% 50%; }
 .fich-conteudo.em-foco { filter: blur(5px) brightness(.62); transform: scale(.98); }
+.fich-doca { transition: opacity .16s ease; }
+.fich-conteudo.em-foco .fich-doca { opacity: 0; visibility: hidden; } /* a insígnia ampliada traz as ações dela para o mesmo lugar: a doca (e a aura do Ateliê) não aparece por trás */
 .fich-conteudo.em-foco.fundo-leve { filter: none; transform: none; transition: none; will-change: auto; }
 @media (prefers-reduced-motion: reduce) { .fich-conteudo { transition: none; } .fich-conteudo.em-foco { filter: none; transform: none; } }
 .enf-veu { background: color-mix(in srgb, var(--barra-fundo) 30%, transparent); }

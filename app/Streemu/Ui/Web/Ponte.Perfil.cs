@@ -557,7 +557,14 @@ internal sealed partial class Ponte
     [
         "fechado-girar", "fechado-zoom", "fechado-abrir", "aberto-tirar", "aberto-girar", "enfase-inclinar", "enfase-virar", "enfase-lupa", "enfase-guardar",
         "guia-atelie", // o guia do Ateliê já aberto (`atelie-guia.ts`, GUIA_NAS_DICAS): apaga o ponto do "?"
+        "atelie-novidade", // a pessoa já entrou em Insígnias com o Ateliê disponível: apaga o NOVO do item na barra lateral (marcado pela página do fichário)
     ];
+
+    /// <summary>
+    /// O NOVO do item Insígnias na barra lateral: a conta tem Ateliê e a pessoa ainda não entrou em Insígnias com ele (<c>atelie-novidade</c>) nem abriu o guia (<c>guia-atelie</c>).
+    /// Roda a cada segundo na thread da janela: só olha a memória.
+    /// </summary>
+    internal static bool AtelieEhNovidade(bool temAtelie, ICollection<string> vistas) => temAtelie && !vistas.Contains("atelie-novidade") && !vistas.Contains("guia-atelie");
 
     /// <summary>
     /// <c>fichario.dicas.vistas</c>: <c>{ ids: string[] }</c> (ids conhecidos, sem repetir) → <c>{ vistas: string[] }</c>, todas as que o app tem guardadas neste PC. Só soma (nunca desmarca); a lista inicial vem em <c>app.iniciar</c> (<c>dicasVistas</c>).

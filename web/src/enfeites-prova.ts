@@ -61,7 +61,9 @@ function linhaDeAmigo(nome: string, estilo: { fonte?: string; efeito?: string },
   const texto = div("barra-amigo-texto");
   const linha = div("barra-amigo-nome");
   linha.append(nomeEnfeitado(nome, estilo, { corClasse: cor }));
-  texto.append(linha, div("barra-amigo-estado online t-apoio", offline ? "Offline" : "Online"));
+  const meta = div("barra-amigo-meta");
+  meta.append(div("barra-amigo-estado online t-apoio", offline ? "Offline" : "Online"));
+  texto.append(linha, meta);
   b.append(avatar, texto);
   item.append(b);
   return item;

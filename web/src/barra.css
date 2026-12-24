@@ -17,11 +17,11 @@
 .casca-trilho[data-estado="hover"] .barra { width: var(--ui-sidebar-width); box-shadow: 8px 0 24px var(--barra-sombra); }
 @media (prefers-reduced-motion: no-preference) {
   .barra { transition: width .12s ease; }
-  .barra :is(.barra-item, .barra-icone, .barra-amigo, .barra-mini, .barra-seletor, .barra-offline-cab, .barra-insignia) { transition: background-color .12s ease, color .12s ease; }
+  .barra :is(.barra-item, .barra-icone, .barra-amigo, .barra-mini, .barra-seletor, .barra-offline-cab, .barra-eu) { transition: background-color .12s ease, color .12s ease; }
 }
 
 /* o que só existe com a barra à vista: rótulos, título "Amigos", o texto do logo, o grupo Offline */
-.casca-trilho[data-estado="recolhida"] :is(.barra-rotulo, .barra-secao, .barra-amigo-texto, .barra-assistir, .barra-eu-texto, .barra-insignia, .barra-amigo-insignia, .barra-offline-titulo) { display: none; }
+.casca-trilho[data-estado="recolhida"] :is(.barra-rotulo, .barra-secao, .barra-amigo-texto, .barra-assistir, .barra-eu-texto, .barra-eu-insignia, .barra-amigo-insignia, .barra-offline-titulo) { display: none; }
 .barra-offline-n { display: none; }
 .casca-trilho[data-estado="recolhida"] .barra-offline-n { display: inline; }
 .casca-trilho[data-estado="recolhida"] .barra-offline-cab { flex-direction: column; justify-content: center; gap: 0; height: 40px; padding: 0; }
@@ -71,30 +71,39 @@
 .barra-amigo-insignia { display: grid; flex: none; place-items: center; padding: 1px; border-radius: 999px; background: color-mix(in srgb, var(--barra-chip-fundo) 55%, transparent); }
 .barra-amigo.offline .barra-amigo-insignia { opacity: .55; }
 .barra-amigo-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.barra-amigo-nome { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+/* o nome sozinho na linha: a altura de 20 px é a mesma do nome enfeitado (--nm-lh = 1lh); nada corta aqui em cima ou embaixo, para o brilho e as fontes altas aparecerem */
+.barra-amigo-nome { display: flex; align-items: center; min-width: 0; height: 20px; line-height: 20px; }
 .barra-amigo-apelido { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barra-amigo-meta { display: flex; align-items: center; gap: 8px; height: 20px; min-width: 0; }
 .barra .barra-amigo-estado { min-height: 20px; line-height: 20px; color: var(--barra-texto-suave); }
 .barra-amigo-estado.online::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; vertical-align: 1px; border-radius: 50%; background: var(--ok); }
 .barra .etiqueta-nv { flex: none; padding: 0 6px; border-radius: 999px; background: var(--barra-chip-fundo); color: var(--barra-chip-texto); font-size: var(--tipo-note); font-weight: 700; line-height: 16px; }
 /* o chip fica sobre a linha de status (20 px), à direita do avatar de 36 px + 4 de respiro e 8 de espaço */
-.barra-assistir { position: absolute; left: 52px; bottom: 4px; height: 20px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--barra-vivo); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; cursor: pointer; }
+.barra-assistir { position: absolute; left: 49px; bottom: 4px; height: 20px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--barra-vivo); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; cursor: pointer; }
 .barra-assistir:hover { filter: brightness(1.12); }
 .barra-offline-cab { margin-top: 4px; display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 8px; border: 0; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); font-size: var(--tipo-note); font-weight: 700; cursor: pointer; }
 .barra-offline-cab:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
 
-.barra-rodape { display: flex; align-items: center; gap: 6px; padding: 8px 0 0; border-top: 1px solid var(--barra-linha); }
-.barra-eu-avatar { position: relative; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
-.barra-eu-texto { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; } /* o nome fica com a largura que sobra e só se corta se for mesmo longo */
-.barra-xp { position: relative; height: 5px; border-radius: 999px; background: var(--barra-xp-trilho); overflow: hidden; }
+/* o rodapé: o próprio perfil é um botão só, com a mesma caixa e o mesmo recuo das linhas de amigo (o avatar fica na mesma coluna). A placa do nome (vestirLinha) veste o botão inteiro. */
+.barra-rodape { display: flex; align-items: center; padding: 8px 0 0; border-top: 1px solid var(--barra-linha); }
+.barra-eu { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 52px; padding: 4px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto); text-align: left; cursor: pointer; }
+.barra-eu:hover { background: var(--barra-fundo-hover); }
+.barra-eu-avatar { position: relative; display: grid; flex: none; }
+.barra-eu-texto { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.barra-eu-nivel { display: flex; align-items: center; gap: 8px; height: 20px; }
+.barra-xp { position: relative; display: block; flex: 1; min-width: 0; height: 4px; border-radius: 999px; background: var(--barra-xp-trilho); overflow: hidden; }
 .barra-xp-cheio { display: block; height: 100%; border-radius: inherit; background: var(--barra-xp-cheio); }
-.barra-insignia { display: grid; flex: none; padding: 0; border: 0; border-radius: var(--ui-radius); background: none; cursor: pointer; }
-.barra-insignia:hover { background: var(--barra-fundo-hover); }
-.barra-eu-vazio { flex: 1; }
-.casca-trilho[data-estado="recolhida"] .barra-rodape { flex-direction: column; padding-top: 8px; }
+.barra-eu-insignia { display: grid; flex: none; place-items: center; }
+.barra-eu-vazio { display: flex; align-items: center; flex: 1; min-height: 52px; padding: 0 4px; }
+.casca-trilho[data-estado="recolhida"] .barra-eu { justify-content: center; min-height: 40px; padding: 0; }
+.casca-trilho[data-estado="recolhida"] .barra-eu > .nm-placa { display: none; } /* só o avatar: a placa atrás dele viraria um borrão */
 
 .barra-ponto { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--barra-fundo); }
 .barra-ponto.falha { background: var(--error); }
 .barra-ponto.novidade { background: var(--barra-xp-cheio); }
+/* o selo do item no trilho (o texto some lá) */
+.barra-ponto.do-item { display: none; top: 4px; right: 6px; background: var(--barra-selo-fundo); pointer-events: none; }
+.casca-trilho[data-estado="recolhida"] .barra-ponto.do-item { display: block; }
 .barra-ponto.insignias { background: var(--barra-selo-fundo); top: 0; right: 0; pointer-events: none; } /* spec 054: insígnia nova, a cor do selo; sem número, para não poluir */
 /* pisca uma vez ao aparecer (fora da live: a página só põe a classe nesse caso); quem pede menos movimento não vê */
 @media (prefers-reduced-motion: no-preference) {
@@ -137,7 +146,10 @@
 .barra-grupos { width: 28px; height: 28px; }
 
 .barra-assistir.vendo { background: var(--barra-destaque); }
-.barra-fileira { display: flex; align-items: center; justify-content: space-around; gap: 4px; padding: 4px 0; border-top: 1px solid var(--barra-linha); }
+/* a fileira: células iguais, sem espaço solto; o fundo do hover é a célula inteira */
+.barra-fileira { display: flex; align-items: center; gap: 4px; padding: 8px 0 0; border-top: 1px solid var(--barra-linha); }
+.barra-fileira .barra-icone { flex: 1; width: auto; min-width: 0; height: 32px; }
+.barra-fileira .barra-ponto { top: 4px; right: calc(50% - 14px); } /* o ponto acompanha o ícone, não o canto da célula */
 .barra .barra-atualizar { color: var(--barra-realce); }
 
 .cartao-pe { display: flex; flex-direction: column; gap: 8px; }
@@ -147,6 +159,8 @@
 .casca-trilho[data-estado="recolhida"] :is(.barra-detalhe, .barra-mini-rotulo, .barra-selo, .barra-seletor-texto, .barra-amigos-cab .barra-secao) { display: none; }
 .casca-trilho[data-estado="recolhida"] .barra-minis { flex-direction: column; }
 .casca-trilho[data-estado="recolhida"] .barra-fileira { flex-direction: column; }
+.casca-trilho[data-estado="recolhida"] .barra-fileira .barra-icone { flex: none; width: 32px; }
+.casca-trilho[data-estado="recolhida"] .barra-amigos { overflow: hidden; } /* sem altura de sobra, o cabeçalho se corta em vez de cair por cima da fileira */
 .casca-trilho[data-estado="recolhida"] .barra-amigos-cab { flex-direction: column; }
 .casca-trilho[data-estado="recolhida"] .barra-seletor { justify-content: center; padding: 0; flex: none; width: 32px; }
 
@@ -160,12 +174,13 @@
   .casca-trilho[data-estado="recolhida"] .barra-amigos { padding-top: 6px; }
   .casca-trilho[data-estado="recolhida"] .barra-fileira { gap: 0; padding: 2px 0; }
   .casca-trilho[data-estado="recolhida"] .barra-rodape { gap: 2px; padding-top: 4px; }
+  .casca-trilho[data-estado="recolhida"] .barra-eu { min-height: 36px; }
 }
 
-/* janela mais baixa ainda (1100x700 a 120 dpi dá ~467 px de CSS): a lista do trilho anda de 46 em 46 e, com ~90 px livres, o arredondamento deixava 1 avatar só. Os ícones do rodapé e da fileira baixam de 32 para 26 px e o vão da fileira some, o bastante para 2 avatares inteiros, sem tirar nenhum botão.
+/* janela mais baixa ainda (1100x700 a 120 dpi dá ~467 px de CSS): a lista do trilho anda de 46 em 46 e, com ~90 px livres, o arredondamento deixava 1 avatar só. Os ícones da fileira (as Configurações incluídas) baixam de 32 para 26 px e o vão da fileira some, o bastante para 2 avatares inteiros, sem tirar nenhum botão.
    Limite com folga (560, não os 500 justos): a medida varia com o dpi e com a barra de título, e um limite colado deixava janelas um pouco mais altas de volta ao caso de 1 avatar só. */
 @media (max-height: 560px) {
-  .casca-trilho[data-estado="recolhida"] :is(.barra-fileira, .barra-rodape) .barra-icone { width: 26px; height: 26px; }
+  .casca-trilho[data-estado="recolhida"] .barra-fileira .barra-icone { width: 26px; height: 26px; }
   .casca-trilho[data-estado="recolhida"] .barra-fileira { padding: 0; }
   .casca-trilho[data-estado="recolhida"] .barra-itens { gap: 0; }
   .casca-trilho[data-estado="recolhida"] .barra-item { height: 30px !important; }

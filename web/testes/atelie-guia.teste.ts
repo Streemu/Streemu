@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { TODAS_AS_DICAS } from "../src/fichario-gestos-modelo";
+import { DICA_DA_NOVIDADE } from "../src/fichario-botoes-modelo";
 import { armazemDoGuia, CHAVE_DO_GUIA, GUIA_NAS_DICAS, EXEMPLOS, QUADROS, cartaDoGuia, exemploDeInsignia, guiaAberto, guiaFoiVisto, marcarGuiaVisto } from "../src/atelie-guia";
 import { NOMES } from "../src/enfeites-catalogo";
 
@@ -40,10 +41,11 @@ test("no app o visto do guia vai com as dicas vistas, e o ponto não volta na ab
   assert.equal(guiaFoiVisto(armazemDoGuia(motor)), true, "outra tela, a mesma lista do app");
 });
 
+// a lista do app também traz o id que apaga o selo NOVO da barra lateral (a página do fichário o manda num pedido só dele)
 test("o app aceita os mesmos ids que a página manda: um id a mais aqui faria o pedido inteiro ser recusado e a dica voltaria", () => {
   const cs = readFileSync("../app/Streemu/Ui/Web/Ponte.Perfil.cs", "utf8");
   const lista = /string\[\] DicasConhecidas =\s*\[([\s\S]*?)\];/.exec(cs)![1]!.replace(/\/\/.*$/gm, "");
-  assert.deepEqual([...lista.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(), [...TODAS_AS_DICAS, GUIA_NAS_DICAS].sort());
+  assert.deepEqual([...lista.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(), [...TODAS_AS_DICAS, GUIA_NAS_DICAS, DICA_DA_NOVIDADE].sort());
 });
 
 test("o ponto do ? some depois da primeira vez e o armazém bloqueado não quebra", () => {

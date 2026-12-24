@@ -10,7 +10,6 @@
 @media (max-width: 719px) {
   .fich.com-atelie { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(300px, 58%); row-gap: 10px; }
   .fich.com-atelie > .atl { grid-column: 1; grid-row: 2; }
-  .fich.com-atelie .fich-fechado { padding-bottom: 46px; } /* o "Abrir" fica embaixo da capa, não em cima dela (o objeto mede pela caixa sem o padding) */
 }
 
 /* ---------- o painel ---------- */

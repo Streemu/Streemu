@@ -576,6 +576,8 @@ internal sealed class PerfilDaCasca
     AtelieDaConta? _atelie;
     SemaphoreSlim _filaDoAtelie = new(1, 1);
     int _noAtelie;
+    /// <summary>A última leitura da conta trouxe o Ateliê (e a chave das insígnias segue ligada): a barra lateral usa para o NOVO. Só memória.</summary>
+    public bool TemAtelie => _atelie != null && _ligar.Liberado();
     const string FraseSemAtelie = "O Ateliê ainda não está disponível para esta conta.";
     const string FrasePedidoDoAtelie = "Esse item não está no seu Ateliê. Abra o fichário de novo.";
 

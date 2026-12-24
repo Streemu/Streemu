@@ -20,6 +20,7 @@ import { montarLivro3d, PERSPECTIVA_DO_ABERTO, type Livro3d } from "./fichario-l
 import { arteDoVerso, patinha } from "./fichario-capa";
 import { aplicarBolso, bolsoDoAcabamento, progressoDoAcabamento } from "./enfeites-bolso";
 import type { AtelieDoPerfil } from "./enfeites-catalogo";
+import { atalhoDe, avisoDoAtelie, DICA_DA_NOVIDADE, type CenaDoAtalho } from "./fichario-botoes-modelo";
 import { atelieDoArmazem, dadosDoArmazem, type Atelie } from "./atelie-tela";
 import { abrirGuiaDoAtelie, armazemDoGuia, exemploDeInsignia, fecharGuiaDoAtelie, guiaAberto, guiaFoiVisto } from "./atelie-guia";
 import { embrulhosDoArmazem, type EmbrulhosAbertos } from "./embrulho-tela";
@@ -345,8 +346,28 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       ...(pedido === null ? {} : { imagem: fabrica.obter(pedido, true) }),
     });
   }
+  let guiaMostrado = false; // sem armazém nenhum (storage bloqueado) o guia ainda só abre sozinho uma vez
+  let novidadeMarcada = false;
+  const botaoDoAtelie = (): HTMLButtonElement => {
+    const b = com(el("button", "bt bt-secundario fich-atelie", undefined, [icone("agulha"), el("span", "bt-rotulo", "Ateliê")]), { type: "button", "data-foco": "atelie", "aria-label": "Abrir o Ateliê", title: "Ateliê: personalize o seu fichário" });
+    b.addEventListener("click", abrirAtelie);
+    pintarNovidade(b);
+    return b;
+  };
+  /** A aura e o selo "Novo" do botão do Ateliê, até a primeira abertura. */
+  function pintarNovidade(b: HTMLElement | null = conteudo.querySelector<HTMLElement>(".fich-atelie")): void {
+    if (b === null) return;
+    const aviso = avisoDoAtelie(guiaMostrado || guiaFoiVisto(vistoDoGuia), leve() || armazem.modoDoApp().transmitindo);
+    b.classList.toggle("novo", aviso !== "nenhum");
+    b.classList.toggle("parada", aviso === "parada");
+    const selo = b.querySelector(".bt-selo");
+    if (aviso === "nenhum") selo?.remove();
+    else if (selo === null) b.append(el("span", "bt-selo", "Novo"));
+    b.setAttribute("aria-label", aviso === "nenhum" ? "Abrir o Ateliê" : "Abrir o Ateliê, novidade");
+  }
   function abrirAtelie(): void {
     if (atelie !== null) return;
+    const primeiraVez = !guiaMostrado && !guiaFoiVisto(vistoDoGuia);
     abertoAntes = !fechado;
     atelie = atelieDoArmazem(armazem, {
       vestir: (v, provar) => vestir(v, { provar }), mudo, leve, guia: (de) => abrirGuia(de, null), guiaVisto: () => guiaFoiVisto(vistoDoGuia),
@@ -362,6 +383,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     raiz.classList.add("com-atelie");
     raiz.append(atelie.elemento);
     dicas.cena(null); // o fichário vira o provador: nada de mãozinha por baixo
+    if (primeiraVez) { // a primeira vez já entra com o guia; fechado, o foco vai para o "?" dele
+      const painelDoAtelie = atelie.elemento;
+      guiaMostrado = true;
+      abrirGuia({ dono: painelDoAtelie, voltar: () => painelDoAtelie.querySelector<HTMLElement>('[data-foco="atl-ajuda"]') }, null);
+      painelDoAtelie.querySelector('[data-foco="atl-ajuda"]')?.removeAttribute("data-novo");
+      pintarNovidade();
+    }
   }
   function abrirOsEmbrulhos(): void {
     if (embrulhos !== null || !souEu()) return;
@@ -1005,6 +1033,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     return fs;
   }
 
+  let botoesDoFechado: { readonly abrir: HTMLElement; readonly zoom: HTMLElement } | null = null;
   function objetoFechado(): HTMLElement {
     const nome = tituloDaTela();
     const face = (cls: string, filhos: Node[] = []): HTMLElement => el("div", `fich-face ${cls}`, undefined, [el("i", "fich-grao"), ...filhos]); // o grão do couro num filho (não no fundo da face): ver .fich-grao
@@ -1022,11 +1051,12 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     ziper.usarFaixas(objeto.querySelectorAll<HTMLElement>(".fich-faixa"));
     objeto.style.transform = cssGiro(giroX, giroY);
     objetoNo = objeto;
-    const botao = com(el("button", "botao fich-abrir", undefined, [el("span", "", "Abrir")]), { type: "button", "data-foco": "abrir-fichario", "aria-label": `Abrir ${nome}` });
+    const botao = com(el("button", "bt bt-primario fich-abrir", undefined, [icone("livroAberto"), el("span", "bt-rotulo", "Abrir")]), { type: "button", "data-foco": "abrir-fichario", "aria-label": `Abrir ${nome}`, title: "Abrir (Enter)" });
     botao.addEventListener("keydown", (e) => { if (e.repeat) e.preventDefault(); }); // Enter segurado repete o clique do botão: isso pularia a corrida do zíper
     botao.addEventListener("click", (e) => { e.stopPropagation(); abrirOFechado(); });
-    const zoomBtn = com(el("button", "botao fich-ico fich-zoom", undefined, [icone("somar")]), { type: "button", "data-foco": "fich-zoom", "aria-pressed": "false", "aria-label": "Ampliar o fichário", title: "Ampliar o fichário" });
-    const palco = el("div", "fich-fechado", undefined, [objeto, el("div", "fich-fechado-acoes", undefined, [botao, zoomBtn])]);
+    const zoomBtn = com(el("button", "bt bt-secundario fich-zoom", undefined, [icone("lupa"), el("span", "bt-rotulo", "Ver de perto")]), { type: "button", "data-foco": "fich-zoom", "aria-pressed": "false", "aria-label": "Ver o fichário de perto", title: "Ver de perto (Z)" });
+    botoesDoFechado = { abrir: botao, zoom: zoomBtn };
+    const palco = el("div", "fich-fechado", undefined, [objeto]);
     palco.dataset["fechado"] = "1";
 
     // zoom do objeto fechado (roda, pinça e o botão): a escala é de verdade (sem will-change), então a textura se refaz nítida; o teto vem da tela. Ampliado, arrastar move a vista e o objeto fica onde foi deixado; solto perto de 1, volta com a mola
@@ -1034,7 +1064,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const toques = new Map<number, { x: number; y: number }>();
     const centroDoPalco = (): { cx: number; cy: number } => { const r = palco.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2 }; };
     const baseDoObjeto = (): { w: number; h: number } => ({ w: objeto.offsetWidth, h: objeto.offsetHeight });
-    const pintarZoom = (): void => { const z = vistaF.s > 1.02; zoomBtn.setAttribute("aria-pressed", String(z)); zoomBtn.replaceChildren(icone(z ? "menos" : "somar")); const r = z ? "Voltar ao tamanho normal" : "Ampliar o fichário"; zoomBtn.setAttribute("aria-label", r); zoomBtn.title = r; };
+    const pintarZoom = (): void => { const z = vistaF.s > 1.02; zoomBtn.setAttribute("aria-pressed", String(z)); zoomBtn.replaceChildren(icone(z ? "lupaMenos" : "lupa"), el("span", "bt-rotulo", z ? "Voltar" : "Ver de perto")); zoomBtn.setAttribute("aria-label", z ? "Voltar ao tamanho normal" : "Ver o fichário de perto"); zoomBtn.title = z ? "Voltar ao tamanho normal (Z)" : "Ver de perto (Z)"; };
     const aplicarVista = (v: Vista): void => { vistaF = prender(v, baseDoObjeto(), MAXZ); pintarZoom(); pedirQuadroDoObjeto(); };
     cancelarCouro(); cancelarCouro = agendarCouro(); // o couro aveludado sai uma vez, no ocioso depois de montar (nunca no meio do gesto)
     const soltarZoom = (): void => {
@@ -1145,6 +1175,23 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     palco.addEventListener("click", () => { if (arrastouObjeto) { arrastouObjeto = false; return; } abrirOFechado(); });
     return palco;
   }
+  /** A cena dos atalhos: a insígnia ampliada, o fichário fechado ou o aberto; nulo sem o fichário na tela. */
+  const cenaDoAtalho = (): CenaDoAtalho | null => (raiz.getClientRects().length === 0 ? null : selecionada !== null ? "insignia" : fechado ? "fechado" : conteudo.querySelector(".fich-livro") !== null ? "aberto" : null);
+  function atalhoDaTecla(e: KeyboardEvent): ReturnType<typeof atalhoDe> {
+    const cena = cenaDoAtalho();
+    if (cena === null || fechamento !== null) return null;
+    const campo = e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable]") !== null;
+    return atalhoDe(cena, e, { campo, coberta: atelie !== null || embrulhos !== null || overlay !== null || guiaAberto() });
+  }
+  const atalhos = (e: KeyboardEvent): void => {
+    const a = atalhoDaTecla(e);
+    if (a === null) return;
+    if (selecionada !== null) { if (enfase?.atalho(a) === true) e.preventDefault(); return; }
+    const alvoDoBotao = conteudo.querySelector<HTMLElement>(a === "som" ? '[data-foco="fich-som"]' : a === "leve" ? '[data-foco="fich-leve"]' : '[data-foco="fich-zoom"]');
+    if (alvoDoBotao === null) return;
+    e.preventDefault(); aquecerSom(); alvoDoBotao.click();
+  };
+  window.addEventListener("keydown", atalhos, true); // antes do "qualquer tecla abre": a letra do atalho não abre o fichário
   /** Qualquer tecla (menos Tab, modificadores e Esc, que sai da tela) abre o fichário fechado. */
   const teclaAbreOFechado = (e: KeyboardEvent): void => {
     if (atelie !== null || embrulhos !== null) return; // o teclado é da camada de cima
@@ -1315,6 +1362,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   /** Qualquer toque ou tecla pula a abertura (o gesto continua valendo: o clique na capa só a pula, não abre a carta que está embaixo). */
   function pularEntrada(e?: Event): void {
     if (entrada === null || fechado) return; // fechado, o clique é o que abre
+    if (e instanceof KeyboardEvent && (e.defaultPrevented || atalhoDaTecla(e) !== null)) return; // o atalho vale sem cortar a abertura
     if (e instanceof PointerEvent && e.target instanceof Element && e.target.closest(".fich-capa") !== null) { suprimirClique = true; window.setTimeout(() => { suprimirClique = false; }, 400); }
     terminarEntrada(true);
   }
@@ -1852,11 +1900,11 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
 
   /** O botão de som do fichário (um só, discreto, no topo): liga e desliga os sons do fichário e da carta (a preferência é deste PC). */
   function botaoDeSom(): HTMLElement {
-    const b = com(el("button", "botao fich-ico fich-som", undefined, []), { type: "button", "data-foco": "fich-som" });
+    const b = com(el("button", "bt bt-util fich-ico fich-som"), { type: "button", "data-foco": "fich-som" });
     const pintar = (): void => {
       const rotulo = sons.ligado ? "Som do fichário: ligado" : "Som do fichário: desligado";
-      b.replaceChildren(icone(sons.ligado ? "som" : "semSom"));
-      b.setAttribute("aria-pressed", String(sons.ligado)); b.setAttribute("aria-label", rotulo); b.title = rotulo;
+      b.replaceChildren(icone(sons.ligado ? "som" : "semSom"), el("span", "bt-rotulo", "Som"));
+      b.setAttribute("aria-pressed", String(sons.ligado)); b.setAttribute("aria-label", rotulo); b.title = `${rotulo} (S)`;
     };
     pintar();
     b.addEventListener("click", () => { sons.definir(!sons.ligado); pintar(); overlay?.definirSom(podeSoar()); if (sons.ligado) tocar("pagina"); });
@@ -1867,11 +1915,11 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   let pararDoBotaoDeLeve: (() => void) | null = null;
   function botaoDeLeve(): HTMLElement | null {
     if (!armazem.podeDefinirLeve()) return null;
-    const b = com(el("button", "botao fich-ico fich-leve", undefined, [icone("leve")]), { type: "button", "data-foco": "fich-leve" });
+    const b = com(el("button", "bt bt-util fich-ico fich-leve", undefined, [icone("leve"), el("span", "bt-rotulo", "Leve")]), { type: "button", "data-foco": "fich-leve" });
     const pintar = (): void => {
       const ligado = escolhido();
-      const rotulo = ligado ? "Cartas leves: ligado" : "Cartas leves: desligado";
-      b.setAttribute("aria-pressed", String(ligado)); b.setAttribute("aria-label", rotulo); b.title = rotulo;
+      b.setAttribute("aria-pressed", String(ligado)); b.setAttribute("aria-label", ligado ? "Modo leve: ligado" : "Modo leve: desligado");
+      b.title = "Menos efeitos nas insígnias, para PC mais simples (L)";
     };
     pintar();
     b.addEventListener("click", () => { void armazem.definirLeve(!escolhido()); });
@@ -1880,9 +1928,9 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     return b;
   }
 
-  /** Fechar o fichário (um ícone com dica, como o resto da barra do topo): a capa volta e o objeto fechado reaparece. Só com o livro à vista. */
+  /** Fechar o fichário (na doca): a capa volta e o objeto fechado reaparece. Só com o livro à vista. */
   function botaoDeFechar(): HTMLElement {
-    const b = com(el("button", "botao fich-ico fich-fecha-livro", undefined, [icone("fecharLivro")]), { type: "button", "data-foco": "fechar-fichario", "aria-label": "Fechar o fichário (Esc)", title: "Fechar o fichário" });
+    const b = com(el("button", "bt bt-secundario fich-fecha-livro", undefined, [icone("fecharLivro"), el("span", "bt-rotulo", "Fechar")]), { type: "button", "data-foco": "fechar-fichario", "aria-label": "Fechar o fichário (Esc)", title: "Fechar o fichário (Esc)" });
     b.addEventListener("click", () => fecharOFichario());
     return b;
   }
@@ -1929,7 +1977,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   }
 
   function seta(direcao: -1 | 1, total: number): HTMLElement {
-    const b = com(el("button", `fich-seta ${direcao < 0 ? "ant" : "prox"}`, undefined, [icone(direcao < 0 ? "setaEsquerda" : "setaDireita")]), { type: "button", "aria-label": direcao < 0 ? "Página anterior" : "Próxima página", "data-foco": direcao < 0 ? "pagina-ant" : "pagina-prox" });
+    const b = com(el("button", `bt bt-secundario fich-seta ${direcao < 0 ? "ant" : "prox"}`, undefined, [icone(direcao < 0 ? "setaEsquerda" : "setaDireita")]), { type: "button", "aria-label": direcao < 0 ? "Página anterior" : "Próxima página", "data-foco": direcao < 0 ? "pagina-ant" : "pagina-prox" });
     b.disabled = direcao < 0 ? vista <= 0 : vista >= total - 1;
     b.addEventListener("click", () => irParaVista(vista + direcao));
     return b;
@@ -1946,6 +1994,12 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     return nav;
   }
 
+  /** A doca de baixo, no mesmo lugar com o fichário fechado e aberto: o Ateliê (só na própria conta), o principal no meio e, à direita, ver de perto ou fechar. */
+  function doca(meio: HTMLElement | null, direita: HTMLElement | null, comAtelie: boolean): HTMLElement {
+    const lado = (classe: string, no: HTMLElement | null): HTMLElement => el("div", classe, undefined, no === null ? [] : [no]);
+    return el("div", "fich-doca", undefined, [lado("fich-doca-lado", comAtelie ? botaoDoAtelie() : null), lado("fich-doca-meio", meio), lado("fich-doca-lado dir", direita)]);
+  }
+
   // ---------------------------------------------------------------- a tela
 
   function desenhar(virada: "dir" | "esq" | null = null, velhas: readonly FolhaVelha[] = []): void {
@@ -1959,6 +2013,12 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const estado = armazem.estado();
     const m = modelo();
     vestirATela(vestido());
+    raiz.classList.toggle("sem-mola", leve());
+    const comAtelie = eu && armazem.podeAtelie();
+    if (comAtelie && !novidadeMarcada) { // viu o próprio fichário com o Ateliê: o selo NOVO da barra lateral sai (num pedido só dele: um app antigo recusa o id sem levar outras dicas junto)
+      novidadeMarcada = true;
+      if (motor.dicasVistas?.().includes(DICA_DA_NOVIDADE) !== true) motor.dicasMarcar?.([DICA_DA_NOVIDADE]);
+    }
     destaqueAgora = new Set(escolhidasDoDestaque(m.obtidas, eu && estado.proprio !== null ? estado.proprio.destaque : ficha?.destaque));
 
     const topo = el("div", "fich-topo");
@@ -1973,18 +2033,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const contador = carregando ? "" : eu && ficha !== null ? `${m.obtidas.length}/${m.obtidas.length + m.faltando.length}` : String(m.obtidas.length);
     topo.append(el("div", "fich-titulos", undefined, [el("h2", "fich-titulo", tituloDaTela()), com(el("span", "fich-contador", contador), { title: resumo, "aria-label": resumo, role: "img" })]));
     const botaoLeve = botaoDeLeve();
-    const acoesTopo = el("div", "fich-acoes-topo", undefined, botaoLeve === null ? [botaoDeSom()] : [botaoLeve, botaoDeSom()]);
-    if (eu && armazem.podeAtelie()) {
-      const b = com(el("button", "botao fich-ico fich-atelie", undefined, [icone("agulha")]), { type: "button", "data-foco": "atelie", "aria-label": "Abrir o Ateliê", title: "Ateliê" });
-      b.addEventListener("click", abrirAtelie);
-      acoesTopo.prepend(b);
-    }
-    topo.append(acoesTopo);
+    topo.append(el("div", "fich-acoes-topo bandeja", undefined, botaoLeve === null ? [botaoDeSom()] : [botaoDeSom(), botaoLeve]));
 
     const filhos: Node[] = [topo];
     const erro = !eu ? (erroDaFicha !== "" ? erroDaFicha : (ficha?.erro ?? "")) : (estado.proprio === null && ficha === null ? (erroDaFicha !== "" ? erroDaFicha : estado.erro) : "");
     let palco: HTMLElement | null = null;
     let livroNovo: HTMLElement | null = null;
+    let comDoca = false;
     if (carregando) filhos.push(el("p", "t-apoio", "Abrindo o fichário..."));
     else if (erro !== "") filhos.push(com(el("p", "erro-texto", erro), { role: "alert" }));
     else if (eu && estado.proprio === null && ficha === null) filhos.push(el("p", "t-apoio", "Lendo o seu fichário..."));
@@ -1994,8 +2049,9 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       if (m.obtidas.length === 0 && m.faltando.length === 0) filhos.push(el("p", "t-apoio fich-vazio", fraseDoEstojoVazio(eu, ficha?.carregando === true)));
       else {
         if (fechado && leve() && !fechadoAMao) { fechado = false; marcarAberto(chaveDoFichario); entrada = "cartas"; } // modo leve: sem objeto, direto para aberto
+        comDoca = true;
         if (fechado) {
-          filhos.push(objetoFechado());
+          filhos.push(objetoFechado(), doca(botoesDoFechado!.abrir, botoesDoFechado!.zoom, comAtelie));
         } else {
         if (entrada !== null && entradaT0 === 0) { // o livro vai nascer: o palco ocupa a largura do conteúdo. Sem saber já quantas folhas cabem, ele nascia com uma e o observador o desenhava de novo no mesmo quadro
           const cabem = conteudo.clientWidth > 0 ? folhasPorVista(conteudo.clientWidth) : folhas;
@@ -2008,15 +2064,15 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
         livroNovo = livro;
         palco = el("div", "fich-palco", undefined, [seta(-1, total), livro, seta(1, total)]);
         palco.dataset["folhas"] = String(folhas);
-        acoesTopo.prepend(botaoDeFechar());
         observar(palco);
-        filhos.push(palco, bolinhas(total));
+        filhos.push(palco, doca(bolinhas(total), botaoDeFechar(), comAtelie));
         const alvos = [...livro.querySelectorAll<HTMLElement>("[data-slot]")];
         const parada = alvos.find((s) => s.dataset["foco"] === foco) ?? alvos.find((s) => s.classList.contains("aberta")) ?? alvos[0]; // uma parada só no Tab: a que está à vista
         for (const s of alvos) s.tabIndex = s === parada ? 0 : -1;
         }
       }
     }
+    if (!comDoca && comAtelie) filhos.push(doca(null, null, true)); // carregando ou vazio: o Ateliê continua à mão
     if (selecionada !== null && palco === null) selecionada = null; // sem fichário à vista não há carta aberta
     const comEnfase = enfase !== null;
     conteudo.inert = false; // o redesenho refaz a grade; a ênfase, se aberta, a deixa inerte de novo logo abaixo
@@ -2074,6 +2130,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     if (som === false) { sons.calarJa(); cortarSomDaCartaJa(); }
     overlay?.definirSom(podeSoar()); // o app calou (live) ou o modo leve mudou: a revelação só toca enquanto pode // o app calou o som (a live começou): corta já, sem o fade longo
     enfase?.definirLeve(); sincronizarAmbiencia();
+    raiz.classList.toggle("sem-mola", leve()); pintarNovidade();
   });
   const soltarFalhaDoLeve = armazem.aoFalharOLeve((aviso) => { nota = aviso; notaDeErro = true; anunciar(aviso); enfase?.aviso(aviso); desenhar(); }); // a opção não ficou gravada: diz o motivo e o que fazer
   let rodaEm = 0;
@@ -2096,7 +2153,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     elemento: raiz,
     abrir,
     vestir,
-    desmontar() { encerrada = true; esfriar?.(); medidaDoFechado?.disconnect(); window.clearTimeout(esperaDaMedida); fecharCamadas(); soltarVida(); abertura?.cancelar(); definirTom(1); overlay?.destruir(); overlay = null; voos.replaceChildren(); window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
+    desmontar() { encerrada = true; esfriar?.(); medidaDoFechado?.disconnect(); window.clearTimeout(esperaDaMedida); fecharCamadas(); soltarVida(); abertura?.cancelar(); definirTom(1); overlay?.destruir(); overlay = null; voos.replaceChildren(); window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", atalhos, true); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
     armazem,
   };
 }

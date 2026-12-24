@@ -350,7 +350,7 @@ public sealed partial class MainForm
             Vista: vista, Recolhida: _side.Collapsed, Hover: _barraPorHover, HoverPermitido: PodeAbrirPorCima(),
             Sua: self == null ? null : new SuaTransmissaoParaAPagina(self.Game, self.Watching, self.Previewing), Assistindo: _playerStage?.Count ?? 0,
             Cinema: _side.FilmeVisivel, Arquivos: _side.ArquivosVisivel, Mumu: _side.MumuVisivel, Grupos: _side.GruposVisivel, RotuloCinema: _side.FilmeTexto,
-            SeloArquivos: _side.ArquivosPendentes, SeloMumu: _side.MumuNovo, FiltroGrupo: _side.GroupFilterText,
+            SeloArquivos: _side.ArquivosPendentes, SeloMumu: _side.MumuNovo || Ponte.AtelieEhNovidade(_perfilDaCasca?.TemAtelie == true, _state.FicharioDicasVistas), FiltroGrupo: _side.GroupFilterText,
             Silenciado: silenciado, TextoAvisos: textoSino, AtividadeNova: _side.AtividadeNovaNaBarra, Atualizacao: _side.EstadoDaAtualizacao == UpdateState.Available,
             Engrenagem: engrenagem, Convite: convite, Cartao: _barraComCartao, SeloInsignias: _insigniasNovas.Count);
     }

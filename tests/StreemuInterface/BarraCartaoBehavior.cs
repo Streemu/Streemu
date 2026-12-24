@@ -210,12 +210,13 @@ static class BarraCartaoBehavior
     {
         bool porCima = modo == "cima", aberta = modo == "aberta"; // aberta = a barra encaixada aberta (232 px), o caso do vídeo de 2026-12-16
         string nome = $"cartão do eu ({alvo}, {(porCima ? "barra por cima" : aberta ? "barra aberta" : "trilho")})";
+        string seletor = alvo == "insignia" ? ".barra-eu-insignia" : "[data-foco=eu]"; // o rodapé é um botão só: clicar na insígnia, dentro dele, também abre o cartão
         var side = Field<Control>(form, "_side");
         var host = Field<Control>(form, "_barraHost");
         var barra = Field<CascaWeb>(form, "_barraWeb");
         if (Colapsada(side) == aberta) { CallAny(form, "ToggleSidebar"); await Settle(400); }
         var tique = Field<System.Windows.Forms.Timer>(form, "_hoverTimer");
-        if (!(await Ate(async () => await Js(barra, $"document.querySelector('[data-foco=\"{alvo}\"]') ? 'sim' : 'nao'") == "sim", 20_000))) { problems.Add($"{nome}: o rodapé da barra não tem o botão (a conta de mentira não entrou?)"); return; }
+        if (!(await Ate(async () => await Js(barra, $"document.querySelector('{seletor}') ? 'sim' : 'nao'") == "sim", 20_000))) { problems.Add($"{nome}: o rodapé da barra não tem o botão (a conta de mentira não entrou?)"); return; }
         if (porCima) { tique.Stop(); CallAny(form, "DefinirBarraPorCima", true); await Ate(() => Task.FromResult(host.Width > 150), 3000); await Settle(500); }
         Console.WriteLine($"{nome}: antes régua={side.Width} barra={host.Bounds} dpi={form.DeviceDpi} escala={Streemu.Util.UiScale.Factor(host)}");
         string slug = $"eu-{alvo}-{modo}";
@@ -224,7 +225,7 @@ static class BarraCartaoBehavior
         // a largura da coluna da barra e o rodapé (foto, XP, ajustes, insígnia) logo após o clique, ANTES de o cartão nascer: a janelinha já cresceu mas a página não pode se diagramar na largura nova (vídeo de 2026-12-16)
         const string medirRodape = @"(() => { const b = document.querySelector('.barra').getBoundingClientRect(); const xp = document.querySelector('.barra-xp'); const vis = [...document.querySelectorAll('.barra-rodape button')].filter(x => x.offsetParent !== null).length; return Math.round(b.width) + ',' + (xp ? Math.round(xp.getBoundingClientRect().width) : -1) + ',' + vis; })()";
         string antesDoClique = await Js(barra, medirRodape);
-        string clicou = await Js(barra, $"(() => {{ const b = document.querySelector('[data-foco=\"{alvo}\"]'); if (!b || b.offsetParent === null) return 'escondido'; b.click(); return 'ok'; }})()");
+        string clicou = await Js(barra, $"(() => {{ const b = document.querySelector('{seletor}'); if (!b || b.offsetParent === null) return 'escondido'; b.click(); return 'ok'; }})()");
         if (clicou == "ok")
         {
             var instantes = new List<string>();

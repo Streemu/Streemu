@@ -92,7 +92,7 @@ async function carregarTudo(scripts: readonly string[], folhas: readonly string[
 
 /** Carrega o motor da carta (uma vez); falso = não deu (a ênfase fica com a imagem parada). */
 export function carregarMotor(): Promise<boolean> {
-  if (g().MotorInsignia?.montar !== undefined) return Promise.resolve(true);
+  if (carregando === null && g().MotorInsignia?.montar !== undefined) return Promise.resolve(true); // com a carga em curso, espera o fim: entre o 1º e o 2º script o MotorInsignia já existe, mas sem o Costura (um clique rápido montava a insígnia na versão simples)
   carregando ??= carregarTudo(SCRIPTS, FOLHAS).then((ok) => { if (!ok) carregando = null; return ok && g().MotorInsignia?.montar !== undefined; });
   return carregando;
 }

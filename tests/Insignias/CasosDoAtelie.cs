@@ -63,6 +63,23 @@ static partial class CasosDaPonte
             Exige(EnfeitesConhecidos.Do("capa")[0] == "couro" && EnfeitesConhecidos.Do("bolso")[0] == "liso" && EnfeitesConhecidos.Do("pingente")[0] == "metal" && EnfeitesConhecidos.Do("fonte")[0] == "padrao" && EnfeitesConhecidos.Do("efeito")[0] == "nenhum" && EnfeitesConhecidos.Do("placa")[0] == "nenhuma", "o primeiro de cada lugar é o padrão do relay");
         });
 
+        caso("web-atelie-novo-na-barra", () =>
+        {
+            // o NOVO do item Insígnias: só com o Ateliê na conta, até a pessoa entrar em Insígnias (atelie-novidade, marcada pela página) ou já ter aberto o guia
+            Exige(Ponte.AtelieEhNovidade(true, []) && Ponte.AtelieEhNovidade(true, ["fechado-zoom"]), "com Ateliê e sem as marcas");
+            Exige(!Ponte.AtelieEhNovidade(false, []) && !Ponte.AtelieEhNovidade(true, ["atelie-novidade"]) && !Ponte.AtelieEhNovidade(true, ["guia-atelie"]), "sem Ateliê, ou já visto");
+            var (com, _, _, _, _) = NovoAtelie();
+            var (sem, _, _, _, _) = NovoAtelie(comAtelie: false);
+            Exige(com.TemAtelie && !sem.TemAtelie, "a leitura da conta diz se há Ateliê");
+            var vistas = new List<string>();
+            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, null)
+            {
+                TelaAtual = () => "fichario",
+                Perfil = new FonteDePerfil(com.Obter, com.Escolher, com.Membros, com.Fichario, DicasVistas: () => [.. vistas], MarcarDicas: vistas.AddRange),
+            };
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("fichario.dicas.vistas", dados: "{\"ids\":[\"atelie-novidade\"]}")))["ok"]! && vistas.SequenceEqual(["atelie-novidade"]), "a ponte aceita o id novo");
+        });
+
         caso("web-atelie-leitura-com-tolerancia", () =>
         {
             var a = LerAtelie();

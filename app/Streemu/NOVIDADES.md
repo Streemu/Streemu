@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Seu nome inteiro na barra lateral:** o nome ganhou a linha toda, com o nível e o XP embaixo, e a engrenagem foi para a fileira do sino. O nome dos amigos também tem mais espaço. Só na interface nova.
 - **Revelação leve na sua live:** durante a transmissão, a revelação da insígnia abre sem efeitos pesados e sem som, para não pesar na live. O fichário segue como você escolheu. Só na interface nova.
 - **XP também com quem ainda não usa a interface nova:** quem usa a interface nova agora ganha XP assistindo ou transmitindo para quem ainda não usa. O Streemu mostra um aviso único sobre a contagem do tempo de uso.
 - **Procurar atualização na interface nova:** o botão agora está em Configurações > Sistema e funciona nas Novidades. Ele confere na hora se há versão nova e avisa o resultado.

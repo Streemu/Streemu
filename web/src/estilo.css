@@ -8,6 +8,7 @@
 @import "./barra.css";
 @import "./fichario.css";
 @import "./fichario-transicoes.css";
+@import "./botoes.css";
 
 /* Medidas em px a 96 DPI, iguais às de NovidadesTela/Indice/Leitura/Pecas.cs (ver LEIA-ME). */
 * { box-sizing: border-box; }

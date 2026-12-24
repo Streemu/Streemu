@@ -1,6 +1,6 @@
 // A carta em ênfase (plano 048, F7b, beta): clicar (ou Enter) numa carta do fichário a tira do bolso (voo curto até o centro, o bolso fica com a marca vazia) e, só ESSA carta, roda o motor Costura de verdade
 // (entrada, foil, relevo, inclinação, lente). O motor é carregado na primeira vez e destruído ao fechar. À direita (embaixo, se a janela é estreita) um painel slim: nome, raridade, nível, moldura e marcos já liberados,
-// "Tem desde" e cópias. Os botões têm só ícone (o texto está na dica).
+// "Tem desde" e cópias. As ações ficam em fila embaixo da carta (ícone e rótulo; o atalho de uma letra só na dica).
 // INSPEÇÃO: apertar e arrastar na faixa externa da carta (~20%) a gira em 3D como se a mão a segurasse pela borda (até ±40°, o motor vivo acompanha o holo e a paralaxe); soltar volta com uma mola de ~350 ms; arrastar além de 70% da largura
 // vira a carta ao verso (e de volta). É a única forma de virar: o clique nunca vira (o do motor é barrado). ZOOM: roda, pinça, botão, duplo clique no centro, Esc e um clique na carta ampliada (que sai do zoom). O zoom é a TELA CHEIA: a carta cresce até caber inteira na tela toda, com o que a arte põe para fora da moldura (as orelhas), sem passar do que a arte aguenta sem esticar (`zoomNitido`),
 // e nunca cobre o botão de sair (no canto de cima à esquerda). Ampliada, a carta aparece inteira e centrada e segue viva, inclinando e brilhando com o mouse; a inspeção pelas bordas vale também ampliada (a carta gira em torno do centro dela). A imagem parada de alta resolução fica só de reserva, quando não há motor.
@@ -11,6 +11,7 @@ import { forcaDaPuxada, proximidadeDoBuracoNegro } from "./buraco-negro-modelo";
 import { ambienteDaCarta, buracoNegroPerto, buracoNegroPuxa, carregarAbertura, carregarMotor, criarNucleoDaAbertura, itemDaAbertura, montarAbertura, montarCarta, quandoMostrando, silenciarAbertura, somDaAberturaAcabou, somDaAberturaComeca, type NucleoDaRevelacao } from "./carta-motor";
 import type { InsigniaDoPerfil, InsigniaQueFalta, ItemDaCarta } from "./contrato";
 import { com, el } from "./dom";
+import type { Atalho } from "./fichario-botoes-modelo";
 import { rostoDaCarta, versoDaCarta } from "./fichario-carta";
 import { dicaDaFalta, molduraLiberadas, nomeDaFalta, requisitoDaFalta, RARIDADES, textoCopias, textoDesde } from "./fichario-modelo";
 import { panDaPosicao, somDeApresentar, sons, type Som } from "./fichario-sfx";
@@ -105,6 +106,8 @@ export interface Enfase {
   fechar(): void;
   /** A carta já pousou e a entrada do motor acabou: só então os gestos de inspeção valem (a dica da primeira vez espera por isto). */
   parada(): boolean;
+  /** Um atalho de uma letra: faz o mesmo que o botão; falso = não se aplica agora. */
+  atalho(a: Atalho): boolean;
   /** Esta carta vira ao ser arrastada até o fim (sem o motor ela é só imagem). */
   vira(): boolean;
   /** Se desfaz já, sem animação (a tela saiu). */
@@ -126,14 +129,23 @@ const ARTE_ENTRA_EM = 0.7; // a fração do voo em que a arte (já decodificada)
 const ESPERA_MAX_DA_ARTE_MS = 1200; // depois de pousar, o painel espera a carta ficar visível por no máximo isto
 const PAINEL_ENTRA_MS = 120, ACOES_ENTRAM_MS = 180, CANTO_ENTRA_MS = 260, CASCATA_MS = 40;
 
-function botao(icon: NomeDeIcone, rotulo: string, foco: string, classe = ""): HTMLButtonElement {
-  const b = com(el("button", `botao enf-botao enf-ico${classe === "" ? "" : ` ${classe}`}`, undefined, [icone(icon)]), { type: "button", "data-foco": foco, "aria-label": rotulo, title: rotulo });
+/** Ícone e rótulo de um botão da família (botoes.css); só troca os nós quando mudam, para não cortar a transição. */
+function vestirBotao(b: HTMLElement, icon: NomeDeIcone, texto: string): void {
+  if (b.dataset["veste"] === `${icon}|${texto}`) return;
+  b.dataset["veste"] = `${icon}|${texto}`;
+  b.replaceChildren(icone(icon), el("span", "bt-rotulo", texto));
+}
+
+function botao(papel: "primario" | "secundario", icon: NomeDeIcone, texto: string, foco: string, classe: string): HTMLButtonElement {
+  const b = com(el("button", `bt bt-${papel} enf-botao ${classe}`), { type: "button", "data-foco": foco, "aria-label": texto, title: texto });
+  vestirBotao(b, icon, texto);
   return b;
 }
 
-/** Os botões do canto (som, folha, X): a família redonda `fich-ico`, a mesma do fichário. */
-function botaoDoCanto(icon: NomeDeIcone, rotulo: string, foco: string, classe: string): HTMLButtonElement {
-  return com(el("button", `botao fich-ico ${classe}`, undefined, [icone(icon)]), { type: "button", "data-foco": foco, "aria-label": rotulo, title: rotulo });
+/** Os botões do canto (som, leve e o X): os utilitários na bandeja, a mesma do fichário. Sem `texto`, só o ícone. */
+function botaoDoCanto(icon: NomeDeIcone, texto: string, rotulo: string, foco: string, classe: string): HTMLButtonElement {
+  const b = com(el("button", `bt bt-util fich-ico ${classe}${texto === "" ? " bt-so-icone" : ""}`, undefined, [icone(icon), ...(texto === "" ? [] : [el("span", "bt-rotulo", texto)])]), { type: "button", "data-foco": foco, "aria-label": rotulo, title: rotulo });
+  return b;
 }
 
 function rotular(b: HTMLElement, texto: string): void {
@@ -168,7 +180,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   const temporizadores = new Set<number>();
   const depois = (f: () => void, ms: number): number => { const t = window.setTimeout(() => { temporizadores.delete(t); f(); }, ms); temporizadores.add(t); return t; };
 
-  const raiz = com(el("div", "enf aguarda"), { role: "dialog", "aria-modal": "true", "aria-label": `Carta ${d.insignia.nome}`, tabindex: "-1" }); // tabindex -1: clicar na carta (que não recebe foco) deixa o foco na ênfase, e Esc continua valendo
+  const raiz = com(el("div", "enf aguarda"), { role: "dialog", "aria-modal": "true", "aria-label": `Insígnia ${d.insignia.nome}`, tabindex: "-1" }); // tabindex -1: clicar na carta (que não recebe foco) deixa o foco na ênfase, e Esc continua valendo
   const veu = el("div", "enf-veu");
   const palco = el("div", "enf-palco");
   const voo = el("div", "enf-voo");
@@ -187,20 +199,20 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   giro.append(carta);
   voo.append(sombra, giro);
 
-  const fechar = botaoDoCanto("falha", "Guardar a carta (Esc)", "fechar-enfase", "enf-fechar");
-  const sairDoZoom = botaoDoCanto("menos", "Voltar ao normal (Esc)", "enf-sair-zoom", "enf-sair-zoom"); // só existe na tela cheia do zoom, discreto no canto
+  const fechar = botaoDoCanto("falha", "", "Guardar (Esc)", "fechar-enfase", "enf-fechar");
+  const sairDoZoom = botaoDoCanto("lupaMenos", "", "Voltar ao normal (Esc)", "enf-sair-zoom", "enf-sair-zoom"); // só existe na tela cheia do zoom, discreto no canto
   sairDoZoom.hidden = true;
   const centro = el("div", "enf-centro"); // o quadro da carta: depois que ela pousa, a inclinação e as orelhas são cortadas um pouco além da borda dele, nunca por cima dos botões (o zoom de tela cheia não é cortado aqui)
-  const cantoNo = el("div", "enf-canto", undefined, [fechar]);
+  const cantoNo = el("div", "enf-canto bandeja", undefined, [el("span", "fio"), fechar]);
   const acoesNo = el("div", "enf-acoes");
-  const painel = com(el("aside", "enf-painel"), { "aria-label": "Sobre a carta" });
+  const painel = com(el("aside", "enf-painel"), { "aria-label": "Sobre a insígnia" });
   const avisoNo = com(el("p", "enf-aviso"), { role: "alert" });
   let esperaDoAviso = 0;
   function avisar(texto: string): void { avisoNo.textContent = texto; avisoNo.hidden = false; window.clearTimeout(esperaDoAviso); esperaDoAviso = window.setTimeout(() => { avisoNo.hidden = true; }, 7000); }
   avisoNo.hidden = true;
   centro.append(voo);
-  const colunaNo = el("div", "enf-coluna", undefined, [acoesNo, avisoNo, painel]); // largo: a coluna da direita (ações em cima do painel); estreito: embaixo da carta
-  palco.append(centro, colunaNo, cantoNo, sairDoZoom); // a ordem do Tab: a carta, as ações, o painel e, por último, o canto (folha, som e o X)
+  const colunaNo = el("div", "enf-coluna", undefined, [avisoNo, painel]); // largo: a coluna da direita; estreito: embaixo das ações
+  palco.append(centro, acoesNo, colunaNo, cantoNo, sairDoZoom); // a ordem do Tab: a carta, as ações (embaixo dela), o painel e, por último, o canto (som, leve e o X)
   raiz.append(veu, palco);
 
   const leveAgora = (): boolean => acoes.leve();
@@ -507,10 +519,11 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     if (amp !== raiz.classList.contains("ampliada")) { // só quando muda: mexer em atributo a cada quadro invalidaria o estilo da página inteira
       raiz.classList.toggle("ampliada", amp);
       ampliar.setAttribute("aria-pressed", String(amp));
-      rotular(ampliar, amp ? "Ajustar a carta (Esc)" : "Ampliar a carta");
+      vestirBotao(ampliar, amp ? "lupaMenos" : "lupa", amp ? "Voltar" : "Ampliar");
+      rotular(ampliar, amp ? "Voltar ao normal (Esc)" : "Ampliar a insígnia (Z)");
       // tela cheia: a coluna (ações e painel) e o canto saem do caminho; só fica o controle discreto para sair, e o foco vai para ele (o botão que tinha o foco sumiu)
-      colunaNo.inert = amp; cantoNo.inert = amp; sairDoZoom.hidden = !amp;
-      const eraNosControles = colunaNo.contains(document.activeElement) || cantoNo.contains(document.activeElement) || document.activeElement === sairDoZoom;
+      acoesNo.inert = amp; colunaNo.inert = amp; cantoNo.inert = amp; sairDoZoom.hidden = !amp;
+      const eraNosControles = acoesNo.contains(document.activeElement) || colunaNo.contains(document.activeElement) || cantoNo.contains(document.activeElement) || document.activeElement === sairDoZoom;
       if (eraNosControles || document.activeElement === document.body) (amp ? sairDoZoom : ampliar.hidden ? fechar : ampliar).focus({ preventScroll: true }); // sem zoom possível o botão de ampliar está escondido: o foco vai para o X, nunca para o corpo da página
     }
     const pleno = alvo.s > 1.01 || vista.s > 1.005; // sem o corte do quadro enquanto a carta ainda cresce ou encolhe
@@ -583,7 +596,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     carta.classList.remove("nitida");
   }
 
-  const ampliar = botao("somar", "Ampliar a carta", "enf-ampliar");
+  const ampliar = botao("secundario", "lupa", "Ampliar", "enf-ampliar", "enf-ampliar");
   ampliar.setAttribute("aria-pressed", "false");
 
   // ---- o zoom é o modo tela cheia: a carta cresce até caber INTEIRA na tela toda (mesma proporção), com uma folga para a inclinação do motor e uma margem; o teto também respeita a arte (`zoomNitido`) e o botão de sair, e abaixo de `ZOOM_MIN_UTIL` o zoom some. Mede de novo só quando a medida da carta ou a janela muda.
@@ -830,13 +843,14 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
 
   // ---------------------------------------------------------------- as ações
 
-  const usar = botao("pessoa", "Usar no meu nome", "enf-usar");
+  const usar = botao("primario", "cracha", "Usar no nome", "enf-usar", "enf-usar");
   usar.addEventListener("click", () => acoes.usar(!d.emUso), ouve);
-  const rever = botao("atualizar", "Rever a entrada da carta", "enf-rever");
+  const rever = com(el("button", "bt bt-util enf-rever"), { type: "button", "data-foco": "enf-rever" }); // raro: fica discreto no fim do painel
+  vestirBotao(rever, "atualizar", "Rever a entrada");
   rever.addEventListener("click", () => void reverAbertura(), ouve);
-  const moldura = botao("janela", "Moldura", "enf-moldura");
+  const moldura = botao("secundario", "moldura", "Moldura", "enf-moldura", "enf-moldura");
   moldura.addEventListener("click", () => { moldurasAbertas = !moldurasAbertas; if (moldurasAbertas) trocandoAberto = false; desenharPainel(); }, ouve);
-  const destaque = botao("estrela", "Destaque", "enf-destaque", "enf-destaque");
+  const destaque = botao("secundario", "estrela", "Destacar", "enf-destaque", "enf-destaque");
   destaque.hidden = true; // a fatia do perfil o liga (DadosDaEnfase.destaque)
   destaque.addEventListener("click", () => {
     const x = d.destaque;
@@ -846,40 +860,44 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     if (trocandoAberto) moldurasAbertas = false;
     desenharPainel();
   }, ouve);
-  const somBtn = botaoDoCanto("som", "Som da carta", "enf-som", "enf-som");
+  const somBtn = botaoDoCanto("som", "Som", "Som da insígnia", "enf-som", "enf-som");
   somBtn.addEventListener("click", () => { sons.definir(!sons.ligado); pintarSom(); sincronizarSomProprio(); if (sons.ligado) tocarSom("moldura"); }, ouve);
   function pintarSom(): void {
-    somBtn.replaceChildren(icone(sons.ligado ? "som" : "semSom"));
+    somBtn.replaceChildren(icone(sons.ligado ? "som" : "semSom"), el("span", "bt-rotulo", "Som"));
     somBtn.setAttribute("aria-pressed", String(sons.ligado));
-    rotular(somBtn, sons.ligado ? "Som da carta: ligado" : "Som da carta: desligado");
+    somBtn.setAttribute("aria-label", sons.ligado ? "Som da insígnia: ligado" : "Som da insígnia: desligado");
+    somBtn.title = `${somBtn.getAttribute("aria-label")} (S)`;
   }
-  const leveBtn = botaoDoCanto("leve", "Cartas leves", "enf-leve", "enf-leve");
+  const leveBtn = botaoDoCanto("leve", "Leve", "Modo leve", "enf-leve", "enf-leve");
   leveBtn.hidden = acoes.alternarLeve === undefined;
   leveBtn.addEventListener("click", () => acoes.alternarLeve?.(), ouve);
   function pintarLeve(): void { const l = (acoes.leveLigado ?? acoes.leve)(); // o botão mostra a escolha da pessoa, não o movimento reduzido do Windows
     raiz.classList.toggle("enf-leve", leveAgora()); // leve (ou movimento reduzido): a tela cheia do zoom troca sem transição
-    leveBtn.setAttribute("aria-pressed", String(l)); rotular(leveBtn, l ? "Cartas leves: ligado" : "Cartas leves: desligado"); }
+    leveBtn.setAttribute("aria-pressed", String(l)); leveBtn.setAttribute("aria-label", l ? "Modo leve: ligado" : "Modo leve: desligado"); leveBtn.title = "Menos efeitos nas insígnias, para PC mais simples (L)"; }
   pintarLeve();
-  acoesNo.append(usar, destaque, moldura, rever, ampliar);
-  cantoNo.prepend(leveBtn, somBtn);
+  acoesNo.append(usar, destaque, moldura, ampliar);
+  cantoNo.prepend(somBtn, leveBtn);
   pintarSom();
 
   function atualizarAcoes(): void {
     usar.hidden = !d.eu;
     moldura.hidden = !d.eu;
     usar.setAttribute("aria-pressed", String(d.emUso));
-    rotular(usar, d.emUso ? "Em uso no seu nome. Clique para não mostrar insígnia" : "Usar esta insígnia no seu nome");
+    vestirBotao(usar, "cracha", d.emUso ? "No seu nome" : "Usar no nome");
+    rotular(usar, d.emUso ? "No seu nome. Clique para tirar (U)" : "Usar no nome: a insígnia aparece ao lado do seu nome (U)");
     usar.classList.toggle("ativo", d.emUso);
-    rever.hidden = !d.eu || (itemChegou && item === null && abertura === null); // só no SEU fichário: a abertura é de quem tem a carta; no de um amigo o botão não existe
-    rotular(rever, abertura !== null ? (abertura.passou ? "Voltar à carta" : "Pular a entrada") : "Rever a entrada da carta");
+    rever.hidden = !d.eu || (itemChegou && item === null && abertura === null); // só no SEU fichário: a abertura é de quem tem a insígnia; no de um amigo o botão não existe
+    const rv = abertura !== null ? (abertura.passou ? "Voltar à insígnia" : "Pular a entrada") : "Rever a entrada";
+    vestirBotao(rever, "atualizar", rv); rotular(rever, rv);
     moldura.setAttribute("aria-expanded", String(moldurasAbertas));
-    rotular(moldura, "Moldura da carta");
+    rotular(moldura, "Moldura da insígnia (M)");
     moldura.classList.toggle("ativo", moldurasAbertas);
     destaque.hidden = d.destaque === undefined;
     if (d.destaque !== undefined) {
       destaque.setAttribute("aria-pressed", String(d.destaque.ativo));
       destaque.setAttribute("aria-expanded", String(trocandoAberto));
-      rotular(destaque, d.destaque.ativo ? "No seu destaque. Clique para tirar" : d.destaque.cheio ? "Seu destaque está cheio: escolha qual sai" : "Pôr no seu destaque (até 3, os amigos veem no seu cartão)");
+      vestirBotao(destaque, "estrela", d.destaque.ativo ? "No destaque" : "Destacar");
+      rotular(destaque, d.destaque.ativo ? "No destaque. Clique para tirar (D)" : d.destaque.cheio ? "Destacar: seu destaque está cheio, escolha qual sai (D)" : "Destacar: até 3, os amigos veem no seu cartão (D)");
     }
   }
 
@@ -892,7 +910,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   function leque(): HTMLElement {
     const i = d.insignia;
     const atual = nivelLocal !== undefined ? (nivelLocal === null ? "acompanha" : nivelLocal === 0 ? "nenhuma" : nivelLocal) : opcaoAtual(i);
-    const grupo = com(el("div", "enf-leque"), { role: "radiogroup", "aria-label": "Moldura da carta" });
+    const grupo = com(el("div", "enf-leque"), { role: "radiogroup", "aria-label": "Moldura da insígnia" });
     const opcao = (rotulo: string, icon: NomeDeIcone | null, nivel: number | null, marcada: boolean, foco: string, miniatura?: HTMLElement): HTMLButtonElement => {
       const b = com(el("button", `enf-opcao${marcada ? " marcada" : ""}`, undefined, [miniatura ?? el("span", "enf-opcao-icone", undefined, icon === null ? [] : [icone(icon)]), el("span", "enf-opcao-rotulo", rotulo)]), {
         type: "button", role: "radio", "aria-checked": String(marcada), "data-foco": foco, title: rotulo,
@@ -1031,6 +1049,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     }
     if (trocandoAberto) filhos.push(quemSai());
     else if (moldurasAbertas) filhos.push(leque());
+    filhos.push(rever); // o último do painel
     const foco = document.activeElement instanceof HTMLElement && painel.contains(document.activeElement) ? document.activeElement.dataset["foco"] : undefined;
     const antes = revelada && !leveAgora() ? medirPainel(painel) : null;
     painel.replaceChildren(...filhos);
@@ -1212,7 +1231,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   // clique fora: ampliada, só volta ao ajuste (como o Esc); ajustada, fecha a carta
   const foraDaCarta = (): void => { if (alvo.s > 1.01) { irPara(VISTA_AJUSTADA); esconderNitidaSeAjustou(); } else acoes.aoFechar(); };
   veu.addEventListener("click", foraDaCarta, ouve);
-  palco.addEventListener("click", (e) => { if (e.target === palco || e.target === centro || e.target === colunaNo) foraDaCarta(); }, ouve);
+  palco.addEventListener("click", (e) => { if (e.target === palco || e.target === centro || e.target === acoesNo || e.target === colunaNo) foraDaCarta(); }, ouve);
   fechar.addEventListener("click", () => acoes.aoFechar(), ouve);
   raiz.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
@@ -1312,8 +1331,18 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   queueMicrotask(entrar);
   void pedirItem(); // o item sai do app enquanto a carta voa
 
+  /** Os atalhos de uma letra (só na dica); quem escuta a janela é a tela, que já barrou modificador, repetição, campo de texto e camada por cima. Com a tela cheia do zoom as ações estão guardadas: só Z, S e L. */
+  function atalho(a: Atalho): boolean {
+    if (fechada || !revelada) return false;
+    if (a === "zoom") { if (ampliar.hidden) return false; zoomEm(alternarZoom(alvo.s, teto()), null, null); return true; }
+    const b = a === "usar" ? usar : a === "destacar" ? destaque : a === "moldura" ? moldura : a === "som" ? somBtn : leveBtn;
+    if (b.hidden || (alvo.s > 1.01 && a !== "som" && a !== "leve")) return false;
+    b.click();
+    return true;
+  }
+
   return {
-    elemento: raiz, get id() { return d.insignia.id; }, atualizar, repintar: pintarImagem, definirLeve, aviso: avisar, fechar: sair, vira: () => motorDaCarta?.virar !== undefined, parada: () => pousada && revelada && alvo.s <= 1.01 && !entrando && abertura === null && !fechada,
+    elemento: raiz, get id() { return d.insignia.id; }, atalho, atualizar, repintar: pintarImagem, definirLeve, aviso: avisar, fechar: sair, vira: () => motorDaCarta?.virar !== undefined, parada: () => pousada && revelada && alvo.s <= 1.01 && !entrando && abertura === null && !fechada,
     destruir() {
       fecharGuiaDoAtelie(raiz);
       if (fechada && !raiz.isConnected) return;
@@ -1334,9 +1363,9 @@ export function abrirEnfaseDaFalta(origem: () => HTMLElement | null, falta: Insi
   const voo = el("div", "enf-voo");
   const carta = el("div", "enf-carta enf-carta-verso", undefined, [versoDaCarta(falta, true)]);
   voo.append(carta);
-  const fechar = botaoDoCanto("falha", "Guardar a carta (Esc)", "fechar-enfase", "enf-fechar");
+  const fechar = botaoDoCanto("falha", "", "Guardar (Esc)", "fechar-enfase", "enf-fechar");
   const centro = el("div", "enf-centro", undefined, [voo]);
-  palco.append(centro, el("div", "enf-coluna", undefined, [el("aside", "enf-painel", undefined, [el("dl", "fich-info enf-info", undefined, [el("div", "fich-info-linha", undefined, [el("dt", "", "Como se obtém"), el("dd", "", dicaDaFalta(falta))])])])]), el("div", "enf-canto", undefined, [fechar]));
+  palco.append(centro, el("div", "enf-coluna", undefined, [el("aside", "enf-painel", undefined, [el("dl", "fich-info enf-info", undefined, [el("div", "fich-info-linha", undefined, [el("dt", "", "Como se obtém"), el("dd", "", dicaDaFalta(falta))])])])]), el("div", "enf-canto bandeja", undefined, [fechar]));
   raiz.append(veu, palco);
   const sair = (): void => {
     if (fechada) return;
@@ -1358,5 +1387,5 @@ export function abrirEnfaseDaFalta(origem: () => HTMLElement | null, falta: Insi
     }
     fechar.focus();
   });
-  return { vira: () => false, elemento: raiz, id: falta.id, atualizar() { /* a que falta não muda enquanto a carta está aberta */ }, repintar() { /* só o verso */ }, definirLeve() { /* só o verso parado */ }, aviso() { /* a que falta não tem botões */ }, fechar: sair, parada: () => !fechada, destruir() { fechada = true; raiz.remove(); } };
+  return { vira: () => false, elemento: raiz, id: falta.id, atualizar() { /* a que falta não muda enquanto a carta está aberta */ }, repintar() { /* só o verso */ }, definirLeve() { /* só o verso parado */ }, atalho: () => false, aviso() { /* a que falta não tem botões */ }, fechar: sair, parada: () => !fechada, destruir() { fechada = true; raiz.remove(); } };
 }

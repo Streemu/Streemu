@@ -2,8 +2,9 @@
 // Sem DOM (testável em Node). Regras: o app é quem decide (a escolha vale na resposta dele); leitura que saiu antes de um estado mais novo não desenha por cima (as leituras se cruzam: o aviso do app,
 // a resposta da escolha e a primeira leitura); uma falha da ponte vira a frase dela em `erro`, nunca exceção solta.
 
-import type { EscolhaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
+import type { AcaoDoAtelie, AtelieDoPerfil, EscolhaDoPerfil, MotorDePerfil, PessoaDoPerfil, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
 import { ErroDaPonte } from "./ponte";
+import { PADRAO, valorConhecido, type EstiloDoNome } from "./enfeites-catalogo";
 import { visualConhecido } from "./fichario-visual-modelo";
 
 export interface EstadoDoPerfil {
@@ -27,6 +28,13 @@ export interface ArmazemDoPerfil {
   destacar(insignias: readonly string[]): Promise<boolean>;
   /** Spec 042, 7.9: grava o fichário personalizado (tipo, cor e nome; o pedido troca tudo, campo ausente = padrão). Vale na hora na tela (`estado().proprio.visual` já traz o novo) e o app confirma; falso com a frase em `erro` se recusar (volta ao que o app tem). */
   personalizar(visual: VisualDoFichario): Promise<boolean>;
+  /** O Ateliê existe para esta conta agora? (o motor sabe e o app mandou `atelie`) */
+  podeAtelie(): boolean;
+  /**
+   * Spec 057: faz uma ação do Ateliê. Acabamento e nome valem na hora na tela (voltam se o app recusar); costurar, reforçar e vistos esperam o servidor, que é quem decide saldo e posse.
+   * Falso com a frase em `erro` se não deu.
+   */
+  atelie(acao: AcaoDoAtelie): Promise<boolean>;
   /** O fichário de alguém da sala (a primeira resposta pode vir `carregando`; o aviso `aoFichario` diz quando chega). */
   fichario(id: string): Promise<RespostaFichario>;
   /** Chama `aoMudar` a cada mudança do estado (leitura, escolha, aviso do app). Devolve a função que cancela. */
@@ -48,6 +56,35 @@ export interface ArmazemDoPerfil {
 
 export function frase(erro: unknown): string {
   return erro instanceof ErroDaPonte ? erro.frase : "Não consegui falar com o app. Saia e volte para esta tela; se continuar, reabra o Streemu.";
+}
+
+/** O nome sem o que é padrão ou desconhecido (o que o app devolveria). */
+function estiloDaAcao(a: Extract<AcaoDoAtelie, { acao: "nome" }>): EstiloDoNome {
+  const escolhido = (lugar: "fonte" | "efeito" | "placa"): { [k: string]: string } => { const v = a[lugar]; return valorConhecido(lugar, v) && v !== PADRAO[lugar] ? { [lugar]: v } : {}; };
+  return { ...escolhido("fonte"), ...escolhido("efeito"), ...escolhido("placa") };
+}
+
+/** O perfil como ficará, para as ações que dá para adiantar; `null` = só o servidor sabe. */
+function adiantado(proprio: RespostaPerfilProprio, a: AcaoDoAtelie): RespostaPerfilProprio | null {
+  const atelie = proprio.atelie;
+  if (atelie === undefined) return null;
+  if (a.acao === "nome") {
+    const nome = estiloDaAcao(a);
+    const { estilo: _antigo, ...eu } = proprio.eu;
+    return { ...proprio, eu: Object.keys(nome).length > 0 ? { ...eu, estilo: nome } : eu, atelie: { ...atelie, nome } };
+  }
+  if (a.acao === "acabamento") {
+    const carta = atelie.cartas[a.insignia];
+    if (carta === undefined || a.valor < 0 || a.valor > carta.liberado) return null;
+    return { ...proprio, atelie: { ...atelie, cartas: { ...atelie.cartas, [a.insignia]: { ...carta, emUso: a.valor } } } };
+  }
+  return null;
+}
+
+/** O perfil com o Ateliê que o app devolveu: o nome do cabeçalho anda junto. */
+function comAtelie(proprio: RespostaPerfilProprio, atelie: AtelieDoPerfil): RespostaPerfilProprio {
+  const { estilo: _antigo, ...eu } = proprio.eu;
+  return { ...proprio, atelie, eu: Object.keys(atelie.nome).length > 0 ? { ...eu, estilo: atelie.nome } : eu };
 }
 
 export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
@@ -144,6 +181,24 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
       mudar({ proprio: novo === undefined ? resto : { ...resto, visual: novo }, erro: "" });
       try { await motor.ficharioVisualDefinir(visual); return true; }
       catch (e) {
+        const motivo = frase(e);
+        await lerProprio(); // volta ao que o app tem
+        mudar({ erro: motivo });
+        return false;
+      }
+    },
+    podeAtelie: () => motor.atelieFazer !== undefined && atual.proprio?.atelie !== undefined,
+    async atelie(acao) {
+      const proprio = atual.proprio;
+      if (proprio?.atelie === undefined || motor.atelieFazer === undefined) return false;
+      const minha = ++saidasEu; // uma leitura que saiu antes não desfaz o que a pessoa pediu
+      const adiante = adiantado(proprio, acao);
+      if (adiante !== null) { aplicadaEu = minha; mudar({ proprio: adiante, erro: "" }); }
+      try {
+        const atelie = await motor.atelieFazer(acao);
+        if (minha >= aplicadaEu && atual.proprio !== null) { aplicadaEu = minha; mudar({ proprio: comAtelie(atual.proprio, atelie), erro: "" }); }
+        return true;
+      } catch (e) {
         const motivo = frase(e);
         await lerProprio(); // volta ao que o app tem
         mudar({ erro: motivo });

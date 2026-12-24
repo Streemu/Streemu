@@ -7,22 +7,31 @@ import { criarFabricaDeCartas, type FabricaDeCartas } from "./carta-imagem";
 import { criarBolsosDeMotor, type BolsosDeMotor } from "./fichario-bolso-motor";
 import type { InsigniaDoPerfil, InsigniaQueFalta, ItemDaCarta, MotorDePerfil, RespostaFichario } from "./contrato";
 import { com, el } from "./dom";
-import { ancorar, faceDoFichario, giroDoFichario, inclinacaoDoFichario, LARGURA_NITIDA, pinca, prender, VISTA_AJUSTADA, ZOOM_VOLTA, zoomDaRoda, zoomMaximoDoFichario, type Vista } from "./fichario-zoom-modelo";
-import { somDeApresentar, somMudo, sons, type Som } from "./fichario-sfx";
+import { ancorar, capaAFrente, faceDoFichario, giroDoFichario, inclinacaoDoFichario, LARGURA_NITIDA, pinca, prender, VISTA_AJUSTADA, ZOOM_VOLTA, zoomDaRoda, zoomMaximoDoFichario, type Vista } from "./fichario-zoom-modelo";
+import { definirTom, somDeApresentar, somMudo, sons, type Som } from "./fichario-sfx";
 import { acabou, anuncioDaVirada, assentar, deCostas, insigniaDaNova, TEMPOS_DA_REVELACAO, itemDaRevelacao, listaComRevelacao, montarFila, papelNaTela, proximaDeCostas, retomarSessao, revelacaoAbreSozinha, revelacaoEhLeve, revelacaoPodeSoar, virar, type CartaNova, type ItemDaRevelacao, type SessaoDeRevelacao } from "./fichario-revelacao-modelo";
 import { animarLote, cartaDeVoo, versoDaNova, voarParaOBolso, type Retangulo } from "./fichario-revelacao-pecas";
 import { abrirRevelacaoNaCasca, type OverlayDeRevelacao, type VooPedido } from "./fichario-revelacao-overlay";
 import { cortarSomDaCartaJa } from "./carta-motor";
 import { criarDicas, type AlvoDeDica } from "./fichario-dicas";
-import { agendarCouro, TAMANHO_DO_LADRILHO } from "./fichario-couro";
+import { agendarCouro, prepararMaterial, TAMANHO_DO_LADRILHO } from "./fichario-couro";
 import { criarZiper, type Ziper } from "./fichario-ziper";
 import { montarLivro3d, PERSPECTIVA_DO_ABERTO, type Livro3d } from "./fichario-livro3d";
-import { arteDaFrente, arteDoVerso, patinha } from "./fichario-capa";
+import { arteDoVerso, patinha } from "./fichario-capa";
+import { aplicarBolso, bolsoDoAcabamento, progressoDoAcabamento } from "./enfeites-bolso";
+import type { AtelieDoPerfil } from "./enfeites-catalogo";
+import { atelieDoArmazem, dadosDoArmazem, type Atelie } from "./atelie-tela";
+import { abrirGuiaDoAtelie, armazemDoGuia, exemploDeInsignia, fecharGuiaDoAtelie, guiaAberto, guiaFoiVisto } from "./atelie-guia";
+import { embrulhosDoArmazem, type EmbrulhosAbertos } from "./embrulho-tela";
+import { ficharioNaAba } from "./atelie-modelo";
+import { frenteDaCapa, trocarFrente, vestirNo } from "./enfeites-capa";
+import { efeitoDeAbertura, pausarAVida, type AberturaEspecial } from "./enfeites-particulas";
+import { resolverTema, type Vestido } from "./enfeites-tema";
 import { appPedeSilencio, CHAVE_DICAS, dicaPermitida, giroDoAberto, naBordaDoLivro, viraArrasto, type CenaDeDica, type DicaId, type Variante } from "./fichario-gestos-modelo";
 import { abrirEnfase, abrirEnfaseDaFalta, type AcoesDaEnfase, type DadosDaEnfase, type Enfase } from "./fichario-enfase";
 import { faceDaCarta, rotuloDaCarta, versoDaCarta } from "./fichario-carta";
 import {
-  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverPara, moverPasso, nomeDaFalta, requisitoDaFalta,
+  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, larguraDoBolso, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverPara, moverPasso, nomeDaFalta, requisitoDaFalta,
   largurasSoltaveis, ordenarObtidas, rotuloDoSlot, resumoDoFichario, tamanhoDaCarta, teclaDeVista, totalDeVistas, vistaDoItem, vistaValida, POR_FOLHA, type Bolso,
 } from "./fichario-modelo";
 import { icone } from "./icones";
@@ -36,6 +45,11 @@ export interface TelaDoFichario {
   /** Solta os ouvintes (a tela saiu de vez). */
   desmontar(): void;
   readonly armazem: ArmazemDoPerfil;
+  /**
+   * Veste o fichário com outro `visual` sem remontar a tela (o Ateliê chama, com o fichário fechado ou aberto). `provar` = só na tela (experimentar sem gravar); sem `provar` = o que foi escolhido (vale até o app confirmar).
+   * `null` volta ao salvo. A troca cruza em menos de 250 ms.
+   */
+  vestir(visual: object | null, opcoes?: { readonly provar?: boolean }): void;
 }
 
 export interface OpcoesDoFichario {
@@ -86,6 +100,8 @@ function lerAbertos(): Set<string> {
   try { const v: unknown = JSON.parse(sessionStorage.getItem(CHAVE_ABERTOS) ?? "[]"); return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 200) : []); } catch { return new Set(); }
 }
 const abertos = lerAbertos();
+let placaAquecida = false; // a placa de vídeo já compilou os efeitos do livro nesta execução (ver `aquecerAPlaca`)
+const espiaram = new Set<string>(); // os fichários cujas cartas Estelar já espiaram nesta sessão
 function marcarAberto(chave: string): void {
   abertos.add(chave);
   try { sessionStorage.setItem(CHAVE_ABERTOS, JSON.stringify([...abertos])); } catch { /* sem storage: vale só até a página recarregar */ }
@@ -128,6 +144,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   let sessao: SessaoDeRevelacao | null = null;
   let detalhesDaSessao = new Map<string, InsigniaDoPerfil>(); // as novas que ainda não estão na lista do app (nome, raridade, camadas)
   let overlay: OverlayDeRevelacao | null = null; // a revelação de sempre (spec 042, 14), por cima do fichário
+  let atelie: Atelie | null = null, embrulhos: EmbrulhosAbertos | null = null, abertoAntes = false; // o Ateliê (spec 057) e os embrulhos: camadas por cima, fora do que se redesenha
   let dispensada = false; // a pessoa fechou a revelação com cartas ainda de costas: só reabre pelo clique no verso do bolso
   let esperaDaFolha = 0; // até quando a folha ainda está virando
   let emVoo = 0; // voos de carta em curso
@@ -136,16 +153,57 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const jaEntraram = new Set<string>(); // as que já assentaram no bolso nesta sessão do app
   const vistasAEnviar: string[] = [];
   let enviandoVistas = false;
-  const fabrica: FabricaDeCartas = criarFabricaDeCartas(() => pintarCartas());
-  const bolsosDeMotor: BolsosDeMotor = criarBolsosDeMotor({ item: (id) => carregarItem(id), leve: () => leve() });
+  const fabrica: FabricaDeCartas = criarFabricaDeCartas(() => pintarCartas(), () => calma());
+  /** Espera o fichário parar de abrir ou fechar: montar carta e compor imagem no meio da animação tomam os quadros dela. O teto é só para uma transição que não termine não segurar a fila para sempre. */
+  async function calma(): Promise<void> {
+    const ate = performance.now() + 3000;
+    while (!encerrada && performance.now() < ate && (abrindoObjeto || fechamento !== null || (entrada !== null && entradaT0 !== 0))) await new Promise<void>((ok) => { window.setTimeout(ok, 60); });
+  }
+  const montadoCom = new Map<string, number>(); // o acabamento com que cada carta do bolso foi montada
+  const bolsosDeMotor: BolsosDeMotor = criarBolsosDeMotor({ item: (id) => carregarItem(id).then((it) => { montadoCom.set(id, acabamentoDe(id)); return it; }), leve: () => leve(), calma: () => calma(), aoPrever: (pista) => aquecerAPlaca(pista) });
+  let esfriar: (() => void) | null = null; // desfaz o aquecimento em curso
+  /**
+   * A primeira abertura de cada execução do app perdia ~1 s de quadros com a página livre: era a placa de vídeo compilando os efeitos do livro e das cartas (não fica guardado de uma execução para outra).
+   * Com o fichário ainda fechado e a página ociosa, eles são desenhados por 0,7 s numa opacidade que não se vê; o clique que abre tira tudo na hora. Uma vez por execução; no modo leve não há animação a proteger.
+   */
+  function aquecerAPlaca(pista: HTMLElement): void {
+    if (placaAquecida) return;
+    const rodar = (): void => {
+      if (placaAquecida || encerrada || !fechado || abrindoObjeto || fechamento !== null || leve() || document.hidden) return;
+      placaAquecida = true;
+      const folha = (): HTMLElement => el("div", "fich-folha", undefined, [el("div", "fich-grade", undefined, Array.from({ length: POR_FOLHA }, () => el("div", "fich-bolso", undefined, [el("span", "fich-carta fich-falta", undefined, [el("span", "fich-face fich-verso")])])))]);
+      const livro = el("div", "fich-livro inclinado", undefined, [folha(), el("div", "fich-lombada"), folha()]);
+      livro.dataset["folhas"] = "2";
+      const no = com(el("div", "fich-palco fich-aquecer", undefined, [livro]), { "aria-hidden": "true" });
+      pista.classList.add("aquecendo");
+      raiz.append(no);
+      const peca = montarLivro3d(livro, { leve: false, nome: tituloDaTela(), capa: true, frente: () => frente() }); // o 3D que gira na abertura, com a capa no meio do caminho
+      if (peca.capa !== null) peca.capa.no.style.transform = peca.capa.pose(0.4);
+      const fim = window.setTimeout(() => esfriar?.(), 700);
+      esfriar = () => { esfriar = null; window.clearTimeout(fim); peca.desmontar(); no.remove(); pista.classList.remove("aquecendo"); };
+    };
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(rodar, { timeout: 1500 }); else window.setTimeout(rodar, 200);
+  }
   /** As cartas da primeira folha (a que está em uso primeiro, depois na ordem da folha) montam com o fichário ainda fechado, no ocioso: quando ele abre, a moldura já está lá. */
   function previrCartas(): void {
     if (encerrada) return;
     const m = modelo();
     const interativas = m.obtidas.filter((i) => i.carta !== undefined && !i.carta.solo && !emRevelacao(i.id)); // a carta que ainda não assentou não monta o motor
     const primeiras = [...interativas.filter((i) => i.id === m.emUso), ...interativas.filter((i) => i.id !== m.emUso)].slice(0, POR_FOLHA).map((i) => i.id);
+    preverImagens();
     if (primeiras.length > 0) bolsosDeMotor.prever(primeiras, larguraDaCarta);
   }
+  /** A imagem parada das cartas da vista que vai abrir, no tamanho em que o bolso vai nascer: na abertura a composição espera a animação, e sem isto o bolso ficaria só com a arte pequena até o fim dela. */
+  function preverImagens(): void {
+    const w = conteudo.clientWidth, h = conteudo.clientHeight;
+    if (encerrada || !fechado || ficha === null || w <= 0 || h <= 0) return;
+    larguraDaCarta = larguraDoBolso(w, h) || larguraDaCarta;
+    const n = folhasPorVista(w), de = vistaDoItem(vista * folhas * POR_FOLHA, n) * n * POR_FOLHA;
+    for (const i of modelo().obtidas.slice(de, de + n * POR_FOLHA)) fabrica.pedir(pedidoDe(i), "baixa");
+  }
+  let esperaDaMedida = 0;
+  const medidaDoFechado = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => { window.clearTimeout(esperaDaMedida); if (fechado) esperaDaMedida = window.setTimeout(preverImagens, 250); }); // a janela mudou com ele fechado: o bolso vai nascer noutro tamanho
+  medidaDoFechado?.observe(conteudo);
 
   const meuId = (): string => armazem.estado().proprio?.eu.id ?? "";
   const souEu = (): boolean => alvo === null || alvo === "eu" || (meuId() !== "" && alvo === meuId());
@@ -154,6 +212,57 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   function anunciar(texto: string): void { anunciador.textContent = ""; anunciador.textContent = texto; }
 
   // ---------------------------------------------------------------- o que a tela mostra
+
+  // ---------------------------------------------------------------- o fichário vestido (spec 057, 5)
+  let visualDeProva: object | null = null; // o que o Ateliê está só experimentando
+  let visualEscolhido: object | null = null; // o que a pessoa escolheu e o app ainda não confirmou
+  let abertura: AberturaEspecial | null = null;
+  let tomPosto = 1;
+  /** O `visual` que vale agora: a prova, o que acabou de escolher, o do perfil próprio ou o da leitura (o do amigo só vem na leitura dele). */
+  function visualBruto(): unknown {
+    if (visualDeProva !== null) return visualDeProva;
+    if (souEu()) return visualEscolhido ?? armazem.estado().proprio?.visual ?? ficha?.visual;
+    return ficha?.visual;
+  }
+  const vestido = (): Vestido | null => resolverTema(visualBruto());
+  /** O que vale para a tela toda (bolso, tom dos sons, material); idempotente. */
+  function vestirATela(v: Vestido | null): void {
+    aplicarBolso(conteudo, v?.bolso ?? "liso");
+    const t = v?.tema.tom ?? 1;
+    if (t !== tomPosto) { tomPosto = t; definirTom(t); }
+    if (v !== null) void prepararMaterial(v.tema.material);
+  }
+  const frente = (vivo = false): HTMLElement => frenteDaCapa(vestido(), { vivo: vivo && !leve() });
+  /** Troca o que está à vista, sem redesenhar: o objeto fechado, o livro aberto e o que estiver voando. */
+  function revestir(): void {
+    if (encerrada) return;
+    const v = vestido();
+    vestirATela(v);
+    const suave = !leve();
+    if (objetoNo !== null && objetoNo.isConnected) {
+      vestirNo(objetoNo, v);
+      trocarFrente(objetoNo.querySelector(".fich-face.frente > .fich-arte:not(.ev-saindo)"), frente(true), suave);
+      ziperNo?.pingente(v?.pingente ?? "metal");
+    }
+    const livro = conteudo.querySelector<HTMLElement>(".fich-livro");
+    if (livro !== null) { vestirNo(livro, v); if (suave) livro.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: 200, easing: "ease-out" }); }
+  }
+  function vestir(visual: object | null, o: { readonly provar?: boolean } = {}): void {
+    if (o.provar === true) visualDeProva = visual;
+    else { visualDeProva = null; visualEscolhido = visual; }
+    revestir();
+  }
+  const soltarVida = pausarAVida(raiz);
+  raiz.addEventListener("pointerdown", () => { abertura?.cancelar(); abertura = null; }, { capture: true });
+
+  // ---------------------------------------------------------------- os acabamentos (spec 057, 3.1)
+  /** O Ateliê só existe na própria conta e quando o app o manda. */
+  const atelieMeu = (): AtelieDoPerfil | undefined => (souEu() ? (armazem.estado().proprio?.atelie ?? ficha?.atelie) : undefined);
+  /** O acabamento (1 Especial, 2 Prisma, 3 Estelar) que a carta mostra: o em uso na própria, o que o amigo mostra na dele; 0 = original. */
+  function acabamentoDe(id: string): number {
+    const n = souEu() ? atelieMeu()?.cartas[id]?.emUso : ficha?.acabamentos?.[id];
+    return n === 1 || n === 2 || n === 3 ? n : 0;
+  }
 
   function modelo(comRevelacao = true): Modelo {
     const proprio = armazem.estado().proprio;
@@ -194,6 +303,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   async function abrir(id?: string | null): Promise<void> {
     alvo = id === undefined || id === null || id === "" ? null : id;
     geracaoDeAbrir++; geracaoDaAbertura++; ziperVoltando = false;
+    fecharCamadas();
+    visualDeProva = null; visualEscolhido = null; abertura?.cancelar(); abertura = null;
     for (const id of grandesGuardadas.splice(0)) soltarGrande(id, true); // o fichário de outra conta: as imagens grandes do anterior saem antes de o modelo trocar
     ficha = null; erroDaFicha = ""; selecionada = null; ordemLocal = null; nota = ""; notaDeErro = false; vista = 0;
     anunciador.textContent = "";
@@ -207,6 +318,61 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     desenhar();
     if (!armazem.estado().leu) await armazem.recarregar(); // o nome do amigo, a moldura e a própria conta vêm do armazém
     await ler();
+    if (!encerrada && semFilaDeNovas()) abrirOsEmbrulhos(); // sem fila de insígnia: o embrulho não disputa com a revelação
+  }
+
+  // ---------------------------------------------------------------- o Ateliê e os embrulhos (spec 057)
+
+  const semFilaDeNovas = (): boolean => (ficha?.novas ?? []).length === 0 && (sessao === null || deCostas(sessao).length === 0);
+
+  /** O fichário atrás do Ateliê segue a aba: aberto para ver os bolsos, fechado para ver a capa e o pingente. */
+  function deixar(aberto: boolean): void {
+    pularFechamento();
+    if (aberto) { if (fechado) { abrirOFechado(); ziperNo?.pular(); } }
+    else if (!fechado) { fecharEnfase(); fecharOFichario(); }
+    else if (abrindoObjeto) { geracaoDaAbertura++; abrindoObjeto = false; ziperNo?.subir(); }
+  }
+  const vistoDoGuia = armazemDoGuia(motor);
+  /** O guia do Ateliê, com uma insígnia da pessoa de exemplo: a que está em ênfase ou a que ela usa. */
+  function abrirGuia(de: { readonly dono: Element; voltar(): HTMLElement | null }, preferida: string | null): void {
+    const d = dadosDoArmazem(armazem, {}), p = armazem.estado().proprio;
+    if (d === null || p === null) return;
+    const i = exemploDeInsignia(p.insignias, preferida ?? p.eu.insignia);
+    const pedido = i === null ? null : { ...pedidoDe(i, tamanhoDaCarta(88, window.devicePixelRatio || 1)), acabamento: 0 };
+    abrirGuiaDoAtelie({
+      onde: raiz, dono: de.dono, voltar: de.voltar, leve, armazem: vistoDoGuia,
+      dados: { pessoa: d.pessoa, carta: i === null || pedido === null ? null : { id: i.id, arte: i.arte, url: fabrica.pronta(pedido) }, cor: d.visual.cor },
+      ...(pedido === null ? {} : { imagem: fabrica.obter(pedido, true) }),
+    });
+  }
+  function abrirAtelie(): void {
+    if (atelie !== null) return;
+    abertoAntes = !fechado;
+    atelie = atelieDoArmazem(armazem, {
+      vestir: (v, provar) => vestir(v, { provar }), mudo, leve, guia: (de) => abrirGuia(de, null), guiaVisto: () => guiaFoiVisto(vistoDoGuia),
+      aoMudarDeAba: (a) => { const q = ficharioNaAba(a); if (q !== null) deixar(q); },
+      aoFechar: () => {
+        atelie?.desmontar(); atelie = null; raiz.classList.remove("com-atelie");
+        if (abertoAntes) deixar(true);
+        conteudo.querySelector<HTMLElement>('[data-foco="atelie"]')?.focus();
+        dicas.cena(cenaDeAgora());
+      },
+    });
+    if (atelie === null) return;
+    raiz.classList.add("com-atelie");
+    raiz.append(atelie.elemento);
+    dicas.cena(null); // o fichário vira o provador: nada de mãozinha por baixo
+  }
+  function abrirOsEmbrulhos(): void {
+    if (embrulhos !== null || !souEu()) return;
+    embrulhos = embrulhosDoArmazem(armazem, { mudo, leve, aoFechar: () => { embrulhos = null; if (!encerrada) dicas.cena(cenaDeAgora()); } });
+    if (embrulhos !== null) { fecharGuiaDoAtelie(); dicas.cena(null); raiz.append(embrulhos.elemento); } // uma camada por vez: o que chegou agora é o que a pessoa vê
+  }
+  /** Outro fichário, ou a tela saindo: as camadas não sobrevivem a quem as abriu. */
+  function fecharCamadas(): void {
+    fecharGuiaDoAtelie();
+    atelie?.desmontar(); atelie = null; raiz.classList.remove("com-atelie");
+    embrulhos?.fechar(); embrulhos = null;
   }
 
   // ---------------------------------------------------------------- reordenar
@@ -413,7 +579,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
 
   /** O pedido da imagem parada de uma carta, no tamanho que a grade mostra agora. */
   function pedidoDe(i: InsigniaDoPerfil, largura?: number): Parameters<FabricaDeCartas["pronta"]>[0] {
-    return { id: i.id, camadas: i.carta?.camadas ?? [], solo: i.carta?.solo ?? true, arte: i.arte, largura: largura ?? tamanhoDaCarta(larguraDaCarta, window.devicePixelRatio || 1) };
+    return { id: i.id, camadas: i.carta?.camadas ?? [], solo: i.carta?.solo ?? true, arte: i.arte, largura: largura ?? tamanhoDaCarta(larguraDaCarta, window.devicePixelRatio || 1), acabamento: acabamentoDe(i.id) };
   }
   let larguraDaCarta = 120;
   /** A largura da imagem da carta em ênfase: a carta chega a ~500 px de largura na tela (700 de altura), então a imagem do voo tem 640 px; a grade usa a menor da escada que cobre o bolso. */
@@ -428,6 +594,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     for (const img of conteudo.querySelectorAll<HTMLImageElement>("img[data-carta]")) {
       const i = porId.get(img.dataset["carta"] ?? "");
       if (i === undefined) continue;
+      const com = montadoCom.get(i.id);
+      if (com !== undefined && com !== acabamentoDe(i.id)) { montadoCom.delete(i.id); bolsosDeMotor.refazer(i.id); }
       const p = pedidoDe(i);
       const url = fabrica.pronta(p);
       if (url !== null) { if (img.src !== url) img.src = url; img.parentElement?.classList.add("pronta"); }
@@ -444,11 +612,16 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const pedidosDeItem = new Set<string>();
   const VALIDADE_DO_ITEM = 30_000;
   const itemEmCache = (id: string): ItemDaCarta | null | undefined => { const c = itensDoMotor.get(id); return c !== undefined && performance.now() - c.t < VALIDADE_DO_ITEM ? c.item : undefined; };
+  /** O item com o acabamento de agora (o guardado é o do app, sem ele). */
+  function vestirItem(id: string, item: ItemDaCarta | null): ItemDaCarta | null {
+    const n = acabamentoDe(id);
+    return item === null || n === 0 ? item : ({ ...item, acabamento: n } as ItemDaCarta);
+  }
   function carregarItem(id: string): Promise<ItemDaCarta | null> {
     const guardado = itemEmCache(id);
-    if (guardado !== undefined) return Promise.resolve(guardado);
+    if (guardado !== undefined) return Promise.resolve(vestirItem(id, guardado));
     pedidosDeItem.add(id);
-    return motor.perfilCarta(id, souEu() ? undefined : (alvo ?? undefined)).then((item) => { itensDoMotor.set(id, { t: performance.now(), item }); return item; }).finally(() => { pedidosDeItem.delete(id); }); // no fichário de um amigo, o app confere se ELE tem a secreta; o modo leve da resposta já chegou ao armazém (o motor nasce no modo certo)
+    return motor.perfilCarta(id, souEu() ? undefined : (alvo ?? undefined)).then((item) => { itensDoMotor.set(id, { t: performance.now(), item }); return vestirItem(id, item); }).finally(() => { pedidosDeItem.delete(id); }); // no fichário de um amigo, o app confere se ELE tem a secreta; o modo leve da resposta já chegou ao armazém (o motor nasce no modo certo)
   }
   function decodificar(url: string): void {
     if (decodificadas.has(url)) return;
@@ -538,11 +711,17 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     switch (id) {
       case "fechado-girar": { const r = caixa(".fich-objeto"); return r === null ? null : { tipo: "arrastar", de: ponto(r.right - r.width * 0.1, r.top + r.height * 0.55), para: ponto(r.left + r.width * 0.3, r.top + r.height * 0.42) }; }
       case "fechado-zoom": { const r = caixa(".fich-objeto"); return r === null ? null : { tipo: v === "toque" ? "pinca" : "roda", de: ponto(r.left + r.width / 2, r.top + r.height / 2) }; }
-      case "fechado-abrir": { const r = caixa(".fich-objeto"); return r === null ? null : { tipo: "arrastar", de: ponto(r.left + r.width * 0.083, r.top - r.height * 0.06), para: ponto(r.left + r.width * 0.45, r.top - r.height * 0.06) }; } // puxar o zíper: pela lingueta do puxador (junto da lombada, saindo da borda de cima) para o lado
+      case "fechado-abrir": { // puxar o zíper pela lingueta de verdade; de costas ela não aparece: a mão vai ao botão "Abrir"
+        if (!capaAFrente(giroY)) { const b = caixa('[data-foco="abrir-fichario"]'); return b === null ? null : { tipo: "clique", de: ponto(b.left + b.width / 2, b.top + b.height / 2) }; }
+        const r = caixa(".fich-objeto"), z = caixa(".zp-lingueta");
+        if (r === null || z === null) return null;
+        const x = z.left + z.width / 2, y = z.top + z.height * 0.3;
+        return { tipo: "arrastar", de: ponto(x, y), para: ponto(x + r.width * 0.37, y) };
+      }
       case "aberto-tirar": { const r = caixa("[data-slot]"); return r === null ? null : { tipo: "clique", de: ponto(r.left + r.width / 2, r.top + r.height / 2) }; }
       case "aberto-girar": { const r = caixa(".fich-livro"); return r === null ? null : { tipo: "arrastar", de: ponto(r.left + 7, r.top + r.height * 0.55), para: ponto(r.left + r.width * 0.3, r.top + r.height * 0.5) }; }
       case "enfase-inclinar": { const r = caixa(".enf-voo"); return r === null ? null : { tipo: "arrastar", de: ponto(r.right - r.width * 0.07, r.top + r.height * 0.5), para: ponto(r.right - r.width * 0.34, r.top + r.height * 0.58) }; }
-      case "enfase-virar": { const r = caixa(".enf-voo"); return r === null ? null : { tipo: "arrastar", de: ponto(r.left + r.width * 0.07, r.top + r.height * 0.5), para: ponto(r.left + r.width * 0.93, r.top + r.height * 0.5) }; }
+      case "enfase-virar": { const r = enfase?.vira() === true ? caixa(".enf-voo") : null; return r === null ? null : { tipo: "arrastar", de: ponto(r.left + r.width * 0.07, r.top + r.height * 0.5), para: ponto(r.left + r.width * 0.93, r.top + r.height * 0.5) }; }
       case "enfase-lupa": { const r = raiz.querySelector(".enf.sem-zoom") !== null ? null : caixa(".enf-voo"); return r === null ? null : { tipo: v === "toque" ? "pinca" : "roda", de: ponto(r.left + r.width / 2, r.top + r.height / 2) }; }
       case "enfase-guardar": { const r = caixa('[data-foco="fechar-enfase"]'); return r === null ? null : { tipo: "pulso", de: ponto(r.left + r.width / 2, r.top + r.height / 2) }; }
     }
@@ -557,13 +736,14 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const dicas = criarDicas(raiz, {
     leve: () => leve(),
     ...(armazemDeDicas === undefined ? {} : { armazem: armazemDeDicas }),
-    pronto: () => !semDicas() && (fechado || entrada === null) && fechamento === null && arrasto === null && !abrindoObjeto && giroAberto === null && !gestoDoObjeto && !document.hidden && raiz.getClientRects().length > 0 && (selecionada === null || (enfase !== null && enfase.parada())),
+    // ampliado, os alvos (o puxador, as bordas, o X) saem da tela; com o guia na frente, a dica tocaria escondida e já contaria como vista
+    pronto: () => !semDicas() && !guiaAberto() && !(fechado && (vistaF.s > 1.02 || molaDoObjeto !== null)) && (fechado || entrada === null) && fechamento === null && arrasto === null && !abrindoObjeto && giroAberto === null && !gestoDoObjeto && !document.hidden && raiz.getClientRects().length > 0 && (selecionada === null || (enfase !== null && enfase.parada())),
     alvo: alvoDaDica,
   });
   raiz.addEventListener("pointerdown", (e) => dicas.ponteiro(e.pointerType), { capture: true });
   /** A cena de agora: o objeto fechado, o livro aberto ou a carta em ênfase (a que falta não tem gestos). */
   function cenaDeAgora(): CenaDeDica | null {
-    if (semDicas()) return null;
+    if (semDicas() || atelie !== null || embrulhos !== null) return null;
     if (selecionada !== null) return selecionada.tipo === "obtida" ? "enfase" : null;
     if (fechado) return conteudo.querySelector(".fich-objeto") !== null ? "fechado" : null;
     return conteudo.querySelector(".fich-livro") !== null ? "aberto" : null;
@@ -572,7 +752,22 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   /** O que a ênfase mostra agora de uma carta da conta. */
   function dadosDaEnfase(i: InsigniaDoPerfil, m: Modelo): DadosDaEnfase {
     const k = m.obtidas.findIndex((x) => x.id === i.id);
-    return { insignia: i, eu: m.eu, emUso: i.id === m.emUso, posicao: k + 1, total: m.obtidas.length, molduras: armazem.estado().molduras, ...(m.eu ? { destaque: destaqueDaEnfase(i, m) } : {}) };
+    const acabamento = acabamentoDaEnfase(i.id);
+    return { insignia: i, eu: m.eu, emUso: i.id === m.emUso, posicao: k + 1, total: m.obtidas.length, molduras: armazem.estado().molduras, ...(m.eu ? { destaque: destaqueDaEnfase(i, m) } : {}), ...(acabamento === undefined ? {} : { acabamento }) };
+  }
+
+  const falhaDoAtelie = (ok: boolean): string | null => (ok ? null : (armazem.estado().erro || "Não consegui agora. Tente de novo."));
+
+  /** A escada da carta própria (só com o Ateliê): o que escolher e o que falta. */
+  function acabamentoDaEnfase(id: string): DadosDaEnfase["acabamento"] {
+    const a = atelieMeu(), c = a?.cartas[id];
+    if (a === undefined || c === undefined || !armazem.podeAtelie()) return undefined;
+    return {
+      liberado: c.liberado, emUso: c.emUso, passo: c.passo, proximo: c.proximo, custo: c.reforco, saldo: a.retalhos,
+      escolher: (valor) => armazem.atelie({ acao: "acabamento", insignia: id, valor }).then(falhaDoAtelie),
+      reforcar: () => armazem.atelie({ acao: "reforcar", insignia: id }).then(falhaDoAtelie),
+      guia: (de) => abrirGuia(de, id),
+    };
   }
 
   /** O "★ Destaque" da carta (só a própria): o destaque de agora vem do perfil próprio (que já traz a escolha nova antes de o app confirmar). */
@@ -696,7 +891,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     if (leve() || duracao <= 0) return Promise.resolve();
     const a = no.animate([{ transform: de }, { transform: cssGiro(rx, ry) }], { duration: duracao, easing: mola ? "cubic-bezier(.34, 1.56, .64, 1)" : "cubic-bezier(.3, .7, .3, 1)" });
     molaDoObjeto = a;
-    return a.finished.then(() => { if (molaDoObjeto === a) molaDoObjeto = null; }, () => { /* interrompida */ });
+    return a.finished.then(() => { if (molaDoObjeto === a) { molaDoObjeto = null; dicas.quieto(); } }, () => { /* interrompida */ });
   }
 
   /** O quanto o objeto pode estar torto (o hover inclina até 7° em Y e 5° em X) para abrir na hora: a capa absorve esse giro no começo da abertura. */
@@ -709,6 +904,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     if (fechado && abrindoObjeto && ziperNo?.correndo === true) { ziperNo.pular(); return; } // o segundo clique, toque ou tecla no meio da corrida: o zíper vai ao fim e abre na hora
     if (!fechado || abrindoObjeto || fechamento !== null) return; // fechando: a tecla ou o clique não reabre no meio (nem deixa a capa pendurada)
     abrindoObjeto = true;
+    esfriar?.();
     const minha = ++geracaoDaAbertura;
     dicas.fez("fechado-abrir");
     const ir = (): void => {
@@ -765,7 +961,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     return `${sombra}, linear-gradient(${dir}, ${ps.join(", ")})`;
   }
   /** Uma metade da faixa de tecido do zíper (uma presa em cada capa): `face` e `meia` dizem onde ela fica e o zíper a recorta atrás do puxador. */
-  const metadeDaFaixa = (face: "topo" | "lado" | "base", meia: "frente" | "tras"): HTMLElement => { const n = el("span", "fich-faixa", undefined, [el("i", "fich-faixa-grao")]); n.dataset["faixa"] = face; /* o grão do couro mora num filho: o recorte do zíper muda o estilo da metade a cada quadro, e uma declaração com var(--couro-grao) (um data URL de MBs) refaz a string inteira a cada recálculo (774 ms de 900 na corrida do zíper) */ n.dataset["meia"] = meia; return n; };
+  const metadeDaFaixa = (face: "topo" | "lado" | "base", meia: "frente" | "tras"): HTMLElement => { const n = el("span", "fich-faixa", undefined, [el("i", "fich-faixa-grao")]); n.dataset["faixa"] = face; /* o grão do couro mora num filho: o recorte do zíper muda o estilo da metade a cada quadro, e uma declaração com var() num data URL de MBs refaz a string inteira a cada recálculo (774 ms de 900 na corrida do zíper) */ n.dataset["meia"] = meia; return n; };
   /** A lateral (oposta à lombada): as duas bordas de capa, o bloco de folhas (de cima a baixo; a profundidade corre da esquerda, frente, para a direita) e, por cima, a faixa de tecido que o esconde enquanto o zíper está fechado. */
   function folhasDoLado(): HTMLElement[] {
     const maco = el("span", "fich-maco-lado");
@@ -812,15 +1008,17 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   function objetoFechado(): HTMLElement {
     const nome = tituloDaTela();
     const face = (cls: string, filhos: Node[] = []): HTMLElement => el("div", `fich-face ${cls}`, undefined, [el("i", "fich-grao"), ...filhos]); // o grão do couro num filho (não no fundo da face): ver .fich-grao
-    const frente = com(face("frente", [arteDaFrente()]), { title: nome }); // direção D1: medalhão com a patinha e cantoneiras, sem texto (o nome fica no title e no aria-label do botão Abrir); outro material = outra classe no lugar de `couro`
+    const v = vestido();
+    const faceDaFrente = com(face("frente", [frente(true)]), { title: nome }); // direção D1: medalhão com a patinha e cantoneiras, sem texto (o nome fica no title e no aria-label do botão Abrir); outro material = outra classe no lugar de `couro`
     const verso = face("verso", [arteDoVerso()]);
     const lombada = face("lado lombada couro", [com(el("span", "fich-etiqueta", undefined, [patinha()]), { title: nome })]); // couro (direção A): a etiqueta costurada com a patinha em baixo-relevo, sem texto; outro material da lombada = outra classe no lugar de `couro`. O nome fica no aria-label do botão Abrir
     const folhas = face("lado miolo", folhasDoLado());
     const [topo, base] = facesDeTopoEBase();
     ziperNo?.desmontar();
-    const ziper = criarZiper({ leve, aoAbrir: abrirOFechado, aoPegar: aquecerSom, tocar, aberto: ziperVoltando, aoAssentar: () => { if (redesenharDepois) { redesenharDepois = false; desenhar(); } } });
+    const ziper = criarZiper({ leve, aoAbrir: abrirOFechado, aoPegar: aquecerSom, tocar, aberto: ziperVoltando, pingente: v?.pingente, aoAssentar: () => { if (redesenharDepois) { redesenharDepois = false; desenhar(); } } });
     ziperNo = ziper;
-    const objeto = com(el("div", "fich-objeto", undefined, [verso, lombada, folhas, topo!, base!, ...facetasDasQuinas(), frente, ziper.elemento]), { "aria-hidden": "true" });
+    const objeto = com(el("div", "fich-objeto", undefined, [verso, lombada, folhas, topo!, base!, ...facetasDasQuinas(), faceDaFrente, ziper.elemento]), { "aria-hidden": "true" });
+    vestirNo(objeto, v);
     ziper.usarFaixas(objeto.querySelectorAll<HTMLElement>(".fich-faixa"));
     objeto.style.transform = cssGiro(giroX, giroY);
     objetoNo = objeto;
@@ -949,6 +1147,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   }
   /** Qualquer tecla (menos Tab, modificadores e Esc, que sai da tela) abre o fichário fechado. */
   const teclaAbreOFechado = (e: KeyboardEvent): void => {
+    if (atelie !== null || embrulhos !== null) return; // o teclado é da camada de cima
     if (!fechado || e.repeat || raiz.getClientRects().length === 0 || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return; // a tecla segurada não repete e não pula a corrida do zíper
     if (e.target instanceof Element && e.target.closest("button, a, [role='button'], input, select, textarea, [contenteditable]") !== null) return; // o Voltar, o som e o Abrir fazem o que são (Enter e Espaço no Abrir clicam nele)
     if (["Tab", "Shift", "Control", "Alt", "Meta", "Escape", "CapsLock"].includes(e.key)) return;
@@ -977,7 +1176,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     objeto3d?.desmontar();
     livro.classList.add("inclinado");
     livro.style.transform = cssAberto(0, 0);
-    const g = montarLivro3d(livro, { leve: false, nome: tituloDaTela(), capa: true });
+    const g = montarLivro3d(livro, { leve: false, nome: tituloDaTela(), capa: true, frente: () => frente() });
     objeto3d = g;
     return g;
   }
@@ -985,14 +1184,31 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   function terminarEntrada(pulando: boolean): void {
     window.clearTimeout(entradaTimer);
     window.removeEventListener("keydown", pularEntrada, true);
+    if (pulando) { abertura?.cancelar(); abertura = null; }
     if (pulando) for (const a of entradaAnims) { try { a.finish(); } catch { /* já acabou */ } }
     entradaAnims = [];
     conteudo.querySelector(".fich-capa")?.remove();
     desmontar3dDaTransicao(conteudo.querySelector<HTMLElement>(".fich-livro"));
+    const espiar = entrada !== null;
     origemDaCapa = null;
     entrada = null;
+    if (espiar && !pulando) espiarAsEstelares();
     dicas.quieto();
     if (sessao !== null) window.requestAnimationFrame(conduzirRevelacao); // a abertura acabou: a carta nova pode entrar
+  }
+
+  /** Estelar: na primeira abertura do fichário na sessão, a carta espia para fora do bolso e volta (até 3, 600 ms). */
+  function espiarAsEstelares(): void {
+    if (leve() || espiaram.has(chaveDoFichario)) return;
+    const cartas = [...conteudo.querySelectorAll<HTMLElement>(".fich-bolso:has(> .bpre-3) > .fich-carta")].slice(0, 3);
+    if (cartas.length === 0) return;
+    espiaram.add(chaveDoFichario);
+    cartas.forEach((c, k) => {
+      const li = c.parentElement as HTMLElement;
+      li.style.zIndex = "8";
+      const a = c.animate([{ transform: "none" }, { transform: "translateY(-17%) rotate(-3deg)", offset: 0.45, easing: "ease-in-out" }, { transform: "translateY(-15%) rotate(2deg)", offset: 0.62 }, { transform: "none" }], { duration: 600, delay: k * 90, easing: "cubic-bezier(.3,.9,.4,1)" });
+      void a.finished.catch(() => undefined).then(() => { li.style.zIndex = ""; });
+    });
   }
 
   /** A capa sobre a folha da direita (a única, no estreito), com a dobradiça na lombada do meio no largo; devolve onde ela ficou (`f`, em px da janela) e se o livro é largo. Nulo se não há onde medir. */
@@ -1033,7 +1249,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     if (leve()) { livro.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" }); terminarEntrada(false); return; }
     const anims: Animation[] = [];
     if (comCapa) {
-      const capa = com(el("div", "fich-capa", undefined, [el("i", "fich-grao"), arteDaFrente()]), { "aria-hidden": "true" }); // a mesma arte da frente do objeto (medalhão e cantoneiras); a capa tapa o livro até começar a abrir
+      const capa = com(el("div", "fich-capa", undefined, [el("i", "fich-grao"), frente()]), { "aria-hidden": "true" }); // a mesma arte da frente do objeto (medalhão e cantoneiras, ou a capa vestida); a capa tapa o livro até começar a abrir
+      vestirNo(capa, vestido());
       const nascer = origemDaCapa !== null ? capaNascendoDoObjeto(livro, capa, origemDaCapa) : null;
       if (nascer === null) livro.append(capa); // sem o objeto para partir (não deveria ocorrer): a capa cobre o livro todo, como sempre
       const de = nascer?.de ?? `${PERSPECTIVA} translate(0px, 0px) scale(1, 1) rotateY(0deg)`;
@@ -1090,6 +1307,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     entradaAnims = anims;
     window.clearTimeout(entradaTimer);
     entradaTimer = window.setTimeout(() => terminarEntrada(false), total - passou + 30);
+    const v = comCapa && primeiroQuadro ? vestido() : null;
+    if (v !== null) { abertura?.cancelar(); abertura = efeitoDeAbertura(raiz, livro.getBoundingClientRect(), v.tema.id); }
     if (primeiroQuadro && comCapa) tocar("abrir"); // depois de as animações partirem: o primeiro som monta o áudio (custa), e a capa não pode esperar por isso
   }
 
@@ -1145,7 +1364,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       } else if (!reduzido()) objeto.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
     }
     if (ziperVoltando) { ziperVoltando = false; ziperNo?.subir(); }
-    conteudo.querySelector<HTMLElement>('[data-foco="abrir-fichario"]')?.focus(); // Enter abre de novo
+    if (atelie === null) conteudo.querySelector<HTMLElement>('[data-foco="abrir-fichario"]')?.focus(); // Enter abre de novo (com o Ateliê aberto, o foco fica nele)
   }
 
   function pularFechamento(): void { if (fechamento !== null) concluirFechamento(); }
@@ -1159,7 +1378,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     fechadoAMao = true;
     if (leve()) { concluirFechamento(); tocar("fechar"); return; }
     ziperVoltando = true; // o objeto que vai aparecer nasce com o zíper aberto e ele sobe de volta
-    const capa = com(el("div", "fich-capa", undefined, [el("i", "fich-grao"), arteDaFrente()]), { "aria-hidden": "true" });
+    const capa = com(el("div", "fich-capa", undefined, [el("i", "fich-grao"), frente()]), { "aria-hidden": "true" });
+    vestirNo(capa, vestido());
     const pos = colocarCapa(livro, capa);
     if (pos === null) { concluirFechamento(); tocar("fechar"); return; }
     const anims: Animation[] = [];
@@ -1199,8 +1419,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     capa.style.setProperty("--sx", sx.toFixed(4)); capa.style.setProperty("--sy", sy.toFixed(4)); capa.style.setProperty("--u", (1 / sx).toFixed(4));
     capa.style.setProperty("--rrs", `${((parseFloat(cs.borderTopRightRadius) - 12) / sx).toFixed(2)}px`);
     capa.style.setProperty("--pad", `${(parseFloat(cs.getPropertyValue("--pad")) / sx).toFixed(2)}px`);
-    const grao = getComputedStyle(capa).getPropertyValue("--couro-grao").trim();
-    if (grao.includes(`${TAMANHO_DO_LADRILHO}px ${TAMANHO_DO_LADRILHO}px`)) capa.style.setProperty("--couro-grao", grao.replace(`${TAMANHO_DO_LADRILHO}px ${TAMANHO_DO_LADRILHO}px`, `${(TAMANHO_DO_LADRILHO / sx).toFixed(2)}px ${(TAMANHO_DO_LADRILHO / sy).toFixed(2)}px`));
+    capa.style.setProperty("--couro-tam", `${(TAMANHO_DO_LADRILHO / sx).toFixed(2)}px ${(TAMANHO_DO_LADRILHO / sy).toFixed(2)}px`);
     capa.classList.add("voando");
   }
 
@@ -1405,7 +1624,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       angulosDoAberto = giroDoAberto(dx, dy, g.w, g.h);
       g.livro.classList.add("inclinado"); conteudo.classList.add("inclinando");
       g.livro.style.transform = cssAberto(angulosDoAberto.rx, angulosDoAberto.ry); // a perspectiva já no mesmo quadro: a capa recuada só cai no retângulo do livro parado com ela
-      objeto3d?.desmontar(); objeto3d = montarLivro3d(g.livro, { leve: leve(), nome: tituloDaTela() });
+      objeto3d?.desmontar(); objeto3d = montarLivro3d(g.livro, { leve: leve(), nome: tituloDaTela(), frente: () => frente() });
       objeto3d.angulos(angulosDoAberto.rx, angulosDoAberto.ry);
       dicas.fez("aberto-girar");
       tocar("couro");
@@ -1536,6 +1755,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const itens = itensPendentes();
     if (itens.length === 0) return;
     dispensada = false;
+    fecharGuiaDoAtelie();
     overlay = abrirRevelacaoNaCasca(raiz, {
       itens, leve: leveDaRevelacao(), som: podeSoar(),
       aoVista: virarCartas, aoVoar: voarCarta, aoFechar: aoFecharARevelacao,
@@ -1625,6 +1845,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     }
     const proxima = sessao === null ? null : proximaDeCostas(sessao);
     if (proxima !== null) focarSlot(proxima.id);
+    else abrirOsEmbrulhos();
   }
 
   // ---------------------------------------------------------------- o fichário aberto
@@ -1678,7 +1899,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
         const papel = sessao === null || repetida ? null : papelNaTela(sessao, b.id);
         if (papel === "reservado" || (papel === "costas" && overlay !== null)) li.classList.add("reservado"); // a carta está na revelação ou a caminho: o bolso espera vazio
         else if (papel === "costas") li.append(versoNoBolso(b.insignia)); // a revelação fechou no meio: o verso reabre
-        else li.append(cartaDeObtida(b.insignia, primeiro + k, total, m));
+        else {
+          li.append(cartaDeObtida(b.insignia, primeiro + k, total, m));
+          const n = acabamentoDe(b.id);
+          bolsoDoAcabamento(li, n as 0 | 1 | 2 | 3);
+          const c = m.eu ? atelieMeu()?.cartas[b.id] : undefined; // carta sem acabamento liberado e com escada mostra quanto falta
+          if (c !== undefined && c.liberado === 0 && c.proximo !== null) li.append(progressoDoAcabamento(c.passo, c.proximo));
+        }
       } else li.append(cartaDeFalta(b.falta));
       grade.append(li);
     }
@@ -1693,6 +1920,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const primeiro = vista * folhas * POR_FOLHA;
     const livro = el("div", "fich-livro");
     livro.dataset["folhas"] = String(folhas);
+    vestirNo(livro, vestido());
     const lombada = el("div", "fich-lombada");
     lombada.setAttribute("aria-hidden", "true");
     const nFolhas = partes.map((p, f) => folhaDe(p, primeiro + f * POR_FOLHA, m, m.obtidas.length));
@@ -1730,6 +1958,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const eu = souEu();
     const estado = armazem.estado();
     const m = modelo();
+    vestirATela(vestido());
     destaqueAgora = new Set(escolhidasDoDestaque(m.obtidas, eu && estado.proprio !== null ? estado.proprio.destaque : ficha?.destaque));
 
     const topo = el("div", "fich-topo");
@@ -1745,6 +1974,11 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     topo.append(el("div", "fich-titulos", undefined, [el("h2", "fich-titulo", tituloDaTela()), com(el("span", "fich-contador", contador), { title: resumo, "aria-label": resumo, role: "img" })]));
     const botaoLeve = botaoDeLeve();
     const acoesTopo = el("div", "fich-acoes-topo", undefined, botaoLeve === null ? [botaoDeSom()] : [botaoLeve, botaoDeSom()]);
+    if (eu && armazem.podeAtelie()) {
+      const b = com(el("button", "botao fich-ico fich-atelie", undefined, [icone("agulha")]), { type: "button", "data-foco": "atelie", "aria-label": "Abrir o Ateliê", title: "Ateliê" });
+      b.addEventListener("click", abrirAtelie);
+      acoesTopo.prepend(b);
+    }
     topo.append(acoesTopo);
 
     const filhos: Node[] = [topo];
@@ -1763,6 +1997,11 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
         if (fechado) {
           filhos.push(objetoFechado());
         } else {
+        if (entrada !== null && entradaT0 === 0) { // o livro vai nascer: o palco ocupa a largura do conteúdo. Sem saber já quantas folhas cabem, ele nascia com uma e o observador o desenhava de novo no mesmo quadro
+          const cabem = conteudo.clientWidth > 0 ? folhasPorVista(conteudo.clientWidth) : folhas;
+          larguraDoPalco = 0; // o palco é novo: a medida do livro de antes faria o observador ver um redimensionamento no meio da abertura, e pulá-la
+          if (cabem !== folhas) { const primeiroVisivel = vista * folhas * POR_FOLHA; folhas = cabem; vista = vistaDoItem(primeiroVisivel, folhas); }
+        }
         const total = totalDeVistas(bolsos().length, folhas);
         vista = vistaValida(vista, total);
         const livro = livroAberto(m);
@@ -1773,8 +2012,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
         observar(palco);
         filhos.push(palco, bolinhas(total));
         const alvos = [...livro.querySelectorAll<HTMLElement>("[data-slot]")];
-        const entrada = alvos.find((s) => s.dataset["foco"] === foco) ?? alvos.find((s) => s.classList.contains("aberta")) ?? alvos[0]; // uma parada só no Tab: a que está à vista
-        for (const s of alvos) s.tabIndex = s === entrada ? 0 : -1;
+        const parada = alvos.find((s) => s.dataset["foco"] === foco) ?? alvos.find((s) => s.classList.contains("aberta")) ?? alvos[0]; // uma parada só no Tab: a que está à vista
+        for (const s of alvos) s.tabIndex = s === parada ? 0 : -1;
         }
       }
     }
@@ -1825,6 +2064,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   const soltarMudar = armazem.aoMudar(() => {
     const p = armazem.estado().proprio;
     const mudouProprio = p !== proprioVisto;
+    if (p?.visual !== proprioVisto?.visual) visualEscolhido = null; // o app respondeu: vale o que ele diz
     proprioVisto = p;
     desenhar();
     if (mudouProprio && souEu() && pendentes === 0) void ler(); // cópias, data e ordem podem ter mudado (insígnia nova, outra escolha)
@@ -1855,7 +2095,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   return {
     elemento: raiz,
     abrir,
-    desmontar() { encerrada = true; overlay?.destruir(); overlay = null; voos.replaceChildren(); window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
+    vestir,
+    desmontar() { encerrada = true; esfriar?.(); medidaDoFechado?.disconnect(); window.clearTimeout(esperaDaMedida); fecharCamadas(); soltarVida(); abertura?.cancelar(); definirTom(1); overlay?.destruir(); overlay = null; voos.replaceChildren(); window.clearTimeout(fimDoZoom); cancelarCouro(); ziperNo?.desmontar(); ziperNo = null; dicas.desmontar(); window.cancelAnimationFrame(quadroDoAberto); molaDoAberto?.cancel(); window.removeEventListener("keydown", teclaAbreOFechado, true); window.removeEventListener("keydown", antesDoEsc, true); window.removeEventListener("keydown", escFechaOFichario); limparFechamento(); window.cancelAnimationFrame(quadroDoObjeto); molaDoObjeto?.cancel(); leituras++; observador?.disconnect(); enfase?.destruir(); enfase = null; terminarEntrada(false); terminarViragem(); fabrica.descartar(); bolsosDeMotor.encerrar(); sons.encerrar(); soltarMudar(); soltarFichario(); soltarLeve(); pararDoBotaoDeLeve?.(); pararDoBotaoDeLeve = null; soltarFalhaDoLeve(); },
     armazem,
   };
 }

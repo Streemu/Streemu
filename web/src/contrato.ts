@@ -2,6 +2,10 @@
 // A tela só conhece este arquivo e a interface Motor: o mesmo código roda sobre o motor nativo
 // (WebView2) e o motor web.
 
+import type { AcaoDoAtelie, AtelieDoPerfil, EstiloDoNome } from "./enfeites-catalogo";
+
+export type { AcaoDoAtelie, AtelieDoPerfil, EstiloDoNome };
+
 export interface ItemNovidade {
   readonly grupo: string;
   readonly titulo: string;
@@ -109,6 +113,8 @@ export interface PessoaDoPerfil {
   /** Barra lateral: o nome da insígnia equipada e a arte pequena (`data:` PNG); a moldura é a de `nivel`. A arte o app manda uma vez por id (`insigniaArtes` de `sala.membros`) e o motor a põe aqui. Ausentes = sem insígnia. */
   readonly insigniaNome?: string;
   readonly insigniaArte?: string | null;
+  /** O nome enfeitado (spec 057): fonte, efeito e placa; ausente = padrão. */
+  readonly estilo?: EstiloDoNome;
 }
 
 // ---- Barra lateral no app (F8b; docs/CONTRATO-INTERFACE.md, 3.11). PROPOSTA ao dono do Motor: a segunda WebView2 do app mostra só a barra; o app decide e a página desenha.
@@ -250,17 +256,22 @@ export interface RespostaPerfilProprio {
   readonly visual?: VisualDoFichario;
   /** As insígnias novas da própria conta (spec 054), ainda fora de `insignias` (spoiler: entram na lista quando viram). Ausente = nenhuma (ou sem a chave das insígnias). */
   readonly novas?: readonly NovaDoPerfil[];
+  /** O Ateliê (spec 057): retalhos, catálogo, enfeites novos, acabamentos e nome. Ausente = servidor antigo ou conta sem a interface nova: a tela não mostra a entrada. */
+  readonly atelie?: AtelieDoPerfil;
 }
 
-/** Os ids de tipo e de cor do fichário personalizado (spec 042, 7.9); as listas, os nomes e os valores de cor estão em `fichario-visual-modelo.ts`. */
+/** Os materiais de sempre (os que aceitam as 8 cores) e os ids de cor do fichário personalizado (spec 042, 7.9); as listas, os nomes e os valores de cor estão em `fichario-visual-modelo.ts`, e as demais capas em `enfeites-catalogo.ts`. */
 export type IdDeTipoDeFichario = "couro" | "tecido" | "fosco";
 export type IdDeCorDeFichario = "ameixa" | "lavanda" | "menta" | "pessego" | "areia" | "noite" | "rosa" | "musgo";
 
-/** O fichário personalizado (spec 042, 7.9): cada campo ausente é o padrão (couro, a cor do tema, sem nome). `nome`: até 24 caracteres; vai à tela só como texto. */
+/** O fichário personalizado (spec 042, 7.9 e 057): cada campo ausente é o padrão (couro, a cor do tema, sem nome, bolso liso, puxador de metal, fonte padrão). `tipo` é o valor de qualquer capa do catálogo; `fonte`, a da etiqueta. `nome`: até 24 caracteres; vai à tela só como texto. */
 export interface VisualDoFichario {
-  readonly tipo?: IdDeTipoDeFichario;
+  readonly tipo?: string;
   readonly cor?: IdDeCorDeFichario;
   readonly nome?: string;
+  readonly bolso?: string;
+  readonly pingente?: string;
+  readonly fonte?: string;
 }
 
 export interface RespostaFichario {
@@ -282,6 +293,10 @@ export interface RespostaFichario {
   readonly visual?: VisualDoFichario;
   /** Só do fichário próprio (spec 054): as insígnias novas, ainda fora de `insignias`. Ausente = nenhuma. */
   readonly novas?: readonly NovaDoPerfil[];
+  /** Só do fichário próprio (spec 057): o Ateliê. */
+  readonly atelie?: AtelieDoPerfil;
+  /** O acabamento de cada carta (1 Especial, 2 Prisma, 3 Estelar): no próprio, o que está em uso; no de um amigo, o que ele mostra. Ausente = tudo original. */
+  readonly acabamentos?: Readonly<Record<string, number>>;
   /** O modo leve do app e se ele deixa tocar som, no instante da resposta: o fichário nasce no modo certo (o voo da 1ª carta e o som dela), antes de qualquer aviso. Ausentes = a página só segue o movimento reduzido do Windows e fica sem som. */
   readonly leve?: boolean;
   readonly som?: boolean;
@@ -355,6 +370,8 @@ export interface MotorDePerfil {
   /** As molduras de 1 a 17 (quadrado de 72 px; a arte da insígnia ocupa 28/36 dele), como `data:` PNG. Imutáveis: peça uma vez. */
   perfilMolduras(): Promise<Readonly<Record<number, string>>>;
   aoMudarPerfil(aoMudar: (quem: QuemMudou, id?: string, leve?: boolean, som?: boolean, transmitindo?: boolean, foco?: boolean) => void): () => void;
+  /** Spec 057: costurar, reforçar, escolher acabamento ou nome e marcar enfeites vistos. Devolve o Ateliê como ficou; rejeita com `ErroDaPonte` (a frase do servidor). Ausente = sem o Ateliê. */
+  atelieFazer?(acao: AcaoDoAtelie): Promise<AtelieDoPerfil>;
   /** O botão "leve" do fichário: o app grava a opção "Animações leves" (neste PC, dura para sempre) e devolve o valor que ficou. Ausente = sem o botão. */
   leveDefinir?(leve: boolean): Promise<boolean>;
   /** As dicas da primeira vez do fichário já vistas neste PC (o app as guarda: a página da casca não tem `localStorage`). Ausente = o navegador, que usa o `localStorage`. */

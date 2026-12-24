@@ -4,6 +4,8 @@
 // pode ser pega). Arrastá-lo para o lado, além de um limiar curto, o faz correr sozinho pelo resto do trilho; atrás dele a faixa se abre em duas metades (uma presa em cada capa) e o miolo de folhas aparece; só então
 // a capa abre. Soltar antes do limiar devolve o puxador com mola; fechar faz o caminho de volta, mais rápido. Só rAF enquanto há gesto, mola ou corrida; parado, nada roda.
 
+import { grupoDoPingente, pingenteConhecido } from "./enfeites-pingente";
+
 const NS = "http://www.w3.org/2000/svg";
 
 /** O objeto em unidades: 720 x 1000 (a proporção é fixa, 0,72). O trilho corre pela superfície das bordas (y = 0 em cima, x = 720 na lateral, y = 1000 embaixo) e vira as quinas num raio de 24, só para o puxador não dar um tranco. */
@@ -106,6 +108,8 @@ export interface OpcoesDoZiper {
   aoAssentar?(): void;
   /** Já começa aberto (o fichário acabou de fechar e o zíper vai subir). */
   aberto?: boolean;
+  /** O enfeite pendurado no puxador (spec 057); `metal` ou ausente = o de sempre. */
+  pingente?: string;
 }
 
 export interface Ziper {
@@ -113,6 +117,8 @@ export interface Ziper {
   readonly elemento: HTMLElement;
   /** As metades da faixa de tecido (`data-faixa` = face, `data-meia` = frente ou tras; `data-quina` 0 a 3 nas facetas das quinas arredondadas): o zíper as recorta atrás do puxador. */
   usarFaixas(nos: Iterable<HTMLElement>): void;
+  /** Troca o pingente sem refazer o zíper. */
+  pingente(valor: string): void;
   /** Onde o puxador está agora, em unidades do trilho (0 = no canto de cima). */
   readonly posicao: number;
   /** O puxador chegou ao fim do trilho e está parado. */
@@ -170,6 +176,29 @@ export function criarZiper(o: OpcoesDoZiper): Ziper {
     criar("path", "zp-sombra-furo", { d: "M-5.4 -64.4 A6 6 0 0 1 5.4 -64.4", fill: "none", stroke: "rgba(0,0,0,.55)", "stroke-width": "2.2", "stroke-linecap": "round" }),
   );
   puxador.append(criar("rect", "zp-alcance", { x: "-40", y: "-96", width: "80", height: "80", fill: "transparent" }), corpo);
+  // o pingente pende da ponta da lingueta por um elinho; gira em torno dela: fica para trás quando o puxador corre e volta balançando (transição CSS com mola, sem rAF a mais)
+  const PIVO = -80, PESO = -40; // PESO: para onde o elo leva o enfeite (x), na lingueta deitada para trás
+  const pendura = criar("g", "ev-pendura");
+  corpo.append(pendura);
+  let comPingente = false;
+  const trocarPingente = (valor: string): void => {
+    pendura.replaceChildren();
+    comPingente = pingenteConhecido(valor) && valor !== "metal";
+    if (!comPingente) return;
+    const enfeite = criar("g", "", { transform: `translate(${PESO} -62) scale(1.15)` });
+    enfeite.append(grupoDoPingente(valor), criar("circle", "", { cx: "0", cy: "0", r: "32", fill: "transparent" }));
+    pendura.append(
+      criar("path", "ev-elo", { d: `M0 ${PIVO} Q${PESO * 0.55} ${PIVO - 12} ${PESO} -92`, fill: "none" }),
+      enfeite,
+      criar("circle", "ev-argolinha", { cx: "0", cy: String(PIVO), r: "6", fill: "none" }),
+    );
+  };
+  trocarPingente(o.pingente ?? "metal");
+  let atraso = 0;
+  /** O giro do pingente: compensa a curva do trilho (ele pesa para baixo) e fica para trás do puxador. */
+  const balancar = (angulo: number): void => {
+    if (comPingente) pendura.style.transform = `rotate(${(atraso - angulo * 0.72).toFixed(1)}deg)`;
+  };
   svg.append(puxador);
   folha.append(svg);
 
@@ -184,6 +213,7 @@ export function criarZiper(o: OpcoesDoZiper): Ziper {
   const pintar = (): void => {
     const p = pontoDoTrilho(s);
     puxador.setAttribute("transform", `translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${p.angulo.toFixed(2)})`);
+    balancar(p.angulo);
     if (faixas.length === 0) return;
     const ab = aberturasEm(s), qs = quinasEm(s, porQuina);
     for (const f of faixas) {
@@ -199,17 +229,21 @@ export function criarZiper(o: OpcoesDoZiper): Ziper {
     if (desmontado || !svg.isConnected) { modo = "parado"; return; }
     const dt = ultimo === 0 ? 1 / 60 : (agora - ultimo) / 1000;
     ultimo = agora;
+    const antes = s;
+    const solto = (): void => { if (atraso !== 0) { atraso = 0; balancar(pontoDoTrilho(s).angulo); } };
     if (modo === "corrida") {
       const u = Math.min(1, (agora - t0) / dur);
       s = de + (alvo - de) * suave(u);
+      atraso = u >= 1 ? 0 : Math.max(-32, Math.min(32, ((s - antes) / Math.max(dt, 0.001)) * -0.02));
       pintar();
       if (u >= 1) { modo = "parado"; ultimo = 0; const f = aoFim; aoFim = null; f?.(); o.aoAssentar?.(); return; } // o fim da corrida (abrindo, subindo ou barrada pela geração) também libera o redesenho que ficou adiado
     } else if (modo === "arrasto" || modo === "mola") {
       const n = passoDaMola(s, v, alvo, dt);
       s = n.s; v = n.v;
-      if (modo === "mola" && assentou(s, v, alvo)) { s = alvo; v = 0; pintar(); modo = "parado"; ultimo = 0; o.aoAssentar?.(); return; }
+      atraso = Math.max(-32, Math.min(32, v * -0.02));
+      if (modo === "mola" && assentou(s, v, alvo)) { s = alvo; v = 0; atraso = 0; pintar(); modo = "parado"; ultimo = 0; o.aoAssentar?.(); return; }
       pintar();
-    } else { ultimo = 0; return; }
+    } else { solto(); ultimo = 0; return; }
     quadro = window.requestAnimationFrame(passo);
   }
   const pedir = (): void => { if (quadro === 0 && !desmontado) quadro = window.requestAnimationFrame(passo); };
@@ -269,13 +303,14 @@ export function criarZiper(o: OpcoesDoZiper): Ziper {
       porQuina = Math.max(1, (Math.max(-1, ...faixas.map((f) => f.quina)) + 1) / 2);
       pintar();
     },
+    pingente(valor) { trocarPingente(valor); balancar(pontoDoTrilho(s).angulo); },
     get posicao() { return s; },
     get pegado() { return modo === "arrasto"; },
     get correndo() { return modo === "corrida" && !desmontado; },
     get ocupado() { return (modo === "arrasto" || modo === "corrida") && !desmontado; },
     pular() {
       if (modo !== "corrida" || desmontado) return;
-      parar(); modo = "parado"; ultimo = 0; s = alvo; pintar();
+      parar(); modo = "parado"; ultimo = 0; s = alvo; atraso = 0; pintar();
       const f = aoFim; aoFim = null; f?.(); o.aoAssentar?.();
     },
     noFim: () => modo !== "corrida" && s >= COMPRIMENTO - 0.5,

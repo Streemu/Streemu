@@ -38,7 +38,7 @@ interface SomDaRevelacao {
 
 interface Globais {
   SomRevelacao?: SomDaRevelacao;
-  MotorInsignia?: { montar(host: HTMLElement, manifest: unknown, base: string, opcoes?: { leve?: boolean; animarSempre?: boolean }): CartaMontada; chaveDaRaridade(r: string): string };
+  MotorInsignia?: { montar(host: HTMLElement, manifest: unknown, base: string, opcoes?: { leve?: boolean; animarSempre?: boolean; acabamento?: number }): CartaMontada; chaveDaRaridade(r: string): string };
   RevelacaoInsignia?: { criar(o: Record<string, unknown>): NucleoDaRevelacao };
 }
 
@@ -114,10 +114,10 @@ function manifestoDe(item: ItemDaCarta): Record<string, unknown> {
 }
 
 /** Monta a carta no `host` (que já tem tamanho: o motor mede a largura). Devolve nulo se o motor não montou; a página fica com a imagem parada. */
-export function montarCarta(host: HTMLElement, item: ItemDaCarta, leve: boolean): CartaMontada | null {
+export function montarCarta(host: HTMLElement, item: ItemDaCarta & { readonly acabamento?: number }, leve: boolean): CartaMontada | null {
   const motor = g().MotorInsignia;
   if (motor === undefined) return null;
-  try { return motor.montar(host, manifestoDe(item), item.base, { leve }); } catch { return null; }
+  try { return motor.montar(host, manifestoDe(item), item.base, { leve, ...(item.acabamento !== undefined ? { acabamento: item.acabamento } : {}) }); } catch { return null; }
 }
 
 /**

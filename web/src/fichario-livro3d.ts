@@ -84,6 +84,8 @@ export interface OpcoesDoLivro3d {
   readonly nome: string;
   /** Monta também a capa que gira (abertura e fechamento do fichário). */
   readonly capa?: boolean;
+  /** A frente vestida (spec 057); ausente = a arte de sempre. */
+  readonly frente?: () => HTMLElement;
 }
 
 /** O grão do couro num filho estático (ver .fich-grao no CSS). */
@@ -99,6 +101,7 @@ const no = (classe: string, estilo = "", filhos: readonly Node[] = []): HTMLElem
  * cancela com a perspectiva). Mede o livro e as folhas uma vez, aqui; nada é medido por quadro.
  */
 export function montarLivro3d(livro: HTMLElement, opcoes: OpcoesDoLivro3d): Livro3d {
+  const frente = opcoes.frente ?? arteDaFrente;
   const folhasNo = [...livro.querySelectorAll<HTMLElement>(":scope > .fich-folha")];
   const lombada = livro.querySelector<HTMLElement>(":scope > .fich-lombada");
   const largo = folhasNo.length >= 2;
@@ -120,7 +123,7 @@ export function montarLivro3d(livro: HTMLElement, opcoes: OpcoesDoLivro3d): Livr
   const dentro = no("l3-dentro", `transform:translateZ(${-S}px)`, dobra === null ? [] : [dobra]);
   const fora = no("l3-fora", `transform:translateZ(${-S - espessura}px) rotateY(180deg)`, [grao()]);
   // por fora, visto de trás: o lado esquerdo do plano (girado 180°) é a capa de trás do livro (o selo do verso); o direito, a da frente (medalhão e cantoneiras, a mesma arte do fechado). Estreito: o forro da capa da frente dobrada (o selo)
-  if (largo) fora.append(no("l3-meia de-tras", "", [arteDoVerso()]), no("l3-meia de-frente", "", [arteDaFrente()]));
+  if (largo) fora.append(no("l3-meia de-tras", "", [arteDoVerso()]), no("l3-meia de-frente", "", [frente()]));
   else fora.append(no("l3-forro", "", [arteDoVerso()]));
   placa.append(dentro, fora);
   if (!opcoes.leve) {
@@ -175,7 +178,7 @@ export function montarLivro3d(livro: HTMLElement, opcoes: OpcoesDoLivro3d): Livr
     const k = (PERSPECTIVA_DO_ABERTO - T) / PERSPECTIVA_DO_ABERTO;
     const comp = no("l3-capa-comp", `transform:scale(${k.toFixed(5)})`);
     const placaGira = no("l3-capa", `left:${fx}px;top:${fy}px;width:${fw}px;height:${fh}px;transform-origin:${(h - fx).toFixed(1)}px 50% ${(-S / 2).toFixed(1)}px`);
-    const fora3 = no("l3-capa-fora", `transform:translateZ(${T}px)`, [grao(), arteDaFrente()]);
+    const fora3 = no("l3-capa-fora", `transform:translateZ(${T}px)`, [grao(), frente()]);
     fora3.setAttribute("aria-hidden", "true");
     placaGira.append(
       no("l3-capa-forro", "transform:rotateY(180deg)"), fora3,

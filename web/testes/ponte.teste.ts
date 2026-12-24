@@ -87,6 +87,20 @@ test("sem resposta no prazo rejeita com sem_resposta, e a resposta tardia é ign
   ponte.encerrar();
 });
 
+test("atelie.acao tem prazo de 40 s e os outros comandos seguem com o da ponte", async () => {
+  const t = transporteFalso();
+  const ponte = criarPonte(t, { prazoMs: 20 });
+  const prazos: Array<number | undefined> = [];
+  const motor = criarMotorPonte({ ...ponte, chamar: (tipo, dados, prazo) => { prazos.push(prazo); return ponte.chamar(tipo, dados, prazo); } });
+  const atelie = motor.perfil!.atelieFazer!({ acao: "reforcar", insignia: "gato-cozy" });
+  const comum = ponte.chamar("app.iniciar", DADOS_INICIAR);
+  await assert.rejects(comum, (e) => e instanceof ErroDaPonte && e.codigo === "sem_resposta"); // passou o prazo da ponte
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { atelie: { retalhos: 1 } } }); // e o do Ateliê ainda esperava
+  assert.deepEqual(await atelie, { retalhos: 1 });
+  assert.deepEqual(prazos, [40_000]);
+  ponte.encerrar();
+});
+
 test("resposta a um pedido que ninguém fez é ignorada", async () => {
   const t = transporteFalso();
   const ponte = criarPonte(t);

@@ -1,7 +1,7 @@
 // A categoria Perfil das Configurações (spec 048, F7; spec 042/043/044): o cartão grande da própria pessoa, a lista de amigos da sala e o fichário grande. Clicar em mim ou num amigo abre o cartão flutuante
 // (cartao-perfil.ts) ao lado do que foi clicado. A página só mostra e pede: o app grava (`conta.visual.escolher`) e avisa de volta (`perfil.mudou`). Nenhum texto do app vira HTML (`el` usa `textContent`).
 
-import { abrirCartaoDePerfil, type CartaoAberto } from "./cartao-perfil";
+import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { MotorDePerfil, PessoaDoPerfil } from "./contrato";
 import { com, el } from "./dom";
 import { criarTelaDoFichario, type TelaDoFichario } from "./fichario-tela";
@@ -26,12 +26,6 @@ export interface TelaDePerfil {
 }
 
 type Vista = { readonly tipo: "perfil" } | { readonly tipo: "fichario"; readonly tela: TelaDoFichario };
-
-function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe: string): HTMLElement {
-  const n = el("span", `nome ${classe}`, p.apelido);
-  if (p.cor !== null) n.dataset["cor"] = p.cor;
-  return n;
-}
 
 /** O armazém que já existe (uma fonte só da lista, a da barra lateral da casca). O fichário grande é a tela própria (`fichario-tela.ts`), embutida aqui quando se abre pelas Configurações. */
 export interface OpcoesDaTelaDePerfil {
@@ -93,7 +87,7 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
     botao.addEventListener("click", () => abrirParaAncora(botao, eu.id || "eu"));
     const xp = proprio.xp ?? null; // com o XP em números o cartão "Seu nível" já mostra o nível grande: sem o selo "Nível N" repetido nem a frase de porcentagem
     const linhas: Node[] = [
-      nomeNaCor(eu, "perfil-eu-nome"),
+      nomeNaCor(eu, "perfil-eu-nome", "grande"),
       ...(nivel !== null && xp === null ? [el("span", "cartao-nivel", nivel)] : []),
       el("span", "t-apoio", insignia ? `${insignia.nome} · ${rotuloDoNivel(insignia.nivel)}` : "Sem insígnia em uso"),
       el("span", "t-apoio", contagemDeInsignias(proprio.total)),
@@ -105,10 +99,12 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
     const ver = com(el("button", "botao", "Ver meu fichário"), { type: "button", "data-foco": "meu-fichario" });
     ver.addEventListener("click", () => { fecharCartao(); abrirFichario(eu); });
     acoes.append(ver);
-    return el("section", "perfil-eu", undefined, [
+    const secao = el("section", "perfil-eu", undefined, [
       botao,
       el("div", "perfil-eu-texto", undefined, [...linhas, ...(xp !== null ? [cartaoDeNivel(xp, "perfil")] : temNivelDaConta(eu.nivelConta, xp) ? [barra, el("span", "t-apoio", frasePorcentoDoNivel(proprio.fracaoConta, eu.nivelConta))] : []), acoes]),
     ]);
+    vestirLinha(secao, eu, true);
+    return secao;
   }
 
   function linhaDeAmigo(p: PessoaDoPerfil): HTMLElement {
@@ -121,6 +117,10 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
       el("span", "perfil-amigo-texto", undefined, [nomeNaCor(p, "perfil-amigo-nome"), el("span", "t-apoio", p.online ? "online" : "offline")]),
       el("span", "perfil-amigo-nivel", nivel ?? ""),
     );
+    vestirLinha(b, p);
+    const placa = b.querySelector<HTMLElement>(".nm-placa");
+    if (placa !== null) b.style.setProperty("--pl-base", "transparent"); // o véu atrás do nome é na cor da barra: aqui a linha é larga e a cena fica longe do nome
+    if (placa !== null) placa.style.right = "88px"; // a cena da placa fica antes do "Nível N", sem disputar com ele
     b.addEventListener("click", () => abrirParaAncora(b, p.id));
     return b;
   }

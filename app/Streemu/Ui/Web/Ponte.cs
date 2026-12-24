@@ -55,7 +55,7 @@ internal sealed partial class Ponte
         "app.iniciar", "novidades.obter", "novidades.vistas",
         "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
-        "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", "fichario.dicas.vistas", // F7, F7b e T2 (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
+        "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", "fichario.dicas.vistas", "atelie.acao", // F7, F7b, T2 e o Ateliê (spec 057) (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
         "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
     };
     static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoTelaFechada, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
@@ -157,7 +157,7 @@ internal sealed partial class Ponte
             || (tipo == "atualizacao.procurar" && _config?.ProcurarAtualizacao == null)
             || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null)
             || (ComandoDaBarra(tipo) && Barra == null)
-            || (!ComandoDaBarra(tipo) && (tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal) || tipo.StartsWith("fichario.", StringComparison.Ordinal) || tipo.StartsWith("insignia.", StringComparison.Ordinal)) && Perfil == null))
+            || (!ComandoDaBarra(tipo) && (tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal) || tipo.StartsWith("fichario.", StringComparison.Ordinal) || tipo.StartsWith("insignia.", StringComparison.Ordinal) || tipo.StartsWith("atelie.", StringComparison.Ordinal)) && Perfil == null))
             return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
         JsonElement dados = default;
         if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
@@ -188,6 +188,7 @@ internal sealed partial class Ponte
             "insignia.carta" => InsigniaCarta(id, dados),
             "conta.insignia.vista" => InsigniaVista(id, dados),
             "fichario.dicas.vistas" => FicharioDicasVistas(id, dados),
+            "atelie.acao" => AtelieAcao(id, dados),
             "barra.obter" => BarraObter(id),
             "barra.ir" => BarraIr(id, dados),
             "barra.recolher" => BarraRecolher(id, dados),

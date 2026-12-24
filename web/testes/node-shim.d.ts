@@ -15,3 +15,6 @@ declare module "node:assert/strict" {
   const assert: Assert;
   export default assert;
 }
+declare module "node:fs" {
+  export function readFileSync(caminho: string, codificacao: "utf8"): string;
+}

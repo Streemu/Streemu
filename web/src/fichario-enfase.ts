@@ -21,6 +21,9 @@ import { icone, type NomeDeIcone } from "./icones";
 import { ligarSetasDoGrupo } from "./perfil-detalhe";
 import { opcaoAtual, rotuloDoNivel } from "./perfil-modelo";
 import { dataSegura, insigniaComMoldura, type Molduras } from "./perfil-pecas";
+import { progressoDoAcabamento } from "./enfeites-bolso";
+import { ACABAMENTOS } from "./enfeites-catalogo";
+import { botaoDoGuia, fecharGuiaDoAtelie, guiaAberto } from "./atelie-guia";
 
 export interface DadosDaEnfase {
   readonly insignia: InsigniaDoPerfil;
@@ -35,6 +38,23 @@ export interface DadosDaEnfase {
    * (`atuais`: as 3 de agora). `alternar` põe ou tira esta carta; `trocar` põe esta no lugar de uma das 3.
    */
   readonly destaque?: { readonly ativo: boolean; readonly cheio: boolean; readonly atuais: readonly InsigniaDoPerfil[]; alternar(): void; trocar(sai: string): void };
+  /** A escada de acabamentos da carta (spec 057): ausente = sem o Ateliê, carta de amigo ou carta sem escada. */
+  readonly acabamento?: {
+    /** O maior liberado (0 = original) e o que está em uso. */
+    readonly liberado: number;
+    readonly emUso: number;
+    readonly passo: number;
+    /** O passo do próximo; nulo = escada completa. */
+    readonly proximo: number | null;
+    /** O preço de +1 passo, em retalhos; nulo = completa. */
+    readonly custo: number | null;
+    readonly saldo: number;
+    /** Nulo = deu certo; texto = o motivo da falha. */
+    escolher(valor: number): Promise<string | null>;
+    reforcar(): Promise<string | null>;
+    /** O "?" do guia do Ateliê (quem sabe quem é a pessoa é a tela); ausente = sem o botão. */
+    guia?(de: { readonly dono: Element; voltar(): HTMLElement | null }): void;
+  };
 }
 
 export interface AcoesDaEnfase {
@@ -85,6 +105,8 @@ export interface Enfase {
   fechar(): void;
   /** A carta já pousou e a entrada do motor acabou: só então os gestos de inspeção valem (a dica da primeira vez espera por isto). */
   parada(): boolean;
+  /** Esta carta vira ao ser arrastada até o fim (sem o motor ela é só imagem). */
+  vira(): boolean;
   /** Se desfaz já, sem animação (a tela saiu). */
   destruir(): void;
 }
@@ -134,6 +156,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   let itemChegou = false;
   let pedidoDoItem: Promise<ItemDaCarta | null> | null = null; // a MESMA promessa para quem pede de novo antes da resposta chegar (o modo leve monta o motor no mesmo instante: sem isto ele via o item ainda nulo e ficava sem motor)
   let abertura: { nucleo: NucleoDaRevelacao; area: HTMLElement; passou: boolean } | null = null;
+  let trocaPendente = false; // o acabamento mudou durante a abertura: a carta só monta de novo quando ela terminar ou for cortada
   let semMotor = false; // o motor não montou (falha de carga, carta sem insígnia interativa): só então o zoom usa a imagem nítida
   let entrando = false; // a entrada do motor está tocando (um clique a pula)
   let moldurasAbertas = false, trocandoAberto = false;
@@ -420,7 +443,12 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     carta.classList.add("em-abertura");
     const { verso, frente } = montarAbertura(area);
     somDaAberturaComeca(); // o ambiente da carta cede a vez à abertura
-    const nucleo = criarNucleoDaAbertura(verso, frente, () => { if (abertura !== null) abertura.passou = true; atualizarAcoes(); }, () => { if (abertura !== null) abertura.passou = true; atualizarAcoes(); }, podeSoar);
+    const terminou = (): void => {
+      if (abertura !== null) abertura.passou = true;
+      atualizarAcoes();
+      if (trocaPendente) depois(() => { if (trocaPendente && abertura !== null) voltarDaAbertura(); }, 900); // um instante para ver o fim
+    };
+    const nucleo = criarNucleoDaAbertura(verso, frente, terminou, terminou, podeSoar);
     if (nucleo === null) { somDaAberturaAcabou(); area.remove(); carta.classList.remove("em-abertura"); sincronizarSomProprio(); void montarMotor(false); return; }
     abertura = { nucleo, area, passou: false };
     nucleo.definirLeve(leveAgora());
@@ -448,7 +476,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     if (abertura === null) return;
     pararAbertura();
     atualizarAcoes();
-    void montarMotor(false);
+    if (trocaPendente) trocarAcabamento(); else void montarMotor(false);
   }
 
   // ---------------------------------------------------------------- zoom
@@ -530,6 +558,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   function assentarGesto(): void {
     if (fechada) return;
     carta.style.willChange = "";
+    if (alvo.s <= 1.01) acoes.assentou?.(); // saiu do zoom: a dica que esperava pode vir
     const quer = semMotor && motorDaCarta === null && nitidoEm(vista.s, nitidaAgora) && abertura === null;
     if (quer && !nitidaAgora) void mostrarNitida();
     else if (!quer && nitidaAgora && !nitidoEm(vista.s, true)) esconderNitida();
@@ -913,6 +942,67 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
     return fila;
   }
 
+  // ---------------------------------------------------------------- o acabamento (spec 057): as bolinhas de tecido dos liberados e a barrinha do próximo
+  let confirmando = 0; // o "Reforçar" pede dois toques no próprio botão
+  let erroDoAcabamento = "", reforcando = false, vezDoAcabamento = 0; // a recusa aparece aqui, onde a pessoa está olhando (o fichário atrás está borrado)
+  /** Manda a ação e mostra o motivo se não deu; a próxima ação limpa a frase. */
+  function agirNoAcabamento(acao: () => Promise<string | null>, ehReforco: boolean): void {
+    const vez = ++vezDoAcabamento;
+    const doReforco = ehReforco && document.activeElement instanceof HTMLElement && document.activeElement.dataset["foco"] === "enf-reforcar";
+    erroDoAcabamento = "";
+    if (ehReforco) reforcando = true;
+    const resposta = acao();
+    desenharPainel();
+    void resposta.then((erro) => {
+      if (ehReforco) reforcando = false;
+      if (fechada) return;
+      if (vez === vezDoAcabamento) erroDoAcabamento = erro ?? "";
+      desenharPainel();
+      if (doReforco && !guiaAberto()) painel.querySelector<HTMLElement>('[data-foco="enf-reforcar"]:not(:disabled)')?.focus(); // desabilitado, o foco tinha saído dele
+      if (erro !== null) painel.querySelector<HTMLElement>(".enf-acabamento .erro-texto")?.scrollIntoView({ block: "nearest" });
+    });
+  }
+  function acabamentos(): HTMLElement | null {
+    const a = d.acabamento;
+    if (a === undefined) return null;
+    const filhos: Node[] = [];
+    if (a.liberado > 0) {
+      const grupo = com(el("div", "enf-acab-bolinhas"), { role: "radiogroup", "aria-label": "Acabamento" });
+      for (let n = 0; n <= Math.min(a.liberado, ACABAMENTOS.length - 1); n++) {
+        const nome = ACABAMENTOS[n]!, marcada = n === a.emUso;
+        const b = com(el("button", `enf-acab enf-acab-${n}${marcada ? " marcada" : ""}`), { type: "button", role: "radio", "aria-checked": String(marcada), "aria-label": nome, title: nome, "data-foco": `enf-acab-${n}` });
+        b.addEventListener("click", () => { if (marcada) return; tocarSom("moldura"); agirNoAcabamento(() => a.escolher(n), false); });
+        grupo.append(b);
+      }
+      ligarSetasDoGrupo(grupo);
+      filhos.push(el("div", "enf-acab-linha", undefined, [el("span", "enf-acab-titulo", "Acabamento"), grupo, el("span", "enf-acab-nome", ACABAMENTOS[a.emUso] ?? "")]));
+    }
+    if (a.proximo !== null && a.custo !== null) {
+      const falta = a.custo - a.saldo;
+      const reforcar = com(el("button", "botao enf-reforcar", confirmando !== 0 ? `Confirmar · ${a.custo} retalhos` : `Reforçar · ${a.custo} retalhos`), { type: "button", "data-foco": "enf-reforcar", ...(falta > 0 ? { title: `Faltam ${falta} retalhos` } : {}) });
+      reforcar.disabled = falta > 0 || reforcando;
+      reforcar.addEventListener("click", () => {
+        if (reforcando) return;
+        if (confirmando !== 0) { window.clearTimeout(confirmando); confirmando = 0; agirNoAcabamento(() => a.reforcar(), true); return; }
+        erroDoAcabamento = "";
+        confirmando = window.setTimeout(() => { confirmando = 0; if (!fechada) desenharPainel(); }, 3500);
+        desenharPainel();
+      });
+      filhos.push(el("div", "enf-acab-proximo", undefined, [el("span", "enf-acab-titulo", `Próximo: ${ACABAMENTOS[a.liberado + 1] ?? ""}`), progressoDoAcabamento(a.passo, a.proximo), reforcar]));
+    }
+    const abrirGuia = a.guia, primeira = filhos[0];
+    if (abrirGuia !== undefined && primeira !== undefined) {
+      const ajuda = botaoDoGuia("enf-ajuda", "enf-guia");
+      ajuda.addEventListener("click", () => abrirGuia({ dono: raiz, voltar: () => painel.querySelector<HTMLElement>('[data-foco="enf-guia"]') }));
+      const titulo = (primeira as HTMLElement).firstElementChild!; // ao lado do título, para não quebrar a linha das bolinhas
+      const cabeca = el("span", "enf-acab-cabeca");
+      titulo.before(cabeca);
+      cabeca.append(titulo, ajuda);
+    }
+    if (erroDoAcabamento !== "") filhos.push(com(el("p", "erro-texto", erroDoAcabamento), { role: "alert" }));
+    return filhos.length === 0 ? null : el("div", "enf-acabamento", undefined, filhos);
+  }
+
   function desenharPainel(): void {
     if (d.destaque === undefined || d.destaque.ativo || !d.destaque.cheio) trocandoAberto = false;
     if (!d.eu) moldurasAbertas = false;
@@ -930,6 +1020,8 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
       dl,
     ];
     if (m !== null) filhos.push(m);
+    const acab = acabamentos();
+    if (acab !== null) filhos.push(acab);
     if (d.eu) {
       const extra = el("dl", "fich-info enf-info");
       extra.append(linha("Tem desde", textoDesde(i.desde), typeof i.desde !== "string" || i.desde === ""));
@@ -956,8 +1048,17 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
    * Do bolso para o centro (~800 ms, em dois tempos) ou de volta (~600 ms), começando no mesmo quadro do clique (só transform e opacity, WAAPI). A carta desliza PARA FORA do bolso (sobe um pouco, já inclinada), faz o arco até o centro e assenta (um respiro
    * de 3% além do ponto, sem quique); o plástico do bolso "cede" (um brilho e um leve achatamento) enquanto ela passa. Guardar é o inverso e termina assentando no mesmo bolso de onde saiu.
    */
+  /** Onde o bolso VAI estar: na volta o fichário atrás ainda cresce de 98% ao tamanho dele (`.em-foco` saindo), e mirar o bolso de agora fazia a carta pousar alguns px fora. A escala é em torno do centro. */
+  function bolsoAssentado(bolso: HTMLElement): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } {
+    const r = bolso.getBoundingClientRect(), atras = bolso.closest<HTMLElement>(".fich-conteudo"), a = atras?.getBoundingClientRect();
+    const s = a !== undefined && atras!.offsetWidth > 0 ? a.width / atras!.offsetWidth : 1;
+    if (a === undefined || s <= 0 || Math.abs(s - 1) < 0.0005) return r;
+    const cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    return { left: cx + (r.left - cx) / s, top: cy + (r.top - cy) / s, width: r.width / s, height: r.height / s };
+  }
+
   function voar(bolso: HTMLElement, volta: boolean, aoFim: () => void): void {
-    const de = bolso.getBoundingClientRect(), para = voo.getBoundingClientRect();
+    const de = volta ? bolsoAssentado(bolso) : bolso.getBoundingClientRect(), para = voo.getBoundingClientRect();
     const dx = de.left + de.width / 2 - (para.left + para.width / 2), dy = de.top + de.height / 2 - (para.top + para.height / 2);
     const k = para.width > 0 ? de.width / para.width : 1;
     const sobe = de.height * 0.2; // quanto ela sai do bolso antes de partir
@@ -1048,6 +1149,7 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   function sair(): void {
     if (fechada) return;
     fechada = true;
+    fecharGuiaDoAtelie(raiz);
     acoes.gesto?.("enfase-guardar");
     pararAbertura();
     sincronizarSomProprio(); // guardar: o ambiente da carta sai com fade
@@ -1143,11 +1245,48 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   function atualizar(novo: DadosDaEnfase): void {
     if (fechada) return;
     const mudouMoldura = novo.insignia.moldura !== d.insignia.moldura || novo.insignia.nivel !== d.insignia.nivel;
+    const mudouAcabamento = (novo.acabamento?.emUso ?? 0) !== (d.acabamento?.emUso ?? 0);
     d = novo;
+    if (mudouAcabamento) trocarAcabamento();
     if (mudouMoldura) nivelLocal = undefined; // o app respondeu: vale o que ele diz
     pintarImagem();
     pintarMoldura(true);
     desenharPainel();
+  }
+
+  /** Outro acabamento: a carta monta de novo com o item novo (a do bolso volta e é refeita por lá), com um cruzamento curto. */
+  let velho: { readonly no: HTMLElement; readonly motor: { destruir(): void } | null } | null = null; // a carta de antes, por cima, até a nova pintar
+  function largarVelho(): void {
+    if (velho === null) return;
+    const v = velho; velho = null;
+    try { v.motor?.destruir(); } catch { /* já destruída */ }
+    v.no.remove();
+  }
+
+  function trocarAcabamento(): void {
+    if (fechada) return;
+    if (abertura !== null) { trocaPendente = true; if (abertura.passou) voltarDaAbertura(); return; }
+    trocaPendente = false;
+    if (velho === null && motorDaCarta !== null) { // a de agora sai do lugar sem morrer: sem isto a arte sem moldura aparece por um instante
+      const no = el("div", "enf-motor enf-velho");
+      no.append(...hospedeiro.childNodes);
+      hospedeiro.after(no);
+      velho = { no, motor: motorDaCarta };
+      motorDaCarta = null;
+    }
+    soltarMotor();
+    if (emprestada !== null) { acoes.bolso?.devolver(d.insignia.id, emprestada); emprestada = null; carta.classList.remove("com-bolso", "bolso-sai"); }
+    pedidoDoItem = null;
+    pintarImagem();
+    const desta = velho;
+    void montarMotor(false).then(async () => {
+      for (let n = 0; n < 60 && !fechada && !motorAparece(hospedeiro); n++) await new Promise<void>((ok) => window.setTimeout(ok, 50));
+      await doisQuadros();
+      if (fechada || velho !== desta || desta === null) return;
+      if (leveAgora()) { largarVelho(); return; }
+      const a = desta.no.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: "ease-out", fill: "forwards" });
+      a.onfinish = a.oncancel = () => { if (velho === desta) largarVelho(); };
+    });
   }
 
   function definirLeve(): void {
@@ -1174,11 +1313,12 @@ export function abrirEnfase(origem: () => HTMLElement | null, dados: DadosDaEnfa
   void pedirItem(); // o item sai do app enquanto a carta voa
 
   return {
-    elemento: raiz, get id() { return d.insignia.id; }, atualizar, repintar: pintarImagem, definirLeve, aviso: avisar, fechar: sair, parada: () => pousada && revelada && !entrando && abertura === null && !fechada,
+    elemento: raiz, get id() { return d.insignia.id; }, atualizar, repintar: pintarImagem, definirLeve, aviso: avisar, fechar: sair, vira: () => motorDaCarta?.virar !== undefined, parada: () => pousada && revelada && alvo.s <= 1.01 && !entrando && abertura === null && !fechada,
     destruir() {
+      fecharGuiaDoAtelie(raiz);
       if (fechada && !raiz.isConnected) return;
       fechada = true;
-      pararAbertura(); soltarMotor();
+      pararAbertura(); largarVelho(); soltarMotor();
       sincronizarSomProprio();
       terminar();
     },
@@ -1218,5 +1358,5 @@ export function abrirEnfaseDaFalta(origem: () => HTMLElement | null, falta: Insi
     }
     fechar.focus();
   });
-  return { elemento: raiz, id: falta.id, atualizar() { /* a que falta não muda enquanto a carta está aberta */ }, repintar() { /* só o verso */ }, definirLeve() { /* só o verso parado */ }, aviso() { /* a que falta não tem botões */ }, fechar: sair, parada: () => !fechada, destruir() { fechada = true; raiz.remove(); } };
+  return { vira: () => false, elemento: raiz, id: falta.id, atualizar() { /* a que falta não muda enquanto a carta está aberta */ }, repintar() { /* só o verso */ }, definirLeve() { /* só o verso parado */ }, aviso() { /* a que falta não tem botões */ }, fechar: sair, parada: () => !fechada, destruir() { fechada = true; raiz.remove(); } };
 }

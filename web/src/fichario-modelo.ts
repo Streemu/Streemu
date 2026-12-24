@@ -133,6 +133,13 @@ export const LARGURA_PARA_DUAS_FOLHAS = 880;
 /** Quantas folhas cabem: uma (estreito) ou duas (largo, fichário aberto). */
 export const folhasPorVista = (larguraUtil: number): 1 | 2 => (Number.isFinite(larguraUtil) && larguraUtil >= LARGURA_PARA_DUAS_FOLHAS ? 2 : 1);
 
+/** A largura (px CSS) do bolso do fichário aberto numa área deste tamanho, para preparar as imagens com ele ainda fechado. É a conta de `.fich-livro` (--altura), `.fich-folha` (--razao) e `.fich-grade` no fichario.css: mudou lá, muda aqui. */
+export function larguraDoBolso(largura: number, altura: number): number {
+  const n = folhasPorVista(largura);
+  const folha = Math.min((altura - 28) * 0.75, (largura - 102 - 28 - 34) / n);
+  return Math.max(0, (folha * (1 - 2 * 0.046 - 2 * 0.03)) / 3);
+}
+
 /** Bolsos por vista: 9 ou 18. */
 export const bolsosPorVista = (larguraUtil: number): number => folhasPorVista(larguraUtil) * POR_FOLHA;
 

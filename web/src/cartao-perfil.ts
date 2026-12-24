@@ -12,6 +12,7 @@ import { molduraLiberadas } from "./fichario-modelo";
 import { icone } from "./icones";
 import { avatarComMoldura, insigniaComMoldura } from "./perfil-pecas";
 import { frase, type ArmazemDoPerfil } from "./perfil-estado";
+import { nomeEnfeitado, placaDoNome, type TamanhoDoNome } from "./enfeites-nome";
 
 export interface OpcoesDoCartao {
   readonly armazem: ArmazemDoPerfil;
@@ -67,10 +68,32 @@ export function posicionar(cartao: HTMLElement, ancora: HTMLElement): void {
 /** Só um cartão fica aberto na página (a barra e a categoria Perfil abrem os seus): abrir um fecha o anterior, para haver um só role=dialog. */
 let cartaoAberto: { fechar(): void } | null = null;
 
-function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe = ""): HTMLElement {
-  const n = el("span", `nome ${classe}`.trim(), p.apelido);
-  if (p.cor !== null) n.dataset["cor"] = p.cor;
+/**
+ * O nome como os amigos o veem, em todo lugar onde há um nome: sem enfeite, o de sempre (cor do nome); com fonte, efeito ou placa (spec 057, 6), o enfeitado. A classe `barra-amigo-apelido` não vai no
+ * enfeitado: o corte dela por overflow apagaria o brilho (ele já leva reticências por conta própria).
+ */
+export function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor" | "estilo">, classe = "", tamanho: TamanhoDoNome = "lista"): HTMLElement {
+  if (p.estilo === undefined) {
+    const n = el("span", `nome ${classe}`.trim(), p.apelido);
+    if (p.cor !== null) n.dataset["cor"] = p.cor;
+    return n;
+  }
+  const n = nomeEnfeitado(p.apelido, p.estilo, { ...(p.cor === null ? {} : { corClasse: p.cor }), tamanho, vivo: tamanho !== "lista" });
+  if (classe !== "" && classe !== "barra-amigo-apelido") {
+    if (classe !== "perfil-amigo-nome") n.classList.add(classe); // a classe desta linha corta por overflow e apagaria o brilho num retângulo; as reticências o nome enfeitado já tem
+    n.style.alignSelf = "flex-start"; // em coluna o nome esticaria até a largura toda, e o halo da placa com ele
+  }
   return n;
+}
+
+/** A linha (ou o cartão) que veste o nome: anima com o ponteiro e o foco nela e, com placa, a leva atrás. */
+export function vestirLinha(linha: HTMLElement, p: Pick<PessoaDoPerfil, "estilo">, vivo = false): void {
+  if (p.estilo === undefined) return;
+  linha.classList.add("anima-nome");
+  const placa = placaDoNome(p.estilo.placa, { vivo });
+  if (placa === null) return;
+  linha.classList.add("com-placa");
+  linha.prepend(placa);
 }
 
 /** Abre o cartão. Devolve como fechá-lo. Chame `fechar` ao trocar de tela. */
@@ -138,13 +161,19 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
     const topo = el("header", "cartao-topo", undefined, [
       avatarNo,
       el("div", "cartao-id", undefined, [
-        nomeNaCor(p, "cartao-nome"),
+        nomeNaCor(p, "cartao-nome", "cartao"),
         ...(presenca !== null ? [el("span", `cartao-estado ${presenca}`, presenca === "ao-vivo" ? "Ao vivo" : presenca === "online" ? "Online" : "Offline")] : []),
         ...(nivel !== null ? [el("span", "cartao-nivel", nivel)] : []),
         el("div", "cartao-insignia", undefined, insigniaDoTopo),
       ]),
     ]);
 
+    vestirLinha(topo, p, true);
+    if (topo.classList.contains("com-placa")) { // a placa vai até as bordas do cartão (o padding dele é 16 px), como uma faixa; no meio do cartão ela terminava num canto reto
+      topo.style.margin = "-16px -16px 0";
+      topo.style.padding = "16px";
+      topo.style.borderRadius = "11px 11px 0 0";
+    }
     const filhos: Node[] = [topo];
     if (eu && proprio?.xp) filhos.push(barraCompactaDoNivel(proprio.xp, "cartao")); // com o XP em números: a barra e "X / Y XP" (o nível já está no topo)
     else if (eu && proprio !== null && temNivelDaConta(p.nivelConta, null)) { // a barra de XP é só de quem está vendo o próprio perfil

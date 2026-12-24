@@ -9,7 +9,7 @@ using Streemu.Util;
 // Casos da ponte entre a página da casca e o app (spec 048, F3; app/Streemu/Ui/Web/Ponte.cs): validação do envelope, teto de 1 MiB, lista fechada, origem, o filtro de saída (IP inteiro e token
 // nunca vão à página) e o pacote da interface web embutido no exe. Regra pura: nenhum caso abre navegador nem janela. A ponte de verdade, com a página no WebView2, é o --ponte-check
 // (tests/StreemuInterface).
-static class CasosDaPonte
+static partial class CasosDaPonte
 {
     const string Origem = "https://interface.streemu.invalid";
 
@@ -700,6 +700,7 @@ static class CasosDaPonte
                 Exige(Ponte.TemDadoSensivel(texto) == (Higiene.Limpar(texto) != texto), $"o filtro da ponte e a Higiene discordam em \"{texto}\"");
         });
 
+        RegistrarAtelie(caso); // o Ateliê (spec 057): CasosDoAtelie.cs
         caso("web-ponte-pacote-embutido", () =>
         {
             var asm = typeof(Ponte).Assembly;
@@ -712,7 +713,8 @@ static class CasosDaPonte
             // lista fechada: o caminho vem da página
             foreach (var fora in new[] { "", "dist/", "dist/principal.js.map", "../Streemu.exe", "dist\\principal.js", "index.html/", "Index.html", "Streemu.Web.index.html" })
                 Exige(RecursosWeb.Ler(fora) == null, $"o caminho \"{fora}\" não está na lista fechada");
-            Exige(RecursosWeb.Caminhos.Count() == 3, "a lista fechada tem três caminhos");
+            int enfeites = asm.GetManifestResourceNames().Count(n => n.StartsWith("Streemu.Web.enfeites/", StringComparison.Ordinal));
+            Exige(RecursosWeb.Caminhos.Count() == 3 + enfeites, "a lista fechada tem os três caminhos da interface e as imagens dos enfeites embutidas");
             // a página da casca é o mesmo index.html com o raiz marcado (a NavigateToString não tem query string; sem a marca apareceriam as abas de celular em janela estreita)
             string pagina = RecursosWeb.PaginaDaCasca();
             Exige(pagina.Contains("<html data-casca=\"app\" lang=\"pt-BR\">") && pagina.Replace(" data-casca=\"app\"", "") == html, "PaginaDaCasca = index.html + data-casca=app no <html>, nada mais");
@@ -789,6 +791,14 @@ static class CasosDaPonte
             if (RespostaDasVistas != null) return Task.FromResult(RespostaDasVistas);
             Visual = Visual with { Novas = (Visual.Novas ?? []).Where(n => !ids.Contains(n)).ToList() };
             return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, Novas: Visual.Novas));
+        }
+        public readonly List<string> PedidosDoAtelie = [];
+        public ResultadoAtelie RespostaDoAtelie = new(FalhaDoVisual.Outra, "Faltam retalhos para isso.");
+        public TaskCompletionSource<ResultadoAtelie>? AtelieEmVoo; // se posto, o pedido fica esperando por ele (a resposta só sai depois do servidor)
+        public Task<ResultadoAtelie> FazerNoAtelieAsync(JsonObject corpo)
+        {
+            PedidosDoAtelie.Add(corpo.ToJsonString());
+            return AtelieEmVoo?.Task ?? Task.FromResult(RespostaDoAtelie);
         }
         public readonly List<VisualDoFichario?> VisuaisDoFichario = [];
         public ResultadoVisual? RespostaDoVisualDoFichario; // nulo = o servidor aceita e guarda

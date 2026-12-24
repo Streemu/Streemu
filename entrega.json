@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "ab4d1db2334016bf2f2e4d839672866e5199b6bc",
-    "notas":  "- Não repete filme já visto quando o fluxo reabre no meio\n- Mostra a imagem do filme mais cedo na abertura e depois de queda longa",
+    "privado":  "4882435c68762a649a2811a9f4c54657283ec94b",
+    "notas":  "- Pousa a insígnia no lugar certo do bolso\n- Abre e fecha o fichário sem travar\n- Mostra o botão Abrir na dica quando o fichário está de costas\n- Corrige as dicas do fichário e guarda o guia do Ateliê como visto\n- Adiciona o guia \"Como funciona\" do Ateliê\n- Tira um nome de pessoa da página de prova dos enfeites\n- Corrige os achados da revisão do Ateliê\n- Veste o fichário, o nome e as insígnias na interface web\n- Leva o Ateliê da conta para a interface web pela ponte\n- Desenha os acabamentos Especial, Prisma e Estelar das insígnias\n- Propõe a spec 057 (Ateliê da Mumu) e fixa o catálogo dos enfeites",
     "obrigatoria":  false
 }

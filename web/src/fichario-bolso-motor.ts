@@ -17,6 +17,8 @@ export interface BolsosDeMotor {
   pegar(id: string): HTMLElement | null;
   /** Recoloca no bolso a carta emprestada (ou a guarda até o próximo `ligar`, se o bolso saiu da tela). */
   devolver(id: string, no: HTMLElement): void;
+  /** O acabamento da carta mudou (spec 057): a montada sai e monta de novo com o item novo; a emprestada ao voo sai quando voltar. */
+  refazer(id: string): void;
   /** A tela saiu: desmonta tudo. */
   encerrar(): void;
 }
@@ -26,11 +28,15 @@ export interface OpcoesDosBolsos {
   item(id: string): Promise<ItemDaCarta | null>;
   /** Modo leve das cartas: menos cartas montadas ao mesmo tempo. */
   leve(): boolean;
+  /** Resolve quando a tela não está no meio de uma transição: só então uma carta monta ou aparece. */
+  calma?(): Promise<void>;
+  /** Todas as pré-montadas (`prever`) ficaram prontas, ainda na espera fora da tela (`pista`). */
+  aoPrever?(pista: HTMLElement): void;
   /** O teto de cartas montadas (padrão 16; 8 no modo leve). */
   max?: number;
 }
 
-interface Montada { readonly host: HTMLElement; palco: HTMLElement | null; readonly motor: { destruir(): void }; face: HTMLElement | null; espera: HTMLElement | null; pronta: boolean; emprestada: boolean; t: number }
+interface Montada { readonly host: HTMLElement; palco: HTMLElement | null; readonly motor: { destruir(): void }; face: HTMLElement | null; espera: HTMLElement | null; pronta: boolean; emprestada: boolean; t: number; velha?: boolean }
 
 const livre = (): Promise<void> => new Promise((ok) => {
   const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number };
@@ -158,6 +164,7 @@ export function criarBolsosDeMotor(op: OpcoesDosBolsos): BolsosDeMotor {
     }
     // aquece escondida (o motor espera a folha, as imagens e o relevo, no máximo 2,5 s) e só então a carta cobre a imagem parada
     void (motor as unknown as { abrir?: (o: { pular: boolean }) => Promise<unknown> }).abrir?.({ pular: true }).catch(() => undefined).then(async () => {
+      await op.calma?.();
       if (encerrado || montadas.get(id) !== m) return;
       // o aquecimento do motor desiste da folha em 2,5 s: a carta pesada (muitas camadas) num PC ocupado chegava aqui com o <link> ainda sem `sheet`, `firmarFolha` falhava e a carta NUNCA ficava pronta (sem `tem-motor`, sem empréstimo: o voo saía vazio). Espera a folha chegar, até 6 s
       let firmada = raiz !== null && firmarFolha(raiz);
@@ -168,6 +175,7 @@ export function criarBolsosDeMotor(op: OpcoesDosBolsos): BolsosDeMotor {
       }
       m.pronta = firmada; // sem folha firmada a carta não é emprestada: mover o nó a deixaria um quadro sem estilo
       if (m.pronta && m.face !== null) m.face.classList.add("tem-motor");
+      if (m.espera !== null && pistaDeEspera !== null && [...previstas].every((p) => semItem.has(p) || montadas.get(p)?.pronta === true)) op.aoPrever?.(pistaDeEspera);
     });
   }
 
@@ -186,6 +194,8 @@ export function criarBolsosDeMotor(op: OpcoesDosBolsos): BolsosDeMotor {
     while (!encerrado && fila.length > 0) {
       const id = fila.shift()!;
       if (montadas.has(id) || semItem.has(id)) continue;
+      await op.calma?.();
+      if (encerrado) return;
       try { await montar(id); } catch { semItem.add(id); }
       await livre();
     }
@@ -227,10 +237,19 @@ export function criarBolsosDeMotor(op: OpcoesDosBolsos): BolsosDeMotor {
       const m = montadas.get(id);
       if (m === undefined || m.host !== no) { no.remove(); return; }
       m.emprestada = false;
+      if (m.velha === true) { soltar(id); pedir(id, true); return; }
       if (m.palco !== null) m.palco.style.transform = "none";
       const face = rostos.get(id);
       if (face !== undefined && face.isConnected) { face.append(no); m.face = face; face.classList.add("tem-motor"); }
       else no.remove();
+    },
+    refazer(id) {
+      const m = montadas.get(id);
+      semItem.delete(id);
+      if (m === undefined) return;
+      if (m.emprestada) { m.velha = true; return; }
+      soltar(id);
+      pedir(id, true);
     },
     encerrar() {
       encerrado = true;

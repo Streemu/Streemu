@@ -130,7 +130,7 @@ test("o motor falso tem Perfil rico: eu, amigos online e offline, insígnias de 
   const eu = await p.perfilObter();
   assert.equal(eu.comConta, true);
   assert.equal(eu.eu.eu, true);
-  assert.equal(eu.eu.nivelConta, 7);
+  assert.equal(eu.eu.nivelConta, 9);
   assert.ok(eu.fracaoConta > 0 && eu.fracaoConta < 1);
   assert.equal(eu.total, eu.insignias.length);
   const faixas = new Set(eu.insignias.map((i) => faixaDoNivel(i.nivel)?.id ?? "nenhuma"));
@@ -461,11 +461,11 @@ test("fichario.visual.definir sai no envelope com tipo, cor e nome (nulo = padr�
   const perfil = criarMotorPonte(criarPonte(t)).perfil!;
   const ok = perfil.ficharioVisualDefinir({ tipo: "tecido", nome: "Meus tesouros" });
   assert.equal(t.enviadas[0]!["tipo"], "fichario.visual.definir");
-  assert.deepEqual(t.enviadas[0]!["dados"], { tipo: "tecido", cor: null, nome: "Meus tesouros" }, "campo ausente vai como null");
+  assert.deepEqual(t.enviadas[0]!["dados"], { tipo: "tecido", cor: null, nome: "Meus tesouros", bolso: null, pingente: null, fonte: null }, "campo ausente vai como null");
   t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, eu: true, visual: { tipo: "tecido", nome: "Meus tesouros" } } });
   assert.deepEqual((await ok).visual, { tipo: "tecido", nome: "Meus tesouros" });
   const limpa = perfil.ficharioVisualDefinir({});
-  assert.deepEqual(t.enviadas[1]!["dados"], { tipo: null, cor: null, nome: null }, "vazio limpa");
+  assert.deepEqual(t.enviadas[1]!["dados"], { tipo: null, cor: null, nome: null, bolso: null, pingente: null, fonte: null }, "vazio limpa");
   t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: { id: "c-aaaaaaaaaaaa", carregando: false, insignias: [], emUso: null, nivelConta: null, eu: true } });
   assert.equal((await limpa).visual, undefined);
   const recusada = perfil.ficharioVisualDefinir({ cor: "menta" });
@@ -491,16 +491,18 @@ test("o armazém: personalizar vale na hora, o app confirma; recusa volta ao que
   assert.equal(armazem.estado().proprio!.visual, undefined, "voltou ao que o app tem");
   // o amigo de exemplo
   assert.deepEqual((await falso.perfilFichario("c-bbbbbbbbbbbb")).visual, { tipo: "tecido", cor: "lavanda", nome: "Cantinho da Lia" });
-  assert.equal((await falso.perfilFichario("c-dddddddddddd")).visual, undefined);
+  assert.deepEqual((await falso.perfilFichario("c-dddddddddddd")).visual, { tipo: "vitral", bolso: "vitral", pingente: "lua" });
+  assert.equal((await falso.perfilFichario("c-eeeeeeeeeeee")).visual, undefined);
 });
 
 test("o modelo do fichário personalizado: tipos e cores com ids únicos e valores hex; padrão couro + cor do tema; tipos ganhos só para quem os tem", () => {
-  assert.deepEqual(TIPOS.map((t) => t.id), ["couro", "tecido", "fosco"]);
+  assert.deepEqual(TIPOS.filter((t) => t.liberado).map((t) => t.id), ["couro", "tecido", "fosco"]);
+  assert.ok(TIPOS.some((t) => t.id === "vitral" && !t.liberado), "as capas do Ateliê entram bloqueadas");
   assert.deepEqual(CORES.map((c) => c.id), ["ameixa", "lavanda", "menta", "pessego", "areia", "noite", "rosa", "musgo"]);
   assert.equal(new Set(CORES.map((c) => c.id)).size, CORES.length);
   for (const c of CORES) { assert.ok(/^#[0-9A-F]{6}$/.test(c.base) && /^#[0-9A-F]{6}$/.test(c.claro) && c.nome !== ""); }
-  assert.deepEqual(resolverVisual(undefined), { tipo: "couro", corId: null, cor: COR_DO_TEMA, nome: null }, "ausente = couro, a cor do tema, sem nome");
-  assert.deepEqual(resolverVisual({ cor: "menta" }), { tipo: "couro", corId: "menta", cor: CORES.find((c) => c.id === "menta")!, nome: null });
+  assert.deepEqual(resolverVisual(undefined), { tipo: "couro", bolso: "liso", pingente: "metal", fonte: "padrao", corId: null, cor: COR_DO_TEMA, nome: null }, "ausente = couro, a cor do tema, sem nome");
+  assert.deepEqual(resolverVisual({ cor: "menta" }), { tipo: "couro", bolso: "liso", pingente: "metal", fonte: "padrao", corId: "menta", cor: CORES.find((c) => c.id === "menta")!, nome: null });
   assert.equal(resolverVisual({ tipo: "fosco", nome: "Oi" }).nome, "Oi");
   // o que o app de uma versão futura mandar e esta página não conhece vira padrão
   assert.equal(resolverVisual({ tipo: "ouro", cor: "verde" } as never).tipo, "couro");

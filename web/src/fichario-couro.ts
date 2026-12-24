@@ -1,7 +1,7 @@
 // O couro do fichário (capa, verso, paredes, faixa e a capa que voa): um LADRILHO nítido de material, gerado uma vez em canvas e repetido (nunca uma folha esticada).
 // Esticar uma imagem só sobre a capa e ampliar no zoom borrava tudo; o ladrilho tem alta frequência (grão bem definido, com borda), é sem emenda (cada traço é desenhado também deslocado de uma largura para os lados)
 // e vai com tamanho fixo em px de tela (`TAMANHO_DO_LADRILHO`), então 1 px do ladrilho vale 1/DENSIDADE px de tela e o grão continua definido até DENSIDADE x de zoom (ou de pixel do aparelho).
-// Só alfa (claro e escuro), por cima de qualquer cor do tema; entra como a variável `--couro-grao` (uma camada de fundo pronta) numa folha de estilo construída (a página só aceita estilo pelo CSSOM e imagem `data:`).
+// Só alfa (claro e escuro), por cima de qualquer cor do tema; entra como o fundo das peças de grão (`.fich-grao`, `.fich-faixa-grao`) numa folha de estilo construída (a página só aceita estilo pelo CSSOM e imagem `data:`).
 // Sem blur, sem manchas largas esticadas e sem ruído branco por pixel: couro = grão de bolinhas com bisel (luz em cima, fresta embaixo), tecido = trama de fios com relevo, fosco = grão fino e seco.
 // A codificação (WebP) é assíncrona e fora da thread principal (OffscreenCanvas.convertToBlob e FileReader), e o canvas é zerado depois. Sem canvas ou folha construída fica o couro liso (só os degradês do CSS). Parado, nada roda.
 
@@ -103,6 +103,29 @@ export async function gerarMaterial(p: ParametrosDoMaterial): Promise<string> {
   return url;
 }
 
+/**
+ * A folha de estilo do grão. A imagem (um `data:` de MBs) vai ESCRITA na regra, nunca numa variável: um `var()` com ela refaz o texto inteiro em cada peça que a usa, e o fichário fechado tem mais de 30
+ * (a página parava ~0,6 s ao fechar). Em variável fica só o tamanho, que a capa em voo troca (`--couro-tam`).
+ */
+function instalarGrao(seletor: string, url: string): void {
+  const folha = new CSSStyleSheet();
+  folha.replaceSync(`${seletor} { background-image: url(${url}); background-size: var(--couro-tam, ${TAMANHO_DO_LADRILHO}px ${TAMANHO_DO_LADRILHO}px); }`);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, folha];
+}
+
+const materiaisProntos = new Set<string>();
+/** O ladrilho de tecido ou de fosco (spec 057): só para quem veste uma capa desse material; uma regra por material, nas peças com a classe `ev-m-<tipo>`. */
+export async function prepararMaterial(tipo: TipoDeMaterial): Promise<void> {
+  if (tipo === "couro" || materiaisProntos.has(tipo) || typeof CSSStyleSheet === "undefined" || !("adoptedStyleSheets" in document)) return;
+  materiaisProntos.add(tipo);
+  try {
+    const url = await gerarMaterial({ tipo, lado: LADO_FRACO });
+    if (url === "") return;
+    try { const img = new Image(); img.src = url; await img.decode(); } catch { /* sem decode(): instala assim mesmo */ }
+    instalarGrao(`.ev-m-${tipo} :is(.fich-grao, .fich-faixa-grao)`, url); // mais forte que o couro e mais fraca que a capa com arte (`.ev-arte`), que não tem grão
+  } catch (e) { materiaisProntos.delete(tipo); console.warn("material indisponível:", e); }
+}
+
 /** O PC é fraco? Poucos núcleos ou pouca memória: o ladrilho de 512 px basta (a metade da densidade) e custa um quarto. */
 function pcFraco(): boolean {
   const n = navigator as Navigator & { deviceMemory?: number };
@@ -114,7 +137,7 @@ let preparando = false;
 let falhou = false;
 let agendado = false;
 
-/** Gera o ladrilho e instala a variável (uma vez; custa algumas dezenas de ms). 1024 px, ou 512 px num PC fraco ou se o maior falhar. Em tela de dpr alto sobe a 2048 (o grão continua definido). A falha fica marcada e vai ao console, sem tentar de novo. */
+/** Gera o ladrilho e instala a regra (uma vez; custa algumas dezenas de ms). 1024 px, ou 512 px num PC fraco ou se o maior falhar. Em tela de dpr alto sobe a 2048 (o grão continua definido). A falha fica marcada e vai ao console, sem tentar de novo. */
 export async function prepararCouro(): Promise<void> {
   if (pronto || preparando || falhou) return;
   preparando = true;
@@ -130,10 +153,7 @@ export async function prepararCouro(): Promise<void> {
     if (url === "") { falhou = true; return; }
     // decodifica ANTES de instalar: sem isso a imagem decodifica no primeiro quadro que a usa (soluço de ~1 s sem GPU, ao chegar a textura no meio de um clique)
     try { const img = new Image(); img.src = url; await img.decode(); } catch { /* sem decode(): instala assim mesmo */ }
-    const folha = new CSSStyleSheet();
-    // a variável mora só nas peças de couro (não em :root): no :root mudar uma variável herdada refaz o estilo da página inteira, e o fichário aberto nem usa o couro
-    folha.replaceSync(`.fich-objeto, .fich-capa, .l3, .l3-capa { --couro-grao: url(${url}) 0 0 / ${TAMANHO_DO_LADRILHO}px ${TAMANHO_DO_LADRILHO}px repeat; }`);
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, folha];
+    instalarGrao(".fich-grao, .fich-faixa-grao", url);
     pronto = true;
   } catch (e) {
     falhou = true;

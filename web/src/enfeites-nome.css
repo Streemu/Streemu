@@ -1,0 +1,279 @@
+/* O nome enfeitado e a placa (spec 057, 6). Parado é bonito por si; só anima com o ponteiro/foco no pai `.anima-nome` (ou no cartão, `.nm-vivo`), e só opacity/transform. */
+
+/* a altura de linha do lugar (1lh) é guardada para os filhos: assim uma fonte maior transborda dentro da linha, sem a esticar */
+@property --nm-lh { syntax: "<length>"; inherits: true; initial-value: 20px; }
+
+.nm { --nm-lh: 1lh; --nm-suave: #C09CD0; --nm-luzcor: #C09CD0; --nm-pop: #8F59BD; --nm-aro: #8F59BD; --nm-aro-b: #EFA8AE; --nm-tintaborda: #1A0320; --nm-fio: #EFA8AE; --nm-fio2: #C09CD0; --nm-ouro-fio: #E0A93A; --nm-ouro-base: #5A3A00;
+  --nm-ouro1: var(--nm-ouro1-e); --nm-ouro2: var(--nm-ouro2-e); --nm-ouro3: var(--nm-ouro3-e); --nm-aurora1: var(--nm-aurora1-e); --nm-aurora2: var(--nm-aurora2-e); --nm-aurora3: var(--nm-aurora3-e); --nm-encanto1: var(--nm-encanto1-e); --nm-encanto2: var(--nm-encanto2-e);
+  --nm-tinta: linear-gradient(currentColor, currentColor);
+  display: inline-flex; align-items: center; max-width: 100%; min-width: 0; height: var(--nm-lh); line-height: var(--nm-lh); vertical-align: bottom; position: relative; font-family: var(--font-semibold, "Segoe UI", sans-serif); font-weight: 600; }
+:root[data-tema="claro"] .nm { --nm-pop: #EFA8AE; --nm-aro: #9A74B8; --nm-aro-b: #EFA8AE; --nm-tintaborda: #FFFFFF; --nm-fio: #C2576B; --nm-fio2: #8F59BD; --nm-ouro-fio: #D9A11F; --nm-ouro-base: #F6D77A;
+  --nm-ouro1: var(--nm-ouro1-c); --nm-ouro2: var(--nm-ouro2-c); --nm-ouro3: var(--nm-ouro3-c); --nm-aurora1: var(--nm-aurora1-c); --nm-aurora2: var(--nm-aurora2-c); --nm-aurora3: var(--nm-aurora3-c); --nm-encanto1: var(--nm-encanto1-c); --nm-encanto2: var(--nm-encanto2-c); }
+@media (prefers-color-scheme: light) {
+  :root[data-tema="auto"] .nm { --nm-pop: #EFA8AE; --nm-aro: #9A74B8; --nm-aro-b: #EFA8AE; --nm-tintaborda: #FFFFFF; --nm-fio: #C2576B; --nm-fio2: #8F59BD; --nm-ouro-fio: #D9A11F; --nm-ouro-base: #F6D77A;
+    --nm-ouro1: var(--nm-ouro1-c); --nm-ouro2: var(--nm-ouro2-c); --nm-ouro3: var(--nm-ouro3-c); --nm-aurora1: var(--nm-aurora1-c); --nm-aurora2: var(--nm-aurora2-c); --nm-aurora3: var(--nm-aurora3-c); --nm-encanto1: var(--nm-encanto1-c); --nm-encanto2: var(--nm-encanto2-c); }
+}
+.nm[data-tamanho="cartao"] { font-size: 17px; --nm-lh: 24px; }
+.nm[data-tamanho="grande"] { font-size: 28px; --nm-lh: 38px; }
+.offline .nm-corpo, .offline .nm > [aria-hidden] { opacity: .5; }
+/* sobre placa: um véu na cor da linha só atrás do nome (o nome curto cai na área calma e não se vê; o comprido segue legível por cima da arte) */
+.com-placa { --pl-base: var(--barra-fundo); }
+.com-placa:hover { --pl-base: var(--barra-fundo-hover); }
+.com-placa .nm::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: -.3em; right: -.5em; border-radius: .6em; pointer-events: none; filter: blur(3px);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--pl-base) 92%, transparent) calc(100% - 1.2em), transparent); }
+
+.nm-corpo { position: relative; flex: 0 1 auto; min-width: 0; line-height: var(--nm-lh); height: var(--nm-lh); isolation: isolate; }
+/* o texto e as cópias: mesma caixa (o padding folgado não muda o lugar; só deixa traço e brilho caberem sem corte) */
+.nm-texto, .nm-t { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: .5em .4em; margin: -.5em -.4em; line-height: var(--nm-lh); }
+.nm-texto { position: relative; z-index: 1; }
+.nm-copia { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.nm-t::before { content: attr(data-t); }
+.nm-corpo > .nm-copia { z-index: 0; }
+.nm-corpo > .nm-brilho { z-index: 2; }
+
+/* ---------- cor do nome: a mesma da 042 ---------- */
+.nm[data-cor="lilas"] { color: var(--nome-lilas); --nm-luzcor: #B896FF; }
+.nm[data-cor="roxo-degrade"] { --nm-tinta: var(--nome-roxo-degrade); --nm-luzcor: #B38CFF; }
+.nm[data-cor="rosa-degrade"] { --nm-tinta: var(--nome-rosa-degrade); --nm-luzcor: #FF86BC; }
+.nm[data-cor="dourado-degrade"] { --nm-tinta: var(--nome-dourado-degrade); --nm-luzcor: #FFC24B; }
+.nm[data-cor="preto-branco"] { --nm-tinta: var(--nome-preto-branco); --nm-luzcor: #DDE3EC; }
+.nm[data-cor="cromo-gelo"] { --nm-tinta: var(--nome-cromo-gelo); --nm-luzcor: #9FC7FF; }
+.nm[data-cor]:not([data-cor="lilas"]) .nm-texto { background-image: var(--nm-tinta); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+
+/* ---------- fontes (as que todo Windows 10/11 tem); o tamanho em `em` equilibra o que cada uma parece ter ---------- */
+.nm[data-fonte="livro"] .nm-corpo { font-family: Constantia, Georgia, serif; font-weight: 700; font-size: 1.08em; letter-spacing: .005em; }
+.nm[data-fonte="caderno"] .nm-corpo { font-family: "Segoe Print", "Segoe UI", cursive; font-weight: 700; font-size: .9em; }
+.nm[data-fonte="carta"] .nm-corpo { font-family: "Segoe Script", "Segoe Print", cursive; font-weight: 700; font-size: .93em; }
+.nm[data-fonte="gibi"] .nm-corpo { font-family: "Comic Sans MS", "Segoe UI", cursive; font-weight: 700; font-size: 1em; }
+.nm[data-fonte="terminal"] .nm-corpo { font-family: "Cascadia Mono", Consolas, monospace; font-weight: 700; font-size: .94em; letter-spacing: -.02em; }
+.nm[data-fonte="cartaz"] .nm-corpo { font-family: Bahnschrift, Impact, sans-serif; font-weight: 700; font-stretch: 75%; font-variation-settings: "wdth" 75; font-size: 1.14em; letter-spacing: .045em; text-transform: uppercase; }
+.nm[data-fonte="conto"] .nm-corpo { font-family: Gabriola, Georgia, serif; font-weight: 700; font-size: 1.5em; letter-spacing: .01em; }
+.nm[data-fonte="rabisco"] .nm-corpo { font-family: "Ink Free", "Segoe Print", cursive; font-weight: 700; font-size: 1.14em; }
+
+/* ---------- efeitos ---------- */
+/* contorno: adesivo de duas linhas. Sombras em volta (e não text-stroke) para os cantos saírem redondos */
+.nm[data-efeito="contorno"] .nm-t { -webkit-text-fill-color: transparent; }
+.nm[data-efeito="contorno"] .nm-aro .nm-t { text-shadow: 0.15em 0em 0 var(--nm-aro), 0.139em 0.057em 0 var(--nm-aro), 0.106em 0.106em 0 var(--nm-aro), 0.057em 0.139em 0 var(--nm-aro), 0em 0.15em 0 var(--nm-aro), -0.057em 0.139em 0 var(--nm-aro), -0.106em 0.106em 0 var(--nm-aro), -0.139em 0.057em 0 var(--nm-aro), -0.15em 0em 0 var(--nm-aro), -0.139em -0.057em 0 var(--nm-aro), -0.106em -0.106em 0 var(--nm-aro), -0.057em -0.139em 0 var(--nm-aro), 0em -0.15em 0 var(--nm-aro), 0.057em -0.139em 0 var(--nm-aro), 0.106em -0.106em 0 var(--nm-aro), 0.139em -0.057em 0 var(--nm-aro); }
+.nm[data-efeito="contorno"] .nm-aro2 .nm-t { text-shadow: 0.15em 0em 0 var(--nm-aro-b), 0.139em 0.057em 0 var(--nm-aro-b), 0.106em 0.106em 0 var(--nm-aro-b), 0.057em 0.139em 0 var(--nm-aro-b), 0em 0.15em 0 var(--nm-aro-b), -0.057em 0.139em 0 var(--nm-aro-b), -0.106em 0.106em 0 var(--nm-aro-b), -0.139em 0.057em 0 var(--nm-aro-b), -0.15em 0em 0 var(--nm-aro-b), -0.139em -0.057em 0 var(--nm-aro-b), -0.106em -0.106em 0 var(--nm-aro-b), -0.057em -0.139em 0 var(--nm-aro-b), 0em -0.15em 0 var(--nm-aro-b), 0.057em -0.139em 0 var(--nm-aro-b), 0.106em -0.106em 0 var(--nm-aro-b), 0.139em -0.057em 0 var(--nm-aro-b); }
+.nm[data-efeito="contorno"] .nm-aro2 { opacity: 0; }
+.nm[data-efeito="contorno"] .nm-miolo .nm-t { text-shadow: 0.085em 0em 0 var(--nm-tintaborda), 0.074em 0.042em 0 var(--nm-tintaborda), 0.043em 0.074em 0 var(--nm-tintaborda), 0em 0.085em 0 var(--nm-tintaborda), -0.042em 0.074em 0 var(--nm-tintaborda), -0.074em 0.042em 0 var(--nm-tintaborda), -0.085em 0em 0 var(--nm-tintaborda), -0.074em -0.042em 0 var(--nm-tintaborda), -0.043em -0.074em 0 var(--nm-tintaborda), 0em -0.085em 0 var(--nm-tintaborda), 0.043em -0.074em 0 var(--nm-tintaborda), 0.074em -0.043em 0 var(--nm-tintaborda); }
+.nm[data-efeito="contorno"] { margin: 0 .14em; }
+
+.nm[data-efeito="pop"] .nm-sombra { transform: translate(.11em, .12em); }
+.nm[data-efeito="pop"] .nm-sombra .nm-t { color: var(--nm-pop); -webkit-text-fill-color: var(--nm-pop); -webkit-text-stroke: .04em var(--nm-pop); }
+.nm[data-efeito="pop"] { margin-right: .12em; }
+
+/* costura: pesponto sob o nome (um fio de linha com buraquinhos) */
+.nm-pesponto { position: absolute; z-index: 2; left: -.06em; right: -.06em; bottom: -.04em; height: .12em; pointer-events: none; border-radius: 1em;
+  background: repeating-linear-gradient(90deg, var(--nm-fio) 0 .34em, transparent .34em .56em); }
+.nm-pesponto2 { opacity: 0; background: repeating-linear-gradient(90deg, transparent 0 .28em, var(--nm-fio2) .28em .62em, transparent .62em .56em); }
+.nm[data-efeito="costura"] .nm-corpo::before, .nm[data-efeito="costura"] .nm-corpo::after { content: "×"; position: absolute; bottom: -.3em; font: 700 .52em/1 "Segoe UI", sans-serif; color: var(--nm-fio); }
+.nm[data-efeito="costura"] .nm-corpo::before { left: -.62em; }
+.nm[data-efeito="costura"] .nm-corpo::after { right: -.62em; }
+.nm[data-efeito="costura"] { margin: 0 .5em; }
+
+/* ouro: fio dourado por baixo (profundidade) e um brilho parado; sem cor escolhida o próprio texto é de ouro */
+.nm[data-efeito="ouro"]:not([data-cor]) .nm-texto { background-image: linear-gradient(180deg, var(--nm-ouro1) 8%, var(--nm-ouro2) 48%, var(--nm-ouro3) 56%, var(--nm-ouro2) 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nm[data-efeito="ouro"] .nm-base { transform: translateY(.07em); }
+.nm[data-efeito="ouro"][data-cor] .nm-brilho { display: none; }
+.nm[data-efeito="ouro"] .nm-base .nm-t { -webkit-text-fill-color: var(--nm-ouro-base); -webkit-text-stroke: .1em var(--nm-ouro-base); }
+.nm[data-efeito="ouro"][data-cor] .nm-base { transform: none; }
+.nm[data-efeito="ouro"][data-cor] .nm-base .nm-t { -webkit-text-fill-color: transparent; -webkit-text-stroke: 0; text-shadow: .08em .1em 0 var(--nm-ouro-fio), .1em .13em .22em color-mix(in srgb, var(--nm-ouro-fio) 70%, transparent); }
+.nm[data-efeito="ouro"] .nm-brilho { opacity: .9; }
+.nm[data-efeito="ouro"] .nm-brilho .nm-t { -webkit-text-fill-color: transparent; -webkit-background-clip: text; background-clip: text; background-image: linear-gradient(105deg, transparent 0 24%, rgba(255, 255, 255, .85) 30%, transparent 37%); }
+.nm[data-efeito="ouro"] .nm-brilho2 { opacity: 0; }
+.nm[data-efeito="ouro"] .nm-brilho2 .nm-t { background-image: linear-gradient(105deg, transparent 0 58%, rgba(255, 255, 255, .9) 66%, transparent 74%); }
+
+/* neon: o nome é o tubo aceso; a luz derrama atrás (duas camadas para pulsar só por opacidade) */
+.nm[data-efeito="neon"][data-cor] .nm-luz .nm-t { -webkit-text-fill-color: transparent; -webkit-text-stroke: 0; }
+.nm[data-efeito="neon"] .nm-luz .nm-t { -webkit-text-fill-color: var(--nm-luzcor); -webkit-text-stroke: .05em var(--nm-luzcor); text-shadow: 0 0 .22em var(--nm-luzcor), 0 0 .5em var(--nm-luzcor); }
+.nm[data-efeito="neon"] .nm-luz { opacity: .75; }
+.nm[data-efeito="neon"] .nm-luz2 { opacity: 0; }
+.nm[data-efeito="neon"] .nm-luz2 .nm-t { text-shadow: 0 0 .1em var(--nm-luzcor), 0 0 .3em var(--nm-luzcor), 0 0 .9em var(--nm-luzcor); }
+:root[data-tema="claro"] .nm[data-efeito="neon"] .nm-luz { opacity: .6; }
+.nm[data-efeito="neon"] { margin: 0 .16em; }
+
+/* o fio entre a cor do nome e a sombra/brilho */
+.nm .nm-fio .nm-t { -webkit-text-fill-color: transparent; text-shadow: 0.055em 0em 0 var(--nm-tintaborda), 0.048em 0.027em 0 var(--nm-tintaborda), 0.028em 0.048em 0 var(--nm-tintaborda), 0em 0.055em 0 var(--nm-tintaborda), -0.027em 0.048em 0 var(--nm-tintaborda), -0.048em 0.027em 0 var(--nm-tintaborda), -0.055em 0em 0 var(--nm-tintaborda), -0.048em -0.027em 0 var(--nm-tintaborda), -0.028em -0.048em 0 var(--nm-tintaborda), 0em -0.055em 0 var(--nm-tintaborda), 0.028em -0.048em 0 var(--nm-tintaborda), 0.048em -0.028em 0 var(--nm-tintaborda); }
+
+.nm:is([data-cor="preto-branco"], [data-cor="cromo-gelo"]):is([data-efeito="neon"], [data-efeito="aurora"]) .nm-luz { opacity: .35; }
+
+/* aurora: o nome em verde, azul e violeta (ou na cor da pessoa) sobre um véu das mesmas luzes */
+.nm[data-efeito="aurora"]:not([data-cor]) .nm-texto { background-image: linear-gradient(100deg, var(--nm-aurora1), var(--nm-aurora2) 50%, var(--nm-aurora3)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nm[data-efeito="aurora"] .nm-luz .nm-t { -webkit-text-fill-color: transparent; text-shadow: -.18em 0 .45em rgba(52, 232, 170, 1), -.1em 0 .18em rgba(52, 232, 170, .85); }
+.nm[data-efeito="aurora"] .nm-luz2 .nm-t { text-shadow: .18em 0 .45em rgba(190, 96, 255, 1), .1em 0 .18em rgba(120, 140, 255, .85); }
+.nm[data-efeito="aurora"] .nm-luz { opacity: .9; }
+.nm[data-efeito="aurora"] .nm-luz2 { opacity: .85; }
+:root[data-tema="claro"] .nm[data-efeito="aurora"] .nm-luz { opacity: .42; }
+:root[data-tema="claro"] .nm[data-efeito="aurora"] .nm-luz2 { opacity: .38; }
+
+/* ao vivo: ponto de transmissão e três barrinhas, vermelho do AO VIVO */
+.nm-ponto-vivo { flex: none; width: .46em; height: .46em; margin-right: .42em; border-radius: 50%; background: var(--barra-vivo, #C73A45); box-shadow: 0 0 0 .13em color-mix(in srgb, var(--barra-vivo, #C73A45) 30%, transparent); }
+.nm-barras { flex: none; display: flex; align-items: flex-end; gap: .11em; height: .72em; margin-left: .38em; }
+.nm-barra { width: .14em; border-radius: .1em; background: var(--barra-vivo, #C73A45); transform-origin: bottom; height: 100%; }
+.nm-barra:nth-child(1) { transform: scaleY(.5); }
+.nm-barra:nth-child(3) { transform: scaleY(.72); }
+
+/* estelar: quatro estrelinhas em volta, de tamanhos diferentes */
+.nm-estrelas, .nm-fagulhas { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.nm-estrelas svg, .nm-fagulhas svg { position: absolute; overflow: visible; fill: var(--nm-estrela, #FFE39A); }
+:root[data-tema="claro"] .nm { --nm-estrela: #C78A00; --nm-fagulha: #8F59BD; }
+.nm-estrelas .nm-e1 { width: .46em; height: .46em; left: -.42em; top: -.02em; }
+.nm-estrelas .nm-e2 { width: .28em; height: .28em; left: 34%; top: -.2em; }
+.nm-estrelas .nm-e3 { width: .5em; height: .5em; right: -.46em; top: -.16em; }
+.nm-estrelas .nm-e4 { width: .26em; height: .26em; right: 14%; bottom: -.14em; }
+.nm[data-efeito="estelar"] { margin: 0 .46em; }
+
+/* encanto: brilho lilás e fagulhas que sobem */
+.nm[data-efeito="encanto"]:not([data-cor]) .nm-texto { background-image: linear-gradient(180deg, var(--nm-encanto1), var(--nm-encanto2)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nm[data-efeito="encanto"] .nm-luz .nm-t { -webkit-text-fill-color: transparent; text-shadow: 0 0 .45em rgba(190, 130, 255, .95), 0 0 .14em rgba(190, 130, 255, .7); }
+.nm[data-efeito="encanto"] .nm-luz { opacity: .75; }
+.nm-fagulhas svg { fill: var(--nm-fagulha, #EBD2FF); }
+.nm-fagulhas .nm-f1 { width: .44em; height: .44em; left: -.42em; bottom: .0em; }
+.nm-fagulhas .nm-f2 { width: .3em; height: .3em; left: 56%; top: -.22em; }
+.nm-fagulhas .nm-f3 { width: .4em; height: .4em; right: -.4em; top: .06em; }
+.nm[data-efeito="encanto"] { margin: 0 .4em; }
+
+/* horizonte: cápsula de preto profundo, o nome em menta-branco e um anel que atravessa */
+.nm[data-efeito="horizonte"] { margin: 0 .85em; color: var(--nm-horizonte1-e); }
+.nm[data-efeito="horizonte"] .nm-corpo::before { content: ""; position: absolute; z-index: -1; inset: -.02em -.55em; border-radius: 2em; background: var(--nm-horizonte-fundo); box-shadow: 0 0 0 1px rgba(233, 255, 246, .28), 0 0 .5em rgba(143, 245, 210, .25); }
+.nm[data-efeito="horizonte"][data-efeito] .nm-corpo .nm-texto { background: none; -webkit-text-fill-color: var(--nm-horizonte1-e); text-shadow: 0 0 .28em rgba(143, 245, 210, .55); }
+.nm-aneis-tras, .nm-aneis-frente { position: absolute; z-index: 0; inset: -.2em -1em; pointer-events: none; transform: rotate(-5deg); }
+.nm-aneis-frente { z-index: 2; }
+.nm-anel { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; overflow: visible; }
+.nm-anel path { vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.nm-anel-halo { stroke: rgba(143, 245, 210, .28); stroke-width: 4px; }
+.nm-anel-fio { stroke: #DFFFF1; stroke-width: 1.1px; }
+.nm-anel-tras { opacity: .4; }
+
+/* ---------- animação: só com o ponteiro/foco no dono ou no cartão (vivo); pausa fora de vista ---------- */
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="contorno"] .nm-aro2, .nm.nm-vivo[data-efeito="contorno"] .nm-aro2 { animation: nm-troca 2.4s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="pop"] .nm-sombra, .nm.nm-vivo[data-efeito="pop"] .nm-sombra { animation: nm-pop 1.5s cubic-bezier(.4, 1.6, .5, 1) infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="costura"] .nm-pesponto2, .nm.nm-vivo[data-efeito="costura"] .nm-pesponto2 { animation: nm-passo 1.1s steps(1, end) infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="ouro"] .nm-brilho, .nm.nm-vivo[data-efeito="ouro"] .nm-brilho { animation: nm-sai 3.2s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="ouro"] .nm-brilho2, .nm.nm-vivo[data-efeito="ouro"] .nm-brilho2 { animation: nm-troca 3.2s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="neon"] .nm-luz2, .nm.nm-vivo[data-efeito="neon"] .nm-luz2 { animation: nm-pisca 3.6s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="aurora"] .nm-luz2, .nm.nm-vivo[data-efeito="aurora"] .nm-luz2 { animation: nm-troca 4s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm[data-efeito="aurora"] .nm-luz, .nm.nm-vivo[data-efeito="aurora"] .nm-luz { animation: nm-sai 4s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm-barra, .nm.nm-vivo .nm-barra { animation: nm-barra .9s ease-in-out infinite alternate; }
+.anima-nome:is(:hover, :focus-within) .nm-barra:nth-child(2), .nm.nm-vivo .nm-barra:nth-child(2) { animation-delay: -.3s; }
+.anima-nome:is(:hover, :focus-within) .nm-barra:nth-child(3), .nm.nm-vivo .nm-barra:nth-child(3) { animation-delay: -.6s; }
+.anima-nome:is(:hover, :focus-within) .nm-ponto-vivo, .nm.nm-vivo .nm-ponto-vivo { animation: nm-respira 1.8s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm-estrelas svg, .nm.nm-vivo .nm-estrelas svg { animation: nm-cintila 2.2s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) .nm-fagulhas svg, .nm.nm-vivo .nm-fagulhas svg { animation: nm-sobe 2.6s ease-in-out infinite; }
+.anima-nome:is(:hover, :focus-within) :is(.nm-e2, .nm-f2), .nm.nm-vivo :is(.nm-e2, .nm-f2) { animation-delay: -.7s; }
+.anima-nome:is(:hover, :focus-within) :is(.nm-e3, .nm-f3), .nm.nm-vivo :is(.nm-e3, .nm-f3) { animation-delay: -1.4s; }
+.anima-nome:is(:hover, :focus-within) .nm-e4, .nm.nm-vivo .nm-e4 { animation-delay: -1.8s; }
+.anima-nome:is(:hover, :focus-within) .nm-aneis-frente, .nm.nm-vivo .nm-aneis-frente, .anima-nome:is(:hover, :focus-within) .nm-aneis-tras, .nm.nm-vivo .nm-aneis-tras { animation: nm-orbita 3.4s ease-in-out infinite; }
+
+@keyframes nm-troca { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes nm-sai { 0%, 100% { opacity: .9; } 50% { opacity: .15; } }
+@keyframes nm-pisca { 0%, 100% { opacity: 0; } 45% { opacity: 1; } 52% { opacity: .2; } 58% { opacity: 1; } }
+@keyframes nm-pop { 0%, 100% { transform: translate(.11em, .12em); } 50% { transform: translate(.2em, .2em); } }
+@keyframes nm-passo { 0%, 49% { opacity: 0; } 50%, 100% { opacity: 1; } }
+@keyframes nm-barra { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
+@keyframes nm-respira { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.28); } }
+@keyframes nm-cintila { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .25; transform: scale(.55) rotate(45deg); } }
+@keyframes nm-sobe { 0% { opacity: 0; transform: translateY(.35em) scale(.5); } 45% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-.4em) scale(.6); } }
+@keyframes nm-orbita { 0%, 100% { transform: rotate(-5deg) scale(1); } 50% { transform: rotate(5deg) scale(1.06, .84); } }
+
+/* ---------- placas ---------- */
+.com-placa { position: relative; isolation: isolate; }
+.nm-placa { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(90deg, transparent 12%, color-mix(in srgb, var(--pl-tom, #8F59BD) 22%, transparent) 62%, color-mix(in srgb, var(--pl-tom, #8F59BD) 40%, transparent)); }
+.nm-placa-arte { position: absolute; top: 0; bottom: 0; right: 0; width: min(78%, 230px); -webkit-mask-image: linear-gradient(90deg, transparent, rgba(0, 0, 0, .55) 34%, #000 62%); mask-image: linear-gradient(90deg, transparent, rgba(0, 0, 0, .55) 34%, #000 62%); }
+.nm-placa svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.nm-placa .p-linha { fill: none; stroke: var(--pl-linha, rgba(247, 237, 248, .55)); stroke-width: 1.4; stroke-linecap: round; }
+.nm-placa .p-luz { fill: var(--pl-luz, #FFF6D8); }
+
+.nm-placa[data-placa="xadrez"] { --pl-tom: #C9697A; }
+.nm-placa[data-placa="xadrez"] .p-a { fill: rgba(239, 168, 174, .62); }
+.nm-placa[data-placa="xadrez"] .p-b { fill: rgba(239, 168, 174, .34); }
+.nm-placa[data-placa="xadrez"] .p-c { fill: rgba(201, 105, 122, .22); }
+.nm-placa[data-placa="xadrez"] .p-linha { stroke: rgba(247, 237, 248, .7); stroke-dasharray: 4 3; }
+
+.nm-placa[data-placa="bolinhas"] { --pl-tom: #7D47AE; }
+.nm-placa[data-placa="bolinhas"] .p-a { fill: #EFA8AE; }
+.nm-placa[data-placa="bolinhas"] .p-b { fill: #C09CD0; }
+.nm-placa[data-placa="bolinhas"] .p-c { fill: #8F59BD; }
+.nm-placa[data-placa="bolinhas"] .p-d { fill: #FFF3D6; }
+
+.nm-placa[data-placa="cozinha"] { --pl-tom: #C9837A; }
+.nm-placa[data-placa="cozinha"] .p-a { fill: rgba(143, 89, 189, .42); }
+.nm-placa[data-placa="cozinha"] .p-b { fill: none; stroke: rgba(247, 237, 248, .34); }
+.nm-placa[data-placa="cozinha"] .p-c { fill: #D9707A; }
+.nm-placa[data-placa="cozinha"] .p-d { fill: #EFA8AE; }
+.nm-placa[data-placa="cozinha"] .p-e { fill: #F4D9A8; }
+.nm-placa[data-placa="cozinha"] .p-f { fill: #FFC24B; }
+.nm-placa[data-placa="cozinha"] .p-vapor { fill: none; stroke: #EBD9F0; stroke-width: 1.6; stroke-linecap: round; opacity: .75; }
+
+.nm-placa[data-placa="noite"] { --pl-tom: #3B2E86; }
+.nm-placa[data-placa="noite"] .p-a { fill: #FFE9A8; }
+.nm-placa[data-placa="noite"] .p-b { fill: rgba(150, 130, 220, .55); }
+.nm-placa[data-placa="noite"] .p-c { fill: #FFF3CC; }
+
+.nm-placa[data-placa="bosque"] { --pl-tom: #2F7A5E; }
+.nm-placa[data-placa="bosque"] .p-a { fill: #2C6B55; }
+.nm-placa[data-placa="bosque"] .p-b { fill: #3F8F6B; }
+.nm-placa[data-placa="bosque"] .p-c { fill: #63B28A; }
+.nm-placa[data-placa="bosque"] .p-d { fill: #F4E3C8; }
+.nm-placa[data-placa="bosque"] .p-e { fill: #D9707A; }
+.nm-placa[data-placa="bosque"] .p-f { fill: #FFF3E6; }
+.nm-placa[data-placa="bosque"] .p-g { fill: #F2FF9A; }
+
+.nm-placa[data-placa="fogueira"] { --pl-tom: #B4572F; }
+.nm-placa[data-placa="fogueira"] .p-a { fill: rgba(96, 52, 78, .75); }
+.nm-placa[data-placa="fogueira"] .p-tenda { fill: #8F59BD; }
+.nm-placa[data-placa="fogueira"] .p-b { fill: #4C255F; }
+.nm-placa[data-placa="fogueira"] .p-lenha { stroke: #8A4B30; stroke-width: 4.2; stroke-linecap: round; }
+.nm-placa[data-placa="fogueira"] .p-f1 { fill: #FF8A3D; }
+.nm-placa[data-placa="fogueira"] .p-f2 { fill: #FFD46B; }
+.nm-placa[data-placa="fogueira"] .p-g { fill: #FFC24B; }
+
+.nm-placa[data-placa="vitral"] { --pl-tom: #7D47AE; }
+.nm-placa[data-placa="vitral"] .p-a { fill: #6C54C9; }
+.nm-placa[data-placa="vitral"] .p-b { fill: #2F8FA8; }
+.nm-placa[data-placa="vitral"] .p-c { fill: #C9588A; }
+.nm-placa[data-placa="vitral"] .p-d { fill: #E7A53B; }
+.nm-placa[data-placa="vitral"] .p-e { fill: #7FC8B0; }
+.nm-placa[data-placa="vitral"] .p-f { fill: #EFA8AE; }
+.nm-placa[data-placa="vitral"] .p-g { fill: #8F59BD; }
+.nm-placa[data-placa="vitral"] .p-chumbo { fill: none; stroke: #1A0320; stroke-width: 1.6; stroke-linejoin: round; }
+
+.nm-placa[data-placa="fliperama"] { --pl-tom: #7A2FA0; }
+.nm-placa[data-placa="fliperama"] .p-a { fill: rgba(56, 18, 96, .7); }
+.nm-placa[data-placa="fliperama"] .p-grade { fill: none; stroke: #4FE6F2; stroke-width: .8; opacity: .8; }
+.nm-placa[data-placa="fliperama"] .p-b { fill: #FF5FA8; }
+.nm-placa[data-placa="fliperama"] .p-c { fill: none; stroke: #2A0F48; stroke-width: 1.6; }
+.nm-placa[data-placa="fliperama"] .p-d { fill: #8FF5D2; }
+.nm-placa[data-placa="fliperama"] .p-e { fill: #2A0F48; }
+.nm-placa[data-placa="fliperama"] .p-f { fill: #FFE36B; }
+
+.nm-placa[data-placa="aurora"] { --pl-tom: #3553A8; }
+.nm-placa[data-placa="aurora"] .p-a { fill: rgba(95, 232, 190, .5); }
+.nm-placa[data-placa="aurora"] .p-b { fill: rgba(130, 150, 255, .55); }
+.nm-placa[data-placa="aurora"] .p-c { fill: rgba(178, 110, 255, .55); }
+.nm-placa[data-placa="aurora"] .p-d { fill: none; stroke: #C9FFF0; stroke-width: 1.4; stroke-linecap: round; opacity: .8; }
+
+/* no claro as mesmas cenas, mais leves: o nome escuro segue legível */
+:root[data-tema="claro"] .nm-placa { background: linear-gradient(90deg, transparent 12%, color-mix(in srgb, var(--pl-tom, #8F59BD) 14%, transparent) 62%, color-mix(in srgb, var(--pl-tom, #8F59BD) 28%, transparent)); --pl-luz: #FFFFFF; --pl-linha: rgba(76, 37, 95, .55); }
+:root[data-tema="claro"] .nm-placa-arte { opacity: .82; }
+:root[data-tema="claro"] .nm-placa[data-placa="noite"] .p-a, :root[data-tema="claro"] .nm-placa[data-placa="noite"] .p-c { fill: #D69A14; }
+:root[data-tema="claro"] .nm-placa[data-placa="xadrez"] .p-linha { stroke: rgba(150, 54, 76, .6); }
+:root[data-tema="claro"] .nm-placa[data-placa="bolinhas"] .p-d, :root[data-tema="claro"] .nm-placa[data-placa="bosque"] .p-g { fill: #C78A00; }
+:root[data-tema="claro"] .nm-placa[data-placa="cozinha"] .p-vapor { stroke: #8F59BD; }
+:root[data-tema="claro"] .nm-placa[data-placa="fliperama"] .p-a { fill: rgba(143, 89, 189, .35); }
+:root[data-tema="claro"] .nm-placa[data-placa="fliperama"] .p-grade { stroke: #157E99; }
+:root[data-tema="claro"] .nm-placa[data-placa="aurora"] .p-d { stroke: #2F7A8C; }
+@media (prefers-color-scheme: light) {
+  :root[data-tema="auto"] .nm-placa { background: linear-gradient(90deg, transparent 12%, color-mix(in srgb, var(--pl-tom, #8F59BD) 14%, transparent) 62%, color-mix(in srgb, var(--pl-tom, #8F59BD) 28%, transparent)); --pl-luz: #FFFFFF; --pl-linha: rgba(76, 37, 95, .55); }
+  :root[data-tema="auto"] .nm-placa-arte { opacity: .82; }
+}
+
+.anima-nome:is(:hover, :focus-within) .nm-placa-vida, .nm-placa.nm-vivo .nm-placa-vida { animation: nm-placa-luz 2.8s ease-in-out infinite; }
+@keyframes nm-placa-luz { 0%, 100% { opacity: 1; transform: translateY(0); } 50% { opacity: .35; transform: translateY(-2px); } }
+
+/* parado: fora de vista, no modo leve e com "reduzir movimento" */
+.nm[data-fora] *, .nm-placa[data-fora] * { animation-play-state: paused !important; }
+:is(.leve, .enf-leve) :is(.nm, .nm-placa), :is(.leve, .enf-leve) :is(.nm, .nm-placa) * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .nm, .nm *, .nm-placa, .nm-placa * { animation: none !important; } }

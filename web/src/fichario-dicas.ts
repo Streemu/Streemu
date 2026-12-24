@@ -133,7 +133,7 @@ export function criarDicas(host: HTMLElement, o: OpcoesDeDicas): Dicas {
   const eventosDeUso = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
   for (const n of eventosDeUso) window.addEventListener(n, aoInteragir, { capture: true, passive: true });
   const aoVoltarAAba = (): void => { if (!document.hidden) retomar(); };
-  const eventosDeFim = ["pointerup", "pointercancel"] as const;
+  const eventosDeFim = ["pointerup", "pointercancel", "keyup"] as const; // a tecla solta também: o Esc fecha a camada que estava por cima
   for (const n of eventosDeFim) window.addEventListener(n, retomar, true);
   document.addEventListener("visibilitychange", aoVoltarAAba);
   const vigia = typeof IntersectionObserver === "function" ? new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) retomar(); }) : null;
@@ -245,6 +245,7 @@ export function criarDicas(host: HTMLElement, o: OpcoesDeDicas): Dicas {
     cena(c) {
       if (c === cenaAtual) { retomar(); return; } // o redesenho da mesma cena também é sinal de que algo assentou
       cenaAtual = c;
+      for (const id of lerVistas(armazem)) vistas.add(id); // outra tela do fichário pode ter mostrado alguma desde então
       aguardando = false;
       window.clearTimeout(espera);
       limpar();

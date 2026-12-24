@@ -10,21 +10,21 @@ namespace Streemu.Net;
 /// (<c>FICHARIO_TIPOS</c> e <c>FICHARIO_CORES</c> em <c>relay/insignias.js</c>) e os da web (<c>fichario-visual-modelo.ts</c>); os valores de cor ficam só na web. O nome segue as regras do nome da conta
 /// (<c>relay/nome.js</c>): até 24 caracteres, espaços colapsados, sem controle nem separador de linha; vazio = sem nome.
 /// </summary>
-public sealed record VisualDoFichario(string? Tipo = null, string? Cor = null, string? Nome = null)
+public sealed record VisualDoFichario(string? Tipo = null, string? Cor = null, string? Nome = null, string? Bolso = null, string? Pingente = null, string? Fonte = null)
 {
     public const int NomeMax = 24;
 
-    /// <summary>Os tipos que existem hoje. Todos estão liberados para todos; o dia em que houver tipo ganho ou comprado, <see cref="TipoLiberado"/> passa a consultar a posse da conta (o formato do pedido e da resposta não muda).</summary>
-    public static readonly IReadOnlyList<string> Tipos = ["couro", "tecido", "fosco"];
+    /// <summary>Os tipos (capas) que existem: os do catálogo de enfeites (spec 057). Quem pode escolher cada um é decidido pela posse (<c>atelie</c>); sem ela, só os três de sempre (<see cref="TipoLivre"/>).</summary>
+    public static readonly IReadOnlyList<string> Tipos = EnfeitesConhecidos.Do("capa");
 
     /// <summary>Os ids da paleta do fichário.</summary>
     public static readonly IReadOnlyList<string> Cores = ["ameixa", "lavanda", "menta", "pessego", "areia", "noite", "rosa", "musgo"];
 
     /// <summary>Nada escolhido (a linha nem existe no servidor).</summary>
-    public bool Vazio => Tipo == null && Cor == null && Nome == null;
+    public bool Vazio => Tipo == null && Cor == null && Nome == null && Bolso == null && Pingente == null && Fonte == null;
 
-    /// <summary>Se a conta pode escolher este tipo. Hoje todo tipo que existe vale; é o ponto único para a posse (futuro).</summary>
-    public static bool TipoLiberado(string tipo) => Tipos.Contains(tipo);
+    /// <summary>Os três tipos de todo mundo (os que valem com o relay antigo, sem o Ateliê).</summary>
+    public static bool TipoLivre(string tipo) => tipo is "couro" or "tecido" or "fosco";
 
     /// <summary>
     /// Os invisíveis e os de direção que o nome não aceita (lista fechada, a mesma do relay e da web): hífen suave, marca de letra árabe, separador mongol, espaços de largura zero (U+200B, U+200C), marcas de direção
@@ -63,7 +63,8 @@ public sealed record VisualDoFichario(string? Tipo = null, string? Cor = null, s
         if (tipo != null && !Tipos.Contains(tipo)) tipo = null;
         if (cor != null && !Cores.Contains(cor)) cor = null;
         string? nome = NomeValido(Conta.TextoDoJson(o["nome"]), out var n) ? n : null;
-        var v = new VisualDoFichario(tipo, cor, nome);
+        string? Enfeite(string lugar, string chave) => Conta.TextoDoJson(o[chave]) is { } s && EnfeitesConhecidos.Conhece(lugar, s) ? s : null;
+        var v = new VisualDoFichario(tipo, cor, nome, Enfeite("bolso", "bolso"), Enfeite("pingente", "pingente"), Enfeite("fonte", "fonte"));
         return v.Vazio ? null : v;
     }
 }
@@ -74,6 +75,10 @@ public sealed partial class Conta
     /// Grava o fichário personalizado (<c>POST /conta/fichario-visual</c>, spec 042, 7.9): o pedido TROCA tudo (campo nulo = padrão; nulo ou vazio limpa). A resposta traz o que o servidor guardou em
     /// <see cref="ResultadoVisual.FicharioVisual"/>. Servidor sem a rota (404) = <see cref="FalhaDoVisual.SemRota"/>.
     /// </summary>
-    public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) =>
-        ChamarVisualAsync(HttpMethod.Post, new JsonObject { ["tipo"] = visual?.Tipo, ["cor"] = visual?.Cor, ["nome"] = visual?.Nome }, "/conta/fichario-visual");
+    public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual)
+    {
+        // os campos do Ateliê (bolso, pingente, fonte) vão sempre, com nulo explícito: para o relay, AUSENTE é "mantém" (o app antigo não os conhece) e NULO é "volta ao padrão". Um relay antigo os ignora
+        var corpo = new JsonObject { ["tipo"] = visual?.Tipo, ["cor"] = visual?.Cor, ["nome"] = visual?.Nome, ["bolso"] = visual?.Bolso, ["pingente"] = visual?.Pingente, ["fonte"] = visual?.Fonte };
+        return ChamarVisualAsync(HttpMethod.Post, corpo, "/conta/fichario-visual");
+    }
 }

@@ -4,11 +4,61 @@ using Streemu.Util;
 namespace Streemu.Net;
 
 /// <summary>
+/// Os enfeites do Ateliê que este app conhece (spec 057, seção 4): a ÚNICA lista de valores por lugar no app. Os mesmos de <c>relay/enfeites.js</c> e de <c>web/src/enfeites-catalogo.ts</c>
+/// (o teste <c>web-atelie-paridade-dos-enfeites</c> confere os três). Fica no núcleo porque o <c>vis</c> das pessoas (<see cref="VisualPublico"/>) também a usa.
+/// Valor fora daqui some: nunca derruba a resposta nem vira classe CSS na página.
+/// </summary>
+public static class EnfeitesConhecidos
+{
+    public static readonly IReadOnlyList<string> Lugares = ["capa", "bolso", "pingente", "fonte", "efeito", "placa"];
+
+    static readonly Dictionary<string, string[]> PorLugar = new(StringComparer.Ordinal)
+    {
+        ["capa"] = ["couro", "tecido", "fosco", "jeans", "cortica", "matelasse", "biblioteca", "vitral", "bosque", "fliperama", "grimorio", "aurora", "relicario", "horizonte"],
+        ["bolso"] = ["liso", "leitoso", "bolinhas", "listras", "costurado", "glitter", "folhas", "perola", "vitral", "constelacao", "neon", "prisma", "horizonte"],
+        ["pingente"] = ["metal", "patinha", "pipoca", "estrela", "coracao", "cogumelo", "lanterna", "guizo", "vitral", "controle", "lua", "cristal"],
+        ["fonte"] = ["padrao", "livro", "caderno", "carta", "gibi", "terminal", "cartaz", "conto", "rabisco"],
+        ["efeito"] = ["nenhum", "contorno", "pop", "costura", "ouro", "neon", "aurora", "aovivo", "estelar", "encanto", "horizonte"],
+        ["placa"] = ["nenhuma", "xadrez", "bolinhas", "cozinha", "noite", "bosque", "fogueira", "vitral", "fliperama", "aurora"],
+    };
+
+    /// <summary>Os valores do lugar (vazio se o lugar não existe). O primeiro é o padrão.</summary>
+    public static IReadOnlyList<string> Do(string lugar) => PorLugar.TryGetValue(lugar, out var v) ? v : [];
+
+    public static bool Conhece(string lugar, string? valor) => valor != null && PorLugar.TryGetValue(lugar, out var v) && Array.IndexOf(v, valor) >= 0;
+
+    /// <summary>O valor de quem não escolheu (o primeiro de cada lugar, como o <c>PADRAO</c> do relay).</summary>
+    public static bool EhPadrao(string lugar, string? valor) => valor != null && PorLugar.TryGetValue(lugar, out var v) && v[0] == valor;
+
+    /// <summary>O id completo (<c>lugar-valor</c>) de um enfeite conhecido.</summary>
+    public static bool ConheceId(string? id)
+    {
+        if (id == null) return false;
+        int i = id.IndexOf('-');
+        return i > 0 && Conhece(id[..i], id[(i + 1)..]);
+    }
+}
+
+/// <summary>O nome enfeitado (spec 057, seção 6): fonte, efeito e placa; nulo = padrão. Nada escolhido = o objeto nem existe.</summary>
+public sealed record EstiloDoNome(string? Fonte = null, string? Efeito = null, string? Placa = null)
+{
+    /// <summary>Lê de um objeto com as chaves dadas (<c>f,e,p</c> no <c>vis</c>; <c>fonte,efeito,placa</c> no Ateliê). Valor desconhecido ou padrão some; nada sobrou = nulo.</summary>
+    public static EstiloDoNome? DoJson(JsonNode? no, string fonte = "fonte", string efeito = "efeito", string placa = "placa")
+    {
+        if (no is not JsonObject o) return null;
+        static string? Ler(JsonNode? n, string lugar) =>
+            n is JsonValue v && v.TryGetValue<string>(out var s) && EnfeitesConhecidos.Conhece(lugar, s) && !EnfeitesConhecidos.EhPadrao(lugar, s) ? s : null;
+        var estilo = new EstiloDoNome(Ler(o[fonte], "fonte"), Ler(o[efeito], "efeito"), Ler(o[placa], "placa"));
+        return estilo == new EstiloDoNome() ? null : estilo;
+    }
+}
+
+/// <summary>
 /// O visual público de uma pessoa (spec 042, seção 5): a insígnia em uso, a cor do nome e o nível/moldura. Vem do servidor no campo opcional
-/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc" }</c> (<c>nc</c> = nível da conta) e o app só desenha; quem decide o que a pessoa pode mostrar é o servidor.
+/// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc", "est" }</c> (<c>nc</c> = nível da conta; <c>est</c> = <c>{f, e, p}</c>, o nome enfeitado da spec 057) e o app só desenha; quem decide o que a pessoa pode mostrar é o servidor.
 /// Tudo é tolerante: campo ausente, de tipo errado ou com id que este app não conhece vira nulo no campo (app velho ou campo novo nunca derruba a lista).
 /// </summary>
-public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null)
+public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null, EstiloDoNome? Estilo = null)
 {
     /// <summary>Quantas faixas de moldura há e quantos níveis cada uma tem (spec 7.5: 5 faixas x 4 níveis).</summary>
     const int NiveisPorFaixa = 4;
@@ -35,8 +85,9 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
         int? nivel = Inteiro(o["nv"]) is { } n && n > 0 ? n : null;
         int? moldura = Inteiro(o["mol"]) is { } m && m >= 0 ? m : null; // 0 é "sem moldura" e vale
         int? nivelConta = Inteiro(o["nc"]) is { } c && c > 0 ? c : null; // o nível da CONTA (spec 044, 4.3), que o cartão do perfil da interface web mostra; as telas de hoje não o leem
-        if (ins == null && cor == null && nivelConta == null) return null; // nível e moldura sem insígnia não desenham nada; só o nc ainda vale (o cartão da interface web mostra o nível da conta; as telas de hoje só leem ins e cor)
-        return new VisualPublico(ins, cor, nivel, moldura, nivelConta);
+        var estilo = EstiloDoNome.DoJson(o["est"], "f", "e", "p");
+        if (ins == null && cor == null && nivelConta == null && estilo == null) return null; // nível e moldura sem insígnia não desenham nada; o nc e o nome enfeitado ainda valem (a interface web os mostra; as telas de hoje só leem ins e cor)
+        return new VisualPublico(ins, cor, nivel, moldura, nivelConta, estilo);
     }
 
     static string? Texto(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

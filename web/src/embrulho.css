@@ -1,0 +1,65 @@
+/* O embrulho (spec 057, 7): pano, fita na cor da raridade e o lacre com a patinha. Só transform e opacity se movem. */
+.emb { --emb-r: #d8dde6; position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; box-sizing: border-box; color: #F7EDF8;
+  background: radial-gradient(70% 60% at 50% 45%, rgba(55, 33, 70, .93), rgba(18, 8, 28, .97)); border-radius: 14px; animation: emb-fundo .2s ease-out backwards; }
+@keyframes emb-fundo { from { opacity: 0; } }
+.emb-contador { margin: 0; min-height: 18px; font-size: var(--tipo-caption); color: #C09CD0; font-variant-numeric: tabular-nums; }
+.emb-palco { display: grid; place-items: center; width: min(84vw, 46vh); aspect-ratio: 1; flex: none; }
+.emb button { font: inherit; }
+.emb-pacote { position: relative; width: 62%; aspect-ratio: 1; padding: 0; border: 0; background: transparent; cursor: pointer; transform-origin: 50% 100%; animation: emb-balanco 3.2s ease-in-out infinite; }
+.emb[data-fase="abrindo"] .emb-pacote, .emb[data-fase="aberto"] .emb-pacote { animation: none; cursor: default; }
+.emb-pacote:focus-visible { outline: 2px solid #C09CD0; outline-offset: 10px; border-radius: 16px; }
+.emb[data-fase="abrindo"] .emb-pacote:focus-visible, .emb[data-fase="aberto"] .emb-pacote:focus-visible { outline: 0; }
+@keyframes emb-balanco { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+
+/* o pano: quatro pontas que abrem pelas bordas (cada uma um triângulo parado; o giro é do elemento) */
+.emb-pano { position: absolute; inset: 0; }
+.emb-ponta { position: absolute; inset: 0; border-radius: 14px; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .07) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(0, 0, 0, .1) 0 1px, transparent 1px 3px), #7D47AE; }
+.emb-ponta.cima { clip-path: polygon(0 0, 100% 0, 50% 50%); transform-origin: 50% 0; background-color: #8F59BD; }
+.emb-ponta.direita { clip-path: polygon(100% 0, 100% 100%, 50% 50%); transform-origin: 100% 50%; background-color: #6D3A99; }
+.emb-ponta.baixo { clip-path: polygon(100% 100%, 0 100%, 50% 50%); transform-origin: 50% 100%; background-color: #5A2F80; }
+.emb-ponta.esquerda { clip-path: polygon(0 100%, 0 0, 50% 50%); transform-origin: 0 50%; background-color: #77429F; }
+.emb-ponta::after { content: ""; position: absolute; inset: 9px; border: 1.5px dashed rgba(247, 237, 248, .5); border-radius: 8px; }
+.emb-ponta::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(160deg, rgba(255, 255, 255, .16), transparent 45%, rgba(0, 0, 0, .2)); }
+
+.emb-fita { position: absolute; inset: 0; pointer-events: none; }
+.emb-faixa { position: absolute; background: var(--emb-r); box-shadow: 0 0 0 1px rgba(26, 3, 32, .4); }
+.emb-faixa::after { content: ""; position: absolute; border: 0 dashed rgba(26, 3, 32, .35); }
+.emb-faixa.v { left: 45%; right: 45%; top: -2%; bottom: -2%; }
+.emb-faixa.v::after { left: 3px; right: 3px; top: 0; bottom: 0; border-left-width: 1px; border-right-width: 1px; }
+.emb-faixa.h { top: 45%; bottom: 45%; left: -2%; right: -2%; }
+.emb-faixa.h::after { top: 3px; bottom: 3px; left: 0; right: 0; border-top-width: 1px; border-bottom-width: 1px; }
+.emb-laco { position: absolute; left: 50%; top: 50%; width: 96%; margin: -27% 0 0 -48%; overflow: visible; }
+.emb-laco path { fill: var(--emb-r); stroke: rgba(26, 3, 32, .65); stroke-width: 1.6; stroke-linejoin: round; transform-origin: 0 0; }
+.emb-laco .no { filter: brightness(1.08); }
+.emb-lacre { position: absolute; left: 50%; top: 50%; width: 30%; aspect-ratio: 1; margin: -5% 0 0 -15%; display: grid; place-items: center; border-radius: 50%; background: #EFA8AE; color: #4C255F; box-shadow: 0 2px 6px rgba(0, 0, 0, .4), inset 0 0 0 3px rgba(255, 255, 255, .3); }
+.emb-lacre svg { width: 56%; height: 56%; fill: currentColor; }
+
+/* a peça que sai */
+.emb-peca { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; pointer-events: none; z-index: 3; }
+.emb-peca > .atl-amostra { width: 92%; }
+.emb-peca > .atl-capa { width: 86%; }
+.emb-peca > .atl-bolso { width: 76%; }
+.emb-peca > .atl-nome { width: 130%; min-height: 72px; border-radius: 14px; background: rgba(42, 20, 56, .9); box-shadow: 0 0 0 1px rgba(192, 156, 208, .35); }
+.emb-peca .nm { font-size: 22px; }
+.emb-peca .atl-pingente svg, .emb-peca > .atl-pingente { overflow: visible; }
+
+.emb-brilho { position: absolute; inset: -38%; border-radius: 50%; opacity: 0; pointer-events: none; background: radial-gradient(circle, color-mix(in srgb, var(--emb-r) 62%, transparent) 0%, color-mix(in srgb, var(--emb-r) 18%, transparent) 38%, transparent 66%); }
+.emb[data-raridade="comum"] .emb-brilho { inset: -20%; }
+.emb-fagulha { position: absolute; left: 50%; top: 50%; z-index: 4; opacity: 0; background: var(--emb-r); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); pointer-events: none; }
+
+.emb-texto { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; text-align: center; }
+.emb-nome { font: 600 var(--tipo-card-title) var(--font-semibold); }
+.emb-lugar { font-size: var(--tipo-caption); color: #C09CD0; }
+.emb-erro { margin: 0; color: #FF8C92; font-size: var(--tipo-caption); }
+.emb-erro:empty { display: none; }
+.emb-acoes { display: flex; gap: 10px; min-height: 40px; }
+.emb .botao { min-width: 108px; min-height: 40px; border-radius: 10px; border: 0; cursor: pointer; font-weight: 600; }
+.emb .botao.primario { background: #8F59BD; color: #fff; }
+.emb .botao.primario:hover { background: #9F6BD0; }
+.emb .botao.emb-guardar { background: #4A3C57; color: #F6EEF4; }
+.emb .botao.emb-guardar:hover { background: #5A4A69; }
+.emb .botao:focus-visible { outline: 2px solid #C09CD0; outline-offset: 2px; }
+
+@media (max-height: 560px) { .emb { gap: 4px; } }
+:is(.leve, .enf-leve) .emb, :is(.leve, .enf-leve) .emb * { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .emb, .emb * { animation: none !important; } }

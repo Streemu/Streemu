@@ -41,6 +41,7 @@ export const ICONES = {
   pessoa: [["circle", { cx: 12, cy: 8, r: 4 }], linha("M4 21 A8 7 0 0 1 20 21")],
   novidades: [linha("M10 5 L12 11 L18 13 L12 15 L10 21 L8 15 L2 13 L8 11 Z"), linha("M19 2.5 V7.5"), linha("M16.5 5 H21.5")],
   coracao: [cheio("path", { d: "M12 20.5 C12 20.5 3 14.5 3 8.5 C3 5.5 5.4 3.5 8 3.5 C9.7 3.5 11.2 4.4 12 5.8 C12.8 4.4 14.3 3.5 16 3.5 C18.6 3.5 21 5.5 21 8.5 C21 14.5 12 20.5 12 20.5 Z" })],
+  agulha: [linha("M3 21 L14 10"), linha("M14 10 C13.5 8 16.5 4 19 3.5 C21.5 3.5 21 6.5 19 8 C17.5 9.5 15 10.5 14 10 Z"), linha("M19.5 8 C22 11 21 14 17.5 14.5 C13.5 15 11.5 17.5 13.5 19.5 C15 21 18 21 21 19")], // o Ateliê da Mumu (spec 057): a agulha e o fio
   estrela: [linha("M12 3.5 L14.6 9 L20.5 9.7 L16.1 13.8 L17.3 19.7 L12 16.8 L6.7 19.7 L7.9 13.8 L3.5 9.7 L9.4 9 Z")], // o "Destaque" do fichário (a fatia do perfil o liga)
   linkExterno: [linha("M14 4 H20 V10"), linha("M20 4 L11 13"), linha("M10 6 H5 L4 7 V19 L5 20 H17 L18 19 V14")],
   falha: [linha("M6 6 L18 18 M18 6 L6 18")],

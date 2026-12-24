@@ -123,7 +123,7 @@ public sealed class AppState
     /// </summary>
     public Dictionary<string, List<string>> FicharioOrdem { get; set; } = new();
     /// <summary>
-    /// As dicas animadas da primeira vez do fichário que a pessoa já viu (ids de <c>fichario-gestos-modelo.ts</c>). Só neste PC. A página da casca é entregue por <c>NavigateToString</c> (origem <c>about:blank</c>),
+    /// As dicas animadas da primeira vez do fichário que a pessoa já viu (ids de <c>fichario-gestos-modelo.ts</c>) e o guia do Ateliê já aberto (<c>guia-atelie</c>). Só neste PC. A página da casca é entregue por <c>NavigateToString</c> (origem <c>about:blank</c>),
     /// onde o <c>localStorage</c> não existe: antes as dicas eram "gravadas" ali, a gravação falhava calada e elas voltavam a cada abertura. Agora a ponte (<c>app.iniciar</c> e <c>fichario.dicas.vistas</c>) é o armazém.
     /// </summary>
     public List<string> FicharioDicasVistas { get; set; } = new();

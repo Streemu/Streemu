@@ -1,23 +1,25 @@
-// O fichário personalizado (spec 042, 7.9): tipo (material), cor e nome que a pessoa escolhe para o fichário e que os amigos veem. Só dados e regras, sem DOM (testável em Node); a tela e os materiais visuais usam daqui.
+// O fichário personalizado (spec 042, 7.9, e Ateliê, spec 057): capa (tipo), cor, nome, bolso, puxador e fonte que a pessoa escolhe para o fichário e que os amigos veem. Só dados e regras, sem DOM (testável em Node); a tela e os materiais visuais usam daqui.
 // Os ids de tipo e de cor são os do relay (`FICHARIO_TIPOS` e `FICHARIO_CORES` em relay/insignias.js) e os do app (`VisualDoFichario` em app/Streemu/Net/ContaFicharioVisual.cs); o servidor só valida o id, os valores de cor ficam aqui.
 // Ausente = padrão: couro e a cor do tema (a do fichário de hoje), sem nome. O nome nunca vira HTML: quem desenha usa só `textContent`.
 
-import type { IdDeCorDeFichario, IdDeTipoDeFichario, VisualDoFichario } from "./contrato";
+import type { IdDeCorDeFichario, VisualDoFichario } from "./contrato";
+import { NOMES, PADRAO, valorConhecido, valorDe } from "./enfeites-catalogo";
 
 export const NOME_MAXIMO = 24;
 
-/** Um tipo (material) de fichário. `liberado`: todos podem usar. Hoje todos os três são; o dia em que um tipo for ganho ou comprado ele nasce com `liberado: false` e só aparece para quem o possui (`tiposDisponiveis`). */
+/** Uma capa de fichário (o `tipo`). `liberado`: todos podem usar (couro, tecido e fosco); as outras só aparecem para quem as possui (`tiposDisponiveis`; a posse vem em `atelie`). */
 export interface TipoDeFichario {
-  readonly id: IdDeTipoDeFichario;
+  readonly id: string;
   readonly nome: string;
   readonly liberado: boolean;
 }
 
-export const TIPOS: readonly TipoDeFichario[] = [
-  { id: "couro", nome: "Couro", liberado: true },
-  { id: "tecido", nome: "Tecido", liberado: true },
-  { id: "fosco", nome: "Fosco", liberado: true },
-];
+const LIVRES: readonly string[] = ["couro", "tecido", "fosco"];
+
+/** Todas as capas do catálogo, na ordem dele. */
+export const TIPOS: readonly TipoDeFichario[] = Object.entries(NOMES)
+  .filter(([id]) => id.startsWith("capa-"))
+  .map(([id, nome]) => ({ id: valorDe(id), nome, liberado: LIVRES.includes(valorDe(id)) }));
 
 /** Uma cor da paleta: `base` é o tom da capa e `claro`, o do relevo e do filete (hex). A paleta é a mesma família da Mumu (ameixa, lilás, rosa), com tons que ficam bem no escuro. */
 export interface CorDeFichario {
@@ -41,11 +43,15 @@ export const CORES: readonly CorDeFichario[] = [
 /** A cor de quem não escolheu: a do tema do app (o fichário de hoje). Vai como variável CSS, não como hex. */
 export const COR_DO_TEMA = { base: "var(--barra-fundo)", claro: "var(--barra-realce)" } as const;
 
-export const TIPO_PADRAO: IdDeTipoDeFichario = "couro";
+export const TIPO_PADRAO: string = PADRAO.capa;
 
 /** O visual já resolvido para desenhar: sempre com tipo e cor (padrão onde faltou) e o nome (`null` = sem nome). */
 export interface VisualResolvido {
-  readonly tipo: IdDeTipoDeFichario;
+  readonly tipo: string;
+  readonly bolso: string;
+  readonly pingente: string;
+  /** A fonte da etiqueta com o nome. */
+  readonly fonte: string;
   /** `null` = a cor do tema. */
   readonly corId: IdDeCorDeFichario | null;
   readonly cor: { readonly base: string; readonly claro: string };
@@ -114,22 +120,24 @@ export function visualConhecido(bruto: unknown): VisualDoFichario | undefined {
   if (typeof bruto !== "object" || bruto === null) return undefined;
   const o = bruto as Record<string, unknown>;
   const tipo = typeof o["tipo"] === "string" ? tipoPorId(o["tipo"])?.id : undefined;
+  const enfeite = (lugar: "bolso" | "pingente" | "fonte"): string | undefined => { const v = o[lugar]; return valorConhecido(lugar, v) ? v : undefined; };
+  const bolso = enfeite("bolso"), pingente = enfeite("pingente"), fonte = enfeite("fonte");
   const cor = typeof o["cor"] === "string" ? corPorId(o["cor"])?.id : undefined;
   const nome = typeof o["nome"] === "string" ? normalizarNome(o["nome"]) : undefined;
-  const v: VisualDoFichario = { ...(tipo === undefined ? {} : { tipo }), ...(cor === undefined ? {} : { cor }), ...(nome !== undefined && nome.ok && nome.nome !== null ? { nome: nome.nome } : {}) };
+  const v: VisualDoFichario = { ...(tipo === undefined ? {} : { tipo }), ...(cor === undefined ? {} : { cor }), ...(nome !== undefined && nome.ok && nome.nome !== null ? { nome: nome.nome } : {}), ...(bolso === undefined ? {} : { bolso }), ...(pingente === undefined ? {} : { pingente }), ...(fonte === undefined ? {} : { fonte }) };
   return Object.keys(v).length === 0 ? undefined : v;
 }
 
-/** O visual pronto para desenhar, com o padrão (couro, cor do tema, sem nome) onde a pessoa não escolheu. */
+/** O visual pronto para desenhar, com o padrão (couro, cor do tema, sem nome, bolso liso, puxador de metal, fonte padrão) onde a pessoa não escolheu. */
 export function resolverVisual(visual: VisualDoFichario | null | undefined): VisualResolvido {
   const v = visualConhecido(visual);
   const cor = corPorId(v?.cor);
-  return { tipo: v?.tipo ?? TIPO_PADRAO, corId: cor?.id ?? null, cor: cor ?? COR_DO_TEMA, nome: v?.nome ?? null };
+  return { tipo: v?.tipo ?? TIPO_PADRAO, bolso: v?.bolso ?? PADRAO.bolso, pingente: v?.pingente ?? PADRAO.pingente, fonte: v?.fonte ?? PADRAO.fonte, corId: cor?.id ?? null, cor: cor ?? COR_DO_TEMA, nome: v?.nome ?? null };
 }
 
 /** Dois visuais são o mesmo? (campo ausente e padrão explícito contam como diferentes: o que vale é o que a pessoa escolheu). */
 export const mesmoVisual = (a: VisualDoFichario | null | undefined, b: VisualDoFichario | null | undefined): boolean =>
-  (a?.tipo ?? null) === (b?.tipo ?? null) && (a?.cor ?? null) === (b?.cor ?? null) && (a?.nome ?? null) === (b?.nome ?? null);
+  (["tipo", "cor", "nome", "bolso", "pingente", "fonte"] as const).every((c) => (a?.[c] ?? null) === (b?.[c] ?? null));
 
 /** O visual "limpo" (volta ao padrão): é o que se manda para apagar a escolha. */
 export const VISUAL_PADRAO: VisualDoFichario = {};

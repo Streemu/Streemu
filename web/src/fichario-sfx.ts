@@ -216,6 +216,10 @@ function nota(c: ContextoDeSom, v: Voz, tipo: "sine" | "triangle", de: number, a
   ligarVoz(c, f, v);
 }
 
+let tomDoTema = 1;
+/** A capa vestida muda de leve a altura dos sons de couro e de abrir (spec 057): jeans mais seco, biblioteca e horizonte mais graves. */
+export function definirTom(t: number): void { tomDoTema = Number.isFinite(t) ? Math.max(0.6, Math.min(1.5, t)) : 1; }
+
 /** O ajuste de nível de cada som (medido com `renderizarSom` na página de prova: RMS dos trechos com som no bus, alvo ~0,0030; o couro, que é gesto contínuo, um pouco abaixo): todos soam igual de alto. */
 const NIVEL: Readonly<Record<Som, number>> = { abrir: 0.62, fechar: 0.62, couro: 1.55, pagina: 1.8, pegar: 1.5, guardar: 0.7, moldura: 1.05, ziper: 3.8, ziperSobe: 4.0, apresentarComum: 0.72, apresentarRara: 0.75, apresentarUltra: 0.65, apresentarUnica: 0.4 };
 
@@ -225,7 +229,7 @@ const NIVEL: Readonly<Record<Som, number>> = { abrir: 0.62, fechar: 0.62, couro:
  */
 function sintetizar(c: ContextoDeSom, som: Som, pan: number, t0 = 0): void {
   const t = t0 + 0.005;
-  const p = 0.95 + Math.random() * 0.1, k = 0.92 + Math.random() * 0.16;
+  const p = (0.95 + Math.random() * 0.1) * (som === "abrir" || som === "fechar" || som === "couro" ? tomDoTema : 1), k = 0.92 + Math.random() * 0.16;
   const pn = Math.max(-0.4, Math.min(0.4, pan + (Math.random() - 0.5) * 0.1));
   const v = (extra: Partial<Voz> & Pick<Voz, "dur" | "ganho">): Voz => ({ t, ataque: 0.02, envio: 0.25, pan: pn, ...extra, dur: extra.dur * k, ganho: extra.ganho * NIVEL[som] });
   switch (som) {

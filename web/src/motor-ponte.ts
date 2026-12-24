@@ -146,7 +146,9 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       ficharioOrdenar: (ordem) => ponte.chamar("fichario.ordem", { ordem }),
       perfilDestacar: (insignias) => ponte.chamar("conta.destaque.definir", { insignias }),
       async insigniasVistas(ids) { return (await ponte.chamar("conta.insignia.vista", { ids })).novas; },
-      ficharioVisualDefinir: (visual) => ponte.chamar("fichario.visual.definir", { tipo: visual.tipo ?? null, cor: visual.cor ?? null, nome: visual.nome ?? null }),
+      ficharioVisualDefinir: (visual) => ponte.chamar("fichario.visual.definir", { tipo: visual.tipo ?? null, cor: visual.cor ?? null, nome: visual.nome ?? null, bolso: visual.bolso ?? null, pingente: visual.pingente ?? null, fonte: visual.fonte ?? null }),
+      // o app espera até 15 s por tentativa HTTP e enfileira as ações: com os 10 s da ponte a tela desistia do que ainda ia dar certo
+      async atelieFazer(acao) { return (await ponte.chamar("atelie.acao", acao, 40_000)).atelie; },
       async perfilCarta(id, dono) {
         const r = await ponte.chamar("insignia.carta", dono === undefined ? { id } : { id, dono });
         avisarModo(r.leve, r.som, r.transmitindo, r.foco);

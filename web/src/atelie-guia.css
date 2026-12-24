@@ -1,0 +1,94 @@
+/* O guia do Ateliê (spec 057, 7): o "?" e os quatro quadros. Só cor de token; o que se move é só transform e opacity, e parado (leve ou movimento reduzido) cada miniatura fica numa pose que conta a ideia. */
+
+/* ---------- o "?" ---------- */
+.gui-ajuda { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1.5px solid var(--barra-linha); border-radius: 50%; background: transparent; color: var(--barra-texto-suave); cursor: pointer; }
+.gui-ajuda svg { width: 13px; height: 13px; }
+.gui-ajuda:hover { color: var(--barra-texto); border-color: var(--barra-texto-suave); }
+.gui-ajuda:focus-visible { outline: 2px solid var(--tela-foco); outline-offset: 2px; }
+.enf-acab-cabeca { display: inline-flex; align-items: center; gap: 6px; }
+.enf-ajuda { width: 20px; height: 20px; }
+.enf-ajuda svg { width: 11px; height: 11px; }
+.atl-topo .gui-ajuda { border-color: var(--tela-borda); color: var(--tela-texto-suave); }
+.atl-topo .gui-ajuda:hover { color: var(--tela-texto); background: var(--tela-neutro); }
+.gui-ajuda[data-novo]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--tela-selo-fundo); }
+
+/* ---------- a janela ---------- */
+.gui { position: absolute; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; padding: 12px; box-sizing: border-box; border-radius: 18px; background: rgba(18, 8, 28, .66); animation: gui-fundo .16s ease-out backwards; }
+@keyframes gui-fundo { from { opacity: 0; } }
+.gui-painel { container: gui / inline-size; width: min(640px, 100%); max-height: 100%; overflow: hidden auto; overscroll-behavior: contain; box-sizing: border-box; padding: 12px 14px 14px; border: 1px solid var(--tela-borda-suave); border-radius: 18px; background: var(--tela-cartao); color: var(--tela-texto); box-shadow: 0 16px 40px var(--barra-sombra); scrollbar-width: thin; scrollbar-color: var(--tela-rolagem) transparent; animation: gui-entra .18s cubic-bezier(.2, .8, .25, 1) backwards; }
+@keyframes gui-entra { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.gui-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.gui-titulo { margin: 0; font: 600 var(--tipo-heading) var(--font-semibold); }
+.gui-fechar { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--tela-texto-suave); cursor: pointer; }
+.gui-fechar:hover { background: var(--tela-neutro); color: var(--tela-texto); }
+.gui-fechar:focus-visible { outline: 2px solid var(--tela-foco); outline-offset: 2px; }
+.gui-fechar .icone { width: 14px; height: 14px; }
+.gui-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.gui-quadro { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 10px 10px 12px; border-radius: 14px; background: var(--tela-campo); text-align: center; }
+.gui-nome-quadro { margin: 4px 0 0; font: 600 var(--tipo-body) var(--font-semibold); }
+.gui-frase { margin: 0; max-width: 30ch; font-size: var(--tipo-caption); line-height: 1.35; color: var(--tela-texto-suave); text-wrap: balance; }
+@container gui (max-width: 479px) { .gui-grade { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- as miniaturas ---------- */
+.gui-mini { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 142px; overflow: hidden; pointer-events: none; }
+.gui-reveza { display: grid; justify-items: center; align-items: center; }
+.gui-reveza > .gui-item { grid-area: 1 / 1; opacity: 0; transition: opacity .35s ease; }
+.gui-reveza > .gui-item.ativo { opacity: 1; }
+
+/* o embrulho (o desenho do embrulho-tela): fecha, o laço solta, o pano abre e a peça sobe */
+.gui-mini-embrulho { --emb-r: #d8dde6; }
+.gui-mini-embrulho .emb-pacote { width: 108px; aspect-ratio: 1; flex: none; cursor: default; animation: gui-balanco 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-peca > .atl-pingente { width: 100%; }
+.gui-mini-embrulho .emb-brilho { display: none; }
+.gui-mini-embrulho .emb-fita, .gui-mini-embrulho .emb-lacre { animation: gui-laco 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-ponta.cima { animation: gui-pano-cima 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-ponta.baixo { animation: gui-pano-baixo 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-ponta.esquerda { animation: gui-pano-esquerda 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-ponta.direita { animation: gui-pano-direita 6s ease-in-out infinite; }
+.gui-mini-embrulho .emb-peca { animation: gui-sobe 6s cubic-bezier(.3, .7, .3, 1) infinite; }
+@keyframes gui-balanco { 0%, 14%, 30%, 100% { transform: rotate(0deg); } 7% { transform: rotate(-4deg); } 21% { transform: rotate(4deg); } }
+@keyframes gui-laco { 0%, 28% { opacity: 1; transform: none; } 38%, 90% { opacity: 0; transform: scale(1.25); } 100% { opacity: 1; transform: none; } }
+@keyframes gui-pano-cima { 0%, 36% { opacity: 1; transform: perspective(500px) rotateX(0deg); } 52%, 90% { opacity: .55; transform: perspective(500px) rotateX(132deg); } 100% { opacity: 1; transform: perspective(500px) rotateX(0deg); } }
+@keyframes gui-pano-baixo { 0%, 36% { opacity: 1; transform: perspective(500px) rotateX(0deg); } 52%, 90% { opacity: .55; transform: perspective(500px) rotateX(-132deg); } 100% { opacity: 1; transform: perspective(500px) rotateX(0deg); } }
+@keyframes gui-pano-esquerda { 0%, 36% { opacity: 1; transform: perspective(500px) rotateY(0deg); } 52%, 90% { opacity: .55; transform: perspective(500px) rotateY(-132deg); } 100% { opacity: 1; transform: perspective(500px) rotateY(0deg); } }
+@keyframes gui-pano-direita { 0%, 36% { opacity: 1; transform: perspective(500px) rotateY(0deg); } 52%, 90% { opacity: .55; transform: perspective(500px) rotateY(132deg); } 100% { opacity: 1; transform: perspective(500px) rotateY(0deg); } }
+@keyframes gui-sobe { 0%, 42% { opacity: 0; transform: translateY(22px) scale(.55); } 56% { opacity: 1; transform: translateY(-6px) scale(1.08); } 62%, 88% { opacity: 1; transform: none; } 95%, 100% { opacity: 0; transform: none; } }
+
+/* a repetida: a mesma insígnia, um acabamento de cada vez */
+.gui-acabamentos > .gui-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.gui-acabamentos .atl-bolso { width: 88px; }
+.gui-nome-acab { font-size: var(--tipo-note); color: var(--tela-texto-suave); }
+
+/* os retalhos viram um pingente */
+.gui-mini-retalhos > .icone { width: 22px; height: 22px; flex: none; color: var(--tela-texto-suave); }
+.gui-costura, .gui-pingente { display: grid; place-items: center; width: 76px; height: 76px; flex: none; }
+.gui-costura .atl-retalho { width: 64px; height: 64px; }
+.gui-pingente svg { width: 76px; height: 76px; overflow: visible; filter: drop-shadow(0 2px 2px var(--barra-sombra)); }
+.gui-mini-retalhos .gui-costura { animation: gui-costura 5s ease-in-out infinite; }
+.gui-mini-retalhos .gui-pingente { animation: gui-nasce 5s cubic-bezier(.3, .7, .3, 1) infinite; }
+@keyframes gui-costura { 0%, 18%, 42%, 100% { transform: none; opacity: 1; } 24% { transform: rotate(-9deg) scale(1.08); } 30% { transform: rotate(9deg) scale(1.02); } 36% { transform: rotate(-5deg) scale(.94); } }
+@keyframes gui-nasce { 0%, 34% { opacity: .22; transform: translateX(-26px) scale(.35); } 48% { opacity: 1; transform: translateX(0) scale(1.14); } 56%, 90% { opacity: 1; transform: none; } 100% { opacity: .22; transform: translateX(-26px) scale(.35); } }
+
+/* a sua cara: a capa e o nome */
+.gui-mini-cara { flex-direction: column; gap: 8px; }
+.gui-capa { position: relative; width: 72px; aspect-ratio: 864 / 1200; border-radius: 6px 10px 10px 6px; overflow: hidden; box-shadow: 0 2px 6px var(--barra-sombra); }
+.gui-capa > .fich-arte { position: absolute; inset: 0; }
+.gui-nomes { width: 100%; height: 34px; }
+.gui-nomes > .gui-item { display: flex; justify-content: center; max-width: 100%; min-width: 0; }
+.gui-nomes .nm { max-width: 100%; }
+
+/* parado (modo leve ou "reduzir movimento"): o embrulho já aberto com o enfeite, os quatro acabamentos lado a lado, o retalho e o pingente juntos, as três capas */
+.gui-parado .gui-mini *, .gui-parado .gui-reveza > .gui-item { animation: none !important; transition: none !important; }
+.gui-parado .gui-mini-embrulho .emb-fita, .gui-parado .gui-mini-embrulho .emb-lacre { opacity: 0; }
+.gui-parado .gui-mini-embrulho .emb-ponta.cima { opacity: .55; transform: perspective(500px) rotateX(132deg); }
+.gui-parado .gui-mini-embrulho .emb-ponta.baixo { opacity: .55; transform: perspective(500px) rotateX(-132deg); }
+.gui-parado .gui-mini-embrulho .emb-ponta.esquerda { opacity: .55; transform: perspective(500px) rotateY(-132deg); }
+.gui-parado .gui-mini-embrulho .emb-ponta.direita { opacity: .55; transform: perspective(500px) rotateY(132deg); }
+.gui-parado .gui-mini-embrulho .emb-peca { opacity: 1; }
+.gui-parado .gui-acabamentos, .gui-parado .gui-capas { display: flex; align-items: flex-start; justify-content: center; gap: 8px; }
+.gui-parado .gui-acabamentos > .gui-item, .gui-parado .gui-capas > .gui-item { opacity: 1; }
+.gui-parado .gui-acabamentos .atl-bolso { width: 54px; }
+.gui-parado .gui-capa { width: 62px; }
+/* a página escondida: nada se move */
+.gui-pausado .gui-mini * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .gui, .gui * { animation: none !important; } }

@@ -63,7 +63,7 @@ public readonly record struct InterfaceNovaDaConta(bool Convite, bool Aceita, bo
 public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false,
     IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null,
     IReadOnlyDictionary<string, DateTimeOffset>? Desde = null, ProgressoDeNivel? Progresso = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? FicharioVisual = null,
-    InterfaceNovaDaConta InterfaceNova = default, bool Navegador = false)
+    InterfaceNovaDaConta InterfaceNova = default, bool Navegador = false, AtelieDaConta? Atelie = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -73,7 +73,8 @@ public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, 
 /// o nível da conta (<c>nc</c>) e a moldura que ela mostra por insígnia (<c>mol</c>). Os três últimos são novos no servidor (spec 048, F7): ausentes = nulo, e o cartão mostra só o que veio.
 /// </summary>
 public sealed record ResultadoFichario(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Insignias = null, string? EmUso = null,
-    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, IReadOnlyDictionary<string, int>? Molduras = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null)
+    IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, IReadOnlyDictionary<string, int>? Molduras = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? Visual = null,
+    IReadOnlyDictionary<string, int>? Acabamentos = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -442,7 +443,7 @@ public sealed partial class Conta : IDisposable
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
             return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]),
-                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), InterfaceNovaDoJson(j["interfaceNova"]), BoolDoJson(j["navegador"])); // navegador: a chave por conta de atender quem assiste pelo navegador (spec 045, B7)
+                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), InterfaceNovaDoJson(j["interfaceNova"]), BoolDoJson(j["navegador"]), metodo == HttpMethod.Get ? AtelieDaConta.DoJson(j["atelie"]) : null); // navegador: a chave por conta de atender quem assiste pelo navegador (spec 045, B7)
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)
@@ -496,8 +497,12 @@ public sealed partial class Conta : IDisposable
         string? emUso = TextoDoJson(j["em_uso"]);
         var molduras = emUso != null && InteiroDoJson(j["mol"]) is { } mol && mol is >= 0 and <= 99 ? new Dictionary<string, int> { [emUso] = mol } : null;
         return new(FalhaDoVisual.Nenhuma, null, lista.Select(x => TextoDoJson(x)).OfType<string>().Distinct().Take(256).ToList(), emUso,
-            InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nc"]) is { } nc && nc > 0 ? nc : null, molduras, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]));
+            InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nc"]) is { } nc && nc > 0 ? nc : null, molduras, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), AcabamentosDoJson(j["acabamentos"]));
     }
+
+    /// <summary>Os <c>acabamentos</c> do fichário alheio (<c>{id: 1..3}</c>, spec 057): 0 e o que sai do intervalo somem (0 = original). Nada = nulo.</summary>
+    internal static IReadOnlyDictionary<string, int>? AcabamentosDoJson(JsonNode? no) =>
+        InteirosPorIdDoJson(no)?.Where(p => p.Value is >= 1 and <= 3).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) is { Count: > 0 } d ? d : null;
 
     internal static int? InteiroDoJson(JsonNode? no) => no is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
 

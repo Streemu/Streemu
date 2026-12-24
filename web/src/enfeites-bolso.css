@@ -1,0 +1,73 @@
+/* Os bolsos (spec 057, 5). Enfeite na borda e no vão: o `background` fica sob a carta, o ::after é um anel (máscara) que nunca passa da carta para dentro; o reflexo do plástico (::before) segue igual.
+   Movimento só nas raras e acima e só numa camada por FOLHA (::before da folha, atrás dos bolsos), transform/opacity. */
+.fich-bolso { --bpad: 4cqw; }
+/* bolso enfeitado: a margem cresce de 4% para 6% (e a proporção acompanha: a carta segue 5:7) */
+.tem-bolso .fich-bolso { --bpad: 6cqw; padding: 6%; aspect-ratio: 1 / 1.352; }
+.tem-bolso .fich-bolso.fich-bolso.vazio, .tem-bolso .fich-bolso.fich-bolso.reservado { outline: 0; opacity: .82; }
+.tem-bolso .fich-bolso.fich-bolso.vazio::before { display: block; opacity: .6; }
+
+/* o anel do enfeite: 3,2 para fora do bolso e até a borda da carta */
+.tem-bolso .fich-bolso:not([data-lado])::after { content: ""; position: absolute; top: -3.2cqw; left: -3.2cqw; right: -3.2cqw; bottom: -3.2cqw; z-index: 3; pointer-events: none; box-sizing: border-box; border-radius: 7cqw; padding: 9.2cqw;
+  background: var(--enf-borda, none) center / 100% 100% no-repeat; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+
+/* ---------- o tecido de cada um ---------- */
+.bolso-leitoso .fich-bolso.fich-bolso { background: linear-gradient(160deg, rgba(255, 255, 255, .42), rgba(233, 212, 240, .26) 55%, rgba(255, 255, 255, .34)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .6), inset 0 0 6cqw rgba(255, 255, 255, .42); }
+:root[data-tema="claro"] .bolso-leitoso .fich-bolso.fich-bolso { background: linear-gradient(160deg, #FFFFFF, #F1E4F5 55%, #FFFFFF); box-shadow: inset 0 0 0 1px #D9C3E4, inset 0 0 6cqw #E7D6EF; }
+
+.bolso-bolinhas .fich-bolso.fich-bolso { background: radial-gradient(circle, #EFA8AE 0 1.4cqw, transparent 1.7cqw) 0 0 / 9cqw 9cqw, radial-gradient(circle, #C09CD0 0 1.1cqw, transparent 1.4cqw) 4.5cqw 4.5cqw / 9cqw 9cqw, color-mix(in srgb, var(--barra-fundo-hover) 85%, #8F59BD 15%); }
+
+.bolso-listras .fich-bolso.fich-bolso { background: repeating-linear-gradient(135deg, #8F59BD 0 3.4cqw, #C9A6DD 3.4cqw 4.4cqw, #5A3172 4.4cqw 7.8cqw, #C9A6DD 7.8cqw 8.8cqw); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+:root[data-tema="claro"] .bolso-listras .fich-bolso.fich-bolso { background: repeating-linear-gradient(135deg, #C9A6DD 0 3.4cqw, #FFF4FA 3.4cqw 4.4cqw, #EFC2CF 4.4cqw 7.8cqw, #FFF4FA 7.8cqw 8.8cqw); }
+
+/* costurado: linho com pesponto */
+.bolso-costurado .fich-bolso.fich-bolso { background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .06) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(255, 255, 255, .06) 0 1px, transparent 1px 3px), #5B3A70; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 1px 4px var(--barra-sombra); }
+:root[data-tema="claro"] .bolso-costurado .fich-bolso.fich-bolso { background: repeating-linear-gradient(0deg, rgba(76, 37, 95, .1) 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, rgba(76, 37, 95, .1) 0 1px, transparent 1px 3px), #F3E6F0; }
+
+.bolso-glitter .fich-bolso.fich-bolso { background: linear-gradient(150deg, #6A3D86, #43224F 55%, #7B4A8F); }
+:root[data-tema="claro"] .bolso-glitter .fich-bolso.fich-bolso { background: linear-gradient(150deg, #C9A0D8, #A675BC 55%, #D3AEDF); }
+
+.bolso-folhas .fich-bolso.fich-bolso { background: linear-gradient(160deg, #21483E, #17332E 60%, #2A5246); box-shadow: inset 0 0 0 1px rgba(184, 229, 203, .28); }
+:root[data-tema="claro"] .bolso-folhas .fich-bolso.fich-bolso { background: linear-gradient(160deg, #E4F2E6, #D0E8D8); box-shadow: inset 0 0 0 1px #9CC9AE; }
+
+.bolso-perola .fich-bolso.fich-bolso { background: linear-gradient(135deg, #F4D3E4 0%, #C9B4DE 20%, #FBEDE6 38%, #B5DAD8 58%, #F1CADB 78%, #D3C0E8 100%); box-shadow: inset 0 0 0 1px #fff, 0 1px 5px var(--barra-sombra); }
+
+.bolso-vitral .fich-bolso.fich-bolso { background: linear-gradient(160deg, rgba(108, 84, 201, .5), rgba(47, 143, 168, .34) 50%, rgba(201, 88, 138, .46)); box-shadow: inset 0 0 0 1.5px #1A0320, inset 0 0 0 2.5px rgba(255, 255, 255, .28); }
+
+.bolso-constelacao .fich-bolso.fich-bolso { background: radial-gradient(120% 80% at 80% 8%, #3A2C78, transparent 62%), linear-gradient(170deg, #1B1542, #0F0B2A); box-shadow: inset 0 0 0 1px rgba(201, 195, 238, .45), 0 1px 5px var(--barra-sombra); }
+.bolso-neon .fich-bolso.fich-bolso { background: #170B24; box-shadow: inset 0 0 0 1px rgba(255, 79, 216, .22), 0 1px 5px var(--barra-sombra); }
+.bolso-prisma .fich-bolso.fich-bolso { background: linear-gradient(135deg, #FFC6DA 0%, #FFE6B3 20%, #C8F6D6 40%, #BFE4FF 60%, #D8C7FF 80%, #FFC6E6 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85), 0 2px 8px rgba(143, 89, 189, .4); }
+.bolso-horizonte .fich-bolso.fich-bolso { background: #05030B; box-shadow: inset 0 0 0 1px rgba(143, 245, 210, .25), 0 0 8px rgba(94, 214, 192, .25); }
+
+/* ---------- a camada da folha (raras+): luz atrás dos bolsos, que só aparece nos vãos ---------- */
+.tem-bolso .fich-grade { position: relative; z-index: 1; }
+:is(.bolso-perola, .bolso-vitral, .bolso-constelacao, .bolso-neon, .bolso-prisma, .bolso-horizonte) .fich-folha::before { content: ""; position: absolute; top: -20%; bottom: -20%; left: 0; width: 70%; z-index: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--luz-a, rgba(255, 255, 255, .4)) 45%, var(--luz-b, rgba(255, 255, 255, .2)) 58%, transparent); transform: translateX(-60%) skewX(-8deg); opacity: .0; animation: bolso-luz 10s ease-in-out infinite; will-change: transform, opacity; }
+.bolso-perola .fich-folha { --luz-a: rgba(255, 225, 240, .5); --luz-b: rgba(200, 235, 255, .35); }
+.bolso-vitral .fich-folha { --luz-a: rgba(255, 196, 90, .42); --luz-b: rgba(201, 88, 138, .35); }
+.bolso-constelacao .fich-folha { --luz-a: rgba(170, 160, 255, .45); --luz-b: rgba(120, 200, 255, .3); }
+.bolso-neon .fich-folha { --luz-a: rgba(255, 79, 216, .42); --luz-b: rgba(63, 232, 255, .42); }
+.bolso-prisma .fich-folha { --luz-a: rgba(160, 255, 220, .55); --luz-b: rgba(255, 170, 220, .55); }
+.bolso-horizonte .fich-folha { --luz-a: rgba(190, 255, 235, .55); --luz-b: rgba(94, 214, 192, .2); }
+.fich-folha:hover::before { animation-duration: 4.5s; }
+@keyframes bolso-luz { 0% { transform: translateX(-110%) skewX(-8deg); opacity: 0; } 8% { opacity: 1; } 34% { transform: translateX(190%) skewX(-8deg); opacity: 1; } 40%, 100% { transform: translateX(190%) skewX(-8deg); opacity: 0; } }
+
+/* ---------- bolso premium da carta com acabamento: um anel por cima do bolso escolhido ---------- */
+.bpre { position: absolute; inset: -.9cqw; z-index: 4; box-sizing: border-box; border-radius: 6.6cqw; padding: calc(var(--bpad) + .9cqw); pointer-events: none; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.bpre-1 { background: linear-gradient(135deg, #FFFFFF 0%, #EBD8EC 18%, #FFF7F2 34%, #CBB6DC 52%, #FDEFF4 70%, #B99BCB 100%); }
+.bpre-2 { background: conic-gradient(from 210deg at 50% 50%, #FFC2DA, #FFE5A8, #BFF3D3, #B8DFFF, #D9C2FF, #FFC2DA); }
+.bpre-3 { background: var(--bpre-ceu, none) center / 100% 100% no-repeat, linear-gradient(165deg, #3A2378, #120D38 45%, #26185E 100%); }
+.bpre::after { content: ""; position: absolute; inset: 1px; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+.bpre-3::after { box-shadow: inset 0 0 0 1px rgba(255, 230, 150, .75); }
+/* sem o anel cobrir o brilho/contorno da carta aberta ou em voo */
+.fich-bolso:has(> .fich-carta.aberta) > .bpre, .fich-bolso:has(> .fich-carta.voltando) > .bpre { opacity: .45; }
+
+/* ---------- a barrinha de pespontos no pé do bolso ---------- */
+.bprog { position: absolute; z-index: 5; left: 50%; bottom: -1.6cqw; transform: translateX(-50%); display: flex; align-items: center; gap: 1.5cqw; padding: 1.3cqw 2.6cqw; border-radius: 99px; background: #2A1438; box-shadow: 0 0 0 1px rgba(192, 156, 208, .45), 0 1px 3px rgba(0, 0, 0, .4); pointer-events: none; }
+.bprog i { width: 5.6cqw; max-width: 7px; height: 3.2cqw; min-height: 3px; max-height: 4px; border-radius: 99px; background: rgba(226, 204, 236, .5); }
+.bprog i.cheio { background: #EFA8AE; }
+.bprog.completo { width: 16cqw; height: 0; box-sizing: content-box; padding: 1.3cqw 2.6cqw; }
+.bprog.completo::before { content: ""; width: 100%; height: 0; border-top: 2px dashed #FFE39A; margin-top: -1px; }
+
+/* parado no modo leve e com "reduzir movimento" */
+:is(.leve, .enf-leve) .fich-folha::before, :is(.leve, .enf-leve).fich .fich-folha::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .tem-bolso .fich-folha::before { animation: none !important; } }

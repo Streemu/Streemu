@@ -1,0 +1,142 @@
+/* As capas do Ateliê (spec 057, seção 5). Tudo parado ou em transform/opacity; a vida pausa com `.ev-parado` (aba, fora de vista, 20 s sem ponteiro) e não existe no modo leve. */
+
+/* ---------- a capa pronta: a arte cobre a face; a moldura e o pesponto são da própria arte ---------- */
+.fich-arte.ev-pronta { display: block; overflow: hidden; }
+.ev-arte-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; -webkit-user-drag: none; }
+.ev-saindo { z-index: 1; }
+.fich-face.frente.ev-arte::before, .fich-capa.ev-arte::before { display: none; }
+.ev-arte.fich-face.frente > .fich-grao, .ev-arte.fich-capa > .fich-grao { background: none; }
+.ev-arte.fich-face.frente > .fich-grao { z-index: 0; }
+/* o estofo por cima da arte fica leve (a arte já tem volume): só a sombra das quinas, sem lavar */
+.ev-arte.fich-face.frente > .fich-grao::after, .ev-arte.fich-capa.voando > .fich-grao::after { z-index: 2; box-shadow: inset 0 0 calc(var(--pad, 20px) * .5) rgba(0, 0, 0, .34), inset 0 calc(2px * var(--u, 1)) calc(3px * var(--u, 1)) rgba(255, 255, 255, .14); }
+.ev-arte.l3-capa-fora > .fich-grao, .ev-arte .l3-capa-fora > .fich-grao { background: none; }
+.ev-arte .l3-capa-fora::before { display: none; }
+.ev.fich-capa, .ev-arte .l3-capa-fora { border-color: transparent; }
+
+/* a ferragem: argolas do livro na cor do metal do tema */
+.ev .fich-lombada { --ev-metal-a: color-mix(in srgb, var(--ev-metal) 75%, #fff); }
+
+/* ---------- a etiqueta do nome ---------- */
+.ev-etiqueta { container: etiqueta / inline-size; position: absolute; transform: translate(-50%, -50%); box-sizing: border-box; display: block; min-width: 0; text-align: center; pointer-events: none; z-index: 3; }
+.ev-etiqueta .nm { display: block; width: 100%; font-size: min(13cqw, calc(88cqw / var(--ev-larg, 8))); --nm-lh: 1.25em; }
+.ev-etiqueta .nm-corpo, .ev-etiqueta .nm-texto { display: block; text-align: center; margin-left: 0; margin-right: 0; }
+.ev-etq-tecido { padding: 5% 6%; border-radius: 8px; color: #F7EDF8; background: linear-gradient(165deg, var(--ev-claro, #622B9C), var(--ev-base, #372146)); box-shadow: 0 2px 5px rgba(10, 2, 20, .45), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.ev-etq-tecido::after { content: ""; position: absolute; inset: 3px; border-radius: 6px; border: 1.5px dashed color-mix(in srgb, var(--accent, #C09CD0) 80%, #fff); opacity: .85; }
+.ev-etq-papel { padding: 5% 6%; border-radius: 3px; color: #3A1B45; background: linear-gradient(170deg, #FFF8EC, #EFE0CB); box-shadow: 0 2px 4px rgba(10, 2, 20, .35); }
+.ev-etq-papel::before { content: ""; position: absolute; top: -7px; left: 50%; width: 10px; height: 10px; border-radius: 50%; transform: translateX(-50%); background: radial-gradient(circle at 35% 30%, #FFE6A8, #B8862E); box-shadow: 0 2px 2px rgba(10, 2, 20, .4); }
+.ev-etq-latao { padding: 0 2%; color: #3B2410; }
+.ev-etq-latao .nm { font-size: min(14cqw, calc(92cqw / var(--ev-larg, 8))); text-shadow: 0 1px 0 rgba(255, 255, 255, .5); }
+.ev-etq-vidro { padding: 4% 6%; border-radius: 999px; color: #F9F1FF; background: rgba(24, 6, 38, .78); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .34), inset 0 0 0 4px rgba(154, 110, 190, .22), 0 3px 8px rgba(10, 2, 20, .5); }
+.ev-etq-neon { padding: 3.5% 6%; border-radius: 10px; color: #E9FFFE; background: #1D0E30; box-shadow: inset 0 0 0 2px #FF7AD9, inset 0 0 10px rgba(127, 243, 240, .35), 0 0 10px rgba(255, 122, 217, .35); text-shadow: 0 0 6px rgba(127, 243, 240, .65); }
+.ev-etq-prata { padding: 4% 6%; border-radius: 999px; color: #F2EEFF; background: linear-gradient(170deg, rgba(62, 46, 92, .96), rgba(28, 14, 46, .96)); box-shadow: inset 0 0 0 1.5px #B8B0D0, inset 0 0 0 3.5px rgba(10, 2, 20, .6), inset 0 0 0 4.5px rgba(196, 188, 218, .45), 0 3px 8px rgba(10, 2, 20, .5); }
+.ev-etq-ouro { padding: 4% 6%; border-radius: 999px; color: #3B2040; background: linear-gradient(165deg, #FFF7E2, #EFD9A8); box-shadow: inset 0 0 0 2px #C99B45, inset 0 0 0 4px #FFF1CC, inset 0 0 0 5px #B8862E, 0 3px 7px rgba(60, 20, 60, .4); }
+
+/* o conjunto completo (capa, bolso e pingente do mesmo mundo): um aro de luz parado por dentro da capa */
+.ev-conjunto.fich-face.frente::after { content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent, #C09CD0) 80%, #fff), inset 0 0 14px color-mix(in srgb, var(--accent, #C09CD0) 55%, transparent); }
+
+/* ---------- a vida ---------- */
+.ev-vida { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.ev-parado .ev-vida *, .ev-parado .ev-vida { animation-play-state: paused !important; }
+.ev-vida > *, .ev-vida .ev-part, .ev-vida .ev-braco, .ev-faixa-de-luz { position: absolute; display: block; }
+.ev-part { aspect-ratio: 1; border-radius: 50%; margin: -.5em 0 0 -.5em; }
+.ev-recorte { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ev-luz { border-radius: 50%; }
+
+/* vitral: um passe de luz pela rosácea a cada 8 s, e o miolo respira */
+.ev-passe { overflow: hidden; border-radius: 50%; }
+.ev-faixa-de-luz { top: -20%; bottom: -20%; left: 0; width: 34%; background: linear-gradient(90deg, transparent, rgba(255, 244, 210, .5) 45%, rgba(255, 255, 255, .62) 50%, rgba(255, 214, 235, .42) 56%, transparent); transform: translateX(-130%) rotate(14deg); animation: ev-passe 8s ease-in-out infinite; }
+@keyframes ev-passe { 0% { transform: translateX(-130%) rotate(14deg); } 30%, 100% { transform: translateX(420%) rotate(14deg); } }
+.ev-miolo-vitral { background: radial-gradient(circle, rgba(255, 228, 255, .55), transparent 68%); animation: ev-respira 6s ease-in-out infinite; }
+@keyframes ev-respira { 0%, 100% { opacity: .15; transform: scale(.94); } 50% { opacity: .75; transform: scale(1.04); } }
+
+/* bosque: vaga-lumes piscam e flutuam; os cogumelos respiram e acendem por baixo */
+.ev-vida .ev-vl { width: 2.2%; background: radial-gradient(circle, #FFFBE0 0 22%, #FFD94A 40%, rgba(255, 205, 60, .25) 62%, transparent 72%); animation: ev-vaga 4s ease-in-out infinite alternate; }
+@keyframes ev-vaga { 0% { transform: translate(0, 0) scale(.6); opacity: .15; } 35% { opacity: 1; } 55% { transform: translate(5px, -9px) scale(1.25); opacity: .5; } 80% { opacity: 1; } 100% { transform: translate(-4px, -4px) scale(.85); opacity: .2; } }
+.ev-chapeu { animation: ev-chapeu 5.5s ease-in-out infinite; }
+.ev-chapeu-b { animation-delay: -2.7s; }
+@keyframes ev-chapeu { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.028, 1.04); } }
+.ev-gelha { background: radial-gradient(ellipse at 50% 30%, rgba(255, 226, 170, .66), rgba(255, 190, 110, .22) 45%, transparent 70%); animation: ev-respira 5.5s ease-in-out infinite; }
+.ev-gelha-b { animation-delay: -2.7s; }
+.ev-gelha-p { animation-duration: 4.4s; }
+
+/* fliperama: o gato pisca, o tubo pulsa e um botão acende */
+.ev-pisca { opacity: 0; background: linear-gradient(180deg, #C43BA6 0 40%, #7FF3F0 40% 54%, #C43BA6 54%); animation: ev-pisca 5.4s steps(1, end) infinite; }
+@keyframes ev-pisca { 0%, 91% { opacity: 0; } 91.5%, 94.5% { opacity: 1; } 95% { opacity: 0; } }
+.ev-tubo { border-radius: 7% / 5%; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .28), 0 0 9px 2px rgba(255, 122, 217, .55), inset 0 0 9px 2px rgba(127, 243, 240, .5); opacity: .25; animation: ev-tubo 3.6s ease-in-out infinite; }
+@keyframes ev-tubo { 0%, 100% { opacity: .18; } 50% { opacity: .62; } 72% { opacity: .5; } 74% { opacity: .24; } 76% { opacity: .55; } }
+.ev-botao-aceso { border-radius: 50%; background: radial-gradient(ellipse, rgba(255, 255, 255, .95), rgba(190, 140, 255, .55) 45%, transparent 72%); opacity: 0; animation: ev-aceso 6.8s ease-in-out infinite; }
+@keyframes ev-aceso { 0%, 62%, 100% { opacity: 0; } 66%, 76% { opacity: 1; } 82% { opacity: 0; } }
+
+/* grimório: o selo gira devagar em camadas, a gema pulsa, fagulhas sobem */
+.ev-selo { animation: ev-gira 90s linear infinite; }
+.ev-selo-dentro { animation-duration: 56s; animation-direction: reverse; }
+@keyframes ev-gira { to { transform: rotate(360deg); } }
+.ev-gema { animation: ev-gema 3.4s ease-in-out infinite; }
+@keyframes ev-gema { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+.ev-brilho-da-gema { background: radial-gradient(circle, rgba(214, 150, 255, .75), rgba(150, 80, 230, .28) 48%, transparent 70%); animation: ev-respira 3.4s ease-in-out infinite; }
+.ev-vida .ev-fagulha { background: radial-gradient(circle, #fff 0 24%, #D9B4FF 45%, transparent 72%); animation: ev-sobe 5s ease-in infinite; }
+@keyframes ev-sobe { 0% { transform: translate(0, 0) scale(.4); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(8px, -110px) scale(1); opacity: 0; } }
+
+/* aurora: faixas claras ondulando por cima e neve fina */
+.ev-faixa { left: -30%; width: 160%; height: 17%; border-radius: 50%; mix-blend-mode: normal; }
+.ev-faixa-1 { top: 8%; background: radial-gradient(50% 50% at 50% 50%, rgba(143, 228, 204, .5), transparent 72%); transform: rotate(-24deg); animation: ev-onda 11s ease-in-out infinite alternate; }
+.ev-faixa-2 { top: 30%; background: radial-gradient(50% 50% at 50% 50%, rgba(214, 150, 228, .42), transparent 72%); transform: rotate(-26deg); animation: ev-onda 14s ease-in-out -5s infinite alternate; }
+.ev-faixa-3 { top: 68%; background: radial-gradient(50% 50% at 50% 50%, rgba(143, 228, 204, .46), transparent 72%); transform: rotate(-22deg); animation: ev-onda 9s ease-in-out -3s infinite alternate; }
+@keyframes ev-onda { from { transform: translate(-7%, -10%) rotate(-28deg) scaleY(.7); opacity: .45; } to { transform: translate(8%, 14%) rotate(-18deg) scaleY(1.35); opacity: 1; } }
+.ev-vida .ev-neve { background: radial-gradient(circle, #fff 0 30%, rgba(220, 236, 255, .7) 50%, transparent 72%); animation: ev-neva 9s linear infinite; }
+@keyframes ev-neva { 0% { transform: translate(0, -8px); opacity: 0; } 12% { opacity: .95; } 85% { opacity: .75; } 100% { transform: translate(14px, 62cqh); opacity: 0; } }
+.ev-vida-aurora { container-type: size; }
+
+/* relicário: reflexo de pérola e poeira dourada */
+.ev-perola { overflow: hidden; border-radius: 50%; }
+.ev-perola .ev-faixa-de-luz { width: 44%; background: linear-gradient(90deg, transparent, rgba(255, 190, 235, .35) 28%, rgba(255, 255, 255, .75) 50%, rgba(170, 230, 255, .35) 72%, transparent); animation-duration: 6.5s; }
+.ev-halo-perola { background: radial-gradient(ellipse, rgba(255, 244, 222, .0) 48%, rgba(255, 224, 160, .4) 58%, transparent 72%); animation: ev-respira 6.5s ease-in-out infinite; }
+.ev-vida .ev-poeira { background: radial-gradient(circle, #FFF8DC 0 22%, #F2C75A 48%, transparent 72%); animation: ev-doura 6s ease-in-out infinite; }
+@keyframes ev-doura { 0% { transform: translate(0, 6px) scale(.5); opacity: 0; } 30% { opacity: 1; } 60% { transform: translate(-6px, -18px) scale(1.1); opacity: .55; } 100% { transform: translate(3px, -38px) scale(.6); opacity: 0; } }
+
+/* horizonte: o disco gira (órbita achatada), a poeira espirala para dentro e a borda da luz se dobra */
+.ev-disco { transform: rotate(-9deg) scaleY(.29); }
+.ev-disco .ev-braco { inset: 0; animation: ev-orbitar 12s linear infinite; }
+@keyframes ev-orbitar { from { transform: rotate(var(--giro, 0deg)); } to { transform: rotate(calc(var(--giro, 0deg) + 360deg)); } }
+.ev-disco .ev-part { top: 50%; aspect-ratio: 1; transform: scaleY(3.2); background: radial-gradient(circle, #fff 0 24%, #B9F6DF 46%, transparent 72%); }
+.ev-vida-horizonte > .ev-espiral { left: 50%; top: 49%; background: radial-gradient(circle, #F4EEFF 0 25%, #9B78D8 48%, transparent 72%); animation: ev-espiral 5s cubic-bezier(.5, 0, .9, .6) infinite; }
+@keyframes ev-espiral { 0% { transform: rotate(var(--giro, 0deg)) translate(17cqw, 0) scale(1.2); opacity: 0; } 15% { opacity: .9; } 100% { transform: rotate(calc(var(--giro, 0deg) + 290deg)) translate(5cqw, 0) scale(.3); opacity: 0; } }
+.ev-vida-horizonte { container-type: size; }
+.ev-borda-da-luz { box-shadow: 0 0 0 2px rgba(190, 255, 232, .55), 0 0 14px 4px rgba(155, 232, 208, .42), inset 0 0 12px rgba(190, 160, 255, .45); animation: ev-dobra 7s ease-in-out infinite; }
+@keyframes ev-dobra { 0%, 100% { transform: scale(1, 1); opacity: .35; } 33% { transform: scale(1.05, .97); opacity: .9; } 66% { transform: scale(.97, 1.04); opacity: .6; } }
+
+/* ---------- a abertura especial ---------- */
+.ev-abre { position: absolute; z-index: 40; pointer-events: none; overflow: hidden; border-radius: 22px; }
+.ev-abre > * { position: absolute; display: block; border-radius: 50%; }
+.ev-anel-magico { box-shadow: 0 0 0 2px rgba(224, 204, 255, .9), 0 0 18px 4px rgba(160, 100, 240, .7), inset 0 0 0 9px rgba(190, 150, 255, .18), inset 0 0 18px rgba(160, 100, 240, .6); border: 2px dashed rgba(240, 230, 255, .8); box-sizing: border-box; }
+.ev-fagulha-abre { background: radial-gradient(circle, #fff 0 24%, #D3A8FF 45%, transparent 72%); }
+.ev-abre > .ev-varredura { top: -10%; bottom: -10%; left: 0; width: 45%; border-radius: 0; background: linear-gradient(90deg, transparent, rgba(143, 228, 204, .5) 40%, rgba(255, 255, 255, .55) 50%, rgba(214, 150, 228, .45) 62%, transparent); }
+.ev-ouro-abre { background: radial-gradient(circle, #FFF8DC 0 22%, #F2C75A 48%, transparent 72%); }
+.ev-luz-puxada { background: radial-gradient(circle, #fff 0 25%, #9BE8D0 48%, transparent 72%); }
+.ev-anel-de-luz { box-shadow: 0 0 0 3px rgba(190, 255, 232, .9), 0 0 22px 6px rgba(155, 232, 208, .55); }
+
+@media (prefers-reduced-motion: reduce) { .ev-vida * { animation: none !important; } .ev-vida .ev-part { opacity: .5; } }
+
+/* ---------- o pingente no puxador: pende do elinho e balança com a mola do zíper (o ângulo vem de fichario-ziper.ts) ---------- */
+.ev-pendura { transform-box: view-box; transform-origin: 0px -80px; transition: transform .45s cubic-bezier(.3, 1.9, .45, 1); }
+.ev-elo { stroke: #E4D9EC; stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 1px 0 rgba(10, 2, 20, .55)); }
+.ev-argolinha { stroke: #D4C6DE; stroke-width: 3.5; }
+@media (prefers-reduced-motion: reduce) { .ev-pendura { transition: none; } }
+
+/* as argolas na cor do metal do tema */
+.ev .l3 .l3-anel { border-color: color-mix(in srgb, var(--ev-metal, #C8B6D8) 80%, #fff); }
+.ev .fich-lombada {
+  background: radial-gradient(circle at 50% 50%, transparent 0 2.4px, var(--ev-metal, #C8B6D8) 2.8px 4.4px, rgba(0, 0, 0, .28) 4.8px 5.6px, transparent 6px) center top / 100% 64px repeat-y,
+    linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .16) 38%, var(--barra-linha) 50%, rgba(0, 0, 0, .16) 62%, transparent 100%); }
+.ev .fich-livro.com-3d .fich-lombada, .fich-livro.ev.com-3d .fich-lombada { background: none; }
+
+/* o aberto veste o material da capa na borda: uma meia de cada lado, com a lombada lisa no meio (as folhas cobrem o resto, as cartas mandam) */
+.ev-arte.fich-livro:not(.com-3d), .ev-arte .l3-dentro {
+  background: linear-gradient(90deg, transparent calc(50% - 30px), var(--barra-fundo) calc(50% - 20px) calc(50% + 20px), transparent calc(50% + 30px)),
+    var(--ev-arte-url) left center / 50% 100% no-repeat, var(--ev-arte-url) right center / 50% 100% no-repeat, var(--barra-fundo); }
+.ev-arte.fich-livro[data-folhas="1"]:not(.com-3d), .ev-arte[data-folhas="1"] .l3-dentro { background: var(--ev-arte-url) center / 100% 100% no-repeat, var(--barra-fundo); }
+
+/* o verso: liso no material do tema, com o selo da patinha no metal dele */
+.ev .fich-selo-fabrica { width: 19%; bottom: 10%; }
+.ev .fich-selo-fabrica.couro { opacity: .95; }
+.ev .fich-selo-fabrica.couro > svg { fill: color-mix(in srgb, var(--ev-metal, #C8B6D8) 62%, var(--barra-fundo)); }

@@ -17,6 +17,8 @@ internal interface IContaDoPerfil
     Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual);
     /// <summary>Avisa o servidor de que a pessoa viu virar estas insígnias (<c>POST /conta/insignia/vista</c>); a resposta traz o que ainda é novo.</summary>
     Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids);
+    /// <summary><c>POST /conta/atelie</c> (spec 057). Quem não implementa responde que o servidor não tem.</summary>
+    Task<ResultadoAtelie> FazerNoAtelieAsync(JsonObject corpo) => Task.FromResult(new ResultadoAtelie(FalhaDoVisual.SemRota, "O servidor ainda não tem o Ateliê. Tente de novo mais tarde."));
 }
 
 /// <summary>Uma pessoa da sala como o app a conhece: o apelido na tela (já com o apelido local) e o visual que o servidor difunde. <see cref="Online"/> falso = guardada no grupo, com o app fechado.</summary>
@@ -74,6 +76,7 @@ internal sealed class PerfilDaCasca
         public Task<ResultadoVisual> DefinirDestaqueAsync(IReadOnlyList<string> ids) => conta.DefinirDestaqueAsync(ids);
         public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) => conta.DefinirFicharioVisualAsync(visual);
         public Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids) => conta.MarcarInsigniasVistasAsync(ids);
+        public Task<ResultadoAtelie> FazerNoAtelieAsync(JsonObject corpo) => conta.FazerNoAtelieAsync(corpo);
     }
 
     // ------------------------------------------------------------------ o que a conta tem (lido) e o que a pessoa quer (escolhido)
@@ -123,6 +126,7 @@ internal sealed class PerfilDaCasca
         _destaque = []; _destaquePedido = null; _destacando = false;
         _vistasPendentes.Clear(); _novasAssinatura = ""; _enviandoVistas = false;
         _ficharioVisual = _visualPedido = null; _visualPendente = _definindoVisual = false;
+        _atelie = null; _filaDoAtelie = new SemaphoreSlim(1, 1); _noAtelie = 0;
     }
 
     EstadoDoVisual Estado => new(_itens, _insignia, _cor, _esconder);
@@ -158,7 +162,8 @@ internal sealed class PerfilDaCasca
     /// <summary>O conjunto mudou desde o último aviso: avisa o app (selo da barra, pontinho) e a página (<c>perfil.mudou</c> com <c>quem: "novas"</c>). Barato: uma comparação de texto.</summary>
     void ConferirNovas(bool forcar = false)
     {
-        string assinatura = string.Join(",", _novas);
+        // o enfeite novo (embrulho) chega à página pelo mesmo aviso das insígnias novas; sem nenhum, a assinatura é a de antes
+        string assinatura = string.Join(",", _novas) + (_atelie is { Novos.Count: > 0 } a ? "|" + string.Join(",", a.Novos) : "");
         if (assinatura == _novasAssinatura && !forcar) return;
         _novasAssinatura = assinatura;
         _ligar.NovasMudaram?.Invoke(_novas);
@@ -233,6 +238,7 @@ internal sealed class PerfilDaCasca
             if (forcar || !_enviando) { _insignia = r.Insignia; _cor = r.Cor; _esconder = r.Esconder; _molduras = new(r.Molduras ?? new Dictionary<string, int>()); } // há clique por salvar: a escolha dele vale; só o que o servidor sabe sozinho se renova
             if (forcar || !_destacando) _destaque = r.Destaque ?? []; // há destaque a caminho: a escolha dele vale; o servidor antigo não manda o campo
             if (forcar || !_definindoVisual) _ficharioVisual = r.FicharioVisual; // idem para o visual do fichário (nulo = padrão ou relay sem o campo)
+            if (forcar || _noAtelie == 0) _atelie = r.Atelie; // há ação do Ateliê em voo: a resposta dela traz o estado; relay antigo = nulo
             _niveis = r.Niveis ?? new Dictionary<string, int>();
             foreach (var (id, m) in _molduras.ToList()) if (m > NivelDe(id)) _molduras.Remove(id); // o nível pode ter caído: moldura acima do alcançado não vale
             _nivelConta = r.NivelConta; _fracao = r.FracaoConta ?? 0; _progresso = r.Progresso;
@@ -303,10 +309,12 @@ internal sealed class PerfilDaCasca
         bool liberado = _ligar.Liberado();
         var xp = liberado ? XpDeTesteOu(comConta && _lido ? _progresso : null) : null;
         // o "Nv N" do cabeçalho e a barra saem do mesmo XP (o de teste inclusive): os dois nunca divergem
-        var eu = new PessoaParaAPagina(conta?.ContaId ?? "", _ligar.MeuApelido(), _ligar.Avatar(null), emUso, cor, nivel > 0 ? nivel : null, liberado ? xp?.Nivel ?? _nivelConta ?? daSala?.NivelConta : null, true, Eu: true);
+        var atelie = comConta && _lido && liberado ? _atelie : null;
+        var estilo = !liberado ? null : _lido ? _atelie?.Nome : daSala?.Estilo;
+        var eu = new PessoaParaAPagina(conta?.ContaId ?? "", _ligar.MeuApelido(), _ligar.Avatar(null), emUso, cor, nivel > 0 ? nivel : null, liberado ? xp?.Nivel ?? _nivelConta ?? daSala?.NivelConta : null, true, Eu: true, Estilo: estilo);
         var lista = comConta && _lido && liberado ? Escolheveis.Select(DaInsignia).ToList() : [];
         var destaque = _destaque.Where(d => lista.Any(i => i.Id == d)).ToList();
-        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, liberado ? xp?.Fracao ?? _fracao : 0, lista, xp, destaque.Count > 0 ? destaque : null, comConta && _lido && liberado ? _ficharioVisual : null, NovasParaAPagina());
+        return new PerfilProprioParaAPagina(comConta, comConta && !_lido && !_falhou, _nota, _notaDeErro, eu, liberado ? xp?.Fracao ?? _fracao : 0, lista, xp, destaque.Count > 0 ? destaque : null, comConta && _lido && liberado ? _ficharioVisual : null, NovasParaAPagina(), atelie);
     }
 
     // ------------------------------------------------------------------ escolher (otimista, em fila)
@@ -404,7 +412,7 @@ internal sealed class PerfilDaCasca
                 ? new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), p.Visual?.Insignia, p.Visual?.Cor,
                     p.Visual?.Insignia == null || p.Visual.NivelDaMoldura <= 0 ? null : p.Visual.NivelDaMoldura, p.Visual?.NivelConta, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo,
                     InsigniaNome: p.Visual?.Insignia is { } ins && CatalogoDeInsignias.Conhece(ins) ? CatalogoDeInsignias.Nome(ins) : null,
-                    InsigniaArte: p.Visual?.Insignia is { } ins2 && CatalogoDeInsignias.Conhece(ins2) ? ArteParaAPagina.DaInsignia(ins2) : null)
+                    InsigniaArte: p.Visual?.Insignia is { } ins2 && CatalogoDeInsignias.Conhece(ins2) ? ArteParaAPagina.DaInsignia(ins2) : null, Estilo: p.Visual?.Estilo)
                 : new PessoaParaAPagina(p.Id, p.Apelido, _ligar.Avatar(p.Id), null, null, null, null, p.Online, AoVivo: p.AoVivo, Assistindo: p.Assistindo)));
         return lista;
     }
@@ -492,6 +500,9 @@ internal sealed class PerfilDaCasca
 
     const string FraseSemTipo = "Esse tipo de fichário ainda não é seu. Escolha outro.";
 
+    /// <summary>Capa, bolso, pingente ou fonte que a pessoa pode pôr: nulo (padrão), um livre, ou um que o <c>atelie</c> diz que ela tem. Sem Ateliê (relay antigo), só os livres de sempre.</summary>
+    bool PodeVestir(string lugar, string? valor, bool livre = false) => valor == null || livre || _atelie?.Catalogo.Any(i => i.Id == $"{lugar}-{valor}" && i.Tem) == true;
+
     /// <summary>
     /// Spec 042, 7.9, <c>fichario.visual.definir</c>: grava o tipo, a cor e o nome do fichário da pessoa (o pedido TROCA tudo; nulo = padrão; tudo nulo limpa). A ponte já conferiu a forma e o nome; aqui confere se o tipo está liberado para a conta.
     /// Vale na hora (otimista) e vai ao servidor num pedido por vez, só o último; se o servidor recusar (ou for antigo e não tiver a rota), relê a conta, o visual volta ao que ele guardou e a nota diz o motivo. Devolve o fichário próprio como ficou.
@@ -503,7 +514,15 @@ internal sealed class PerfilDaCasca
         if (conta is not { TemConta: true, ContaId: { } contaId }) return new(null, FraseSemConta);
         if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
         if (!_lido) return new(null, FraseLendo);
-        if (visual is { Tipo: { } tipo } && !VisualDoFichario.TipoLiberado(tipo)) return new(null, FraseSemTipo);
+        if (visual != null)
+        {
+            // o padrão escrito vale o mesmo que ausente nos campos do Ateliê
+            if (EnfeitesConhecidos.EhPadrao("bolso", visual.Bolso)) visual = visual with { Bolso = null };
+            if (EnfeitesConhecidos.EhPadrao("pingente", visual.Pingente)) visual = visual with { Pingente = null };
+            if (EnfeitesConhecidos.EhPadrao("fonte", visual.Fonte)) visual = visual with { Fonte = null };
+            if (!PodeVestir("capa", visual.Tipo, visual.Tipo != null && VisualDoFichario.TipoLivre(visual.Tipo)) || !PodeVestir("bolso", visual.Bolso) || !PodeVestir("pingente", visual.Pingente) || !PodeVestir("fonte", visual.Fonte))
+                return new(null, FraseSemTipo);
+        }
         visual = visual is { Vazio: false } ? visual : null;
         _ficharioVisual = visual;
         _geracao++; // uma leitura em voo traz o visual antigo
@@ -551,6 +570,120 @@ internal sealed class PerfilDaCasca
         finally { if (epoca == _epoca) _definindoVisual = false; }
     }
 
+    // ------------------------------------------------------------------ o Ateliê (spec 057)
+
+    /// <summary>O Ateliê da conta (nulo = relay antigo ou conta sem ele). <see cref="_noAtelie"/>: ações em voo, para uma leitura antiga não passar por cima.</summary>
+    AtelieDaConta? _atelie;
+    SemaphoreSlim _filaDoAtelie = new(1, 1);
+    int _noAtelie;
+    const string FraseSemAtelie = "O Ateliê ainda não está disponível para esta conta.";
+    const string FrasePedidoDoAtelie = "Esse item não está no seu Ateliê. Abra o fichário de novo.";
+
+    static IReadOnlyDictionary<string, int>? AcabamentosEmUso(AtelieDaConta? atelie, IEnumerable<string> minhas)
+    {
+        if (atelie == null) return null;
+        var tem = minhas.ToHashSet(StringComparer.Ordinal);
+        var d = atelie.Cartas.Where(c => c.Value.EmUso > 0 && tem.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value.EmUso, StringComparer.Ordinal);
+        return d.Count > 0 ? d : null;
+    }
+
+    /// <summary>
+    /// <c>atelie.acao</c>: confere o pedido contra o que a conta tem (lista fechada, item e insígnia existentes, posse) e manda ao servidor, que é quem decide saldo e posse, um pedido por vez. Recusa na hora volta como tarefa
+    /// já concluída; a resposta do servidor avisa a página pelo <c>perfil.mudou</c>, e o erro traz a frase dele.
+    /// </summary>
+    public Task<ResultadoDoAtelie> FazerNoAtelie(PedidoDoAtelie p)
+    {
+        static Task<ResultadoDoAtelie> Nao(string frase) => Task.FromResult(new ResultadoDoAtelie(null, frase));
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is not { TemConta: true }) return Nao(FraseSemConta);
+        if (!_ligar.Liberado()) return Nao(FraseSemAtelie);
+        if (!_lido) return Nao(FraseLendo);
+        if (_atelie is not { } atelie) return Nao(FraseSemAtelie);
+        var corpo = new JsonObject { ["acao"] = p.Acao };
+        ItemDoAtelie? Item(string? id) => atelie.Catalogo.FirstOrDefault(i => i.Id == id);
+        switch (p.Acao)
+        {
+            case "costurar":
+                if (Item(p.Item) is not { Preco: not null, Tem: false }) return Nao(FrasePedidoDoAtelie);
+                corpo["item"] = p.Item;
+                break;
+            case "reforcar":
+                if (p.Insignia == null || !atelie.Cartas.TryGetValue(p.Insignia, out var carta) || carta.Reforco == null) return Nao(FrasePedidoDoAtelie);
+                corpo["insignia"] = p.Insignia; corpo["passo"] = carta.Passo; // o relay recusa se a carta já avançou (o pedido anterior chegou, a resposta não)
+                break;
+            case "acabamento":
+                if (p.Insignia == null || p.Valor is not { } valor || !atelie.Cartas.TryGetValue(p.Insignia, out var escada) || valor < 0 || valor > escada.Liberado) return Nao(FrasePedidoDoAtelie);
+                corpo["insignia"] = p.Insignia; corpo["valor"] = valor;
+                break;
+            case "nome":
+                foreach (var (lugar, v) in new[] { ("fonte", p.Fonte), ("efeito", p.Efeito), ("placa", p.Placa) })
+                {
+                    if (v == null || EnfeitesConhecidos.EhPadrao(lugar, v)) continue;
+                    if (Item($"{lugar}-{v}") is not { Tem: true }) return Nao(FrasePedidoDoAtelie);
+                }
+                corpo["fonte"] = p.Fonte; corpo["efeito"] = p.Efeito; corpo["placa"] = p.Placa;
+                break;
+            case "vistos":
+                if (p.Itens is not { Count: > 0 } itens || itens.Any(i => !atelie.Novos.Contains(i))) return Nao(FrasePedidoDoAtelie);
+                corpo["itens"] = new JsonArray(itens.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
+                break;
+            default:
+                return Nao(FrasePedidoDoAtelie);
+        }
+        return EnviarAoAtelieAsync(conta, corpo);
+    }
+
+    async Task<ResultadoDoAtelie> EnviarAoAtelieAsync(IContaDoPerfil conta, JsonObject corpo)
+    {
+        var daConta = _daConta;
+        int epoca = _epoca;
+        var fila = _filaDoAtelie;
+        _noAtelie++;
+        _geracao++; // uma leitura em voo é de antes desta ação
+        bool semResposta = false;
+        try
+        {
+            await fila.WaitAsync();
+            ResultadoAtelie r;
+            try { r = await conta.FazerNoAtelieAsync(corpo); }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Log.Info($"Perfil web: o pedido do Ateliê falhou ({e.GetType().Name}).");
+                r = new ResultadoAtelie(FalhaDoVisual.Outra);
+            }
+            finally { fila.Release(); }
+            if (_ligar.Encerrado() || daConta != _daConta || epoca != _epoca) return new(null, FraseSemConta);
+            if (!r.Ok || r.Atelie == null)
+            {
+                _lidoEm = default; // o que a tela mostra pode estar velho (saldo, posse): a próxima leitura refaz
+                semResposta = r.Falha == FalhaDoVisual.SemRede; // também é o prazo estourado, com o servidor já tendo gravado: não dá para afirmar que nada mudou
+                if (semResposta) _geracao++; // a leitura que saiu durante a ação pode ser de antes da gravação
+                return new(null, semResposta ? "Sem resposta do servidor. Confira antes de tentar de novo." : r.Texto ?? "Não deu para fazer isso no Ateliê agora. Tente de novo em instantes.");
+            }
+            _atelie = r.Atelie;
+            _geracao++;
+            _ligar.Avisar("eu", null);
+            ConferirNovas();
+            return new(r.Atelie, null);
+        }
+        finally
+        {
+            if (epoca == _epoca) _noAtelie--;
+            if (semResposta && epoca == _epoca) _ = RelerDepoisDoSilencioAsync(); // depois do decremento: senão a leitura não guardaria o Ateliê
+        }
+    }
+
+    /// <summary>A ação do Ateliê ficou sem resposta: relê a conta já, para a tela mostrar o saldo e o passo de verdade. Como o <see cref="RelerDepoisDaFalhaAsync"/> (espera a leitura em voo), mas sem pôr a tela em "Lendo..." nem passar por cima de escolha a caminho.</summary>
+    async Task RelerDepoisDoSilencioAsync()
+    {
+        var daConta = _daConta; int epoca = _epoca;
+        for (int i = 0; i < 100 && _lendo; i++) await Task.Delay(50);
+        if (daConta != _daConta || epoca != _epoca || _ligar.Encerrado()) return;
+        try { await LerAsync(); }
+        catch (Exception) { /* a próxima leitura periódica tenta de novo (_lidoEm já está zerado) */ }
+    }
+
     /// <summary>A ordem guardada desta conta, só com o que ela tem agora e sem repetir.</summary>
     IReadOnlyList<string> OrdemDaConta(string contaId, IReadOnlyCollection<string> tem) =>
         (_ligar.OrdemDe?.Invoke(contaId) ?? []).Where(tem.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
@@ -579,9 +712,11 @@ internal sealed class PerfilDaCasca
             var eu = Obter();
             bool pronto = _lido && _ligar.Liberado();
             var lista = pronto ? Escolheveis.Select(DaInsigniaPropria).ToList() : [];
+            var atelie = pronto ? _atelie : null;
             return new(meuId, eu.Carregando, null, lista, eu.Eu.Insignia, eu.Eu.NivelConta, Eu: true,
                 Ordem: pronto ? OrdemDaConta(meuId, lista.Select(i => i.Id).ToList()) : [], Faltando: pronto ? QueFaltam(_itens) : null,
-                Destaque: pronto && _destaque.Where(d => lista.Any(i => i.Id == d)).ToList() is { Count: > 0 } meu ? meu : null, Visual: pronto ? _ficharioVisual : null, Novas: NovasParaAPagina());
+                Destaque: pronto && _destaque.Where(d => lista.Any(i => i.Id == d)).ToList() is { Count: > 0 } meu ? meu : null, Visual: pronto ? _ficharioVisual : null, Novas: NovasParaAPagina(),
+                Atelie: atelie, Acabamentos: AcabamentosEmUso(atelie, lista.Select(i => i.Id)));
         }
         if (!_ligar.Liberado()) return new(id, false, null, [], null, null); // desligado: nada de rede nem de insígnia alheia
         var agora = _ligar.Agora();
@@ -599,7 +734,8 @@ internal sealed class PerfilDaCasca
             Camadas: ArteParaAPagina.DaCarta(i)?.Camadas, Solo: ArteParaAPagina.DaCarta(i)?.Solo ?? false)).ToList();
         string? emUso = r.EmUso != null && CatalogoDeInsignias.Conhece(r.EmUso) ? r.EmUso : null;
         var destaque = (r.Destaque ?? []).Where(d => insignias.Any(i => i.Id == d)).Take(DestaqueMax).ToList(); // só o que ele tem e este app conhece; vazio = sem escolha (a página mostra as 3 de maior nível)
-        return new(id, false, null, insignias, emUso, r.NivelConta ?? DoVisualDaSala(id)?.NivelConta, Destaque: destaque.Count > 0 ? destaque : null, Visual: r.Visual); // o amigo não leva "faltando": a página só o usa no fichário da própria pessoa
+        var acabamentos = r.Acabamentos?.Where(a => insignias.Any(i => i.Id == a.Key)).ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
+        return new(id, false, null, insignias, emUso, r.NivelConta ?? DoVisualDaSala(id)?.NivelConta, Destaque: destaque.Count > 0 ? destaque : null, Visual: r.Visual, Acabamentos: acabamentos is { Count: > 0 } ? acabamentos : null); // o amigo não leva "faltando" nem o Ateliê: a página só os usa no fichário da própria pessoa
     }
 
     /// <summary>

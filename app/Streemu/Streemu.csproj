@@ -141,6 +141,9 @@
       <EmbeddedResource Include="$(StreemuWebDir)public\index.html" LogicalName="Streemu.Web.index.html" />
       <EmbeddedResource Include="$(StreemuWebDir)dist\principal.js" LogicalName="Streemu.Web.dist/principal.js" />
       <EmbeddedResource Include="$(StreemuWebDir)dist\principal.css" LogicalName="Streemu.Web.dist/principal.css" />
+      <!-- as imagens dos enfeites do Ateliê (spec 057): Streemu.Web.enfeites/<nome>.webp, servidas por /enfeites/<nome>.webp -->
+      <StreemuEnfeite Include="$(StreemuWebDir)public\enfeites\*.webp" />
+      <EmbeddedResource Include="@(StreemuEnfeite)" LogicalName="Streemu.Web.enfeites/%(Filename).webp" />
     </ItemGroup>
   </Target>
 

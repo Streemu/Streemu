@@ -1,7 +1,8 @@
 // O Perfil do motor de mentira (spec 048, F7): dados fictícios e ricos para as provas e as fotos no navegador, sem app. Arte de mentira em SVG `data:` (o app manda PNG; a página trata os dois do mesmo jeito).
 // A regra de escolha é a do app: só insígnia da conta, moldura só até o nível alcançado, e a que a pessoa escolhe fica até ela trocar.
 
-import type { EscolhaDoPerfil, InsigniaDoPerfil, InsigniaQueFalta, MotorDePerfil, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
+import type { AcaoDoAtelie, EscolhaDoPerfil, EstiloDoNome, InsigniaDoPerfil, InsigniaQueFalta, MotorDePerfil, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RespostaFichario, RespostaPerfilProprio, VisualDoFichario } from "./contrato";
+import { LUGARES, NOMES, PADRAO, valorConhecido, type AtelieDoPerfil, type CartaNoAtelie, type LugarDeEnfeite, type RaridadeDeEnfeite } from "./enfeites-catalogo";
 import { CORES, TIPOS, normalizarNome, visualConhecido } from "./fichario-visual-modelo";
 import { ErroDaPonte } from "./ponte";
 
@@ -35,6 +36,127 @@ export function molduraFalsa(nivel: number): string {
     return `<circle cx="${(36 + 33 * Math.cos(a)).toFixed(1)}" cy="${(36 + 33 * Math.sin(a)).toFixed(1)}" r="3" fill="${cor}"/>`;
   }).join("");
   return svg(`<circle cx="36" cy="36" r="30.5" fill="none" stroke="${cor}" stroke-width="3"/>${pontas}`);
+}
+
+// ------------------------------------------------------------------ o Ateliê (spec 057): a regra do servidor em miniatura
+
+/** Como se ganha cada enfeite (o mesmo de `relay/enfeites.js`; `testes/atelie.teste.ts` confere). Cada item: `id raridade-inicial ganho`. */
+export const REGRAS_DOS_ENFEITES: readonly (readonly [id: string, raridade: RaridadeDeEnfeite, ganho: string])[] = ([
+  "capa-couro c livre|capa-tecido c livre|capa-fosco c livre|capa-jeans c sorteio|capa-cortica c sorteio|capa-matelasse i nivel:6|capa-biblioteca i sorteio",
+  "capa-vitral r sorteio|capa-bosque r sorteio|capa-fliperama r sorteio|capa-grimorio x sorteio|capa-aurora x sorteio|capa-relicario x acabamentos:4|capa-horizonte u insignia:mumu-shiny",
+  "bolso-liso c livre|bolso-leitoso c nivel:2|bolso-bolinhas c sorteio|bolso-listras c sorteio|bolso-costurado i nivel:9|bolso-glitter i sorteio|bolso-folhas i sorteio",
+  "bolso-perola r acabamentos:1|bolso-vitral r sorteio|bolso-constelacao r sorteio|bolso-neon r sorteio|bolso-prisma x sorteio|bolso-horizonte u insignia:mumu-shiny",
+  "pingente-metal c livre|pingente-patinha c nivel:3|pingente-pipoca c insignia:mumu-pipoca|pingente-estrela c sorteio|pingente-coracao c sorteio|pingente-cogumelo i insignia:mumu-aprendiz",
+  "pingente-lanterna i insignia:mumu-gruta|pingente-guizo i acabamentos:2|pingente-vitral r insignia:mumu-guardia|pingente-controle r insignia:mumu-streamer|pingente-lua r sorteio|pingente-cristal x sorteio",
+  "fonte-padrao c livre|fonte-livro c livre|fonte-caderno c nivel:2|fonte-carta c nivel:5|fonte-gibi c sorteio|fonte-terminal c sorteio|fonte-cartaz i nivel:7|fonte-conto i sorteio|fonte-rabisco i sorteio",
+  "efeito-nenhum c livre|efeito-contorno c nivel:4|efeito-pop c sorteio|efeito-costura i nivel:8|efeito-ouro i sorteio|efeito-neon r sorteio|efeito-aurora r sorteio|efeito-aovivo r insignia:mumu-streamer",
+  "efeito-estelar r acabamentos:3|efeito-encanto x sorteio|efeito-horizonte u insignia:mumu-shiny",
+  "placa-nenhuma c livre|placa-xadrez c sorteio|placa-bolinhas c nivel:10|placa-cozinha i insignia:mumu-miojo|placa-noite i sorteio|placa-bosque i sorteio|placa-fogueira r insignia:mumu-acampamento",
+  "placa-vitral r sorteio|placa-fliperama r sorteio|placa-aurora x sorteio",
+].join("|").split("|")).map((l) => {
+  const [id = "", r = "c", ganho = "livre"] = l.split(" ");
+  return [id, ({ c: "comum", i: "incomum", r: "rara", x: "ultrarara", u: "unica" } as const)[r as "c"], ganho] as const;
+});
+
+const PRECO_DE: Readonly<Partial<Record<RaridadeDeEnfeite, number>>> = { comum: 40, incomum: 80, rara: 180, ultrarara: 400 };
+/** Cópia da escada do relay; o teste confere que é a mesma. */
+export const DEGRAUS: Readonly<Record<string, readonly number[]>> = { comum: [3, 6, 11], incomum: [3, 7, 12], rara: [4, 8, 13] };
+const REFORCO: Readonly<Record<string, number>> = { comum: 40, incomum: 60, rara: 100 };
+
+const NIVEL_DA_CONTA = 9;
+const COMPRADOS_DE_SAIDA: readonly string[] = ["capa-jeans", "capa-vitral", "capa-bosque", "bolso-bolinhas", "bolso-neon", "pingente-estrela", "pingente-lua", "fonte-conto", "fonte-gibi", "efeito-ouro", "efeito-neon", "placa-noite", "placa-vitral"];
+/** `?embrulho=1`: os enfeites que chegaram agora. */
+const NOVOS_DA_PROVA: readonly string[] = ["capa-bosque", "efeito-neon"];
+/** As cartas com acabamento: uma em cada degrau (0, 1, 2 e 3). */
+const CARTAS_DE_SAIDA: readonly (readonly [id: string, raridade: "comum" | "incomum" | "rara", passo: number, emUso: number])[] = [
+  ["gato-cozy", "comum", 2, 0], ["cafe-quente", "comum", 4, 1], ["lua-pipoca", "incomum", 8, 2], ["mumu-convencida", "rara", 13, 1], ["nuvem-fofa", "comum", 9, 2],
+];
+
+interface AtelieFalso {
+  ler(): AtelieDoPerfil;
+  /** O acabamento em uso de cada carta (só as que têm). */
+  acabamentos(): Readonly<Record<string, number>>;
+  tem(id: string): boolean;
+  fazer(acao: AcaoDoAtelie): void;
+}
+
+function criarAtelieFalso(q: URLSearchParams, insignias: () => ReadonlySet<string>): AtelieFalso {
+  const tudo = q.get("atelie") === "tudo";
+  let retalhos = tudo ? 999 : 185;
+  const posse = new Set<string>(tudo ? REGRAS_DOS_ENFEITES.map(([id]) => id) : COMPRADOS_DE_SAIDA);
+  let novos: readonly string[] = q.get("embrulho") === "1" ? NOVOS_DA_PROVA : [];
+  let nome: EstiloDoNome = {};
+  const cartas = new Map(CARTAS_DE_SAIDA.map(([id, raridade, passo, emUso]) => [id, { raridade, passo, emUso }]));
+  const liberado = (raridade: string, passo: number): number => (DEGRAUS[raridade] ?? []).filter((n) => passo >= n).length;
+  const comAcabamento = (): number => [...cartas.values()].filter((c) => liberado(c.raridade, c.passo) > 0).length;
+  const tem = (id: string): boolean => {
+    const regra = REGRAS_DOS_ENFEITES.find(([x]) => x === id);
+    if (regra === undefined) return false;
+    const [tipo, alvo = ""] = [regra[2].split(":")[0], regra[2].slice(regra[2].indexOf(":") + 1)];
+    return posse.has(id) || tipo === "livre" || (tipo === "nivel" && NIVEL_DA_CONTA >= Number(alvo)) || (tipo === "acabamentos" && comAcabamento() >= Number(alvo)) || (tipo === "insignia" && insignias().has(alvo));
+  };
+  const carta = (c: { raridade: string; passo: number; emUso: number }): CartaNoAtelie => {
+    const proximo = (DEGRAUS[c.raridade] ?? []).find((n) => c.passo < n) ?? null;
+    return { passo: c.passo, liberado: liberado(c.raridade, c.passo), emUso: c.emUso, proximo, reforco: proximo === null ? null : (REFORCO[c.raridade] ?? null) };
+  };
+  const recusar = (frase: string): never => { throw new ErroDaPonte("valor_invalido", frase); };
+  const pagar = (preco: number): void => {
+    if (retalhos < preco) recusar(`Faltam ${preco - retalhos} retalhos. Suba de nível ou ganhe uma insígnia repetida.`);
+    retalhos -= preco;
+  };
+  return {
+    tem,
+    ler: () => ({
+      retalhos,
+      // o secreto que a conta não tem não aparece (nem o id)
+      catalogo: REGRAS_DOS_ENFEITES.filter(([id]) => !id.endsWith("-horizonte") || tem(id)).map(([id, raridade, ganho]) => ({ id, raridade, ganho, preco: ganho === "sorteio" ? (PRECO_DE[raridade] ?? null) : null, tem: tem(id) })),
+      novos: [...novos],
+      cartas: Object.fromEntries([...cartas].map(([id, c]) => [id, carta(c)])),
+      nome,
+    }),
+    acabamentos: () => Object.fromEntries([...cartas].filter(([, c]) => c.emUso > 0).map(([id, c]) => [id, c.emUso])),
+    fazer(a) {
+      if (a.acao === "costurar") {
+        const regra = REGRAS_DOS_ENFEITES.find(([id]) => id === a.item);
+        if (regra === undefined || NOMES[a.item] === undefined) recusar("Esse enfeite não existe. Abra o Ateliê de novo.");
+        else if (tem(a.item)) recusar("Você já tem esse enfeite.");
+        else if (regra[2] !== "sorteio") recusar("Esse enfeite não se costura: ele se ganha jogando.");
+        else { pagar(PRECO_DE[regra[1]] ?? 0); posse.add(a.item); }
+      } else if (a.acao === "reforcar") {
+        const c = cartas.get(a.insignia) ?? recusar("Essa insígnia não tem acabamento.");
+        const antes = carta(c);
+        if (antes.reforco === null) recusar("Essa insígnia já tem todos os acabamentos.");
+        else { pagar(antes.reforco); c.passo++; if (liberado(c.raridade, c.passo) > antes.liberado) c.emUso = liberado(c.raridade, c.passo); }
+      } else if (a.acao === "acabamento") {
+        const c = cartas.get(a.insignia) ?? recusar("Essa insígnia não tem acabamento.");
+        if (!Number.isInteger(a.valor) || a.valor < 0 || a.valor > liberado(c.raridade, c.passo)) recusar("Esse acabamento ainda não foi liberado.");
+        c.emUso = a.valor;
+      } else if (a.acao === "nome") {
+        const escolhido: Partial<Record<LugarDeEnfeite, string>> = {};
+        for (const lugar of ["fonte", "efeito", "placa"] as const) {
+          const v = a[lugar];
+          if (v === null) continue;
+          if (!valorConhecido(lugar, v) || !tem(`${lugar}-${v}`)) recusar("Esse enfeite ainda não é seu.");
+          if (v !== PADRAO[lugar]) escolhido[lugar] = v;
+        }
+        nome = escolhido;
+      } else {
+        novos = novos.filter((n) => !a.itens.includes(n));
+      }
+    },
+  };
+}
+
+/** `?capa=&bolso=&pingente=&fonte=&nome=`: o fichário da prova já vestido (para as fotos). */
+function visualDaProva(q: URLSearchParams): VisualDoFichario {
+  const o: Record<string, string> = {};
+  for (const lugar of LUGARES) {
+    const v = q.get(lugar);
+    if (v !== null && valorConhecido(lugar, v)) o[lugar === "capa" ? "tipo" : lugar] = v;
+  }
+  const nome = q.get("nome");
+  if (nome !== null) o["nome"] = nome;
+  return o as VisualDoFichario;
 }
 
 /** `copias`/`desde`/`dica` exercitam o fichário: cópias 3, sem data (`desde: null`), sem dica (`dica: null`). */
@@ -142,11 +264,11 @@ function cartasDaProva(): ModoCartasTodas | null {
   return { catalogo, manifestos, camadas };
 }
 
-const AMIGOS: readonly { id: string; apelido: string; online: boolean; insignia: string | null; cor: string | null; nivelConta: number; ids: readonly string[]; niveis: readonly number[]; aoVivo?: boolean; destaque?: readonly string[]; visual?: VisualDoFichario }[] = [
-  { id: "c-bbbbbbbbbbbb", apelido: "Lia", online: true, aoVivo: true, insignia: "mumu-shiny", cor: "roxo-degrade", nivelConta: 11, ids: ["mumu-shiny", "estrela-cadente", "gato-cozy"], niveis: [9, 13, 4], destaque: ["estrela-cadente", "mumu-shiny"], visual: { tipo: "tecido", cor: "lavanda", nome: "Cantinho da Lia" } },
-  { id: "c-cccccccccccc", apelido: "Teo", online: true, insignia: "mumu-convencida", cor: "lilas", nivelConta: 4, ids: ["mumu-convencida", "lua-pipoca"], niveis: [2, 1] },
-  { id: "c-dddddddddddd", apelido: "Duda", online: true, aoVivo: true, insignia: "nuvem-fofa", cor: "dourado-degrade", nivelConta: 16, ids: ["nuvem-fofa", "cafe-quente", "gato-cozy", "estrela-cadente", "lua-pipoca"], niveis: [16, 6, 17, 10, 8] },
-  { id: "c-eeeeeeeeeeee", apelido: "Caio", online: false, insignia: "cafe-quente", cor: "preto-branco", nivelConta: 2, ids: ["cafe-quente"], niveis: [1] },
+const AMIGOS: readonly { id: string; apelido: string; online: boolean; insignia: string | null; cor: string | null; nivelConta: number; ids: readonly string[]; niveis: readonly number[]; aoVivo?: boolean; destaque?: readonly string[]; visual?: VisualDoFichario; estilo?: EstiloDoNome; acabamentos?: Readonly<Record<string, number>> }[] = [
+  { id: "c-bbbbbbbbbbbb", apelido: "Lia", online: true, aoVivo: true, insignia: "mumu-shiny", cor: "roxo-degrade", nivelConta: 11, ids: ["mumu-shiny", "estrela-cadente", "gato-cozy"], niveis: [9, 13, 4], destaque: ["estrela-cadente", "mumu-shiny"], visual: { tipo: "tecido", cor: "lavanda", nome: "Cantinho da Lia" }, estilo: { fonte: "conto", efeito: "aurora", placa: "bosque" }, acabamentos: { "gato-cozy": 1 } },
+  { id: "c-cccccccccccc", apelido: "Teo", online: true, insignia: "mumu-convencida", cor: "lilas", nivelConta: 4, ids: ["mumu-convencida", "lua-pipoca"], niveis: [2, 1], estilo: { fonte: "terminal", efeito: "neon" }, visual: { tipo: "fliperama", bolso: "neon", pingente: "controle", fonte: "terminal", nome: "Fichas do Teo" }, acabamentos: { "mumu-convencida": 3 } },
+  { id: "c-dddddddddddd", apelido: "Duda", online: true, aoVivo: true, insignia: "nuvem-fofa", cor: "dourado-degrade", nivelConta: 16, ids: ["nuvem-fofa", "cafe-quente", "gato-cozy", "estrela-cadente", "lua-pipoca"], niveis: [16, 6, 17, 10, 8], estilo: { efeito: "ouro", placa: "noite" }, visual: { tipo: "vitral", bolso: "vitral", pingente: "lua" }, acabamentos: { "nuvem-fofa": 2, "lua-pipoca": 1 } },
+  { id: "c-eeeeeeeeeeee", apelido: "Caio", online: false, insignia: "cafe-quente", cor: "preto-branco", nivelConta: 2, ids: ["cafe-quente"], niveis: [1], estilo: { fonte: "caderno" } },
   { id: "c-ffffffffffff", apelido: "Nina", online: false, insignia: null, cor: null, nivelConta: 9, ids: ["lua-pipoca", "nuvem-fofa"], niveis: [5, 3] },
 ];
 
@@ -176,7 +298,16 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
   const molduras = new Map<string, number>(Object.entries(escolhaInicial.molduras ?? { "mumu-shiny": 8 }));
   let ordem: string[] = [...ORDEM_INICIAL];
   let destaque: string[] = [...(escolhaInicial.destaque ?? [])];
-  let visualProprio: VisualDoFichario | undefined = visualConhecido(escolhaInicial.visual);
+  const q = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+  // `?atelie=nada` = relay antigo (sem a chave e sem os estilos); `?atelie=tudo` = tem tudo e 999 retalhos
+  const semAtelie = q.get("atelie") === "nada";
+  const atelie = criarAtelieFalso(q, () => new Set(catalogo.map((d) => d.id)));
+  let visualProprio: VisualDoFichario | undefined = visualConhecido({ ...escolhaInicial.visual, ...visualDaProva(q) });
+  const doAtelie = (): { atelie?: AtelieDoPerfil; acabamentos?: Readonly<Record<string, number>> } => {
+    if (semAtelie) return {};
+    const acabamentos = atelie.acabamentos();
+    return { atelie: atelie.ler(), ...(Object.keys(acabamentos).length > 0 ? { acabamentos } : {}) };
+  };
   let novas: readonly NovaDoPerfil[] = novasDaProva(typeof location !== "undefined" ? new URLSearchParams(location.search).get("novas") : null);
   const ouvintes = new Set<(quem: QuemMudou, id?: string, leve?: boolean, som?: boolean) => void>();
   const avisar = (quem: QuemMudou, id?: string): void => { for (const aoMudar of [...ouvintes]) aoMudar(quem, id); };
@@ -200,12 +331,14 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
   const nivelMostrado = (id: string): number => { const d = dono(id); if (!d) return 0; const m = molduras.get(id); return m === undefined ? d.nivel : Math.min(m, d.nivel); };
 
   const eu = (): PessoaDoPerfil => ({
-    id: EU, apelido: "Mimi", avatar: null, insignia: emUso, cor: "rosa-degrade", nivel: emUso && nivelMostrado(emUso) > 0 ? nivelMostrado(emUso) : null, nivelConta: 7, online: true, eu: true,
+    id: EU, apelido: "Mimi", avatar: null, insignia: emUso, cor: "rosa-degrade", nivel: emUso && nivelMostrado(emUso) > 0 ? nivelMostrado(emUso) : null, nivelConta: NIVEL_DA_CONTA, online: true, eu: true,
+    ...(semAtelie || Object.keys(atelie.ler().nome).length === 0 ? {} : { estilo: atelie.ler().nome }),
   });
   const proprio = (nota?: string): RespostaPerfilProprio => ({
     comConta: true, carregando: false, eu: eu(), fracaoConta: 0.42, total: visiveis().length,
-    xp: { nivel: 7, atual: 28, proximo: 72, total: 364, fracao: 28 / 72, texto: "Nível 7 · 28/72 XP" }, // a página de prova mostra o XP como a conta liberada
+    xp: { nivel: NIVEL_DA_CONTA, atual: 28, proximo: 72, total: 364, fracao: 28 / 72, texto: `Nível ${NIVEL_DA_CONTA} · 28/72 XP` }, // a página de prova mostra o XP como a conta liberada
     insignias: visiveis().map((d) => insigniaDe(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
+    ...(semAtelie ? {} : { atelie: atelie.ler() }),
     ...(nota === undefined ? {} : { nota, notaDeErro: false }),
     ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
     ...(visualProprio === undefined ? {} : { visual: visualProprio }),
@@ -217,6 +350,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
     return {
       id: a.id, apelido: a.apelido, avatar: null, insignia: a.insignia, cor: a.cor, nivel: n > 0 ? n : null, nivelConta: a.nivelConta, online: a.online, eu: false, ...(a.aoVivo === true ? { aoVivo: true } : {}),
       ...(d === undefined ? {} : { insigniaNome: d.nome, insigniaArte: arteFalsa(d.id, d.tom) }),
+      ...(a.estilo === undefined || semAtelie ? {} : { estilo: a.estilo }),
     };
   };
 
@@ -245,7 +379,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       const modo = avisarModo();
       if (id === EU) {
         return {
-          ...modo, id, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
+          ...modo, id, carregando: false, eu: true, emUso, nivelConta: NIVEL_DA_CONTA, ordem, faltando: faltando, ...doAtelie(),
           insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
           ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
           ...(visualProprio === undefined ? {} : { visual: visualProprio }),
@@ -255,7 +389,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       const a = AMIGOS.find((x) => x.id === id);
       if (!a) return { id, carregando: false, erro: "O fichário dessa pessoa não está disponível agora.", insignias: [], emUso: null, nivelConta: null };
       return {
-        ...modo, id, carregando: false, emUso: a.insignia, nivelConta: a.nivelConta, ...(a.destaque === undefined ? {} : { destaque: [...a.destaque] }), ...(a.visual === undefined ? {} : { visual: a.visual }),
+        ...modo, id, carregando: false, emUso: a.insignia, nivelConta: a.nivelConta, ...(a.acabamentos === undefined || semAtelie ? {} : { acabamentos: a.acabamentos }), ...(a.destaque === undefined ? {} : { destaque: [...a.destaque] }), ...(a.visual === undefined ? {} : { visual: a.visual }),
         insignias: a.ids.map((i, k) => { const d = dono(i); return d ? { ...insigniaDe(d, null, camadas, arteDe(d)), nivel: a.niveis[k] ?? 0 } : null; }).filter((x): x is InsigniaDoPerfil => x !== null),
       };
     },
@@ -266,7 +400,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       destaque = [...nova];
       avisar("eu");
       return {
-        id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
+        id: EU, carregando: false, eu: true, emUso, nivelConta: NIVEL_DA_CONTA, ordem, faltando: faltando, ...doAtelie(),
         insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
         ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
       };
@@ -279,21 +413,38 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       return novasComDetalhe();
     },
     async ficharioVisualDefinir(novo): Promise<RespostaFichario> {
+      if (Number(q.get("demora") ?? 0) > 0) await new Promise((ok) => setTimeout(ok, Number(q.get("demora")))); // só a prova
      
       // as mesmas regras do app e do relay: id que existe e nome dentro da regra
       const nome = normalizarNome(novo.nome);
-      if ((novo.tipo !== undefined && !TIPOS.some((t) => t.id === novo.tipo)) || (novo.cor !== undefined && !CORES.some((c) => c.id === novo.cor)) || !nome.ok) {
+      const forma = (["bolso", "pingente", "fonte"] as const).every((l) => novo[l] === undefined || valorConhecido(l, novo[l]));
+      if ((novo.tipo !== undefined && !TIPOS.some((t) => t.id === novo.tipo)) || (novo.cor !== undefined && !CORES.some((c) => c.id === novo.cor)) || !forma || !nome.ok) {
         throw new ErroDaPonte("requisicao_invalida", nome.ok ? "O pedido de personalizar o fichário veio fora do formato. Reabra o Streemu; se continuar, avise o grupo." : nome.motivo);
       }
+      // só o que a conta tem (sem o Ateliê, só couro, tecido e fosco)
+      const posso = (lugar: "capa" | "bolso" | "pingente" | "fonte", v: string | undefined): boolean =>
+        v === undefined || (semAtelie ? (lugar === "capa" ? TIPOS.some((t) => t.id === v && t.liberado) : v === PADRAO[lugar]) : atelie.tem(`${lugar}-${v}`));
+      if (!posso("capa", novo.tipo) || !posso("bolso", novo.bolso) || !posso("pingente", novo.pingente) || !posso("fonte", novo.fonte)) throw new ErroDaPonte("valor_invalido", "Esse tipo de fichário ainda não é seu. Escolha outro.");
       visualProprio = visualConhecido({ ...novo, nome: nome.nome ?? undefined });
       avisar("eu");
       return {
-        id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
+        id: EU, carregando: false, eu: true, emUso, nivelConta: NIVEL_DA_CONTA, ordem, faltando: faltando, ...doAtelie(),
         insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
         ...(destaque.length > 0 ? { destaque: [...destaque] } : {}),
         ...(visualProprio === undefined ? {} : { visual: visualProprio }),
       };
     },
+    ...(semAtelie ? {} : {
+      async atelieFazer(acao: AcaoDoAtelie): Promise<AtelieDoPerfil> {
+        // só a prova: `?demora=<ms>` segura a resposta; `?falha=atelie` recusa acabamento e reforço
+        const demora = Number(q.get("demora") ?? 0);
+        if (demora > 0) await new Promise((ok) => setTimeout(ok, demora));
+        if (q.get("falha") === "atelie" && (acao.acao === "acabamento" || acao.acao === "reforcar")) throw new ErroDaPonte("indisponivel", "O servidor não respondeu. Tente de novo.");
+        atelie.fazer(acao);
+        avisar("eu");
+        return atelie.ler();
+      },
+    }),
     async ficharioOrdenar(nova): Promise<RespostaFichario> {
      
       const conhecidos = new Set(catalogo.map((d) => d.id));
@@ -301,7 +452,7 @@ export function criarPerfilFalso(escolhaInicial: { insignia?: string | null; mol
       ordem = [...nova];
       avisar("fichario", EU);
       return {
-        id: EU, carregando: false, eu: true, emUso, nivelConta: 7, ordem, faltando: faltando,
+        id: EU, carregando: false, eu: true, emUso, nivelConta: NIVEL_DA_CONTA, ordem, faltando: faltando, ...doAtelie(),
         insignias: visiveis().map((d) => insigniaPropria(d, molduras.get(d.id) ?? null, camadas, arteDe(d))),
       };
     },

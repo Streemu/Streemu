@@ -5,7 +5,7 @@ import test from "node:test";
 import type { InsigniaDoPerfil, InsigniaQueFalta } from "../src/contrato";
 import { enderecoDaCamada } from "../src/carta-imagem";
 import {
-  LARGURA_PARA_DUAS_FOLHAS, POR_FOLHA, TAMANHOS_DA_CARTA, andarDeVista, bolsosDoFichario, bolsosPorVista, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, molduraLiberadas, ordenarObtidas,
+  LARGURA_PARA_DUAS_FOLHAS, POR_FOLHA, TAMANHOS_DA_CARTA, andarDeVista, bolsosDoFichario, bolsosPorVista, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, larguraDoBolso, molduraLiberadas, ordenarObtidas,
   largurasSoltaveis, tamanhoDaCarta, teclaDeVista, totalDeVistas, vistaDoItem, vistaValida,
 } from "../src/fichario-modelo";
 
@@ -19,6 +19,13 @@ test("largura estreita = uma folha (9 bolsos); larga = duas (18), com a lombada 
   assert.equal(bolsosPorVista(1400), 18);
   assert.equal(folhasPorVista(Number.NaN), 1, "medida inválida não abre duas folhas");
   assert.equal(folhasPorVista(0), 1);
+});
+
+test("a largura do bolso ainda fechado: limitada pela altura ou pela largura, nunca negativa", () => {
+  assert.ok(Math.abs(larguraDoBolso(1600, 828) - 169.6) < 0.1, "a altura manda: 800 x 0,75 x 0,848 / 3");
+  assert.ok(Math.abs(larguraDoBolso(764, 5000) - 169.6) < 0.1, "a largura manda, uma folha");
+  assert.ok(Math.abs(larguraDoBolso(1364, 5000) - 169.6) < 0.1, "a largura manda, duas folhas");
+  assert.equal(larguraDoBolso(0, 0), 0);
 });
 
 test("quantas vistas: 9 por folha, 18 por par; o fichário vazio ainda tem uma", () => {

@@ -17,6 +17,8 @@ export interface PedidoDeCarta {
   readonly arte: string | null;
   /** A largura do arquivo (px), da escada de `tamanhoDaCarta`. */
   readonly largura: number;
+  /** O acabamento em uso (spec 057): a moldura e o foil mudam, então a imagem guardada não serve para outro. */
+  readonly acabamento?: number;
 }
 
 export interface FabricaDeCartas {
@@ -109,14 +111,14 @@ async function codificar(tela: HTMLCanvasElement): Promise<string> {
   return await new Promise<string>((ok, erro) => { const l = new FileReader(); l.onload = () => ok(String(l.result)); l.onerror = () => erro(new Error("leitura")); l.readAsDataURL(blob); });
 }
 
-export function criarFabricaDeCartas(aoSair: () => void): FabricaDeCartas {
+export function criarFabricaDeCartas(aoSair: () => void, calma?: () => Promise<void>): FabricaDeCartas {
   const prontas = new Map<string, string>();
   const naFila = new Set<string>();
   const fila: Array<{ chave: string; pedido: PedidoDeCarta; baixa: boolean }> = [];
   const esperando = new Map<string, Array<(url: string | null) => void>>();
   const descartadas = new Set<string>();
   let rodando = false, encerrada = false;
-  const chaveDe = (p: PedidoDeCarta): string => `${p.id}|${p.largura}|${p.solo ? "s" : "c"}|${p.camadas.join(",")}|${p.arte === null ? "" : p.arte.length}`;
+  const chaveDe = (p: PedidoDeCarta): string => `${p.id}|${p.largura}|${p.solo ? "s" : "c"}|${p.camadas.join(",")}|${p.arte === null ? "" : p.arte.length}|${p.acabamento ?? 0}`;
 
   /** Tira da fila o que ainda não começou a ser assado (quem esperava recebe nulo); falso = já está assando ou nunca foi pedido. */
   function tirarDaFila(chave: string): boolean {
@@ -133,6 +135,8 @@ export function criarFabricaDeCartas(aoSair: () => void): FabricaDeCartas {
     rodando = true;
     try {
       while (!encerrada && fila.length > 0) {
+        if (calma !== undefined) await calma(); // nada de compor imagem no meio de uma animação da tela
+        if (encerrada || fila.length === 0) break;
         const { chave, pedido } = fila.shift()!;
         let feita: string | null = null;
         try {

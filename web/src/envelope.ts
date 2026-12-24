@@ -3,7 +3,7 @@
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
 import type {
-  AbaDeConfig, AcaoDoDiagnostico, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, IdDeTipoDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RetanguloCss,
+  AbaDeConfig, AcaoDoAtelie, AcaoDoDiagnostico, AtelieDoPerfil, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RetanguloCss,
   RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio,
 } from "./contrato";
 
@@ -95,8 +95,10 @@ export interface Comandos {
   /** As dicas da primeira vez do fichário que a pessoa viu (só soma); devolve todas as guardadas neste PC. */
   "fichario.dicas.vistas": { entrada: { readonly ids: readonly string[] }; saida: { readonly vistas: readonly string[] } };
   "conta.destaque.definir": { entrada: { readonly insignias: readonly string[] }; saida: RespostaFichario };
-  /** Spec 042, 7.9 (PROPOSTA): grava o fichário personalizado (tipo, cor e nome; `null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
-  "fichario.visual.definir": { entrada: { readonly tipo: IdDeTipoDeFichario | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null }; saida: RespostaFichario };
+  /** Spec 042, 7.9 e 057 (PROPOSTA): grava o fichário personalizado (`null` = padrão; tudo nulo limpa) e devolve o fichário próprio. */
+  "fichario.visual.definir": { entrada: { readonly tipo: string | null; readonly cor: IdDeCorDeFichario | null; readonly nome: string | null; readonly bolso: string | null; readonly pingente: string | null; readonly fonte: string | null }; saida: RespostaFichario };
+  /** Spec 057: as ações do Ateliê (`Ui/Web/Ponte.Perfil.cs`). A resposta só sai depois do servidor. */
+  "atelie.acao": { entrada: AcaoDoAtelie; saida: { readonly atelie: AtelieDoPerfil } };
   "sala.membros": { entrada: Record<string, never>; saida: { readonly membros: readonly PessoaDoPerfil[]; readonly insigniaArtes?: Readonly<Record<string, string>> } };
   "perfil.fichario": { entrada: { readonly id: string }; saida: RespostaFichario };
   /** F2 (PROPOSTA): grava a ordem das insígnias obtidas e devolve o fichário próprio. */

@@ -27,7 +27,8 @@ export interface OpcoesDaPonte {
 }
 
 export interface Ponte {
-  chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"]): Promise<Comandos[T]["saida"]>;
+  /** `prazoMsDaChamada`: só para o comando que o app demora a responder (o padrão é o da ponte). */
+  chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], prazoMsDaChamada?: number): Promise<Comandos[T]["saida"]>;
   /** Escuta um evento do motor. Devolve a função que para de escutar. */
   aoEvento<T extends keyof Eventos>(tipo: T, ouvinte: (dados: Eventos[T]) => void): () => void;
   /** Solta o transporte e rejeita os pedidos que ainda esperam. */
@@ -79,7 +80,7 @@ export function criarPonte(transporte: Transporte, opcoes: OpcoesDaPonte = {}): 
   });
 
   return {
-    chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"]): Promise<Comandos[T]["saida"]> {
+    chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], prazoMsDaChamada?: number): Promise<Comandos[T]["saida"]> {
       const id = `c${++contador}-${sufixo}`;
       if (encerrada) return Promise.reject(new ErroDaPonte("ponte_encerrada", "A ponte com o app foi encerrada e o pedido não foi enviado."));
       const mensagem = { v: VERSAO_CONTRATO, id, tipo, dados };
@@ -93,7 +94,7 @@ export function criarPonte(transporte: Transporte, opcoes: OpcoesDaPonte = {}): 
         const relogio = setTimeout(() => {
           pendentes.delete(id);
           rejeitar(new ErroDaPonte("sem_resposta", "O app não respondeu a tempo. Tente de novo; se continuar, reabra o Streemu."));
-        }, prazoMs);
+        }, prazoMsDaChamada ?? prazoMs);
         pendentes.set(id, { resolver: resolver as (dados: never) => void, rejeitar, relogio });
         try { transporte.enviar(mensagem); }
         catch (e) {

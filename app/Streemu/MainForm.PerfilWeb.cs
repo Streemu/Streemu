@@ -107,10 +107,17 @@ public sealed partial class MainForm
         }
         var p = PerfilDaCascaWeb;
         ArtesDaCasca.Possui = p.PodeVerAArte; // secreta que esta conta não tem não entrega camada à página
-        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario, p.MarcarVistas, () => [.. _state.FicharioDicasVistas], MarcarDicasDoFichario, () => _sender.Running || _fakeLive, () => FocoDaCascaWeb);
+        return new FonteDePerfil(p.Obter, p.Escolher, p.Membros, p.Fichario, p.Ordenar, p.Carta, p.Destacar, () => LeveDaCascaWeb, () => SomDaCascaWeb, p.DefinirVisualDoFichario, p.MarcarVistas, () => [.. _state.FicharioDicasVistas], MarcarDicasDoFichario, () => _sender.Running || _fakeLive, () => FocoDaCascaWeb, p.FazerNoAtelie, ResponderACasca);
     }
 
-    /// <summary>As dicas da primeira vez do fichário que a pessoa viu: só soma, grava na hora (são no máximo 9 em toda a vida do PC, então o <c>Save</c> inteiro na thread da janela não pesa).</summary>
+    /// <summary>A resposta que só ficou pronta depois do servidor (<c>atelie.acao</c>): vai à casca, na thread da janela. Com a casca fora de pé não há a quem entregar.</summary>
+    void ResponderACasca(string json)
+    {
+        try { if (_cascaWeb is { EmPe: true } casca && _cascaPaginaPronta) casca.Navegador?.CoreWebView2?.PostWebMessageAsJson(json); }
+        catch (Exception e) { Log.Info($"Interface web: a ponte não enviou a mensagem ({e.GetType().Name})."); }
+    }
+
+    /// <summary>As dicas da primeira vez do fichário que a pessoa viu: só soma, grava na hora (são no máximo 10 em toda a vida do PC, então o <c>Save</c> inteiro na thread da janela não pesa).</summary>
     void MarcarDicasDoFichario(IReadOnlyList<string> ids)
     {
         bool mudou = false;
@@ -172,10 +179,10 @@ public sealed partial class MainForm
             if (casca == null && barra == null) return;
             // quem entrou ou saiu, quem foi ao vivo, quem eu estou assistindo e o grupo mostrado na barra entram na assinatura: a lista da barra muda por qualquer um deles
             string sala = string.Join("|", PessoasDaSalaParaOPerfil().Select(p =>
-                $"{p.Id}:{p.Apelido}:{p.Online}:{p.AoVivo}:{p.Assistindo}:{p.Visual?.Insignia}:{p.Visual?.Cor}:{p.Visual?.NivelDaMoldura}:{p.Visual?.NivelConta}:{_friendAvatars?.ImageOf(p.Id) != null}")) + "#" + _filtroGrupo;
+                $"{p.Id}:{p.Apelido}:{p.Online}:{p.AoVivo}:{p.Assistindo}:{p.Visual?.Insignia}:{p.Visual?.Cor}:{p.Visual?.NivelDaMoldura}:{p.Visual?.NivelConta}:{p.Visual?.Estilo}:{_friendAvatars?.ImageOf(p.Id) != null}")) + "#" + _filtroGrupo;
             if (sala != _perfilWebAssinatura) { _perfilWebAssinatura = sala; casca?.EmitirPerfilMudou("sala"); barra?.EmitirPerfilMudou("sala"); }
             var eu = VisualDaSalaOuDeTeste();
-            string minha = $"{Nick}:{eu?.Insignia}:{eu?.Cor}:{eu?.NivelDaMoldura}:{eu?.NivelConta}:{MyAvatarImage() != null}";
+            string minha = $"{Nick}:{eu?.Insignia}:{eu?.Cor}:{eu?.NivelDaMoldura}:{eu?.NivelConta}:{eu?.Estilo}:{MyAvatarImage() != null}";
             // catálogo novo ou arte nova (pacote chegou): a página relê o fichário e o perfil (nada pesado: só compara texto; o relógio de 2 s já existia)
             string catalogo = AssinaturaDoCatalogoDeInsignias();
             if (catalogo != _perfilWebCatalogo) { bool primeira = _perfilWebCatalogo == ""; _perfilWebCatalogo = catalogo; ArteParaAPagina.Invalidar(); /* a arte guardada era da fonte antiga */ if (!primeira) { casca?.EmitirPerfilMudou("eu"); barra?.EmitirPerfilMudou("eu"); casca?.EmitirPerfilMudou("sala"); barra?.EmitirPerfilMudou("sala"); /* a arte da insígnia dos amigos também vem dela */ if (_ficharioDeQuem is { } alheio) casca?.EmitirPerfilMudou("fichario", alheio); } }

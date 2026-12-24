@@ -690,6 +690,26 @@ Caso("visual-escolher-post-leva-o-corpo-e-devolve-o-que-o-servidor-guardou", asy
     Exige(p.Metodo == "POST" && p.Corpo!["insignia"]!.GetValue<string>() == "mumu-convencida" && !p.Corpo["esconder"]!.GetValue<bool>(), "o corpo vai como veio");
 });
 
+Caso("atelie-le-manda-a-acao-e-repassa-a-frase-do-servidor", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    var atelie = new JsonObject { ["retalhos"] = 20, ["catalogo"] = new JsonArray(), ["novos"] = new JsonArray(), ["cartas"] = new JsonObject(), ["nome"] = new JsonObject() };
+    f.Rota = (m, p, b) => p == "/conta/insignia" ? (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("a-b"), ["atelie"] = atelie.DeepClone() }) : (404, new JsonObject());
+    Exige((await c.ObterVisualAsync()).Atelie is { Retalhos: 20 }, "o GET traz o Ateliê");
+    f.Rota = (m, p, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("a-b") });
+    Exige((await c.ObterVisualAsync()).Atelie == null, "relay antigo: sem a chave");
+    f.Rota = (m, p, b) => m == "POST" && p == "/conta/atelie" ? (200, new JsonObject { ["ok"] = true, ["atelie"] = atelie.DeepClone() }) : (404, new JsonObject());
+    var r = await c.FazerNoAtelieAsync(new JsonObject { ["acao"] = "costurar", ["item"] = "capa-vitral" });
+    Exige(r.Ok && r.Atelie is { Retalhos: 20 } && f.Pedidos.Last().Corpo!["item"]!.GetValue<string>() == "capa-vitral", "manda o corpo e lê o Ateliê de volta");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (409, new JsonObject { ["erro"] = "sem_saldo", ["texto"] = "Faltam 20 retalhos." });
+    r = await c.FazerNoAtelieAsync(new JsonObject { ["acao"] = "costurar", ["item"] = "capa-vitral" });
+    Exige(!r.Ok && r.Texto == "Faltam 20 retalhos.", "a frase pronta do servidor: " + r.Texto);
+    r = await c.FazerNoAtelieAsync(new JsonObject { ["acao"] = "reforcar", ["insignia"] = "mumu-pipoca", ["passo"] = 4 });
+    Exige(f.Pedidos.Last().Corpo!["passo"]!.GetValue<int>() == 4, "o passo do reforço vai no corpo");
+    f.Rota = (m, p, b) => p == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject());
+    Exige((await c.FazerNoAtelieAsync(new JsonObject { ["acao"] = "vistos" })).Falha == FalhaDoVisual.SemRota, "404 sem frase: relay antigo");
+});
+
 Caso("fichario-visual-post-leva-tipo-cor-e-nome-e-le-o-que-o-servidor-guardou", async () =>
 {
     var (c, _, f, _, _, _) = await Entrar();
@@ -718,6 +738,22 @@ Caso("fichario-visual-post-leva-tipo-cor-e-nome-e-le-o-que-o-servidor-guardou", 
     Exige(VisualDoFichario.NomeValido("  a   b ", out var n) && n == "a b" && VisualDoFichario.NomeValido("   ", out n) && n == null && VisualDoFichario.NomeValido(null, out n) && n == null, "espaços colapsados; só espaços = sem nome");
     Exige(!VisualDoFichario.NomeValido(new string('x', 25), out _) && VisualDoFichario.NomeValido(new string('x', 24), out _) && !VisualDoFichario.NomeValido("a\nb", out _) && !VisualDoFichario.NomeValido("a\u2028b", out _) && !VisualDoFichario.NomeValido("\u00a0", out _), "24 cabem; controle, separador de linha e só NBSP recusados");
     Exige(VisualDoFichario.NomeValido(string.Concat(Enumerable.Repeat("\U0001F338", 24)), out _) && !VisualDoFichario.NomeValido(string.Concat(Enumerable.Repeat("\U0001F338", 25)), out _), "conta por caractere (emoji de 2 chars conta 1)");
+});
+
+Caso("fichario-visual-post-leva-bolso-pingente-e-fonte-sempre-nulo-e-voltar-ao-padrao", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => (200, new JsonObject { ["ok"] = true, ["visual"] = new JsonObject() });
+    var chaves = new[] { "bolso", "pingente", "fonte" };
+    await c.DefinirFicharioVisualAsync(new VisualDoFichario("tecido"));
+    var corpo = f.Pedidos.Last().Corpo!;
+    Exige(chaves.All(k => corpo.ContainsKey(k) && corpo[k] == null), "não escolhidos vão nulos, nunca ausentes (ausente = o relay mantém o antigo)");
+    await c.DefinirFicharioVisualAsync(null);
+    corpo = f.Pedidos.Last().Corpo!;
+    Exige(chaves.All(k => corpo.ContainsKey(k) && corpo[k] == null), "limpar manda os três nulos");
+    await c.DefinirFicharioVisualAsync(new VisualDoFichario("tecido", null, null, "neon", "lua", "conto"));
+    corpo = f.Pedidos.Last().Corpo!;
+    Exige(corpo["bolso"]!.GetValue<string>() == "neon" && corpo["pingente"]!.GetValue<string>() == "lua" && corpo["fonte"]!.GetValue<string>() == "conto", "escolhidos vão com o valor");
 });
 
 Caso("destaque-post-leva-a-lista-e-le-o-que-o-servidor-guardou", async () =>

@@ -9,7 +9,7 @@ import {
   acoesDoCartao, agruparAmigos, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
   percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
 } from "./barra-modelo";
-import { abrirCartaoDePerfil, type CartaoAberto } from "./cartao-perfil";
+import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { DestinoDoApp, EstadoDaBarra, Motor, PessoaDoPerfil, RetanguloCss } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
@@ -77,12 +77,6 @@ const ATRASO_FECHAR = 160;
  */
 const LARGURA_DO_CARTAO = 380;
 const FOLGA_DO_ARREDONDAMENTO = 2;
-
-function nomeNaCor(p: Pick<PessoaDoPerfil, "apelido" | "cor">, classe: string): HTMLElement {
-  const n = el("span", `nome ${classe}`, p.apelido);
-  if (p.cor !== null) n.dataset["cor"] = p.cor;
-  return n;
-}
 
 const retanguloDe = (b: HTMLElement): RetanguloCss => {
   const r = b.getBoundingClientRect();
@@ -308,6 +302,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
       const nivel = p.nivel !== null && p.nivel > 0 ? Math.trunc(p.nivel) : 0;
       b.append(com(el("span", "barra-amigo-insignia", undefined, [insigniaComMoldura({ arte: p.insigniaArte, nivel, moldura: null }, molduras, 36)]), { title: p.insigniaNome, "aria-hidden": "true" }));
     }
+    vestirLinha(b, p);
     b.addEventListener("click", () => { void abrirParaAncora(b, p.id, p); });
     const li = el("li", "barra-amigo-item", undefined, [b]);
     if (vivo) {
@@ -421,6 +416,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
       ...(temNivelDaConta(eu.nivelConta, dadosDeXp) ? [xp] : []), // sem nível (sem a chave das insígnias) não há barra
     ]);
     if (dadosDeXp !== null) texto.title = dicaDoXp(dadosDeXp);
+    vestirLinha(texto, eu);
     const emUso = insigniaEmUso(proprio.insignias, eu.insignia);
     linha.append(avatar, texto, engrenagem);
     if (emUso !== null) {

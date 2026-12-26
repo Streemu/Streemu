@@ -767,6 +767,10 @@ Caso("pulo-com-ffmpeg-parado-abre-na-hora-e-zera", () =>
 
 FilaVencida.Rodar(Caso);
 
+// ------------------------------------------------------------------ fechar o envio do arquivo no meio de uma leitura lenta (FecharNoMeio.cs)
+
+FecharNoMeio.Rodar(Caso);
+
 Console.WriteLine(falhas == 0 ? "OK    filme-envio (todos os casos)" : $"FALHA filme-envio : {falhas} caso(s)");
 return falhas == 0 ? 0 : 1;
 

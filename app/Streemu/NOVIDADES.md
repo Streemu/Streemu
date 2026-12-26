@@ -47,6 +47,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Parar um envio de arquivo não fecha mais o Streemu:** parar um filme ou um envio enquanto o PC ainda lia o arquivo devagar (HD dormindo, pasta de rede) podia fechar o app, com a live junto. Isso não acontece mais.
 - **Voltar ao filme depois de o app fechar sozinho:** quem teve o app encerrado várias vezes durante o filme não é mais recusado com "já tem gente demais"; é só entrar de novo.
 - **Filme pela transmissão volta certo depois de uma queda:** se a sua internet cair por alguns segundos, o player reconecta sozinho e a imagem para pouco ou nada. Quedas longas ainda param a imagem.
 - **Filme pela transmissão: a imagem aparece mais cedo:** ao abrir o filme ou voltar de uma queda longa, ele começa alguns segundos atrás dos outros e logo pula para o ponto certo, em vez de esperar parado.

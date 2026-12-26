@@ -10,5 +10,8 @@
     <Compile Include="../../app/Streemu/Filme/RegraDeEpoca.cs" Link="RegraDeEpoca.cs" />
     <!-- O trecho guardado e a fila de quem assiste: o que ele recebe ao voltar de uma queda. -->
     <Compile Include="../../app/Streemu/Filme/TrechoDaEpoca.cs" Link="TrechoDaEpoca.cs" />
+    <!-- O transporte do arquivo (Emissor e Receptor), com túnel e log de mentira (FecharNoMeio.cs): fechar no meio de uma leitura lenta. -->
+    <Compile Include="../../app/Streemu/Filme/Transferencia.cs" Link="Transferencia.cs" />
+    <Compile Include="../../app/Streemu/Util/TransferBoost.cs" Link="TransferBoost.cs" />
   </ItemGroup>
 </Project>

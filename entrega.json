@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "77b16a7519000b188d7c0c2ca9e947ce5c1f6562",
-    "notas":  "- Refaz a barra lateral e os botões do fichário e apresenta o Ateliê",
+    "privado":  "ab51331def8a71b760c563cad17de186662fc060",
+    "notas":  "- Corrige a queda do app ao fechar a transferência no meio de uma leitura lenta",
     "obrigatoria":  false
 }

@@ -42,7 +42,7 @@ public sealed class SerieQuadros
     /// <param name="captura">Método da captura agora (ex.: ddagrab, gfxcapture-janela): o vigia troca no meio da live.</param>
     /// <param name="medida">
     /// De onde veio o segundo: "sensor" (o contador de quadros novos falou), "mudo" (o contador está aberto mas passou mais de 1,5 s calado: vale 0
-    /// quadros novos), "sem_medida" (o contador fechou e está sendo reaberto: quadros novos vazio) ou "pausa" (o jogo saiu da frente). Antes só havia linha quando o contador falava: numa live de 12/11
+    /// quadros novos), "sem_medida" (o contador fechou e está sendo reaberto, ou a leitura das linhas atrasou com o vídeo ainda saindo: quadros novos vazio) ou "pausa" (o jogo saiu da frente). Antes só havia linha quando o contador falava: numa live de 12/11
     /// às 12:19 ele ficou mudo 2 min 20 s e o quadros.csv simplesmente acabou, sem dizer que a imagem estava parada.
     /// </param>
     /// <param name="gpu">Uso da placa (3D total, 3D do jogo, codificador), em %; nulo = sem leitura.</param>

@@ -92,11 +92,23 @@ public sealed class StreamSender : IDisposable
     // batida de 1 s (ver Heartbeat): quando chegou o último segundo medido, quantos seguidos foram de sensor mudo, e quando o ffmpeg principal falou
     DateTime _lastSecondAt, _lastEncodedAt;
     int _silentStreak;
+    // segundos seguidos com o contador e o stderr calados mas os pacotes saindo (leitura atrasada, ver LeituraAtrasada)
+    int _leituraAtrasada;
+    // quando (ticks de DateTime; 0 = nunca) houve o último segundo sem leitura do contador (mudo ou sem medida): o diagnóstico espera por ele antes de reabrir (Interlocked: o laço escreve, a sonda lê)
+    long _semLeituraEm;
+    // quando (Environment.TickCount64; 0 = nunca) veio a última sonda de taxa impossível: a seguinte só vale como vier se for logo depois (ver DescartaSonda)
+    long _sondaImpossivelEm;
+    // sobe no começo de cada reabertura ou troca (a _geracaoCaptura só sobe no StartCapture, segundos depois): o diagnóstico em andamento desiste (ver MesmaCaptura)
+    int _trocasIniciadas;
+    // quando (ticks de DateTime; 0 = nunca) o contador foi reaberto com a mesma captura no ar: ele é outra sessão e pode medir 60/s com a captura da live travada (ver ContadorServeDeProva)
+    long _contadorReabertoEm;
+    // quando o contador falou pela última vez: segundo que chega colado ao anterior, ou depois de um buraco, não entra no _outRing (sob o _observeGate)
+    DateTime _ultimaDoContador;
     // últimos 8 s (quadros novos, quadros saindo) desta captura e quando o vigia reabriu por "encoder aos trancos" (ver EncoderStutters)
     readonly Queue<(int New, int Out)> _outRing = new();
     DateTime _stutterRestartAt = DateTime.MinValue;
-    // os últimos segundos medidos (hora, quadros novos): o diagnóstico olha a mediana do que a live recebeu durante a sonda, não um segundo só
-    readonly Queue<(DateTime At, int Unique)> _recent = new();
+    // os últimos segundos medidos (hora, quadros novos, se veio do contador e não de um silêncio): o diagnóstico olha a mediana do que a live recebeu durante a sonda, não um segundo só
+    readonly Queue<(DateTime At, int Unique, bool DoContador)> _recent = new();
     volatile bool _diagnosing;
     DateTime _captureStartedAt, _nextDiagnosisAt;
     TimeSpan _backoff = TimeSpan.FromSeconds(10);
@@ -315,7 +327,8 @@ public sealed class StreamSender : IDisposable
     /// Um segundo medido (quadros novos da captura, quadros que o encoder soltou). A telemetria guarda a série com a hora:
     /// o resumo do fim da live (mín/mediana/máx) não dizia QUANDO a captura caiu (live num PC do grupo no Hookshot, 10/11).
     /// Chamado na thread da captura: quem ouve só anota, não pode demorar. O terceiro valor diz de onde veio o segundo: "sensor", "mudo" (o contador
-    /// não falou por mais de 1,5 s e o segundo vale 0 quadros novos), "sem_medida" (o contador fechou; quadros novos = -1) ou "pausa" (jogo fora da frente).
+    /// não falou por mais de 1,5 s e o segundo vale 0 quadros novos), "sem_medida" (o contador fechou, ou a leitura das linhas do ffmpeg atrasou com os pacotes
+    /// ainda saindo, ver <see cref="LeituraAtrasada"/>; quadros novos = -1) ou "pausa" (jogo fora da frente).
     /// </summary>
     public event Action<long, long, string>? SecondMeasured;
     /// <summary>
@@ -1108,6 +1121,7 @@ public sealed class StreamSender : IDisposable
     /// <summary>Aplica a troca pedida em <see cref="Reconfigure"/> (thread do loop). Se o encoder não aceitar, volta ao que estava.</summary>
     void ApplyReconfigure(PedidoDeTroca pedido)
     {
+        Interlocked.Increment(ref _trocasIniciadas);
         var next = pedido.S; bool interna = pedido.Interna;
         var before = Current!;
         Log.Info($"Trocando a transmissão para {next.Source.ParaLog} em {next.Preset.Name} (quem assiste vê alguns segundos parado).");
@@ -1238,25 +1252,112 @@ public sealed class StreamSender : IDisposable
         double quiet = (now - _lastSecondAt).TotalSeconds;
         if (quiet < (_silentStreak > 0 ? 1.0 : 1.5)) return;
         _silentStreak++;
-        if (_silentStreak == 3) Log.Info($"[sensor] o contador de quadros novos não fala há {quiet + 2:0} s; conto 0 quadros novos por segundo enquanto ele estiver mudo.");
         bool sensorDied = _sensor is { HasExited: true };
-        if (_sensor is { } sensor && (sensorDied || _silentStreak >= 5) && CaptureUsed is { CountGraph: not null } cap)
+        // contador vivo e calado, stderr do ffmpeg principal calado e pacotes saindo: quem atrasou foi a leitura, não a captura (ver LeituraAtrasada)
+        var (atrasada, seguidos) = LeituraAtrasada(_sensor != null && !sensorDied, (now - _lastEncodedAt).TotalSeconds,
+            _splitter?.SyncSnapshot()["idade_video_ms"]?.GetValue<double>(), _leituraAtrasada);
+        _leituraAtrasada = seguidos;
+        if (atrasada)
+        {
+            if (seguidos == 3) Log.Info("[sensor] o contador e o ffmpeg da captura estão calados, mas os pacotes de vídeo seguem saindo: é a leitura que atrasou. Não conto 0 quadros nem reabro.");
+        }
+        else if (seguidos == LeituraAtrasadaMaximoS + 1)
+            Log.Info($"[sensor] as leituras seguem caladas depois de {LeituraAtrasadaMaximoS} s com os pacotes saindo; volto a contar 0 quadros novos por segundo.");
+        else if (_silentStreak == 3) Log.Info($"[sensor] o contador de quadros novos não fala há {quiet + 2:0} s; conto 0 quadros novos por segundo enquanto ele estiver mudo.");
+        if (_sensor is { } sensor && (sensorDied || (_silentStreak >= 5 && !atrasada)) && CaptureUsed is { CountGraph: not null } cap)
         {
             Log.Info(sensorDied ? "[sensor] o contador de quadros novos fechou sozinho; abrindo de novo." : "[sensor] o contador de quadros novos está mudo há 5 s; abrindo de novo.");
             _sensor = null;
             sensor.Dispose();
+            Interlocked.Exchange(ref _contadorReabertoEm, now.Ticks);
             _sensor = FrameSensor.Start(cap, OnSensorSecond);
             _silentStreak = 0;
         }
-        if (sensorDied)
+        Interlocked.Exchange(ref _semLeituraEm, now.Ticks);
+        if (sensorDied || atrasada)
         {
-            // o contador FECHOU: não diz nada sobre a captura (reabrir a captura por isso deixaria quem assiste ~2–5 s parado à toa). Grava o segundo sem medida.
+            // o contador FECHOU, ou a leitura atrasou: não diz nada sobre a captura (reabrir a captura por isso deixaria quem assiste ~2–5 s parado à toa). Grava o segundo sem medida.
             _lastSecondAt = now;
             try { SecondMeasured?.Invoke(-1, EncodedNow(), "sem_medida"); } catch { }
             return;
         }
         // o contador está vivo e calado: é a captura que não entrega nada (o caso da live das 12:19); vale 0 quadros novos e o vigia age
         Observe(0, EncodedNow(), "mudo");
+    }
+
+    /// <summary>Segundos seguidos, no máximo, em que o silêncio é lido como leitura atrasada; depois disso volta a valer 0 quadros novos.</summary>
+    internal const int LeituraAtrasadaMaximoS = 10;
+
+    /// <summary>
+    /// O ffmpeg principal está calado há mais de 1,5 s e os pacotes de vídeo dele seguem saindo (o último com no máximo 500 ms)? Então a linha está presa na fila do pool.
+    /// Num tranco de verdade a linha chega todo segundo dizendo que saíram 0 quadros, ou os pacotes param junto.
+    /// </summary>
+    internal static bool LinhaPresa(double ffmpegCaladoS, double? idadeDoPacoteMs) => ffmpegCaladoS > 1.5 && idadeDoPacoteMs is <= 500;
+
+    bool LinhaDoEncoderPresa(double caladoS) => caladoS > 1.5 && LinhaPresa(caladoS, _splitter?.SyncSnapshot()["idade_video_ms"]?.GetValue<double>());
+
+    /// <summary>
+    /// O silêncio do contador é da leitura, e não da captura? Contador vivo, stderr do ffmpeg principal calado há mais de 1,5 s e o último pacote de vídeo (lido do stdout, por uma
+    /// thread própria) com no máximo 500 ms: um encoder que solta pacotes escreve a estatística todo segundo, então as linhas estão presas na fila do pool (ver PoolDeThreads).
+    /// Pacote em dia sozinho não prova saúde: na trava real o ddagrab repete quadros e os pacotes seguem saindo, mas o ffmpeg principal continua falando.
+    /// Devolve também quantos segundos seguidos já foram assim (<paramref name="seguidos"/> é o valor anterior), para o limite de <see cref="LeituraAtrasadaMaximoS"/>.
+    /// </summary>
+    internal static (bool SemMedida, int Seguidos) LeituraAtrasada(bool contadorVivo, double ffmpegCaladoS, double? idadeDoPacoteMs, int seguidos)
+    {
+        if (!contadorVivo || !LinhaPresa(ffmpegCaladoS, idadeDoPacoteMs)) return (false, 0);
+        seguidos++;
+        return (seguidos <= LeituraAtrasadaMaximoS, seguidos);
+    }
+
+    /// <summary>
+    /// A sonda deu uma taxa que não existe: mais de 1,15 vez o maior entre a taxa do monitor e a taxa pedida à captura. São linhas do ffmpeg que chegaram juntas
+    /// (ver PoolDeThreads), e não servem de prova de trava nem para trocar de método. Sem a taxa do monitor, não julga.
+    /// </summary>
+    internal static bool SondaImpossivel(double sonda, int? monitorHz, int fpsPedido) =>
+        monitorHz is { } hz && sonda > Math.Max(hz, fpsPedido) * 1.15;
+
+    /// <summary>
+    /// Descarta a sonda impossível só uma vez seguida: se a seguinte também vier assim, vale a regra de sempre, para uma trava real não ficar sem conserto.
+    /// "Seguida" é até <see cref="SondaSeguidaS"/> s depois (a nova sonda sai em 5 s e leva até ~6): num atraso de leitura a captura volta ao normal sem outra sonda,
+    /// e sem o prazo o próximo atraso, horas depois, reabriria uma captura boa.
+    /// </summary>
+    internal static bool DescartaSonda(bool impossivel, double? segundosDesdeAAnterior) => impossivel && segundosDesdeAAnterior is not <= SondaSeguidaS;
+    internal const double SondaSeguidaS = 30;
+
+    /// <summary>A linha do contador chegou ~1 s depois da anterior? Só assim o número dela é o ritmo de um segundo.</summary>
+    internal static bool NoRitmo(DateTime anterior, DateTime agora) => (agora - anterior).TotalSeconds is >= 0.5 and <= 1.6;
+
+    /// <summary>
+    /// Os segundos do contador que medem mesmo o ritmo: os que chegaram ~1 s depois do anterior. Linhas presas na fila chegam coladas (o contador divide por 0,2 s, e
+    /// 12 quadros viram 60/s) e a primeira delas divide um segundo de quadros pela espera inteira: nenhuma das duas prova saúde nem trava.
+    /// </summary>
+    internal static List<(DateTime At, int Unique)> MedidasNoRitmo(IEnumerable<(DateTime At, int Unique)> doContador, DateTime desde)
+    {
+        var boas = new List<(DateTime At, int Unique)>();
+        DateTime? anterior = null;
+        foreach (var m in doContador)
+        {
+            if (m.At >= desde && anterior is { } a && NoRitmo(a, m.At)) boas.Add(m);
+            anterior = m.At;
+        }
+        return boas;
+    }
+
+    /// <summary>
+    /// O contador que está medindo serve de prova de que a live voltou? Não se ele foi reaberto pouco antes da sonda ou durante ela: é uma sessão de captura nova, e na trava
+    /// real (2026-11-12: ffmpeg principal parado 139 s e contador mudo junto) mediria 60/s com a imagem de quem assiste ainda parada.
+    /// </summary>
+    internal static bool ContadorServeDeProva(DateTime? reabertoEm, DateTime inicioDaSonda) => reabertoEm is not { } r || (inicioDaSonda - r).TotalSeconds > 15;
+
+    /// <summary>
+    /// Depois de um silêncio, a live voltou? Pelos segundos que o contador mediu (os zeros de silêncio ficam de fora), com o mesmo critério do <see cref="Recovered"/>.
+    /// Só entram os do <see cref="MedidasNoRitmo"/>: cada segundo vale no máximo a meta, são precisos 2 ou mais, e com número par decide o do meio mais baixo.
+    /// </summary>
+    internal static bool VoltouDepoisDoSilencio(int fps, IEnumerable<int> segundosDoContador, out int mediana)
+    {
+        var v = segundosDoContador.Select(x => Math.Min(x, fps)).OrderBy(x => x).ToArray();
+        mediana = v.Length == 0 ? 0 : v[(v.Length - 1) / 2];
+        return v.Length >= 2 && Recovered(fps, mediana);
     }
 
     /// <summary>
@@ -1299,12 +1400,16 @@ public sealed class StreamSender : IDisposable
     {
         var now = DateTime.Now;
         _lastSecondAt = now;
-        if (medida != "mudo") _silentStreak = 0;
+        if (medida != "mudo") { _silentStreak = 0; _leituraAtrasada = 0; }
         int target = Current?.Preset.Fps ?? 60;
         ObservarImagemPresa(now, unique, target, medida); // antes dos trancos: o motivo deles depende da suspeita deste segundo
         if (medida == "sensor" && !_paused && !_wantPause)
         {
-            _outRing.Enqueue(((int)unique, (int)encoded));
+            // linhas do contador que ficaram presas na fila chegam juntas, antes das do ffmpeg principal: quadros altos com 0 saindo parecem o encoder aos trancos e
+            // reabririam uma captura boa. Sem o contador à parte não há o que separar: vale como sempre
+            // o contrário também acontece (visto no sandbox em 2026-12-26: 60 0 0 0 0 0 300 com a live boa): só a linha do ffmpeg principal fica presa, e o 0 é falta de leitura
+            if (_sensor == null || (NoRitmo(_ultimaDoContador, now) && !LinhaDoEncoderPresa((now - _lastEncodedAt).TotalSeconds))) _outRing.Enqueue(((int)unique, (int)encoded));
+            _ultimaDoContador = now;
             while (_outRing.Count > 8) _outRing.Dequeue();
             // rede de segurança: reabrir a captura recomeça o ffmpeg e o relógio do áudio, e os dois voltam alinhados; no máximo uma vez por minuto
             // o limite por janela (ReaberturaInutil) também vale aqui: no campo (LIV-161) 11 das 53 reaberturas foram esta
@@ -1325,7 +1430,7 @@ public sealed class StreamSender : IDisposable
         if (ServeAoSeguidor(_detectorPreso)) SeguirACaptura(target, unique, encoded, medida);
         // teste: finge que a captura travou N s depois de abrir (exercita o vigia sem precisar de um jogo dando load)
         if (TestStuckAfter >= 0 && !_testStuckDone && (DateTime.Now - _captureStartedAt).TotalSeconds >= TestStuckAfter) unique = 1;
-        Watchdog((int)unique, target);
+        Watchdog((int)unique, target, medida != "mudo");
         if (unique < target * 0.75 && encoded >= target * 0.9) _lowCaptureSeconds++; else _lowCaptureSeconds = 0;
         if (_lowCaptureSeconds >= 5 && !_lowCaptureWarned)
         {
@@ -1362,7 +1467,8 @@ public sealed class StreamSender : IDisposable
         _pedido.Apagar(); Volatile.Write(ref _relogioPerdeuEm, 0); // o ffmpeg novo conta áudio e vídeo do zero: já volta alinhado
         lock (_observeGate) { _detectorPreso.Zerar(); _imagemPresa = null; }
         _stuckSeconds = 0; _lowSeconds = 0; _healthySeconds = 0; _lowCaptureSeconds = 0; _lastUnique = -1;
-        _lastSecondAt = _captureStartedAt; _silentStreak = 0;
+        _lastSecondAt = _captureStartedAt; _silentStreak = 0; _leituraAtrasada = 0;
+        Interlocked.Exchange(ref _semLeituraEm, 0); Interlocked.Exchange(ref _contadorReabertoEm, 0); Interlocked.Exchange(ref _sondaImpossivelEm, 0);
         lock (_observeGate) { _outRing.Clear(); _seguidor.Reabriu(); }
         lock (_recent) _recent.Clear();
         _session?.NewProcess();
@@ -1402,6 +1508,7 @@ public sealed class StreamSender : IDisposable
     /// <summary>Fecha só a captura e abre de novo (refazendo a escolha do monitor e, se o tamanho mudou, do encoder).</summary>
     void RestartCapture(string reason)
     {
+        Interlocked.Increment(ref _trocasIniciadas);
         _restarts++;
         // gargalo do PC (não do jogo) é o sinal que a regra do FPS automático exige junto com os quadros novos baixos (Media/FpsDaLive.cs): "encoder aos trancos" vale com uma reabertura;
         // 887a0026 só com duas na validade (o Windows também o gera na troca de modo de vídeo, na tela cheia exclusiva e no UAC, com o host saudável)
@@ -1597,11 +1704,11 @@ public sealed class StreamSender : IDisposable
     /// novos/s e só voltou ao normal reabrindo. Quando os quadros novos despencam (ver <see cref="ShouldProbe"/>), o diagnóstico abre uma captura
     /// de teste à parte e decide: captura travada (reabre), outro método funciona (troca) ou é o jogo (só avisa).
     /// </summary>
-    void Watchdog(int unique, int fps)
+    void Watchdog(int unique, int fps, bool doContador)
     {
         _lastUnique = unique;
         var now = DateTime.Now;
-        lock (_recent) { _recent.Enqueue((now, unique)); while (_recent.Count > 20) _recent.Dequeue(); }
+        lock (_recent) { _recent.Enqueue((now, unique, doContador)); while (_recent.Count > 20) _recent.Dequeue(); }
         // jogo fora da frente: ele pode desenhar menos ou parar (minimizado); isso não é captura travada
         // (campo 18:49: o vigia reabriu a captura com o Bloodborne atrás e a transmissão caiu)
         if (_paused || _wantPause) { _stuckSeconds = 0; _lowSeconds = 0; return; }
@@ -1636,9 +1743,11 @@ public sealed class StreamSender : IDisposable
         }
         if (!ShouldProbe(_stuckSeconds, _lowSeconds) || _diagnosing || now < _nextDiagnosisAt || (now - _captureStartedAt).TotalSeconds < 4 || _restartPending != null) return;
         _diagnosing = true;
+        // lidas aqui, e não na tarefa: se a captura reabrir antes de a tarefa começar, ela julgaria a captura nova pela queda da velha
+        int geracao = Volatile.Read(ref _geracaoCaptura), trocas = Volatile.Read(ref _trocasIniciadas);
         _ = Task.Run(() =>
         {
-            try { Diagnose(fps); }
+            try { Diagnose(fps, geracao, trocas); }
             catch (Exception e) { Log.Info("[captura] diagnóstico falhou: " + e.Message); }
             finally { _diagnosing = false; }
         });
@@ -1650,12 +1759,17 @@ public sealed class StreamSender : IDisposable
     /// </summary>
     const double ProbeSeconds = 2;
 
-    void Diagnose(int fps)
+    void Diagnose(int fps, int geracao, int trocas)
     {
         var s = Current!;
         var cap = CaptureUsed!;
         int fpsCaptura = _fpsDaCaptura; // a sonda do ddagrab alternativo abre no mesmo framerate da captura em uso (LIV-418)
         int before = _lastUnique;
+        var ffmpeg = _ffmpeg;
+        // A captura que se julga ainda é a que está no ar? Se a live parou, pausou, mudou de configuração, ou se a captura caiu ou já vai reabrir, desiste:
+        // pedir outra reabertura pararia a imagem de quem assiste duas vezes
+        bool MesmaCaptura() => _running && !_paused && !_wantPause && _reconfigure == null && _restartPending == null
+            && Volatile.Read(ref _geracaoCaptura) == geracao && Volatile.Read(ref _trocasIniciadas) == trocas && ffmpeg is { HasExited: false };
         // o outro método (monitor ↔ janela) é testado JUNTO com o atual, e não depois: quando o atual está ruim, a troca sai uns 4 s antes.
         // Janela → monitor só com a janela cobrindo o monitor inteiro (campo 2026-11-10, Spotify em janela num PC do grupo): uma janela parada entrega poucos
         // quadros (e está certo) enquanto o monitor, com outras janelas e o mouse mexendo, entrega muitos; o vigia concluía "a captura da janela travou",
@@ -1688,22 +1802,60 @@ public sealed class StreamSender : IDisposable
         var probeStart = DateTime.Now;
         var altProbe = alt != null ? Task.Run(() => Capture.Probe(alt, ProbeSeconds)) : null;
         double probe = Capture.Probe(cap, ProbeSeconds);
+        if (!MesmaCaptura()) return;
         int now = LiveMedianSince(probeStart);
         string msg;
         // só é "travada" se a da transmissão AINDA estiver lá embaixo e a nova pegar bem mais
         // (sem isso, uma área de trabalho que parou e voltou a mexer durante a sonda virava reabertura à toa)
-        if (Recovered(fps, now))
+        bool voltou = Recovered(fps, now);
+        bool travada = !voltou && IsStale(fps, now, probe);
+        // o mesmo método numa captura nova também pega pouco: o outro método já foi testado junto
+        double altFps = !voltou && !travada && altProbe != null ? altProbe.GetAwaiter().GetResult() : -1;
+        if (!MesmaCaptura()) return; // a espera pela outra sonda também leva segundos
+        int? monitorHz = Display.RefreshHz(s.Source.IsWindow ? Display.MonitorOf(s.Source.Handle) : s.Source.Handle) ?? _monitorHz;
+        int pedido = Math.Max(fps, fpsCaptura);
+        bool impossivel = !voltou && (SondaImpossivel(probe, monitorHz, pedido) || SondaImpossivel(altFps, monitorHz, pedido));
+        long impossivelAntes = Interlocked.Exchange(ref _sondaImpossivelEm, impossivel ? Environment.TickCount64 : 0);
+        bool descarta = DescartaSonda(impossivel, impossivelAntes == 0 ? null : (Environment.TickCount64 - impossivelAntes) / 1000.0);
+        if (voltou)
             msg = $"a captura caiu para ~{before} quadros novos/s e voltou sozinha ({now}/s).";
-        else if (IsStale(fps, now, probe))
+        else if (descarta)
         {
-            msg = $"a captura TRAVOU: o jogo está mandando ~{probe:0} quadros/s, mas a captura da transmissão recebe só ~{now}/s (acontece depois de load/troca de modo do jogo). Reabrindo a captura.";
-            _staleConfirmed = true;
-            Schedule("captura travada");
+            msg = $"a sonda contou mais quadros do que a tela consegue mostrar (~{Math.Max(probe, altFps):0}/s num monitor de {monitorHz} Hz): as linhas do ffmpeg chegaram juntas. Não reabro nem troco; confiro de novo em 5 s.";
+            _nextDiagnosisAt = DateTime.Now.AddSeconds(5);
+        }
+        else if (travada)
+        {
+            // houve silêncio do contador durante a sonda ou logo antes: pode ter sido a leitura atrasada, então espera medidas de verdade antes de congelar a imagem de quem assiste
+            int medianaDepois = 0;
+            bool voltouDepois = false;
+            if (Interlocked.Read(ref _semLeituraEm) >= probeStart.AddSeconds(-3).Ticks)
+            {
+                var inicio = DateTime.Now;
+                for (var espera = Stopwatch.StartNew(); ; Thread.Sleep(100))
+                {
+                    if (!MesmaCaptura()) return;
+                    (DateTime At, int Unique)[] doContador;
+                    lock (_recent) doContador = _recent.Where(x => x.DoContador).Select(x => (x.At, x.Unique)).ToArray();
+                    var medidos = MedidasNoRitmo(doContador, probeStart);
+                    long reaberto = Interlocked.Read(ref _contadorReabertoEm);
+                    voltouDepois = VoltouDepoisDoSilencio(fps, medidos.Select(x => x.Unique), out medianaDepois)
+                        && ContadorServeDeProva(reaberto == 0 ? null : new DateTime(reaberto), probeStart);
+                    // duas medidas boas depois da sonda já decidem; 3 s é o limite (a primeira linha depois de uma rajada pode vir colada e não contar)
+                    if (voltouDepois || medidos.Count(x => x.At >= inicio) >= 2 || espera.ElapsedMilliseconds >= 3000) break;
+                }
+            }
+            if (voltouDepois)
+                msg = $"a captura caiu para ~{before} quadros novos/s e voltou sozinha ({medianaDepois}/s).";
+            else
+            {
+                msg = $"a captura TRAVOU: o jogo está mandando ~{probe:0} quadros/s, mas a captura da transmissão recebe só ~{now}/s (acontece depois de load/troca de modo do jogo). Reabrindo a captura.";
+                _staleConfirmed = true;
+                Schedule("captura travada");
+            }
         }
         else
         {
-            // o mesmo método numa captura nova também pega pouco: o outro método já foi testado junto
-            double altFps = altProbe != null ? altProbe.GetAwaiter().GetResult() : -1;
             // as sondas levam ~3 s: confere de novo se a janela ainda cobre o monitor (o jogo pode ter saído da tela cheia no meio)
             // fonte monitor: as duas capturas são do monitor inteiro, então "a janela cobre o monitor" não se aplica
             bool sameImage = !s.Source.IsWindow || (alt?.CapturesMonitor == true && s.Source.CoversMonitorNow());

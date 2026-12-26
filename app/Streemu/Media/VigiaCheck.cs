@@ -343,6 +343,64 @@ static class VigiaCheck
         Check("sem memória, abre pela janela", StreamSender.RememberedWindowSince(null, hoje) != null, false);
         Check("valor estragado, abre pela janela", StreamSender.RememberedWindowSince("janela|ontem", hoje) != null, false);
 
+        // leitura atrasada: contador vivo e calado, ffmpeg principal calado e pacotes saindo não vale 0 quadros (5 ou mais envios e lives assistidas num PC de 12 threads)
+        Check("leitura atrasada (ffmpeg calado há 2 s, pacote de 100 ms): sem medida, não 0", StreamSender.LeituraAtrasada(true, 2, 100, 0).SemMedida, true);
+        Check("pacote de 500 ms ainda é pacote em dia", StreamSender.LeituraAtrasada(true, 2, 500, 0).SemMedida, true);
+        Check("pacote parado há 3 s (nada sai): vale 0", StreamSender.LeituraAtrasada(true, 2, 3000, 0).SemMedida, false);
+        Check("sem pacote nenhum: vale 0", StreamSender.LeituraAtrasada(true, 2, null, 0).SemMedida, false);
+        Check("ffmpeg principal falando com o contador calado (trava real, o ddagrab repete quadros): vale 0", StreamSender.LeituraAtrasada(true, 0.8, 100, 0).SemMedida, false);
+        Check("contador fechado ou inexistente: a regra não se aplica", StreamSender.LeituraAtrasada(false, 2, 100, 0).SemMedida, false);
+        int atrasados = 0, semMedida = 0;
+        var porSegundo = new List<bool>();
+        for (int i = 0; i < 12; i++) { var r = StreamSender.LeituraAtrasada(true, 2 + i, 100, atrasados); atrasados = r.Seguidos; porSegundo.Add(r.SemMedida); if (r.SemMedida) semMedida++; }
+        Check($"leitura atrasada vale sem medida por no máximo 10 s seguidos (foram {semMedida}); o 11º e o 12º voltam a valer 0", semMedida == 10 && !porSegundo[10] && !porSegundo[11], true);
+        Check("o ffmpeg voltando a falar zera a conta", StreamSender.LeituraAtrasada(true, 0.5, 100, atrasados).Seguidos == 0, true);
+
+        Check("encoder: linha calada há 3 s com pacote de 50 ms: linha presa, não tranco", StreamSender.LinhaPresa(3, 50), true);
+        Check("encoder: linha em dia dizendo 0 quadros: é tranco, não linha presa", StreamSender.LinhaPresa(0.9, 50), false);
+        Check("encoder: linha calada e pacote parado há 2 s: é tranco, não linha presa", StreamSender.LinhaPresa(3, 2000), false);
+
+        // sonda impossível (linhas que chegaram juntas): não é prova de trava nem motivo para trocar
+        Check("monitor de 60 Hz, sonda de 150/s: impossível", StreamSender.SondaImpossivel(150, 60, 60), true);
+        Check("monitor de 60 Hz, sonda de 68/s: possível", StreamSender.SondaImpossivel(68, 60, 60), false);
+        Check("monitor de 60 Hz, sonda de 75/s: impossível", StreamSender.SondaImpossivel(75, 60, 60), true);
+        Check("monitor de 144 Hz, sonda de 150/s: possível", StreamSender.SondaImpossivel(150, 144, 60), false);
+        Check("monitor de 144 Hz, sonda de 170/s: impossível", StreamSender.SondaImpossivel(170, 144, 60), true);
+        Check("captura pedida a 120 num monitor de 60 Hz, sonda de 130/s: possível", StreamSender.SondaImpossivel(130, 60, 120), false);
+        Check("monitor de taxa desconhecida: não julga", StreamSender.SondaImpossivel(300, null, 60), false);
+        Check("primeira sonda impossível: descarta", StreamSender.DescartaSonda(true, null), true);
+        Check("segunda impossível seguida: vale a regra de sempre", StreamSender.DescartaSonda(true, 10), false);
+        Check("outra impossível 2 h depois (outro atraso): descarta de novo", StreamSender.DescartaSonda(true, 7200), true);
+        Check("sonda possível depois de uma impossível: não descarta", StreamSender.DescartaSonda(false, 10), false);
+
+        // reconferência depois de um silêncio, antes de reabrir por "captura travada"
+        bool Voltou(params int[] segundos) => StreamSender.VoltouDepoisDoSilencio(60, segundos, out _);
+        Check("rajada de um segundo só: voltou", Voltou(300), false);
+        Check("um 0 e uma rajada: voltou", Voltou(0, 300), false);
+        Check("volta real a 60 depois do silêncio: voltou", Voltou(0, 0, 60, 60, 60), true);
+        Check("duas medidas boas: voltou", Voltou(60, 58), true);
+        Check("trava real (0, 0, 1, 2, 1): voltou", Voltou(0, 0, 1, 2, 1), false);
+        Check("nenhuma medida do contador na espera: voltou", Voltou(), false);
+
+        // só as medidas ~1 s depois da anterior dizem o ritmo: a rajada (linhas coladas) e a primeira linha depois do buraco ficam de fora
+        var inicioDaRajada = new DateTime(2026, 12, 26, 15, 43, 20);
+        bool VoltouNoRitmo(params (double S, int Q)[] linhas) => StreamSender.VoltouDepoisDoSilencio(60,
+            StreamSender.MedidasNoRitmo(linhas.Select(l => (inicioDaRajada.AddSeconds(l.S), l.Q)), inicioDaRajada).Select(x => x.Unique), out _);
+        Check("só a rajada, como chega de verdade (20, 300, 85 coladas): voltou", VoltouNoRitmo((-1, 60), (4, 20), (4.01, 300), (4.02, 85)), false);
+        Check("captura engasgada a ~15/s com 5 linhas coladas de 75: voltou", VoltouNoRitmo((-1, 15), (5, 3), (5.01, 75), (5.02, 75), (5.03, 75), (5.04, 75)), false);
+        Check("engasgada a ~15/s, rajada e duas medidas normais: voltou", VoltouNoRitmo((-1, 15), (5, 3), (5.01, 75), (5.02, 75), (6, 15), (7, 15)), false);
+        Check("captura boa, rajada e duas medidas normais de 60: voltou", VoltouNoRitmo((-1, 60), (5, 10), (5.01, 300), (5.02, 300), (6, 60), (7, 60)), true);
+
+        Check("contador nunca reaberto: serve de prova", StreamSender.ContadorServeDeProva(null, inicioDaRajada), true);
+        Check("contador reaberto 2 s antes da sonda (trava real, 60/s na sessão nova): serve de prova", StreamSender.ContadorServeDeProva(inicioDaRajada.AddSeconds(-2), inicioDaRajada), false);
+        Check("contador reaberto durante a sonda: serve de prova", StreamSender.ContadorServeDeProva(inicioDaRajada.AddSeconds(2), inicioDaRajada), false);
+        Check("contador reaberto há 5 min: serve de prova", StreamSender.ContadorServeDeProva(inicioDaRajada.AddMinutes(-5), inicioDaRajada), true);
+
+        // mínimo de threads do pool na abertura do app
+        Check("PC de 4 núcleos: o pool passa a 64", PoolDeThreads.Minimo(4) == 64, true);
+        Check("PC de 12 núcleos: o pool passa a 64", PoolDeThreads.Minimo(12) == 64, true);
+        Check("PC de 128 núcleos: nunca baixa (segue 128)", PoolDeThreads.Minimo(128) == 128, true);
+
         lines.Add(failures == 0 ? "RESULTADO: todas as regras do vigia certas" : $"RESULTADO: {failures} regra(s) erradas");
         foreach (var l in lines) Log.Info("VIGIA-CHECK: " + l);
         try { File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "vigia-check.txt"), lines, new System.Text.UTF8Encoding(true)); } catch { }

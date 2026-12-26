@@ -71,6 +71,7 @@
     <Compile Include="..\Streemu\Util\Log.cs" Link="Util\Log.cs" />
     <Compile Include="..\Streemu\Util\Native.cs" Link="Util\Native.cs" />
     <Compile Include="..\Streemu\Util\PipelineMemory.cs" Link="Util\PipelineMemory.cs" />
+    <Compile Include="..\Streemu\Util\PoolDeThreads.cs" Link="Util\PoolDeThreads.cs" />
     <Compile Include="..\Streemu\Telemetria\CaminhoMidia.cs" Link="Telemetria\CaminhoMidia.cs" />
     <Compile Include="..\Streemu\Telemetria\CargaRecente.cs" Link="Telemetria\CargaRecente.cs" />
     <Compile Include="..\Streemu\Telemetria\Higiene.cs" Link="Telemetria\Higiene.cs" />

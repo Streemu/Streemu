@@ -11,6 +11,7 @@ static class Program
     {
         Cifrador.Atual = new Telemetria.CifradorDoCofre(); // antes de tudo: o log e o estado cifram pelo cofre local (o Util não conhece a Telemetria)
         Log.Init();
+        PoolDeThreads.Aumentar(); // antes de qualquer ffmpeg: com o pool no mínimo de um PC comum, as leituras da saída deles entram em fila (ver PoolDeThreads)
         // o argumento pode ser um link de convite (streemu://grupo/<código>), que é a chave do grupo: só a máscara vai para o log (spec 018, D25)
         Log.Info($"Streemu {Version} iniciando. Args: {Telemetria.Higiene.SemCaminhos(Telemetria.Higiene.SemConvite(string.Join(' ', args)))}");
         Log.Info($"Build: {Util.Updater.CurrentLabel}, canal {BuildInfo.Canal}, commit {(BuildInfo.Commit.Length >= 7 ? BuildInfo.Commit[..7] : "?")}.");

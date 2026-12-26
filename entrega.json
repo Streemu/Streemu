@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "c9f3395ef815f34e024f6efb7c41908161e2e350",
-    "notas":  "- Entrega o fim da live ao navegador quando qualquer sala reconectou\n- Avisa o fim da live ao navegador que reconectou na sala\n- Corrige a foto e a barra do navegador apontadas na revisão\n- Tira do clique em Assistir a montagem do WebRTC do navegador\n- Larga a conexão da sala que não abre nem fecha no navegador\n- Mostra as fotos no navegador e traz o Perfil e a barra lateral\n- Usa um só fundo para o avatar animado e atualiza o teste do sorteio\n- Corrige os defeitos de assistir pelo navegador apontados na revisão\n- Corrige os seis pontos da conferência da foto de perfil\n- Mantem o video do navegador quando a sala do espectador cai\n- Corrige o que as revisoes acharam na foto de perfil do app\n- Remove a pagina antiga de assistir e esconde no navegador o que e so do app\n- Reconecta a live sozinha no navegador e abre o link #live na tela de assistir\n- Prova o assistir pelo navegador com o app de verdade no sandbox, com Chrome e Edge\n- Tira do PC a foto que a conta já tinha removido em outro aparelho",
+    "privado":  "9a8bdaf417e0124adca943d24185f54f9184f9ad",
+    "notas":  "- Não aceita contador recém-aberto como prova de que a live voltou\n- Não conta como tranco do encoder a linha do ffmpeg que ficou presa\n- Impede que a rajada de linhas atrasadas pareça encoder aos trancos\n- Corrige três falhas na proteção do vigia contra leitura atrasada\n- Corrige a reabertura à toa da captura quando a leitura do ffmpeg atrasa",
     "obrigatoria":  false
 }

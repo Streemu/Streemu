@@ -29,7 +29,7 @@ static class CasosDoIsolamento
         ("MainForm.AvisosWeb.cs", 2, "reserva"),
         ("MainForm.BarraWeb.cs", 1, "reserva: o sino sem a interface nova"),
         ("MainForm.Conta.cs", 2, "reserva: Perfil do WinForms"),
-        ("MainForm.ConviteInterface.cs", 3, "reserva: o convite só aparece sem a interface nova"),
+        ("MainForm.ConviteInterface.cs", 4, "reserva: o convite só aparece sem a interface nova (o cartão simples e o que instala o WebView2)"),
         ("MainForm.Denuncia.cs", 3, "reserva"),
         ("MainForm.Filme.cs", 2, "só teste: a janela do filme (STREEMU_TEST_DIR)"),
         ("MainForm.Firewall.cs", 4, "reserva: atrás de CascaAVista e InterfaceSoWeb"),
@@ -70,6 +70,7 @@ static class CasosDoIsolamento
         ("Ui/SeletorDeAmigo.cs", 1, "reserva: a lista da tela Arquivos do WinForms"),
         ("Ui/SideFlyout.cs", 1, "reserva"),
         ("Ui/SugestaoFpsOverlay.cs", 1, "nativo de propósito: oferta por cima do jogo"),
+        ("Ui/Web/CartaoDoWebView2.cs", 1, "reserva: o cartão de quem está sem o WebView2, onde não há página para desenhá-lo"),
         ("Ui/Web/JanelaDePagina.cs", 1, "nativo de propósito: a janela que desenha a página"),
         ("Ui/Web/JanelasDoPalco.cs", 2, "nativo de propósito: a faixa de controles sobre o vídeo e a janela pequena, as duas com a página dentro"),
         ("Ui/Web/PalcoWeb.cs", 4, "nativo de propósito: a faixa sobre o vídeo e a janela pequena; o menu é reserva quando a casca morre com a live aberta"),
@@ -230,10 +231,10 @@ static class CasosDoIsolamento
         caso("isolamento-convite-com-a-interface-ja-ligada", () =>
         {
             var convite = new InterfaceNovaDaConta(true, false);
-            Exige(ConviteInterfaceNova.PodeConvidar(convite, null, true, false, true), "desligada e com convite: convida");
-            Exige(!ConviteInterfaceNova.PodeConvidar(convite, null, true, false, true, jaLigada: true), "já ligada por qualquer caminho: não");
-            Exige(!ConviteInterfaceNova.PodeConvidar(convite, " Web ", true, false, true), "STREEMU_UI=web: não");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, true, ConviteInterfaceNova.Espera, false, jaLigada: true), "e nem depois da espera");
+            Exige(ConviteInterfaceNova.PodeConvidar(convite, null, false, true), "desligada e com convite: convida");
+            Exige(!ConviteInterfaceNova.PodeConvidar(convite, null, false, true, jaLigada: true), "já ligada por qualquer caminho: não");
+            Exige(!ConviteInterfaceNova.PodeConvidar(convite, " Web ", false, true), "STREEMU_UI=web: não");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, false, true, ConviteInterfaceNova.Espera, false, jaLigada: true), "e nem depois da espera");
         });
 
         caso("isolamento-pergunta-fora-de-vista-nao-vai-ao-windows", () =>

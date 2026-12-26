@@ -38,7 +38,7 @@ export type ChaveDeConfig =
   | "seloEstilo" | "seloTamanho" | "seloOpacidade" | "seloPiscar" | "seloCanto" | "seloEspectadores" | "seloModoFotos" | "seloCentroNoUltrawide" // o selo "AO VIVO"; a última só existe com monitor largo
   | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows" | "encoder" | "latencia" | "escala" | "tema"
   | "soQuandoMarcarSerie"
-  | "interfaceNova" | "interfaceNovaErro"; // spec 053: a opção "Interface nova (beta)" (ausente = sem convite ou sem WebView2) e o texto da troca que não aconteceu
+  | "interfaceNova" | "interfaceNovaErro"; // spec 053: a opção "Interface nova (beta)" (ausente = conta sem convite nem escolha) e o texto da troca que não aconteceu
 
 /** As que a página muda (`config.definir`): todas, menos o texto de erro da interface nova. */
 export type ChaveEditavel = Exclude<ChaveDeConfig, "interfaceNovaErro">;

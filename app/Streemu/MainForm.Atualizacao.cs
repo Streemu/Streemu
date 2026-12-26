@@ -179,11 +179,15 @@ public sealed partial class MainForm
     async Task UpdateWhenIdleAsync(CancellationToken ct)
     {
         if (!AutoUpdateEnabled || _autoUpdateFailures >= AutoUpdateGiveUpAfter) return;
-        if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating, this, TimeSpan.FromSeconds(20), ct)) return;
+        if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating && !InstalandoWebView2, this, TimeSpan.FromSeconds(20), ct)) return;
         var cfg = RelayConfig.Load(_state);
         var fresh = cfg == null ? null : await Updater.CheckAsync(cfg, _state.CanalAtualizacao, ct);
         if (fresh == null) { Ui(() => ShowUpdate(null)); return; }
-        Ui(() => { ShowUpdate(fresh); _ = UpdateNowAsync(alreadyConfirmed: true, automatic: true); });
+        Ui(() =>
+        {
+            ShowUpdate(fresh);
+            if (!InstalandoWebView2) _ = UpdateNowAsync(alreadyConfirmed: true, automatic: true); // clicaram em instalar durante a pergunta ao servidor: a próxima conferência tenta de novo
+        });
     }
 
     /// <summary>

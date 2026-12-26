@@ -102,7 +102,7 @@ internal static class ChaveInterfaceWeb
 
     /// <summary>
     /// O convite e a escolha da interface nova na conta entrada (spec 053; <c>interfaceNova</c> da mesma resposta). Só informa: a casca segue <see cref="Ligada"/>. Sem leitura, sem conta ou em conta trocada = os dois falsos.
-    /// Quem desenha o convite (fatia 4) confere também <see cref="AmbienteWeb.Disponivel"/>, a live e o fallback do PC.
+    /// Quem desenha o convite (fatia 4) confere também a live e o fallback do PC; sem o runtime (<see cref="AmbienteWeb.Disponivel"/>) o cartão é o que instala (4.10).
     /// </summary>
     public static InterfaceNovaDaConta InterfaceNova { get { lock (_trava) return _interfaceNova; } }
     static InterfaceNovaDaConta _interfaceNova;

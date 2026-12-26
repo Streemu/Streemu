@@ -44,12 +44,28 @@ internal static class AmbienteWeb
     /// </summary>
     public static bool Disponivel()
     {
-        if (Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "1") return false;
-        if (_runtimeDisponivel is { } guardado) return guardado;
-        try { _runtimeDisponivel = !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-        catch (Exception) { _runtimeDisponivel = false; } // WebView2RuntimeNotFoundException, ou o WebView2Loader.dll que não abriu
-        return _runtimeDisponivel.Value;
+        if (FingeQueFalta) return false;
+        return _runtimeDisponivel ??= PerguntarAoPc();
     }
+
+    /// <summary>
+    /// Esquece a resposta guardada e pergunta de novo ao PC (spec 053, 4.10: o runtime acabou de ser instalado com o app aberto). Chame da thread da tela, com o app parado.
+    /// </summary>
+    public static bool Reler()
+    {
+        _runtimeDisponivel = PerguntarAoPc();
+        return Disponivel();
+    }
+
+    /// <summary>Pergunta ao PC agora, sem guardar: serve de qualquer thread (o instalador roda fora da tela) e não liga a casca no meio de uma live.</summary>
+    public static bool PerguntarAoPc()
+    {
+        if (FingeQueFalta) return false;
+        try { return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
+        catch (Exception) { return false; } // WebView2RuntimeNotFoundException, ou o WebView2Loader.dll que não abriu
+    }
+
+    static bool FingeQueFalta => Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "1";
 
     /// <summary>
     /// Pasta de dados do navegador: dentro do estado do app, como o resto. STREEMU_NOSTATE=1 usa uma pasta temporária própria (apagada quando o último navegador sai);

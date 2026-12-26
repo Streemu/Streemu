@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "56ea1bd01885bd8150d4f5947a48135c2d25b8c3",
-    "notas":  "- Deixa o teste do palco e o simulador de rede firmes com o PC ocupado\n- Ajusta a contagem de quedas e o defeito de formato na telemetria web\n- Fecha os pontos cegos da telemetria da interface nova\n- Adiciona a telemetria da interface nova: erro_web, bloco web e interface por live\n- Limita a espera pela janela do jogo e avisa toda troca automática da fonte\n- Avisa quando a fonte marcada pelo app fecha e outra entra no lugar\n- Escolhe outra fonte quando a que o app marcou fecha\n- Mantém no toque a fonte que a pessoa viu ao apertar \"Começar\"\n- Preserva a escolha da fonte na volta da casca e a tela cheia de agora\n- Só começa a live com a fonte que a pessoa viu ao apertar\n- Refaz a escolha automática da fonte ao voltar ao Início\n- Traz de volta ao Início o painel de preparar a transmissão\n- Mantém os cartões de Transmitir no lugar e traz de volta o vídeo minimizado\n- Põe a janela do sandbox fora da tela também com escala alta\n- Desenha o grão do fichário em fatias, sem prender a página",
+    "privado":  "d7fc167d88b199041e233f7ceedca85bffb07f54",
+    "notas":  "- Confere a organização do certificado pelo nome do campo\n- Fecha as sobras do cartão do WebView2 na saída e na atualização\n- Corrige o cartão do WebView2 no X, na troca de conta e no reinício\n- Oferece instalar o WebView2 em quem está sem ele",
     "obrigatoria":  false
 }

@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Interface nova também em PC sem o WebView2:** se faltar esse componente da Microsoft, o convite oferece instalar. Só baixa depois do seu clique, sem pedir administrador. Se falhar, o app continua como antes.
 - **Transmitir direto do Início:** com a janela larga, escolha o que mostrar, a qualidade e o som à direita das lives e comece a transmitir sem trocar de tela. Só na interface nova.
 - **Interface nova mais aconchegante:** telas com cantos macios e costura, roxo forte só no botão principal e Grupos, Configurações e Arquivos mais fáceis de ler. Embaixo do vídeo, o “Parar de assistir” fica sempre à vista. Só na interface nova.
 - **Assistir na interface nova:** as lives agora ficam dentro dela, com volume, disposição, tela cheia e janela pequena embaixo de cada vídeo. Só na interface nova.

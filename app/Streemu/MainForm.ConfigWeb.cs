@@ -75,11 +75,11 @@ public sealed partial class MainForm
     IReadOnlyDictionary<string, object> ValoresDeConfig()
     {
         var v = ValoresDeConfigBase();
-        var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: a opção só existe com WebView2 e conta convidada ou que aceitou (MainForm.ConviteInterface.cs)
+        var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: a opção só existe para conta convidada ou que aceitou (MainForm.ConviteInterface.cs)
         if (TemMonitorLargo()) v["seloCentroNoUltrawide"] = _badgeCenterOnWide.Checked;
-        if (ConviteInterfaceNova.OpcaoVisivel(conta, AmbienteWeb.Disponivel()))
+        if (ConviteInterfaceNova.OpcaoVisivel(conta))
         {
-            v["interfaceNova"] = ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
+            v["interfaceNova"] = AmbienteWeb.Disponivel() && ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
             if (_erroInterfaceNova != null) v["interfaceNovaErro"] = _erroInterfaceNova;
         }
         return v;

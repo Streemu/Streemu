@@ -1,4 +1,5 @@
 using Streemu.Net;
+using Streemu.Util;
 
 namespace Streemu.Ui.Web;
 
@@ -18,22 +19,44 @@ internal static class ConviteInterfaceNova
     public const string Opcao = "Interface nova (beta)", OpcaoDica = "Reinicia o app.", Bloqueada = "Disponível quando a live acabar.";
     public const string Reiniciando = "O app vai reiniciar...";
 
+    // PC sem o WebView2 (4.10): o cartão que instala e a opção de Sistema.
+    public const string TextoSemRuntime = "Visual novo, fichário de insígnias e nível. Falta só um componente gratuito da Microsoft, o WebView2: o app instala e reinicia.";
+    public const string InstalarEUsar = "Instalar e usar", Cancelar = "Cancelar", TentarDeNovo = "Tentar de novo", AbrirPagina = "Abrir página da Microsoft";
+    public const string Baixando = "Baixando da Microsoft...", Conferindo = "Conferindo o arquivo...", Instalando = "Instalando... pode levar alguns minutos.";
+    public const string OpcaoDicaSemRuntime = "Instala um componente da Microsoft e reinicia o app.", BloqueadaPorArquivo = "Disponível quando o envio de arquivo acabar.";
+    public static readonly string AbreDepois = $"Há um arquivo em envio. A interface nova abre quando você reabrir o {UiBrand.Name}.";
+    public const string PaginaDaMicrosoft = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
+
+    /// <summary>O motivo provável e a próxima ação de cada falha da instalação.</summary>
+    public static string MotivoDaInstalacao(ResultadoDaInstalacao r) => r switch
+    {
+        ResultadoDaInstalacao.SemInternet => "Sem conexão com a Microsoft. Confira a internet e tente de novo.",
+        ResultadoDaInstalacao.BaixarFalhou => "O download da Microsoft falhou. Tente de novo em instantes.",
+        ResultadoDaInstalacao.Tempo => "Demorou demais. Espere alguns minutos e tente de novo.",
+        ResultadoDaInstalacao.Assinatura => "O arquivo não veio da Microsoft e foi apagado. Tente em outra rede ou pela página oficial.",
+        ResultadoDaInstalacao.Bloqueado => "O Windows ou o antivírus bloqueou a instalação. Tente pela página da Microsoft.",
+        ResultadoDaInstalacao.UacCancelado => "O pedido do Windows foi cancelado. Tente de novo e escolha Sim.",
+        ResultadoDaInstalacao.RuntimeAusente => $"Instalou, mas o Windows ainda não achou. Feche e abra o {UiBrand.Name}.",
+        _ => "A instalação não terminou. Reinicie o PC e tente de novo.",
+    };
+
     /// <summary>
-    /// O cartão pode estar à vista agora (4.4)? Convite da conta sem escolha, WebView2 neste PC, PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
-    /// (<paramref name="jaLigada"/>), e app parado (4.6). Não olha a espera:
+    /// O cartão pode estar à vista agora (4.4)? Convite da conta sem escolha, PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
+    /// (<paramref name="jaLigada"/>), e app parado (4.6). A falta do WebView2 não esconde o convite: só muda o cartão (4.10), e aí "parado" inclui nenhum arquivo transferindo. Não olha a espera:
     /// se deixar de valer com o cartão aberto (a live começou), ele some sem escolher.
     /// </summary>
-    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado, bool jaLigada = false) =>
-        conta.Convite && !conta.Aceita && webview2 && !pcDesistiu && parado && !jaLigada && variavelUi?.Trim().ToLowerInvariant() is not ("winforms" or "web");
+    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, bool jaLigada = false) =>
+        conta.Convite && !conta.Aceita && !pcDesistiu && parado && !jaLigada && variavelUi?.Trim().ToLowerInvariant() is not ("winforms" or "web");
 
     /// <summary>Hora de abrir o cartão: <see cref="PodeConvidar"/>, a tela inicial à vista há <see cref="Espera"/> e a pessoa ainda não respondeu nesta sessão (a resposta pode estar a caminho do servidor).</summary>
-    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao, bool jaLigada = false) =>
-        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, webview2, pcDesistiu, parado, jaLigada);
+    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao, bool jaLigada = false) =>
+        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, pcDesistiu, parado, jaLigada);
 
     /// <summary>
-    /// A opção "Interface nova (beta)" em Configurações: só em PC com WebView2 e para conta com convite ou que já aceitou. Aparece também com o PC desistido: religar é o caminho de volta.
+    /// A opção "Interface nova (beta)" em Configurações: para conta com convite, que aceitou ou que já escolheu. Aparece também com o PC desistido (religar é o caminho de volta) e sem o
+    /// WebView2 (ali fica desligada e abre o cartão que instala, 4.10).
     /// </summary>
-    public static bool OpcaoVisivel(InterfaceNovaDaConta conta, bool webview2) => webview2 && (conta.Convite || conta.Aceita || conta.Escolheu); // Escolheu: quem recusou ou desligou religa por aqui
+    public static bool OpcaoVisivel(InterfaceNovaDaConta conta) => conta.Convite || conta.Aceita || conta.Escolheu; // Escolheu: quem recusou ou desligou religa por aqui
 
     /// <summary>Fechar o cartão conta como "Agora não" só quando a pessoa o fecha (X ou botão), não quando o app fecha ou a troca veio por outro caminho.</summary>
     public static bool FecharEhRecusa(CloseReason motivo, bool appSaindo, bool jaDecidido) => motivo == CloseReason.UserClosing && !appSaindo && !jaDecidido;

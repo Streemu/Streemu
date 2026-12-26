@@ -432,23 +432,22 @@ static class CasosDaWeb
         });
         caso("web-convite-interface-nova-quando-aparece", () =>
         {
-            // spec 053, 4.4 e 4.6: o cartão só com as quatro condições (convite sem escolha, WebView2, PC que não desistiu, app parado), sem STREEMU_UI=winforms, depois da espera e uma vez por sessão
+            // spec 053, 4.4 e 4.6: o cartão só com as três condições (convite sem escolha, PC que não desistiu, app parado; sem WebView2 muda o cartão, não esconde, 4.10), sem STREEMU_UI=winforms, depois da espera e uma vez por sessão
             var convite = new Streemu.Net.InterfaceNovaDaConta(true, false);
             var depois = ConviteInterfaceNova.Espera;
-            Exige(ConviteInterfaceNova.Deve(convite, null, true, false, true, depois, false), "as quatro condições e a espera: aparece");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, true, depois - TimeSpan.FromMilliseconds(1), false), "antes da espera: não compete com a tela inicial");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, false, depois, false), "em live (ou assistindo, ou com pedido de live): não aparece");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, false, false, true, depois, false), "sem WebView2: não aparece");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, true, true, true, depois, false), "PC desistiu: não aparece");
-            Exige(!ConviteInterfaceNova.Deve(default, null, true, false, true, depois, false), "sem convite: não aparece");
-            Exige(!ConviteInterfaceNova.Deve(new(true, true), null, true, false, true, depois, false), "já aceitou: não aparece");
-            Exige(!ConviteInterfaceNova.Deve(convite, " WinForms ", true, false, true, depois, false), "STREEMU_UI=winforms: não aparece");
-            Exige(!ConviteInterfaceNova.Deve(convite, null, true, false, true, depois, true), "já respondeu nesta sessão: não volta");
-            Exige(!ConviteInterfaceNova.PodeConvidar(convite, null, true, false, false), "a live começou com o cartão aberto: ele deixa de valer e some");
-            // a opção de Configurações: com WebView2 e convite ou aceita, inclusive com o PC desistido (é o caminho de volta)
-            Exige(ConviteInterfaceNova.OpcaoVisivel(convite, true) && ConviteInterfaceNova.OpcaoVisivel(new(false, true), true), "convidada ou aceita: a opção aparece");
-            Exige(!ConviteInterfaceNova.OpcaoVisivel(default, true) && !ConviteInterfaceNova.OpcaoVisivel(new(false, true), false), "sem convite ou sem WebView2: some");
-            Exige(ConviteInterfaceNova.OpcaoVisivel(new(false, false, true), true) && !ConviteInterfaceNova.OpcaoVisivel(new(false, false, true), false), "recusou ou desligou (escolheu): a opção fica para religar");
+            Exige(ConviteInterfaceNova.Deve(convite, null, false, true, depois, false), "as três condições e a espera: aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, false, true, depois - TimeSpan.FromMilliseconds(1), false), "antes da espera: não compete com a tela inicial");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, false, false, depois, false), "em live (ou assistindo, ou com pedido de live): não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, true, true, depois, false), "PC desistiu: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(default, null, false, true, depois, false), "sem convite: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(new(true, true), null, false, true, depois, false), "já aceitou: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, " WinForms ", false, true, depois, false), "STREEMU_UI=winforms: não aparece");
+            Exige(!ConviteInterfaceNova.Deve(convite, null, false, true, depois, true), "já respondeu nesta sessão: não volta");
+            Exige(!ConviteInterfaceNova.PodeConvidar(convite, null, false, false), "a live começou com o cartão aberto: ele deixa de valer e some");
+            // a opção de Configurações: com convite, aceita ou escolhida, inclusive com o PC desistido (é o caminho de volta) e sem WebView2 (abre o cartão que instala)
+            Exige(ConviteInterfaceNova.OpcaoVisivel(convite) && ConviteInterfaceNova.OpcaoVisivel(new(false, true)), "convidada ou aceita: a opção aparece");
+            Exige(!ConviteInterfaceNova.OpcaoVisivel(default), "sem convite: some");
+            Exige(ConviteInterfaceNova.OpcaoVisivel(new(false, false, true)), "recusou ou desligou (escolheu): a opção fica para religar");
             // fechar o cartão: só a pessoa fechando é recusa
             Exige(ConviteInterfaceNova.FecharEhRecusa(CloseReason.UserClosing, false, false), "X ou 'Agora não': recusa");
             Exige(!ConviteInterfaceNova.FecharEhRecusa(CloseReason.UserClosing, true, false), "o app saindo não é recusa");
@@ -482,7 +481,7 @@ static class CasosDaWeb
                 Exige(!ChaveInterfaceWeb.DaConta && ChaveInterfaceWeb.InterfaceNova == new Streemu.Net.InterfaceNovaDaConta(false, true), "a cópia do convite segue o servidor e a chave da casca não liga antes do reinício");
                 resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, false, true));
                 Exige(escolha.Escolher(false, reiniciar: false).GetAwaiter().GetResult() == null && gravados.SequenceEqual([true, false]) && religados == 1 && reinicios == 1, "Agora não: POST false, sem Religar nem reinício");
-                Exige(!ChaveInterfaceWeb.InterfaceNova.Convite && ConviteInterfaceNova.OpcaoVisivel(ChaveInterfaceWeb.InterfaceNova, true), "depois do Agora não o convite some, mas a opção de religar fica (escolheu)");
+                Exige(!ChaveInterfaceWeb.InterfaceNova.Convite && ConviteInterfaceNova.OpcaoVisivel(ChaveInterfaceWeb.InterfaceNova), "depois do Agora não o convite some, mas a opção de religar fica (escolheu)");
                 resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, true, true));
                 Exige(escolha.Escolher(true, reiniciar: true).GetAwaiter().GetResult() == null && religados == 2 && reinicios == 2, "religar depois do Agora não: POST true, Religar e reinício");
                 resposta = new(Streemu.Net.FalhaDoVisual.SemRede, "Sem conexão. Tente de novo.");

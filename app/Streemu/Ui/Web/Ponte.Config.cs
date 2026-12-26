@@ -34,7 +34,7 @@ internal static class ConfigDaPonte
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
         "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
-        "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite ou o PC não tem WebView2) e o texto da última troca que não aconteceu
+        "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite nem escolha) e o texto da última troca que não aconteceu
         "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", // o selo "AO VIVO" (a última só existe com monitor largo)
         "encoder", "latencia", "escala", "tema",
     ];

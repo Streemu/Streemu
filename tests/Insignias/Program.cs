@@ -349,6 +349,7 @@ CasosDeGruposEMenus.Registrar(Caso); // Ui/Web/GruposDaPonte.cs e MenuDaPonte.cs
 CasosDoCinema.Registrar(Caso); // Ui/Web/CinemaDaPonte.cs e Filme/CinemaMotor.cs (spec 048)
 CasosDoPalco.Registrar(Caso); // Ui/Web/PalcoDaPonte.cs: o palco das lives (CONTRATO 3.22)
 CasosDoIsolamento.Registrar(Caso); // interface só web: regras puras e a trava de janela WinForms nova (spec 048)
+CasosDoWebView2.Registrar(Caso); // instalar o WebView2 sem sair do app (spec 053, 4.10), tudo simulado
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();

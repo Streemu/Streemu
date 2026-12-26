@@ -228,6 +228,7 @@ public sealed partial class MainForm
         EnviarUsoAoSair(); // MainForm.Uso.cs: antes de as ligações caírem, para o último bloco de uso ainda saber o que estava em uso
         foreach (var sid in _links.Keys.ToList()) EndLink(sid, tellPeer: true, why: null, wait: true);
         PalcoDaCasca?.Dispose(); // antes do último envio: o resumo do palco vai nele (o FormClosed chama de novo e não faz nada)
+        (_conviteInterface as Ui.Web.CartaoDoWebView2)?.FecharSemGravar(); // antes da telemetria: o "cancelado" da instalação não pode vir depois do sessao_fim
         FecharTelemetria(); // MainForm.Telemetria.cs: depois das ligações (os relatórios delas entram no último envio)
         _discord?.Dispose();
         _contaTimer.Stop();

@@ -58,7 +58,7 @@ public sealed record EstiloDoNome(string? Fonte = null, string? Efeito = null, s
 /// <c>vis</c> = <c>{ "ins", "nv", "mol", "cor", "nc", "est" }</c> (<c>nc</c> = nível da conta; <c>est</c> = <c>{f, e, p}</c>, o nome enfeitado da spec 057) e o app só desenha; quem decide o que a pessoa pode mostrar é o servidor.
 /// Tudo é tolerante: campo ausente, de tipo errado ou com id que este app não conhece vira nulo no campo (app velho ou campo novo nunca derruba a lista).
 /// </summary>
-public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null, EstiloDoNome? Estilo = null)
+public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, int? Moldura, int? NivelConta = null, EstiloDoNome? Estilo = null, string? Foto = null)
 {
     /// <summary>Quantas faixas de moldura há e quantos níveis cada uma tem (spec 7.5: 5 faixas x 4 níveis).</summary>
     const int NiveisPorFaixa = 4;
@@ -86,8 +86,10 @@ public sealed record VisualPublico(string? Insignia, string? Cor, int? Nivel, in
         int? moldura = Inteiro(o["mol"]) is { } m && m >= 0 ? m : null; // 0 é "sem moldura" e vale
         int? nivelConta = Inteiro(o["nc"]) is { } c && c > 0 ? c : null; // o nível da CONTA (spec 044, 4.3), que o cartão do perfil da interface web mostra; as telas de hoje não o leem
         var estilo = EstiloDoNome.DoJson(o["est"], "f", "e", "p");
-        if (ins == null && cor == null && nivelConta == null && estilo == null) return null; // nível e moldura sem insígnia não desenham nada; o nc e o nome enfeitado ainda valem (a interface web os mostra; as telas de hoje só leem ins e cor)
-        return new VisualPublico(ins, cor, nivel, moldura, nivelConta, estilo);
+        // foto de perfil no servidor (spec 058): 32 hex; qualquer outra coisa é ignorada (o id vira parte de um endereço)
+        string? foto = Texto(o["foto"]) is { Length: 32 } f && f.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f')) ? f : null;
+        if (ins == null && cor == null && nivelConta == null && estilo == null && foto == null) return null; // nível e moldura sem insígnia não desenham nada; o nc e o nome enfeitado ainda valem (a interface web os mostra; as telas de hoje só leem ins e cor)
+        return new VisualPublico(ins, cor, nivel, moldura, nivelConta, estilo, foto);
     }
 
     static string? Texto(JsonNode? no) => no is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? s : null;

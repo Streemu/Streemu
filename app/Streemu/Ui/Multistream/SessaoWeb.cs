@@ -18,6 +18,16 @@ sealed class SessaoWeb(string sid, string peerId, string cx, string? grupo, IPar
     public IParDoNavegador Par { get; } = par;
     public DateTime Aberta { get; } = DateTime.Now;
     public bool JaLigou { get; set; }
+    /// <summary>Desde quando a conta não aparece na sala, com o vídeo já no ar; a mídia não passa pela sala, então a vaga só volta depois da folga.</summary>
+    public DateTime? AusenteDesde { get; set; }
     /// <summary>A ponte pendurada no splitter da transmissão; sem ela (ainda não ligou) não há nada a soltar.</summary>
-    public IDisposable? Tap { get; set; }
+    public IDisposable? Tap { get; private set; }
+
+    /// <summary>Pendura a ponte uma vez só: o <c>Ligou</c> repete a cada <c>connected</c>, e uma segunda ponte deixaria a primeira solta no splitter. Falso = já havia.</summary>
+    public bool PendurarPonte(Func<IDisposable?> pendurar)
+    {
+        if (Tap != null) return false;
+        Tap = pendurar();
+        return true;
+    }
 }

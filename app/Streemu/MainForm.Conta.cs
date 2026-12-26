@@ -173,6 +173,7 @@ public sealed partial class MainForm
             _state.ContaId = s.ContaId; _state.DispositivoId = s.DispositivoId; _state.ContaSegredoProtegido = s.ContaSegredoProtegido;
             _state.ContaMetodo = s.ContaMetodo; _state.ContaGoogleVinculado = s.ContaGoogleVinculado; _state.Grupos = s.Grupos;
             _state.ContaNome = s.ContaNome; _state.EscolhaDeNomeMostrada = s.EscolhaDeNomeMostrada;
+            _state.FotosDaConta = s.FotosDaConta; _state.FotoDono = s.FotoDono; _state.FotosPendentes = s.FotosPendentes;
         }
         catch (Exception e) { Log.Info("Conta de teste: não li o arquivo (" + e.GetType().Name + ")."); }
     }
@@ -229,7 +230,7 @@ public sealed partial class MainForm
         {
             var s = await conta.GarantirAsync();
             if (IsDisposed) return;
-            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("sessão da conta ok"); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
+            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); _ = SincronizarFotoAsync(); _ = RodarRoteiroDaFotoAsync(); Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("sessão da conta ok"); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
             if (s == EstadoSessao.SemRede) { AtualizarContaUi(); _contaRetry.Stop(); _contaRetry.Start(); return; } // mantém o que está e pergunta de novo em instantes
             aviso ??= _contaExcluindo ? "Sua conta foi excluída." : Conta.FraseSessaoEncerrada; // Encerrada: a conta local já foi apagada
         }

@@ -20,6 +20,10 @@
 .grupos-cartao { align-self: start; container: grupo / inline-size; }
 .grupos-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .grupos-titulos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* no celular o nome não cabe ao lado dos botões: eles descem para outra linha (só no navegador; a casca do Windows não muda) */
+.casca-navegador .grupos-topo { flex-wrap: wrap; }
+.casca-navegador .grupos-titulos { flex: 1 1 10rem; }
+.casca-navegador .grupos-papel { white-space: normal; }
 .grupos-titulos .t-secao { margin: 0; overflow-wrap: anywhere; }
 .grupos-acoes { position: relative; display: flex; flex: none; gap: 8px; }
 .grupos-icone { display: grid; place-items: center; width: 34px; min-width: 34px; height: var(--ui-action-height); padding: 0; }
@@ -34,7 +38,7 @@
 .grupos-quem .nome { display: block; }
 .grupos-quem .nome, .grupos-quem .nome[data-cor] { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 .grupos-papel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.grupos-nv { grid-area: nivel; justify-self: end; padding: 0 8px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; line-height: 18px; }
+.grupos-nv { grid-area: nivel; justify-self: end; white-space: nowrap; padding: 0 8px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; line-height: 18px; }
 .grupos-insignia { grid-area: arte; display: grid; }
 .grupos-pessoa .grupos-icone { grid-area: acao; width: 32px; min-width: 32px; height: 32px; background: transparent; }
 .grupos-pessoa .grupos-icone:hover:not(:disabled) { background: var(--neutral-hover); }

@@ -54,7 +54,7 @@ static partial class CasosDaPonte
             var fonte = new FonteDaMinhaConta(() => dados, tela,
                 n => { feitos.Add("nome:" + n); return Task.FromResult((true, "Nome salvo.")); },
                 () => Task.FromResult<(string?, string?)>(("Essa imagem é grande demais. Escolha outra.", null)),
-                () => feitos.Add("removerAvatar"), l => feitos.Add("usarDiscord:" + l), l => feitos.Add("participar:" + l), () => feitos.Add("entrar"),
+                () => feitos.Add("removerAvatar"), () => feitos.Add("tentarFoto"), l => feitos.Add("usarDiscord:" + l), l => feitos.Add("participar:" + l), () => feitos.Add("entrar"),
                 _ => { aoPerguntar?.Invoke(); return Task.FromResult<string?>(resposta); },
                 () => { feitos.Add("sairDestePc"); return Task.CompletedTask; },
                 a => feitos.Add("rodar:" + a), () => feitos.Add("cancelar"), () => true);
@@ -71,6 +71,12 @@ static partial class CasosDaPonte
             ExigeErro(Pedir("salvarNome", $"{{\"nome\":\"{new string('x', 25)}\"}}"), Ponte.Motivo.ValorInvalido);
             ExigeErro(Pedir("escolherAvatar"), Ponte.Motivo.ValorInvalido);
             ExigeErro(Pedir("removerAvatar"), Ponte.Motivo.ValorInvalido);
+            ExigeErro(Pedir("tentarFoto"), Ponte.Motivo.ValorInvalido); // sem falha, não há o que repetir
+            dados = dados with { FotoSituacao = "Não consegui enviar a foto.", FotoPodeTentar = true };
+            string comFalha = Pedir("obter");
+            Exige((string)Resp(comFalha)["dados"]!["foto"]!["texto"]! == "Não consegui enviar a foto." && (bool)Resp(comFalha)["dados"]!["foto"]!["tentar"]!, "a falha do envio chega à página: " + comFalha);
+            Exige(Ok(Pedir("tentarFoto")) && feitos.Contains("tentarFoto"), "tentar de novo vai ao app");
+            dados = dados with { FotoSituacao = null, FotoPodeTentar = false };
             ExigeErro(Pedir("usarDiscord", "{\"ligado\":\"sim\"}"), Ponte.Motivo.RequisicaoInvalida);
             ExigeErro(Pedir("entrar"), Ponte.Motivo.ValorInvalido);
             feitos.Clear();
@@ -153,6 +159,14 @@ static partial class CasosDaPonte
             Exige(naFila.Wait(5000) && naFila.Result == null && !primeira.IsCompleted, "na fila também, sem mexer nas outras");
         });
 
+        CasoSemBomba(caso, "web-ponte-conta-sessao-web-uma-ponte", () =>
+        {
+            var sessao = new Streemu.Ui.Multistream.SessaoWeb("s", "c", "cx", null, null!);
+            int penduradas = 0;
+            IDisposable? Pendurar() { penduradas++; return new MemoryStream(); }
+            Exige(sessao.PendurarPonte(Pendurar) && !sessao.PendurarPonte(Pendurar) && penduradas == 1, "o segundo connected não pendura outra ponte");
+        });
+
         CasoSemBomba(caso, "web-ponte-conta-avatar-do-perfil", () =>
         {
             static byte[] Png(int lado)
@@ -170,18 +184,21 @@ static partial class CasosDaPonte
                 var arquivo = Path.Combine(pasta, "foto.png");
                 var guarda = Path.Combine(pasta, "guarda");
                 var loja = new Streemu.Ui.Avatars.AvatarStore(guarda);
-                foreach (var (origem, esperado) in new[] { (512, 192), (100, 100), (64, 0), (40, 0) })
+                string Pagina(Streemu.Ui.Avatars.AvatarStore s) => ArteParaAPagina.DoPerfil(s.Image!, s.Mini)!;
+                static int LadoDoData(string data) => Lado(Convert.FromBase64String(data[(data.IndexOf(',') + 1)..]));
+                foreach (var (origem, esperado) in new[] { (512, 192), (100, 100), (64, 64), (40, 64) })
                 {
                     File.WriteAllBytes(arquivo, Png(origem));
                     Exige(loja.Choose(arquivo).Error == null, $"escolher {origem} px");
-                    Exige((loja.Image!.Grande is { } g ? Lado(g) : 0) == esperado, $"origem de {origem} px: a do Perfil tem {esperado}");
+                    Exige(LadoDoData(Pagina(loja)) == esperado, $"origem de {origem} px: a do Perfil tem {esperado}");
                     var reaberta = new Streemu.Ui.Avatars.AvatarStore(guarda);
                     reaberta.LoadSaved();
-                    Exige((reaberta.Image!.Grande is { } r ? Lado(r) : 0) == esperado, $"origem de {origem} px: vale na abertura seguinte");
+                    Exige(LadoDoData(Pagina(reaberta)) >= Math.Min(esperado, 128), $"origem de {origem} px: nítida já na abertura, antes de montar a grande");
+                    Exige(reaberta.Afinacao.Wait(5000) && LadoDoData(Pagina(reaberta)) == esperado, $"origem de {origem} px: vale na abertura seguinte");
                     Exige(Lado(loja.Payload!) == 64, "os amigos seguem recebendo 64 px");
                 }
                 loja.Clear();
-                Exige(Directory.GetFiles(guarda).Length == 0, "remover apaga a cópia maior também");
+                Exige(Directory.GetFiles(guarda).Length == 0, "remover apaga as cópias");
                 const string id = "123456789012345678", codigo = "0123456789abcdef0123456789abcdef";
                 Exige(Streemu.Ui.Avatars.DiscordAvatarUrl.TryBuild(id, codigo, out var meu, 256) && meu.Query == "?size=256", "o meu do Discord vem maior");
                 Exige(Streemu.Ui.Avatars.DiscordAvatarUrl.TryBuild(id, codigo, out var amigo) && amigo.Query == "?size=64", "o dos amigos não muda");

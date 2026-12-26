@@ -124,7 +124,10 @@ internal static class ArteParaAPagina
         }
     }
 
-    /// <summary>O primeiro quadro do avatar, em 72 px, ou nulo (sem avatar: a página mostra a inicial). Guardado por imagem enquanto ela existe.</summary>
+    /// <summary>O lado do avatar na página: maior que os 72 px de antes (telas com escala); 30 pessoas ainda cabem no teto da mensagem.</summary>
+    public const int LadoDoAvatar = 96;
+
+    /// <summary>O primeiro quadro do avatar, em 96 px, ou nulo (sem avatar: a página mostra a inicial). Guardado por imagem enquanto ela existe.</summary>
     public static string? DoAvatar(AvatarImage? imagem)
     {
         if (imagem == null) return null;
@@ -133,11 +136,32 @@ internal static class ArteParaAPagina
             if (Avatares.TryGetValue(imagem, out var pronto)) return pronto;
             string novo;
             using (var quadro = new Bitmap(imagem.FrameAt(0)))
-                novo = DataPng(Codificar(quadro, Lado));
+                novo = DataPng(Codificar(quadro, LadoDoAvatar));
             Avatares.AddOrUpdate(imagem, novo);
             return novo;
         }
         catch (Exception e) when (e is ArgumentException or ExternalException or ObjectDisposedException or InvalidOperationException or OutOfMemoryException) { return null; } // o avatar pode ser descartado no meio: a página fica com a inicial
+    }
+
+    /// <summary>O lado máximo da minha foto no Perfil.</summary>
+    public const int LadoDoPerfil = 192;
+
+    /// <summary>A minha foto como o Perfil a desenha (88 px, em tela com escala): o primeiro quadro em até 192 px, nunca ampliado. A animada (e a recém-aberta) só tem quadros de 64 px na memória:
+    /// aí vale a <paramref name="mini"/> parada da foto (128 px, spec 058), já em bytes, sem decodificar o GIF. Nulo = não deu.</summary>
+    public static string? DoPerfil(AvatarImage imagem, byte[]? mini)
+    {
+        try
+        {
+            using var quadro = new Bitmap(imagem.FrameAt(0));
+            if (mini != null)
+            {
+                using var fluxo = new MemoryStream(mini);
+                using var parada = Image.FromStream(fluxo);
+                if (parada.Width > quadro.Width) return DataPng(Codificar(parada, Math.Min(parada.Width, LadoDoPerfil)));
+            }
+            return DataPng(Codificar(quadro, Math.Min(quadro.Width, LadoDoPerfil)));
+        }
+        catch (Exception e) when (e is ArgumentException or ExternalException or ObjectDisposedException or InvalidOperationException or OutOfMemoryException) { return null; }
     }
 
     /// <summary>A capa de um filme (spec 017) como a página a recebe: JPEG com no máximo 360 x 540, ou nulo.</summary>

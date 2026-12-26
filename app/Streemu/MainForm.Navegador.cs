@@ -18,6 +18,9 @@ public sealed partial class MainForm
     const int MaxEspectadoresWeb = 5;
     const int VersaoDoProtocoloWeb = 1;
     static readonly TimeSpan PrazoParaLigarWeb = TimeSpan.FromSeconds(30);
+    const string AbertaEmOutroNavegador = "Você abriu esta live em outro navegador.";
+    // o par da sessão substituída só fecha depois: fechando já, a queda chegaria ao navegador antes da recusa e ele reconectaria, derrubando o novo
+    static readonly TimeSpan FolgaDaRecusa = TimeSpan.FromSeconds(2);
     static readonly Regex SessaoWebValida = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.Compiled);
     static readonly ServidorIce[] StunDoNavegador = [new("stun:stun.l.google.com:19302"), new("stun:stun.cloudflare.com:3478")];
     // O /turn dura 12 h (relay/cota-turn.js); guardar 6 h dá folga e evita um pedido por espectador.
@@ -104,7 +107,13 @@ public sealed partial class MainForm
 
     void AbrirWeb(string nick, SessaoWebPedida pedido, string sdp)
     {
-        foreach (var velha in _web.Values.Where(x => x.PeerId == pedido.PeerId).ToList()) EncerrarWeb(velha.Sid, avisar: false); // reabriu a aba: a nova vale
+        // uma sessão do navegador por conta; a nova vale. Mesma conexão: é a própria página reconectando. Outra: a velha é avisada com recusa, que não faz a página insistir
+        foreach (var velha in _web.Values.Where(x => x.PeerId == pedido.PeerId).ToList())
+        {
+            bool outroNavegador = velha.Cx != pedido.Cx;
+            if (outroNavegador) AvisarFimWeb(velha, "web_recusado", AbertaEmOutroNavegador);
+            EncerrarWeb(velha.Sid, avisar: false, fecharDepois: outroNavegador ? FolgaDaRecusa : null);
+        }
         IParDoNavegador? par = null;
         try
         {
@@ -139,7 +148,7 @@ public sealed partial class MainForm
     {
         if (!_web.TryGetValue(s.Sid, out var atual) || atual != s) return;
         s.JaLigou = true;
-        s.Tap = _sender.AttachPreview(new PonteSaida(s.Par), () => Ui(() => { if (_web.TryGetValue(s.Sid, out var a) && a == s) EncerrarWeb(s.Sid, avisar: true); }));
+        if (!s.PendurarPonte(() => _sender.AttachPreview(new PonteSaida(s.Par), () => Ui(() => { if (_web.TryGetValue(s.Sid, out var a) && a == s) EncerrarWeb(s.Sid, avisar: true); })))) return;
         if (s.Tap == null) { EncerrarWeb(s.Sid, avisar: true); return; }
         Log.Info($"Espectador do navegador conectado ({_web.Count} pelo navegador).");
     }
@@ -152,9 +161,14 @@ public sealed partial class MainForm
         catch (Exception e) { Log.Info($"Um candidato do navegador foi recusado ({e.GetType().Name})."); }
     }
 
+    /// <summary>Quanto a conta pode sumir da sala antes de o vídeo já ligado ser fechado: a sala do navegador cai e volta (troca de rede, relay reiniciando).</summary>
+    static readonly TimeSpan FolgaSemSalaWeb = TimeSpan.FromSeconds(20);
+
     void OnWebParar(string from, JsonObject msg)
     {
-        if (SessaoWebDe(from, msg) is { } s) EncerrarWeb(s.Sid, avisar: false);
+        // com o vídeo ligado, a sala do navegador pode ter reconectado (cx novo): o pedido de parar da mesma conta e sessão vale
+        if (TextoDe(msg, "sessao") is { } sid && _web.TryGetValue(sid, out var s) && s.PeerId == from && (s.JaLigou || SessaoWebDe(from, msg) != null))
+            EncerrarWeb(sid, avisar: false);
     }
 
     /// <summary>A sessão do navegador a que a mensagem se refere, só se veio do dono dela (a sala carimba o <c>from</c>, mas o <c>sessao</c> é do remetente).</summary>
@@ -165,12 +179,25 @@ public sealed partial class MainForm
         return cx == null || cx == s.Cx ? s : null;
     }
 
-    void EnviarWeb(SessaoWeb s, string tipo, JsonObject corpo)
+    void EnviarWeb(SessaoWeb s, string tipo, JsonObject corpo) => EnviarWeb(s, s.Cx, tipo, corpo);
+
+    void EnviarWeb(SessaoWeb s, string? cx, string tipo, JsonObject corpo)
     {
         corpo["tipo"] = tipo;
         corpo["sessao"] = s.Sid;
         if (s.Grupo != null) corpo[SalaUnida.ChaveDoGrupo] = s.Grupo;
-        _ = _room?.SendToConexao(s.PeerId, s.Cx, corpo);
+        _ = _room?.SendToConexao(s.PeerId, cx, corpo);
+    }
+
+    /// <summary>
+    /// Diz ao navegador que a sessão acabou (<c>web_parar</c> ou <c>web_recusado</c>). Com o vídeo no ar, a sala dele pode ter caído e voltado com outro <c>cx</c>, e o aviso ao antigo se perde
+    /// (a página levava ~20 s para dizer que a live acabou): vai também sem <c>cx</c>, e só a dona da sessão reage.
+    /// </summary>
+    void AvisarFimWeb(SessaoWeb s, string tipo, string? motivo = null)
+    {
+        JsonObject Corpo() => motivo == null ? new JsonObject() : new JsonObject { ["motivo"] = motivo };
+        EnviarWeb(s, tipo, Corpo());
+        if (s.JaLigou) EnviarWeb(s, null, tipo, Corpo());
     }
 
     void EnviarRecusaWeb(SessaoWebPedida p, string motivo)
@@ -181,12 +208,13 @@ public sealed partial class MainForm
     }
 
     /// <summary>Fecha a sessão e solta a vaga: a ponte sai do splitter e o par fecha. <paramref name="avisar"/>: manda <c>web_parar</c> ao navegador.</summary>
-    void EncerrarWeb(string sid, bool avisar)
+    void EncerrarWeb(string sid, bool avisar, TimeSpan? fecharDepois = null)
     {
         if (!_web.Remove(sid, out var s)) return;
-        if (avisar) EnviarWeb(s, "web_parar", new JsonObject());
+        if (avisar) AvisarFimWeb(s, "web_parar");
         try { s.Tap?.Dispose(); } catch (Exception e) { Log.Info($"A ponte do navegador não soltou direito ({e.GetType().Name})."); }
-        s.Par.Dispose();
+        if (fecharDepois is { } folga) _ = Task.Delay(folga).ContinueWith(_ => s.Par.Dispose());
+        else s.Par.Dispose();
         Log.Info($"Espectador do navegador saiu ({_web.Count} pelo navegador).");
     }
 
@@ -200,7 +228,8 @@ public sealed partial class MainForm
     /// <summary>A sala não entregou uma mensagem <c>web_*</c>: o navegador daquela sessão saiu (o <c>cx</c> mudou ou fechou a aba), então a vaga volta.</summary>
     void OnWebNaoEntregue(JsonObject? msg)
     {
-        if (TextoDe(msg ?? new JsonObject(), "sessao") is { } sid) EncerrarWeb(sid, avisar: false);
+        // com o vídeo no ar, uma mensagem perdida na sala não fecha nada: quem saiu de vez é visto pelo ConferirWeb
+        if (TextoDe(msg ?? new JsonObject(), "sessao") is { } sid && _web.TryGetValue(sid, out var s) && !s.JaLigou) EncerrarWeb(sid, avisar: false);
     }
 
     /// <summary>De segundo em segundo: quem saiu da sala perde a vaga, e quem não ligou em 30 s desiste (o ICE falho às vezes não avisa).</summary>
@@ -208,7 +237,8 @@ public sealed partial class MainForm
     {
         foreach (var s in _web.Values.ToList())
         {
-            if (_room?.IsPresent(s.PeerId) != true) { EncerrarWeb(s.Sid, avisar: false); continue; }
+            if (_room?.IsPresent(s.PeerId) == true) s.AusenteDesde = null;
+            else if (!s.JaLigou || agora - (s.AusenteDesde ??= agora) > FolgaSemSalaWeb) { EncerrarWeb(s.Sid, avisar: false); continue; }
             if (!s.JaLigou && agora - s.Aberta > PrazoParaLigarWeb) EncerrarWeb(s.Sid, avisar: true);
         }
     }

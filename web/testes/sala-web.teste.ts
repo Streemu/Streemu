@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { criarGruposWeb } from "../src/grupos-web";
-import { criarSalaWeb, urlDaSala, type EstadoDaSala, type SocketDaSala } from "../src/sala-web";
+import { PRAZO_PARA_ABRIR_MS, criarSalaWeb, urlDaSala, type EstadoDaSala, type SocketDaSala } from "../src/sala-web";
 
 class SocketFalso implements SocketDaSala {
   readonly enviados: string[] = [];
@@ -97,6 +97,17 @@ test("sala web: 4000 a 4005 não reconectam; parar também não", () => {
   assert.equal(m.socket().fechado, true);
   assert.deepEqual(m.estados, [{ tipo: "parada" }]);
   assert.equal(m.sockets.length, 1);
+});
+
+test("sala web: conexão que não abre nem avisa o fecho é largada no prazo e tentada de novo", () => {
+  const m = montar();
+  const presa = m.socket();
+  assert.equal(m.disparar(), PRAZO_PARA_ABRIR_MS);
+  assert.equal(presa.fechado, true);
+  assert.equal(presa.onclose, null); // o fecho atrasado dela não agenda uma segunda volta
+  assert.deepEqual(m.estados, [{ tipo: "reconectando", abriu: false, esperaMs: 2000 }]);
+  assert.equal(m.disparar(), 2000);
+  assert.equal(m.sockets.length, 2);
 });
 
 test("sala web: o endereço sai da origem da página", () => {

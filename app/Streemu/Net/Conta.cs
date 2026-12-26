@@ -119,6 +119,7 @@ public sealed partial class Conta : IDisposable
     readonly Action _salvar;
     readonly Func<DateTimeOffset> _agora;
     readonly HttpClient _http;
+    readonly HttpClient _httpFoto; // a foto (até 5 MB, ContaFoto.cs) precisa de mais que os 15 s das outras chamadas
     readonly SemaphoreSlim _renovando = new(1, 1);
     readonly object _gate = new();
 
@@ -141,6 +142,7 @@ public sealed partial class Conta : IDisposable
         _estado = estado; _salvar = salvar;
         _agora = agora ?? (() => DateTimeOffset.UtcNow);
         _http = handler == null ? new HttpClient { Timeout = TimeSpan.FromSeconds(15) } : new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
+        _httpFoto = handler == null ? new HttpClient { Timeout = TimeSpan.FromSeconds(120) } : new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(120) };
     }
 
     // ------------------------------------------------------------------ o que o app sabe
@@ -722,5 +724,5 @@ public sealed partial class Conta : IDisposable
         catch { return false; }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose() { _http.Dispose(); _httpFoto.Dispose(); }
 }

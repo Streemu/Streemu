@@ -7,6 +7,7 @@ import { marcaDaTela } from "./telas/base";
 
 const TITULO = "Novidades";
 const APOIO = "O que mudou em cada versão do Streemu. Tudo aqui já está no seu app.";
+const APOIO_NO_NAVEGADOR = "O que mudou em cada versão do Streemu.";
 
 /** No navegador o botão não tem app por trás (a página já é a versão do site): fica desabilitado e a frase, visível, diz o porquê. */
 const MOTIVO_SEM_ATUALIZACAO = "Aqui não dá para procurar: o app é que se atualiza.";
@@ -70,7 +71,8 @@ function escolherVersao(raiz: HTMLElement, rotulo: string): void {
   document.getElementById(idDaVersao(rotulo))?.scrollIntoView({ block: "start" });
 }
 
-function montarCorpo(r: RespostaNovidades, raiz: HTMLElement, procurar: Procurar): HTMLElement {
+/** `noApp` falso (navegador): não há versão instalada nem o que procurar, então o cartão e a faixa de versão nem aparecem. */
+function montarCorpo(r: RespostaNovidades, raiz: HTMLElement, procurar: Procurar, noApp: boolean): HTMLElement {
   const novas = chavesNovas(r);
   const ctx = { versaoInstalada: r.versaoInstalada, novas, rotuloAtual: rotuloDoCartaoAtual(r) };
   const escolher = (rotulo: string): void => escolherVersao(raiz, rotulo);
@@ -80,17 +82,17 @@ function montarCorpo(r: RespostaNovidades, raiz: HTMLElement, procurar: Procurar
   return el("div", "area", undefined, [
     montarPilulas(r.versoes, escolher),
     montarIndice(r.versoes, r.versaoInstalada, novas, escolher),
-    el("div", "coluna-leitura", undefined, [faixaVersao(r.versaoInstalada, procurar), leitura]),
-    lateral,
+    el("div", "coluna-leitura", undefined, noApp ? [faixaVersao(r.versaoInstalada, procurar), leitura] : [leitura]),
+    ...(noApp ? [lateral] : []),
   ]);
 }
 
-function desenhar(raiz: HTMLElement, resposta: RespostaNovidades, procurar: Procurar): void {
+function desenhar(raiz: HTMLElement, resposta: RespostaNovidades, procurar: Procurar, noApp: boolean): void {
   const cabecalho = el("header", "pagina-cabecalho", undefined, [marcaDaTela("novidades", [
     el("h1", "pg-titulo pagina-titulo", TITULO),
-    el("p", "pg-apoio", APOIO),
+    el("p", "pg-apoio", noApp ? APOIO : APOIO_NO_NAVEGADOR),
   ])]);
-  raiz.replaceChildren(cabecalho, montarCorpo(resposta, raiz, procurar));
+  raiz.replaceChildren(cabecalho, montarCorpo(resposta, raiz, procurar, noApp));
   marcarEscolhida(raiz, resposta.versoes[0]?.rotulo ?? "");
 }
 
@@ -130,7 +132,7 @@ export function criarCarregador(
  */
 export async function montarNovidades(raiz: HTMLElement, motor: Motor): Promise<void> {
   const procurar: Procurar = motor.podeProcurarAtualizacao() ? () => motor.procurarAtualizacao() : null;
-  const carregar = criarCarregador(() => motor.novidadesObter(), (nova) => desenhar(raiz, nova, procurar));
+  const carregar = criarCarregador(() => motor.novidadesObter(), (nova) => desenhar(raiz, nova, procurar, motor.temApp()));
   // O ouvinte entra ANTES do primeiro await: uma abertura que chegue durante a primeira leitura não se perde, e se a primeira leitura falhar, voltar à tela tenta de novo
   // (quem chama mostra a falha dentro de `raiz`; o desenho seguinte a troca pela tela).
   motor.aoAbrirNovidades(() => { void carregar().catch(() => { /* sem resposta agora: fica o que já está na tela */ }); });

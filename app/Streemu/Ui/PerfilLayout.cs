@@ -14,13 +14,13 @@ public static class PerfilLayout
 {
     const int AvatarAt96 = 104;
 
-    public static Control[] Montar(TextBox apelido, PreviaDoNome previa, AvatarBadge avatar, Button escolher, Button remover, CheckBox usarAvatarDiscord, CheckBox participarSemNavegador, MenuDeVisual visual)
+    public static Control[] Montar(TextBox apelido, PreviaDoNome previa, AvatarBadge avatar, Button escolher, Button remover, CheckBox usarAvatarDiscord, CheckBox participarSemNavegador, MenuDeVisual visual, Control? situacaoDaFoto = null)
     {
         // "Insígnia e cor" fica logo abaixo do nome: é o que muda a prévia "Como seus amigos veem" do cartão de cima (spec 042, 4.3)
-        return [CartaoDoPerfil(apelido, previa, avatar, escolher, remover), visual.Cartao, CartaoDoDiscord(usarAvatarDiscord, participarSemNavegador)];
+        return [CartaoDoPerfil(apelido, previa, avatar, escolher, remover, situacaoDaFoto), visual.Cartao, CartaoDoDiscord(usarAvatarDiscord, participarSemNavegador)];
     }
 
-    static CartaoDeAjuste CartaoDoPerfil(TextBox apelido, PreviaDoNome previa, AvatarBadge avatar, Button escolher, Button remover)
+    static CartaoDeAjuste CartaoDoPerfil(TextBox apelido, PreviaDoNome previa, AvatarBadge avatar, Button escolher, Button remover, Control? situacaoDaFoto)
     {
         avatar.Size = new Size(AvatarAt96, AvatarAt96);
         avatar.Margin = new Padding(0, 4, 24, 0);
@@ -28,6 +28,7 @@ public static class PerfilLayout
         var campo = new CampoArredondado(apelido) { Margin = new Padding(0, 6, 0, 4) };
         previa.Margin = new Padding(0, 0, 0, 8); // logo abaixo do campo; escondida, a Coluna não reserva a linha
         var coluna = Coluna(Legenda("Nome da conta"), campo, previa, Nota("É como seus amigos veem você em todos os aparelhos. Sem imagem, aparece a inicial do nome.", alinhadaAoInterruptor: false), Botoes(escolher, remover));
+        if (situacaoDaFoto != null) coluna.Controls.Add(situacaoDaFoto); // "Enviando a foto..." ou o motivo com "Tentar de novo"; escondida, não ocupa linha
         return Cartao(Linha(avatar, coluna)); // pela Coluna: a linha do avatar começa na mesma borda dos títulos dos outros cartões
     }
 

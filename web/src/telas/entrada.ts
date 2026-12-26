@@ -45,13 +45,15 @@ function montar(elemento: HTMLElement, motor: Motor): () => void {
   const site = com(el("button", "entrada-link", "Criar no site"), { type: "button" });
   const privacidade = com(el("button", "entrada-link", "Privacidade"), { type: "button" });
 
+  // no navegador a entrada é a porta do site: o caminho para instalar o app fica à vista
+  const baixar = motor.temApp() ? [] : [com(el("a", "entrada-link", "Baixar o app"), { href: "/baixar/instalador" })];
   const painel = el("div", "entrada-acao", undefined, [
     el("p", "entrada-olho", "Seu espaço para jogar junto"),
     titulo,
     el("p", "entrada-frase", "Chega aí! Junte-se à galera!"),
     formulario,
     el("p", "entrada-conta", undefined, [el("span", "", "Ainda não tem conta? "), site]),
-    el("footer", "entrada-rodape", undefined, [el("span", "", "Uma conta para você e seus amigos se acharem."), privacidade]),
+    el("footer", "entrada-rodape", undefined, [el("span", "", "Uma conta para você e seus amigos se acharem."), privacidade, ...baixar]),
   ]);
   const tela = el("div", "entrada", undefined, [com(el("div", "entrada-arte", undefined, [el("div", "entrada-mumu")]), { "aria-hidden": "true" }), painel]);
 

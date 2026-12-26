@@ -4,7 +4,7 @@ using Streemu.Util;
 namespace Streemu;
 
 /// <summary>
-/// "Meu avatar" no card do Grupo: escolher uma imagem do PC (JPEG, PNG, GIF, BMP), ver a prévia redonda e remover.
+/// "Meu avatar" no card do Grupo: escolher uma imagem do PC (JPEG, PNG, GIF, BMP, WebP; vai para a conta, MainForm.Foto.cs), ver a prévia redonda e remover.
 /// Fica fora do MainForm.Grupo.cs para dar menos conflito. Plano 005, T3: por enquanto o avatar aparece só para mim;
 /// a T5 manda a miniatura aos amigos e a T6 desenha na faixa do player.
 /// </summary>
@@ -21,7 +21,7 @@ public sealed partial class MainForm
     /// <summary>A linha do card do Grupo: prévia redonda, "Meu avatar..." e "Remover". Testes automáticos não gravam nada no disco.</summary>
     Control BuildAvatarOptions()
     {
-        _myAvatar = new AvatarStore(Automated || !AppState.Persists ? null : AvatarStore.DefaultDirectory);
+        _myAvatar = new AvatarStore(PastaDaMinhaFoto);
         _myAvatarBadge = new AvatarBadge(() => Nick) { Size = new Size(36, 36), Margin = new Padding(10, 2, 6, 2) };
         _discordAvatar = new DiscordAvatarSource(new HttpAvatarDownloader(), _avatarCache);
         _friendAvatars = new FriendAvatars(new HttpAvatarDownloader(), _avatarCache);
@@ -38,7 +38,8 @@ public sealed partial class MainForm
         HandleCreated += (_, _) => { RefreshDiscordAccount(); ShowMyAvatar(); };
         ShowMyAvatar();
         _chooseAvatar.Click += (_, _) => ChooseAvatarFile();
-        _removeAvatar.Click += (_, _) => _myAvatar.Clear();
+        _removeAvatar.Click += (_, _) => _ = RemoverFotoAsync();
+        CriarSincroniaDaFoto(); // MainForm.Foto.cs
         ApplyTestAvatar();
         var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         row.Controls.AddRange(new Control[] { _myAvatarBadge, _chooseAvatar, _removeAvatar });
@@ -52,6 +53,7 @@ public sealed partial class MainForm
         _removeAvatar.Enabled = _myAvatar!.HasAvatar;
         AnnounceAvatar(); // qualquer mudança do meu avatar (imagem, Discord, caixa) chega aos amigos
         AvisarMinhaConta(); // MainForm.ContaWeb.cs: o Perfil da casca
+        if (IsHandleCreated) RefreshSide(); // a barra mostra a imagem nova na hora (antes da janela existir, o laço de 1 s cuida)
     }
 
     /// <summary>A imagem que me representa agora (a mesma ordem do envio aos amigos).</summary>
@@ -90,7 +92,7 @@ public sealed partial class MainForm
 
     void ChooseAvatarFile()
     {
-        if (PedirArquivoDoAvatar() is { } caminho) ApplyAvatarFile(caminho, interactive: true);
+        if (PedirArquivoDoAvatar() is { } caminho) _ = EscolherFotoNaTelaAsync(caminho);
     }
 
     /// <summary>O diálogo de arquivo do Windows; nulo = a pessoa desistiu. O caminho não sai do app.</summary>
@@ -99,34 +101,16 @@ public sealed partial class MainForm
         using var dialog = new OpenFileDialog
         {
             Title = "Escolher meu avatar", CheckFileExists = true,
-            Filter = $"Imagens ({AvatarLimits.AcceptedFormats})|*.jpg;*.jpeg;*.png;*.gif;*.bmp|Todos os arquivos|*.*",
+            Filter = "Imagens (JPEG, PNG, GIF, BMP e WebP)|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp|Todos os arquivos|*.*",
         };
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
-    }
-
-    /// <summary>Usa o arquivo como avatar. O nome do arquivo só aparece na mensagem para o usuário: nunca no log (spec 005, AV7).</summary>
-    void ApplyAvatarFile(string path, bool interactive)
-    {
-        var result = AplicarAvatar(path);
-        if (result.Error != null)
-        {
-            if (interactive) MessageBox.Show(this, result.Error + "\n\nEscolha outra imagem.", "Meu avatar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        if (result.Notice != null) Notify(result.Notice);
-    }
-
-    AvatarLoad AplicarAvatar(string path)
-    {
-        var result = _myAvatar!.Choose(path);
-        if (result.Error != null) Log.Info("O avatar escolhido foi recusado.");
-        else Log.Info($"Avatar escolhido ({_myAvatar.PayloadFormat}, {AvatarFormatDetector.FormatSize(_myAvatar.Payload!.Length)} para os amigos).");
-        return result;
     }
 
     /// <summary>STREEMU_TEST_AVATAR=&lt;arquivo&gt;: aplica o avatar na abertura, sem diálogo (para testes automáticos e capturas).</summary>
     void ApplyTestAvatar()
     {
-        if (Environment.GetEnvironmentVariable("STREEMU_TEST_AVATAR") is { Length: > 0 } path) ApplyAvatarFile(path, interactive: false);
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_AVATAR") is not { Length: > 0 } path) return;
+        if (_myAvatar!.Choose(path).Error != null) Log.Info("O avatar escolhido foi recusado.");
+        else Log.Info($"Avatar escolhido ({_myAvatar.PayloadFormat}, {AvatarFormatDetector.FormatSize(_myAvatar.Payload!.Length)} para os amigos).");
     }
 }

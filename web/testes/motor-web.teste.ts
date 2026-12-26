@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { armazemEmMemoria } from "../src/armazem-web";
 import type { VersaoNovidades } from "../src/contrato";
-import { CATEGORIAS, categoriasVisiveis, opcoesDaCategoria } from "../src/config-modelo";
+import { CATEGORIAS, categoriasVisiveis, opcoesDaCategoria, semUsoAqui } from "../src/config-modelo";
 import { criarMotorWeb } from "../src/motor-web";
 import { ErroDeSessao, criarSessaoWeb } from "../src/sessao-web";
 
@@ -40,6 +40,14 @@ test("motor web: toda chave das telas é local ou bloqueada (chave nova do app n
     if (!("chave" in o.controle)) continue;
     assert.ok(r.valores[o.controle.chave] !== undefined || r.bloqueadas[o.controle.chave] !== undefined, o.controle.chave);
   }
+});
+
+test("motor web: só as categorias com algo para mostrar no navegador aparecem", async () => {
+  const web = criarMotorWeb({ armazem: armazemEmMemoria(), versoes: VERSOES });
+  const r = await web.configObter();
+  const visiveis = categoriasVisiveis(false);
+  assert.deepEqual(visiveis.map((c) => c.id), ["aparencia", "avisos", "sistema"]);
+  for (const c of visiveis) assert.ok(opcoesDaCategoria(c, r).some((o) => !semUsoAqui(o, web)), `${c.id} vazia`);
 });
 
 test("motor web: o Diagnóstico não existe no navegador", async () => {

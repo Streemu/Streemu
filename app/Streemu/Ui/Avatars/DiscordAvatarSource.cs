@@ -54,7 +54,7 @@ public sealed class DiscordAvatarSource
     {
         var bytes = await _downloader.GetAsync(url, (int)AvatarLimits.RemoteMaxBytes, token);
         if (token.IsCancellationRequested) return;
-        var load = bytes == null ? null : AvatarDecoder.Load(bytes, AvatarOrigin.Remote);
+        var load = bytes == null ? null : AvatarDecoder.Load(bytes, AvatarOrigin.Remote, AvatarStore.LadoNaTela); // o meu aparece maior no Perfil
         if (load?.Image == null)
         {
             Log.Info("Não consegui o avatar do Discord (sem rede, conta sem avatar ou imagem inválida); uso a inicial colorida.");

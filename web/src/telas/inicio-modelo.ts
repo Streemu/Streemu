@@ -41,7 +41,8 @@ export interface Convite {
 }
 
 export interface EstadoDoInicio {
-  readonly sala: { readonly situacao: "ligada" | "fora" | "semGrupo"; readonly frase: string };
+  /** `apoio` falso (só o navegador manda, com outra aba aberta) esconde o "Se demorar, confira a sua internet". */
+  readonly sala: { readonly situacao: "ligada" | "fora" | "semGrupo"; readonly frase: string; readonly apoio?: boolean };
   readonly aviso: { readonly texto: string; readonly atencao: boolean } | null;
   readonly lives: readonly LiveNoInicio[];
   readonly minha: MinhaLive | null;
@@ -91,9 +92,9 @@ export function vazioDoInicio(e: Pick<EstadoDoInicio, "sala" | "lives" | "minha"
 /** A largura da área (px) a partir da qual o Início leva a preparação da transmissão à direita: a mesma regra da tela antiga (400 das lives + 600). */
 export const LARGURA_DO_PAINEL = 1000;
 
-/** O painel "Transmitir" só existe com espaço, com grupo e sem a própria live no ar (aí a coluna é a "Sua transmissão"). */
-export const mostraPainel = (largura: number, e: Pick<EstadoDoInicio, "sala" | "minha">): boolean =>
-  largura >= LARGURA_DO_PAINEL && e.minha === null && e.sala.situacao !== "semGrupo";
+/** O painel "Transmitir" só existe no app (o navegador não transmite), com espaço, com grupo e sem a própria live no ar (aí a coluna é a "Sua transmissão"). */
+export const mostraPainel = (temApp: boolean, largura: number, e: Pick<EstadoDoInicio, "sala" | "minha">): boolean =>
+  temApp && largura >= LARGURA_DO_PAINEL && e.minha === null && e.sala.situacao !== "semGrupo";
 
 /** Miniaturas a pedir: as que mudaram de versão e não estão a caminho. */
 export function miniaturasAPedir(lives: readonly Pick<LiveNoInicio, "id" | "miniatura">[], tenho: ReadonlyMap<string, string>, pedindo: ReadonlySet<string>): string[] {

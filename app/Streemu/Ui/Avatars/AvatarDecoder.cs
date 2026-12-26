@@ -36,13 +36,14 @@ public static class AvatarDecoder
         }
     }
 
-    public static AvatarLoad Load(byte[] data, AvatarOrigin origin)
+    /// <param name="lado">O lado, em px, da imagem parada (nunca amplia além disso); a animada fica sempre em <see cref="AvatarLimits.RenderSize"/>.</param>
+    public static AvatarLoad Load(byte[] data, AvatarOrigin origin, int lado = AvatarLimits.RenderSize)
     {
         var format = Detect(data);
         string? early = RejectEarly(data.Length, format, origin);
         if (early != null) return AvatarLoad.Fail(early);
         if (!IsComplete(data, format)) return AvatarLoad.Fail(Corrupt(format, data.Length));
-        try { return Decode(data, format, origin); }
+        try { return Decode(data, format, origin, lado); }
         catch (Exception e) when (e is ArgumentException or OutOfMemoryException or ExternalException or InvalidOperationException)
         {
             return AvatarLoad.Fail(Corrupt(format, data.Length));
@@ -57,7 +58,7 @@ public static class AvatarDecoder
     /// conferência de que o arquivo veio inteiro é nossa: cada formato termina com um marcador (JPEG FF D9, PNG IEND, GIF 3B) e o
     /// BMP declara o próprio tamanho. Tolera uns poucos bytes de enchimento no fim.
     /// </summary>
-    static bool IsComplete(byte[] d, AvatarFormat format) => format switch
+    internal static bool IsComplete(byte[] d, AvatarFormat format) => format switch
     {
         AvatarFormat.Jpeg => JpegIsComplete(d),
         AvatarFormat.Png => EndsWith(d, new byte[] { 0x49, 0x45, 0x4E, 0x44 }, 16),
@@ -95,7 +96,7 @@ public static class AvatarDecoder
         return length > max ? $"A imagem tem {FormatSize(length)}; o máximo é {FormatSize(max)}." : null;
     }
 
-    static AvatarLoad Decode(byte[] data, AvatarFormat format, AvatarOrigin origin)
+    static AvatarLoad Decode(byte[] data, AvatarFormat format, AvatarOrigin origin, int lado)
     {
         using (var header = new MemoryStream(data))
         using (var probe = Image.FromStream(header, false, false)) // só o cabeçalho: dá o tamanho sem decodificar os pixels
@@ -105,22 +106,7 @@ public static class AvatarDecoder
         }
         using var stream = new MemoryStream(data);
         using var source = Image.FromStream(stream, false, true);
-        var load = format == AvatarFormat.Gif ? DecodeGif(source, data.Length, origin) : new AvatarLoad(StillImage(source), null, null);
-        if (load.Image != null) load.Image.Grande = Larger(source, format);
-        return load;
-    }
-
-    static byte[]? Larger(Image source, AvatarFormat format)
-    {
-        int side = Math.Min(source.Width, source.Height);
-        if (side <= AvatarLimits.RenderSize) return null;
-        if (format == AvatarFormat.Gif) source.SelectActiveFrame(FrameDimension.Time, 0);
-        using var oriented = OrientedCopy(source);
-        using var square = RenderSquare(oriented ?? source, null, Math.Min(side, AvatarLimits.PerfilSide));
-        using var round = MaskCircle(square);
-        using var memory = new MemoryStream();
-        round.Save(memory, ImageFormat.Png);
-        return memory.ToArray();
+        return format == AvatarFormat.Gif ? DecodeGif(source, data.Length, origin) : new AvatarLoad(StillImage(source, lado), null, null);
     }
 
     static string? RejectDimensions(int w, int h, AvatarOrigin origin)
@@ -132,10 +118,12 @@ public static class AvatarDecoder
         return null;
     }
 
-    static AvatarImage StillImage(Image source)
+    static AvatarImage StillImage(Image source, int lado)
     {
         using var oriented = OrientedCopy(source);
-        return new AvatarImage(new[] { RenderCircle(oriented ?? source) }, Array.Empty<int>());
+        var image = (Image?)oriented ?? source;
+        lado = Math.Max(AvatarLimits.RenderSize, Math.Min(lado, Math.Min(image.Width, image.Height)));
+        return new AvatarImage(new[] { RenderCircle(image, lado) }, Array.Empty<int>());
     }
 
     /// <summary>
@@ -219,9 +207,9 @@ public static class AvatarDecoder
     }
 
     /// <summary>Recorta o quadrado do centro, reduz para o tamanho do avatar e aplica a máscara redonda com borda suave.</summary>
-    static Bitmap RenderCircle(Image source)
+    static Bitmap RenderCircle(Image source, int size = AvatarLimits.RenderSize)
     {
-        using var square = RenderSquare(source, null);
+        using var square = RenderSquare(source, null, size);
         return MaskCircle(square);
     }
 
@@ -230,7 +218,7 @@ public static class AvatarDecoder
     /// A tira é JPEG (sem transparência): GIF com fundo transparente ficava PRETO. Os quadros animados são achatados sobre esta cor
     /// (a do card do Grupo). Imagem parada não passa por aqui e mantém a transparência.
     /// </summary>
-    static readonly Color AnimatedBackdrop = Color.FromArgb(0x2B, 0x2D, 0x31);
+    internal static readonly Color AnimatedBackdrop = Color.FromArgb(0x2B, 0x2D, 0x31);
 
     static Bitmap RenderSquare(Image source, Color? backdrop, int size = AvatarLimits.RenderSize)
     {

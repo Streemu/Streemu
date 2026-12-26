@@ -125,17 +125,20 @@ public static class Manutencao
         return apagados;
     }
 
-    /// <summary>Apaga os arquivos de avatar da <paramref name="pasta"/> que não aparecem há mais de <see cref="DiasDeAvatar"/> dias (a data de gravação, que o app renova ao abrir com ele). Devolve quantos apagou.</summary>
+    /// <summary>Apaga os arquivos de avatar da <paramref name="pasta"/> (e das subpastas <c>amigos</c> e <c>conta-*</c>, spec 058) que não aparecem há mais de
+    /// <see cref="DiasDeAvatar"/> dias (a data de gravação, que o app renova ao usar o arquivo). Devolve quantos apagou.</summary>
     public static int LimparAvatares(string? pasta, DateTime agora)
     {
         int apagados = 0;
         try
         {
             if (pasta == null || !Directory.Exists(pasta)) return 0;
-            foreach (var f in Directory.EnumerateFiles(pasta))
-            {
-                try { if (agora - File.GetLastWriteTime(f) > TimeSpan.FromDays(DiasDeAvatar)) { File.Delete(f); apagados++; } } catch { }
-            }
+            var pastas = Directory.EnumerateDirectories(pasta, "conta-*").Append(Path.Combine(pasta, "amigos")).Append(pasta);
+            foreach (var p in pastas.Where(Directory.Exists).ToList())
+                foreach (var f in Directory.EnumerateFiles(p))
+                {
+                    try { if (agora - File.GetLastWriteTime(f) > TimeSpan.FromDays(DiasDeAvatar)) { File.Delete(f); apagados++; } } catch { }
+                }
         }
         catch { }
         return apagados;

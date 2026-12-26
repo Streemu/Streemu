@@ -1,6 +1,7 @@
 // Assistir uma live pelo navegador (plano 045, B5; docs/PROTOCOLO-SALA.md, seção 5). Sem tela: a página desenha o estado.
 // O navegador oferta, o app de quem transmite responde, e os candidatos ICE vão um a um nos dois sentidos pela sala.
 
+import { SemH264 } from "./player-modelo";
 import type { RetratoDaSala, SalaWeb } from "./sala-web";
 
 /** Versão das mensagens `web_*`; o app anuncia a dele em `ola.proto`. */
@@ -8,7 +9,7 @@ export const PROTO_WEB = 1;
 const ESPERA_RESPOSTA_MS = 15_000;
 const ESPERA_CONEXAO_MS = 20_000;
 // quem reconecta na sala aparece sem live entre o `ola` e o `estado`: só depois disto "sem live" vale
-const FOLGA_SEM_LIVE_MS = 10_000;
+export const FOLGA_SEM_LIVE_MS = 10_000;
 
 export interface CandidatoIce { readonly candidato: string; readonly sdpMid: string | null; readonly linha: number }
 export interface EventosDoPar { aoCandidato(c: CandidatoIce): void; aoConectar(midia: MediaStream): void; aoFalhar(): void }
@@ -18,6 +19,8 @@ export interface ParDeMidia {
   /** Motivo de o TURN não ter vindo, para explicar uma falha de conexão. */
   readonly avisoDaRede?: string | undefined;
   ofertar(): Promise<string>;
+  /** Bytes de vídeo recebidos até agora (é por eles que se vê a imagem congelada), ou nulo se ainda não dá para saber. */
+  medir?(): Promise<number | null>;
   aceitar(sdp: string): Promise<void>;
   candidato(c: CandidatoIce): Promise<void>;
   fechar(): void;
@@ -26,10 +29,16 @@ export interface ParDeMidia {
 /** Com `codigoConvite` a live é privada (o código veio no `convite_privada`). */
 export interface LiveAlvo { readonly conta: string; readonly apelido: string; readonly sala: string; readonly proto?: number | undefined; readonly codigoConvite?: string | undefined }
 
+/**
+ * Por que acabou. `falha`: rede, conexão ou silêncio; vale tentar de novo sozinho. `parou`: a pessoa saiu do ar; vale esperar ela voltar.
+ * `recusa`: o app (ou a página) disse não. `moderacao`: a live foi encerrada pelo servidor.
+ */
+export type FimDaLive = "falha" | "parou" | "recusa" | "moderacao";
+
 export type EstadoDeAssistir =
   | { readonly tipo: "pedindo" | "conectando" | "parado" }
   | { readonly tipo: "assistindo"; readonly midia: MediaStream }
-  | { readonly tipo: "encerrado"; readonly motivo: string };
+  | { readonly tipo: "encerrado"; readonly motivo: string; readonly fim: FimDaLive };
 
 export interface OpcoesDeAssistir {
   readonly alvo: LiveAlvo;
@@ -37,6 +46,8 @@ export interface OpcoesDeAssistir {
   readonly sala: Pick<SalaWeb, "enviar" | "avisarQueAssiste">;
   readonly abrirPar: (eventos: EventosDoPar) => Promise<ParDeMidia>;
   readonly aoMudar: (estado: EstadoDeAssistir) => void;
+  /** A live aparece no ar em alguma sala da conta: o retrato de UM grupo sem ela não a encerra. */
+  readonly noAr?: () => boolean;
   readonly agendar: (acao: () => void, ms: number) => () => void;
 }
 
@@ -50,7 +61,8 @@ export interface Assistir {
   parar(): void;
 }
 
-function recusaPrevia({ apelido, proto }: LiveAlvo): string | null {
+/** Por que não dá para assistir a esta live pelo navegador, ou nulo. A Início do navegador usa a mesma frase. */
+export function recusaPrevia({ apelido, proto }: Pick<LiveAlvo, "apelido" | "proto">): string | null {
   if (!proto) return `O Streemu de ${apelido} ainda não transmite para o navegador. Peça para atualizar o app.`;
   return proto > PROTO_WEB ? "Esta página está desatualizada. Recarregue e tente de novo." : null;
 }
@@ -77,10 +89,10 @@ class Espectador implements Assistir {
 
   comecar(): void {
     const recusa = recusaPrevia(this.o.alvo);
-    if (recusa) return this.encerrar(recusa, false);
+    if (recusa) return this.encerrar(recusa, false, "recusa");
     this.o.aoMudar({ tipo: "pedindo" });
     this.prazo(ESPERA_RESPOSTA_MS, `${this.o.alvo.apelido} não respondeu. Tente de novo; se repetir, peça para atualizar o Streemu.`);
-    this.ofertar().catch(() => this.encerrar("Este navegador não conseguiu preparar o vídeo. Atualize o navegador ou use o app.", false));
+    this.ofertar().catch((e: unknown) => this.encerrar(e instanceof SemH264 ? e.message : "Este navegador não conseguiu preparar o vídeo. Atualize o navegador ou use o app.", false, "recusa"));
   }
 
   private async ofertar(): Promise<void> {
@@ -91,7 +103,7 @@ class Espectador implements Assistir {
     if (this.acabou) return;
     const { sala, codigoConvite } = this.o.alvo;
     const foi = this.enviar({ tipo: "web_oferta", versao: PROTO_WEB, sala, sdp, ...(codigoConvite ? { codigo_convite: codigoConvite } : {}) });
-    if (!foi) return this.encerrar("Sem conexão com a sala. Espere reconectar e tente de novo.", false);
+    if (!foi) return this.encerrar("Sem conexão com a sala. Espere reconectar e tente de novo.", false, "falha");
     this.ofertou = true;
     for (const c of this.meus.splice(0)) this.candidatoMeu(c);
   }
@@ -109,12 +121,14 @@ class Espectador implements Assistir {
 
   receberDe(de: string, msg: Record<string, unknown>, cx: string): void {
     if (this.acabou || de !== this.o.alvo.conta || msg.sessao !== this.o.sessao) return;
-    if (this.cxAnfitriao && cx !== this.cxAnfitriao) return;
+    // com o vídeo no ar, a sala do anfitrião pode ter reconectado (cx novo): o fim da mesma conta e sessão vale
+    const fim = msg.tipo === "web_parar" || msg.tipo === "web_recusado";
+    if (this.cxAnfitriao && cx !== this.cxAnfitriao && !(fim && this.assistindo)) return;
     const { apelido } = this.o.alvo;
     if (msg.tipo === "web_resposta" && typeof msg.sdp === "string") this.respondeu(msg.sdp, cx);
     else if (msg.tipo === "web_candidato") this.candidatoDele(lerCandidato(msg));
-    else if (msg.tipo === "web_recusado") this.encerrar(typeof msg.motivo === "string" && msg.motivo ? msg.motivo : `${apelido} recusou o pedido.`, false);
-    else if (msg.tipo === "web_parar") this.encerrar(`${apelido} encerrou a transmissão para você.`, false);
+    else if (msg.tipo === "web_recusado") this.encerrar(typeof msg.motivo === "string" && msg.motivo ? msg.motivo : `${apelido} recusou o pedido.`, false, "recusa");
+    else if (msg.tipo === "web_parar") this.encerrar(`${apelido} encerrou a transmissão para você.`, false, "falha");
   }
 
   private respondeu(sdp: string, cx: string): void {
@@ -123,7 +137,7 @@ class Espectador implements Assistir {
     this.cxAnfitriao = cx;
     this.o.aoMudar({ tipo: "conectando" });
     this.prazo(ESPERA_CONEXAO_MS, this.semConexao());
-    this.aceitar(sdp).catch(() => this.encerrar(`A resposta de ${this.o.alvo.apelido} não serviu neste navegador. Atualize o navegador ou use o app.`, true));
+    this.aceitar(sdp).catch(() => this.encerrar(`A resposta de ${this.o.alvo.apelido} não serviu neste navegador. Atualize o navegador ou use o app.`, true, "recusa"));
   }
 
   private async aceitar(sdp: string): Promise<void> {
@@ -154,17 +168,17 @@ class Espectador implements Assistir {
   }
 
   private falhou(): void {
-    this.encerrar(this.assistindo ? `A conexão com ${this.o.alvo.apelido} caiu. Clique em Assistir de novo.` : this.semConexao(), true);
+    this.encerrar(this.assistindo ? `A conexão com ${this.o.alvo.apelido} caiu.` : this.semConexao(), true, "falha");
   }
 
   // com o vídeo no ar, a sala do anfitrião cair (o relay reiniciando) não é motivo para fechar: a mídia não passa por ela
   naoEntregue(para: string, cx?: string): void {
     if (this.assistindo || para !== this.o.alvo.conta || (cx && cx !== this.cxAnfitriao)) return;
-    this.encerrar(`${this.o.alvo.apelido} saiu da sala. Tente de novo quando voltar.`, false);
+    this.encerrar(`${this.o.alvo.apelido} saiu da sala. Tente de novo quando voltar.`, false, "falha");
   }
 
   liveEncerrada(conta: string): void {
-    if (conta === this.o.alvo.conta) this.encerrar(`A transmissão de ${this.o.alvo.apelido} foi encerrada.`, false);
+    if (conta === this.o.alvo.conta) this.encerrar(`A transmissão de ${this.o.alvo.apelido} foi encerrada.`, false, "moderacao");
   }
 
   // a privada nunca aparece com live na lista; e anfitrião fora da lista é a sala dele caída, não o fim do vídeo
@@ -172,12 +186,15 @@ class Espectador implements Assistir {
     const { conta, sala, codigoConvite, apelido } = this.o.alvo;
     const dono = retrato.membros.find((m) => m.id === conta);
     if (this.acabou || codigoConvite || !dono) return;
-    if (dono.ao_vivo?.sala === sala) {
+    if (dono.ao_vivo?.sala === sala || this.o.noAr?.()) {
       this.cancelarFimDaLive?.();
       this.cancelarFimDaLive = null;
       return;
     }
-    this.cancelarFimDaLive ??= this.o.agendar(() => this.encerrar(`${apelido} parou de transmitir.`, true), FOLGA_SEM_LIVE_MS);
+    this.cancelarFimDaLive ??= this.o.agendar(() => {
+      this.cancelarFimDaLive = null;
+      if (!this.o.noAr?.()) this.encerrar(`${apelido} parou de transmitir.`, true, "parou");
+    }, FOLGA_SEM_LIVE_MS);
   }
 
   parar(): void {
@@ -188,13 +205,13 @@ class Espectador implements Assistir {
 
   private prazo(ms: number, motivo: string): void {
     this.cancelarPrazo();
-    this.cancelarPrazo = this.o.agendar(() => this.encerrar(motivo, true), ms);
+    this.cancelarPrazo = this.o.agendar(() => this.encerrar(motivo, true, "falha"), ms);
   }
 
-  private encerrar(motivo: string, avisar: boolean): void {
+  private encerrar(motivo: string, avisar: boolean, fim: FimDaLive): void {
     if (this.acabou) return;
     this.fechar(avisar);
-    this.o.aoMudar({ tipo: "encerrado", motivo });
+    this.o.aoMudar({ tipo: "encerrado", motivo, fim });
   }
 
   private fechar(avisar: boolean): void {

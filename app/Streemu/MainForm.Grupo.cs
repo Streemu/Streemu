@@ -290,6 +290,7 @@ public sealed partial class MainForm
         { _salaContadaNaEssencial = contada; _tele?.Essencial("feature_sala"); }
         EnsinarAmigosAosPseudonimos(); // MainForm.Telemetria.cs: o amigo que acabou de entrar já tem o amigo-N antes da linha de log dele subir
         AdotarNomeDaSala(); // MainForm.Nome.cs: troca de nome feita em outro aparelho
+        AcompanharMinhaFoto(); // MainForm.Foto.cs: troca de foto feita em outro aparelho
         RefreshMembers();
         AcompanharOlharSala(); // MainForm.Acompanhar.cs: continuar assistindo (spec 038); antes do aviso, para ele saber que entrei sozinho
         AvisosDaSala(); // MainForm.Avisos.cs: "fulano começou uma live"
@@ -1078,6 +1079,7 @@ public sealed partial class MainForm
         ["discord"] = _discord == null ? "desligado" : _discord.Connected ? "conectado" : "não encontrado",
         ["ao_vivo"] = _streamId != null,
         ["acompanhar"] = RelatorioDoAcompanhar(), // MainForm.AcompanharTeste.cs (spec 038)
+        ["foto"] = RelatorioDaFoto(), // MainForm.Foto.cs (spec 058)
         ["avatares_recebidos"] = new JsonArray((_friendAvatars?.FriendsWithAvatar() ?? Array.Empty<string>()).Select(id => (JsonNode)JsonValue.Create(_room?.Find(id)?.Nick ?? "?")!).ToArray()),
         ["ligacoes"] = new JsonArray(_links.Values.Select(l => (JsonNode)new JsonObject
         {

@@ -134,6 +134,8 @@ public sealed class SalaUnida : ISala
 
     public bool Connected => Copia().Any(e => e.Sala.Connected);
 
+    public bool ListaRecebida => Copia() is { Length: > 0 } salas && salas.All(e => e.Sala.Connected && e.Sala.ListaRecebida);
+
     public string Status
     {
         get
@@ -272,7 +274,7 @@ public sealed class SalaUnida : ISala
     /// <summary>Chave de uso interno: o grupo de onde veio a mensagem com <c>cx</c> (<see cref="GroupRoom.ChaveDoCx"/>). Reescrita aqui, nunca vem do amigo.</summary>
     public const string ChaveDoGrupo = "_grupo";
 
-    public Task SendToConexao(string id, string cx, JsonObject msg)
+    public Task SendToConexao(string id, string? cx, JsonObject msg)
     {
         string? grupo = msg[ChaveDoGrupo]?.GetValue<string>();
         msg.Remove(ChaveDoGrupo);

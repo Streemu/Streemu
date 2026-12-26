@@ -24,7 +24,7 @@ public sealed partial class MainForm
         _previaDoNome = new PreviaDoNome(() => _nick.Text, VisualProprio);
         _nick.TextChanged += (_, _) => _previaDoNome.Atualizar(); // a prévia mostra o que a pessoa está digitando
         var menuVisual = CriarMenuDeVisual(); // MainForm.Visual.cs
-        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _previaDoNome, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, _participarSemNavegador = DiscordJoinOption(), menuVisual)));
+        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _previaDoNome, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, _participarSemNavegador = DiscordJoinOption(), menuVisual, LinhaDaSituacaoDaFoto())));
         avatarLigado.Dispose(); // já sem filhos: os controles foram para o cartão
         _settingsPage.AddCategory("Aparência", PaginaAparencia());
         _settingsPage.AddCategory("Assistir", PaginaAssistir());

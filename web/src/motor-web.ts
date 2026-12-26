@@ -1,7 +1,7 @@
 // O Motor do navegador (plano 045, T12; CONTRATO 3.5 e 3.8, coluna "Web"). O mesmo código de tela do app, falando com o `localStorage` em vez da ponte.
 // O que só existe no app do PC (live, canal de atualização, Iniciar com o Windows...) vem em `bloqueadas`, e a tela o esconde (config-modelo.ts: opcoesDaCategoria).
 
-import { CANAL_SEM_MODULOS, criarModulos } from "./modulo";
+import { CANAL_SEM_MODULOS, criarModulos, type CanalDeModulo } from "./modulo";
 import type { Armazem } from "./armazem-web";
 import type { ChaveDeConfig, ChaveEditavel, ModoDeTema, Motor, RespostaConfig, RespostaNovidades, ValorDeConfig, VersaoNovidades } from "./contrato";
 
@@ -29,6 +29,8 @@ export interface FontesDoMotorWeb {
   readonly armazem: Armazem;
   /** O texto das Novidades já em pedaços (a mesma estrutura do `novidades.obter`). */
   readonly versoes: readonly VersaoNovidades[];
+  /** Quem atende os módulos (modulos-web/). Sem ele tudo recusa: é o caso das provas locais com `?motor=web`. */
+  readonly canal?: CanalDeModulo;
 }
 
 function lerLista(armazem: Armazem, chave: string): string[] | null {
@@ -70,12 +72,12 @@ function ouvinte<T>(conjunto: Set<(x: T) => void>, aoMudar: (x: T) => void): () 
 }
 
 /** O motor do navegador. Ex.: `criarMotorWeb({ armazem: armazemDoNavegador(), versoes })`. */
-export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
+export function criarMotorWeb({ armazem, versoes, canal = CANAL_SEM_MODULOS }: FontesDoMotorWeb): Motor {
   const temas = new Set<(modo: ModoDeTema) => void>();
   const configs = new Set<(r: RespostaConfig) => void>();
   const telas = new Set<(tela: string) => void>();
   return {
-    modulo: criarModulos(CANAL_SEM_MODULOS),
+    modulo: criarModulos(canal),
     async irParaTela(tela): Promise<void> { notificar(telas, tela); },
     async novidadesObter(): Promise<RespostaNovidades> {
       return { versaoInstalada: ultimaLancada(versoes), versoes, vistas: lerLista(armazem, CHAVE_VISTAS) };

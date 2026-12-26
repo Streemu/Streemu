@@ -1,5 +1,5 @@
-// O convite que chega no endereço da tela de boas-vindas (/app#convite=CODIGO). Fica no fragmento porque o fragmento nunca vai ao servidor, ao log nem ao Referer;
-// a tela guarda o código só nesta aba (sessionStorage) até o login terminar, e a página de assistir (L3) o usa e apaga.
+// O convite que chega no endereço da página do navegador (/app#convite=CODIGO). Fica no fragmento porque o fragmento nunca vai ao servidor, ao log nem ao Referer;
+// a página guarda o código só nesta aba (sessionStorage) até o login terminar; a casca (ou a página de assistir) o usa e apaga.
 
 const ALFABETO_DO_CONVITE = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const CHAVE_DO_CONVITE_PENDENTE = "streemu.convite.pendente";
@@ -20,7 +20,7 @@ export function conviteDoFragmento(fragmento: string): string {
   return achado ? codigoDeConvite(achado[1] ?? "") : "";
 }
 
-/** O convite guardado pela tela de boas-vindas nesta aba, ou "". */
+/** O convite guardado nesta aba, ou "". */
 export function convitePendente(): string {
   try { return codigoDeConvite(sessionStorage.getItem(CHAVE_DO_CONVITE_PENDENTE) ?? ""); } catch { return ""; }
 }
@@ -29,7 +29,7 @@ export function esquecerConvitePendente(): void {
   try { sessionStorage.removeItem(CHAVE_DO_CONVITE_PENDENTE); } catch { /* sem armazenamento: nada a apagar */ }
 }
 
-/** Guarda o convite do endereço nesta aba e tira o fragmento da barra. Serve à tela de boas-vindas e à página de assistir (quem já está logado e abre o link). */
+/** Guarda o convite do endereço nesta aba e tira o fragmento da barra. Serve à /app e à página de assistir. */
 export function guardarConviteDoEndereco(): void {
   const codigo = conviteDoFragmento(location.hash);
   if (!codigo) return;
@@ -58,7 +58,7 @@ export function esquecerLivePendente(): void {
   try { sessionStorage.removeItem(CHAVE_DA_LIVE_PENDENTE); } catch { /* sem armazenamento: nada a apagar */ }
 }
 
-/** Guarda a live do endereço nesta aba e tira o fragmento da barra. Serve à tela de boas-vindas e à página de assistir. */
+/** Guarda a live do endereço nesta aba e tira o fragmento da barra. Serve à /app e à página de assistir. */
 export function guardarLiveDoEndereco(): void {
   const id = liveDoFragmento(location.hash);
   if (!id) return;

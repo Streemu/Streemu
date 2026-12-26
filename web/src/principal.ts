@@ -1,5 +1,6 @@
 import "./estilo.css";
 import { montarCasca } from "./casca-web";
+import { montarCascaDoNavegador } from "./casca-navegador";
 import type { ModoDeTema, Motor, RespostaConfig, VersaoNovidades } from "./contrato";
 import { armazemDoNavegador } from "./armazem-web";
 import { criarBarraFalsa } from "./barra-falsa";
@@ -117,7 +118,11 @@ async function iniciar(): Promise<void> {
     await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp, telaId) => montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades", telaId));
     return;
   }
-  if (motorWebPedido()) { // o navegador de verdade (T12 do plano 045): a página do site marca data-motor="web"; ?motor=web serve para tentar localmente
+  if (document.documentElement.dataset["motor"] === "web") { // o navegador de verdade (T12 do plano 045): só a página do site marca, e é a única que liga os módulos
+    await montarCascaDoNavegador(raiz, gerado as unknown as readonly VersaoNovidades[], VERSAO_UI);
+    return;
+  }
+  if (motorWebPedido()) { // ?motor=web: tentar o motor localmente, sem os módulos
     await montarTela(raiz, criarMotorWeb({ armazem: armazemDoNavegador(), versoes: gerado as unknown as readonly VersaoNovidades[] }), VERSAO_UI, tela);
     return;
   }
@@ -150,7 +155,7 @@ function configDaProva(modo: string | null): RespostaConfig {
 
 /** Motor do navegador em vez do falso. O falso continua o padrão: as fotos e as provas (`capturar.ps1`, `comparar-motores.mjs`) dependem dele. */
 function motorWebPedido(): boolean {
-  return document.documentElement.dataset["motor"] === "web" || new URLSearchParams(location.search).get("motor") === "web";
+  return new URLSearchParams(location.search).get("motor") === "web";
 }
 
 /** Em qual janela a faixa do palco está: o app marca `data-papel` no HTML (na prova, `?papel=`). */

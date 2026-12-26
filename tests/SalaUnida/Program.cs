@@ -16,6 +16,19 @@ bool Espera(Func<bool> cond, int ms = 2000) { var ate = DateTime.Now.AddMillisec
 Member M(string id, string nick = "", LiveInfo? live = null) => new(id, nick == "" ? id : nick, "0", live);
 LiveInfo Live(string sid) => new(sid, "Jogo", "720p", 0, 0);
 
+Caso("lista completa so com todas as salas conectadas e com a lista", () =>
+{
+    var u = new SalaUnida("", "Eu");
+    Exige(!u.ListaRecebida, "sem sala nada é certo");
+    Falsa a = new(), b = new();
+    u.Adicionar("g1", "Um", a); u.Adicionar("g2", "Dois", b);
+    Exige(u.ListaRecebida, "as duas com lista");
+    b.ComLista = false;
+    Exige(!u.ListaRecebida, "uma sem lista");
+    b.ComLista = true; b.Conectada = false;
+    Exige(!u.ListaRecebida, "uma caída");
+});
+
 Caso("uniao sem repetir a mesma pessoa", () =>
 {
     using var u = new SalaUnida("eu", "Eu");
@@ -57,6 +70,19 @@ Caso("envio pela sala onde a pessoa esta", () =>
     u.Adicionar("g1", "Um", a); u.Adicionar("g2", "Dois", b);
     u.SendTo("c-bia", new JsonObject { ["t"] = "x" }).Wait();
     Exige(a.Enviados.Count == 0 && b.Enviados.Count == 1, $"foi para a sala errada ({a.Enviados.Count}/{b.Enviados.Count})");
+});
+
+Caso("envio sem cx com grupo sai pela sala daquele grupo", () =>
+{
+    using var u = new SalaUnida("eu", "Eu");
+    var a = new Falsa { Online = { M("c-ana") } };
+    var b = new Falsa { Online = { M("c-ana") } };
+    u.Adicionar("g1", "Um", a); u.Adicionar("g2", "Dois", b);
+    foreach (var cx in new[] { "CX1", null })
+        u.SendToConexao("c-ana", cx, new JsonObject { ["tipo"] = "web_parar", [SalaUnida.ChaveDoGrupo] = "g2" }).Wait();
+    Exige(a.Enviados.Count == 0 && b.Enviados.Count == 2, $"foi para a sala errada ({a.Enviados.Count}/{b.Enviados.Count})");
+    Exige(b.Conexoes.SequenceEqual(new[] { "CX1", null }), "o cx pedido, ou a falta dele, tem de chegar à sala");
+    Exige(b.Enviados.All(e => !e.Msg.ContainsKey(SalaUnida.ChaveDoGrupo)), "a chave interna do grupo não pode ir para a rede");
 });
 
 Caso("envio pula sala caida e usa a conectada", () =>
@@ -272,13 +298,15 @@ sealed class Falsa : ISala
     public List<Member> Online = new();
     public List<Ausente> Ausentes = new();
     public List<(string Id, JsonObject Msg)> Enviados = new();
+    public List<string?> Conexoes = new();
     public List<string> Telemetria = new();
-    public bool Conectada = true, Descartada;
+    public bool Conectada = true, Descartada, ComLista = true;
     public string StatusTexto = "Na sala do grupo.";
     public LiveInfo? Live; public string Nick = "";
 
     public string MyId => "eu";
     public bool Connected => Conectada;
+    public bool ListaRecebida => ComLista;
     public string Status => StatusTexto;
     public IReadOnlyList<Member> Members => Online;
     public IEnumerable<Member> Friends => Online.Where(m => m.Id != MyId);
@@ -290,6 +318,7 @@ sealed class Falsa : ISala
     public void AnunciarDeNovo() { }
     public void SetLive(LiveInfo? live) => Live = live;
     public Task SendTo(string id, JsonObject msg) { Enviados.Add((id, msg)); return Task.CompletedTask; }
+    public Task SendToConexao(string id, string? cx, JsonObject msg) { Conexoes.Add(cx); return SendTo(id, msg); }
     public Task SendTelemetryNow(IEnumerable<string> ids) { Telemetria.AddRange(ids); return Task.CompletedTask; }
     public event Action? Changed;
     public event Action<string, string, JsonObject>? Message;

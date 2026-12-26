@@ -5,8 +5,9 @@ import "./perfil-conta.css";
 import { com, el } from "./dom";
 import { ErroDaPonte } from "./ponte";
 import type { Modulo } from "./modulo";
+import { semImagem } from "./perfil-pecas";
 import { erroComTentar } from "./telas/base";
-import { inicialDoNome, podeSalvarNome, problemaDoNome, semModulo, textoDoCampo, type EstadoDaMinhaConta } from "./perfil-conta-modelo";
+import { botoesDaFoto, inicialDoNome, podeSalvarNome, problemaDoNome, semModulo, textoDoCampo, type EstadoDaMinhaConta } from "./perfil-conta-modelo";
 
 export interface ContaDoPerfil {
   /** Nome e avatar (antes do cartão e dos amigos). */
@@ -55,12 +56,16 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
   const imagem = com(el("img", "conta-avatar-imagem"), { alt: "", width: "88", height: "88" });
   const inicial = el("span", "conta-avatar-inicial");
   const avatar = com(el("div", "conta-avatar", undefined, [imagem, inicial]), { "aria-hidden": "true" });
+  imagem.addEventListener("error", () => semImagem(imagem, inicial));
   const campo = com(el("input", "campo"), { type: "text", id: "conta-nome", autocomplete: "off", spellcheck: "false", "data-foco": "nome" });
   const salvar = com(el("button", "botao grande primario", "Salvar"), { type: "submit" });
   const previa = el("span", "nome conta-previa-nome");
   const recado = com(el("p", "conta-recado"), { "aria-live": "polite" });
   const escolher = botao("Escolher imagem");
   const remover = botao("Remover");
+  const fotoTexto = com(el("span", "conta-recado"), { "aria-live": "polite" });
+  const fotoTentar = botao("Tentar de novo");
+  const fotoLinha = el("div", "conta-foto", undefined, [fotoTexto, fotoTentar]);
   const formulario = com(el("form", "conta-nome-linha", undefined, [campo, salvar]), { novalidate: "" });
   const cartaoDoNome = cartao("Seu nome", [el("div", "conta-identidade", undefined, [
     avatar,
@@ -70,6 +75,7 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
       el("p", "conta-previa", undefined, [el("span", "t-apoio", "Como seus amigos veem: "), previa]),
       el("p", "t-apoio", "É o nome da sua conta, em todos os aparelhos. Sem imagem, aparece a inicial."),
       el("div", "conta-botoes", undefined, [escolher, remover]),
+      fotoLinha,
       recado,
     ]),
   ])]);
@@ -95,8 +101,9 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
   const aviso = com(el("p", "conta-recado"), { "aria-live": "polite" });
   const copiar = botao("Copiar endereço");
   const perigo = cartao("Zona de perigo", [linha(excluir, textoExcluir)], "conta-perigo");
+  const discord = cartao("Discord", [discordAvatar.linha, discordParticipar.linha]);
   rodape.append(
-    cartao("Discord", [discordAvatar.linha, discordParticipar.linha]),
+    discord,
     cartao("Conta", [situacao, el("div", "conta-botoes", undefined, [entrar]), cartaoEspera, aviso, el("div", "conta-botoes", undefined, [copiar]), linhaSair, linhaVincular, linhaTodos]),
     perigo,
   );
@@ -134,7 +141,12 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
     imagem.hidden = e.avatar === null;
     inicial.hidden = e.avatar !== null;
     if (e.avatar !== null && imagem.getAttribute("src") !== e.avatar) imagem.setAttribute("src", e.avatar);
-    remover.disabled = !e.temAvatar;
+    const botoes = botoesDaFoto(e);
+    remover.disabled = botoes.remover;
+    if (botoes.escolherETentar !== null) escolher.disabled = fotoTentar.disabled = botoes.escolherETentar;
+    fotoLinha.hidden = !e.foto;
+    fotoTexto.textContent = e.foto?.texto ?? "";
+    fotoTentar.hidden = e.foto?.tentar !== true;
     discordAvatar.botao.setAttribute("aria-checked", String(e.usarDiscord));
     discordParticipar.botao.setAttribute("aria-checked", String(e.participarDiscord));
 
@@ -142,6 +154,10 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
     situacao.textContent = e.situacao;
     entrar.parentElement!.hidden = e.temConta;
     linhaSair.hidden = linhaTodos.hidden = perigo.hidden = !e.temConta;
+    discord.hidden = e.navegador === true;
+    if (e.navegador === true) perigo.hidden = true;
+    sairDestePc.textContent = e.navegador === true ? "Sair" : "Sair deste PC";
+    escolher.parentElement!.hidden = e.semFoto === true;
     linhaVincular.hidden = !e.podeVincular;
     textoSair.textContent = e.textos.sairDestePc;
     textoVincular.textContent = e.textos.vincular;
@@ -174,18 +190,23 @@ export function criarContaDoPerfil(modulo: Modulo<EstadoDaMinhaConta>): ContaDoP
     desenharNome();
   }
 
+  async function pedirDaFoto(acao: string): Promise<void> {
+    const r = await pedir(acao);
+    if (r !== null && typeof r["aviso"] === "string") dizer(recado, r["aviso"], r["erro"] === true);
+  }
+
   async function escolherAvatar(): Promise<void> {
     escolher.disabled = true;
-    const r = await pedir("escolherAvatar");
-    escolher.disabled = false;
-    if (r !== null && typeof r["aviso"] === "string") dizer(recado, r["aviso"], false);
+    await pedirDaFoto("escolherAvatar");
+    escolher.disabled = estado?.ocupada === true;
   }
 
   campo.addEventListener("input", () => { dizer(recado, "", false); desenharNome(); });
   campo.addEventListener("keydown", (e) => { if (e.key === "Escape" && estado !== null) { campo.value = estado.nome; desenharNome(); } });
   formulario.addEventListener("submit", (e) => { e.preventDefault(); void salvarNome(); });
   escolher.addEventListener("click", () => void escolherAvatar());
-  remover.addEventListener("click", () => void pedir("removerAvatar"));
+  remover.addEventListener("click", () => void pedirDaFoto("removerAvatar"));
+  fotoTentar.addEventListener("click", () => void pedirDaFoto("tentarFoto"));
   entrar.addEventListener("click", () => void pedir("entrar", {}, aviso));
   sairDestePc.addEventListener("click", () => void pedir("sairDestePc", {}, aviso));
   vincular.addEventListener("click", () => void pedir("vincular", {}, aviso));

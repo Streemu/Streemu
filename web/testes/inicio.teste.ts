@@ -36,13 +36,14 @@ test("a ação do cartão segue o estado: voltar, abrindo, palco cheio, assistir
 
 test("o painel Transmitir: só com 1000 px, sem a própria live e com grupo", () => {
   const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false };
-  assert.equal(mostraPainel(999, base), false);
-  assert.equal(mostraPainel(1000, base), true);
+  assert.equal(mostraPainel(true, 999, base), false);
+  assert.equal(mostraPainel(true, 1000, base), true);
+  assert.equal(mostraPainel(false, 2400, base), false); // no navegador não dá para transmitir
   const comLive: EstadoDoInicio = { ...base, lives: [liveDeExemplo("c-a", "Bia")] };
-  assert.equal(mostraPainel(2400, comLive), true);
-  assert.equal(mostraPainel(1600, { ...base, minha }), false); // a coluna é a "Sua transmissão"
-  assert.equal(mostraPainel(1600, { ...base, sala: { situacao: "semGrupo", frase: "x" } }), false);
-  assert.equal(mostraPainel(1600, { ...base, sala: { situacao: "fora", frase: "x" } }), true); // reconectando: preparar continua valendo
+  assert.equal(mostraPainel(true, 2400, comLive), true);
+  assert.equal(mostraPainel(true, 1600, { ...base, minha }), false); // a coluna é a "Sua transmissão"
+  assert.equal(mostraPainel(true, 1600, { ...base, sala: { situacao: "semGrupo", frase: "x" } }), false);
+  assert.equal(mostraPainel(true, 1600, { ...base, sala: { situacao: "fora", frase: "x" } }), true); // reconectando: preparar continua valendo
 });
 
 test("textos curtos", () => {
@@ -174,7 +175,7 @@ test("recusar um convite e clicar de novo não para a minha transmissão", async
       acao: (nome: string) => { pedidos.push(nome); return Promise.resolve({}); },
       aoMudar: (f: (e: EstadoDoInicio) => void) => { ouvir = f; return () => {}; },
     }),
-    irParaTela: (tela: string) => { pedidos.push(`ir ${tela}`); return Promise.resolve(); },
+    temApp: () => true, irParaTela: (tela: string) => { pedidos.push(`ir ${tela}`); return Promise.resolve(); },
   } as unknown as Motor;
   const tela = telaInicio.criar({ motor } as ContextoDaTela);
   tela.abrir();
@@ -221,7 +222,7 @@ test("o painel Transmitir: convite que chega não trava o Começar; o que aparec
     modulo: (nome: string) => nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} }
       : nome === "transmitir" ? { estado: preparo, obter: () => Promise.resolve(preparo), acao: (a: string, d: { aberto?: boolean; fonte?: string }) => { if (a === "comecar") fonteDoPedido = d.fonte; pedidos.push(a === "painel" ? `painel ${d.aberto}` : a); return Promise.resolve({ id: "", versao: 0, imagem: null }); }, aoMudar: (f: (e: typeof preparo) => void) => { ouvirTransmitir = f; return () => {}; } }
       : { obter: () => Promise.resolve(base).then((e) => { ouvir(e); return e; }), acao: (a: string) => { pedidos.push(a); return Promise.resolve({}); }, aoMudar: (f: (e: EstadoDoInicio) => void) => { ouvir = f; return () => {}; } },
-    irParaTela: () => Promise.resolve(),
+    temApp: () => true, irParaTela: () => Promise.resolve(),
   } as unknown as Motor;
   const tela = telaInicio.criar({ motor } as ContextoDaTela);
   const raiz = tela.elemento as unknown as No;

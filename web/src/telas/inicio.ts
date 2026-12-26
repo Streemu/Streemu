@@ -12,6 +12,7 @@ import {
   acaoDaLive, assinaturaDoLayout, chaveDosRostos, cliqueCedoDemais, inicialDe, miniaturasAPedir, mostraPainel, ordenarEstavel, textoDeApoio, textoDeAssistindo, vazioDoInicio,
   type Convite, type EstadoDoInicio, type LiveNoInicio, type MinhaLive, type Miniatura, type PessoaNoInicio,
 } from "./inicio-modelo";
+import { comReserva } from "../perfil-pecas";
 import { montarPedidosDeArquivo, type PedidosNaTela } from "./arquivos-pedidos";
 import { montarPainelDeTransmitir, type Vista } from "./transmitir";
 import type { TelaWeb } from "./tipos";
@@ -31,8 +32,9 @@ function nomeNaCor(nome: string, cor: string | null, classe: string): HTMLElemen
 }
 
 function retrato(p: PessoaNoInicio, classe: string): HTMLElement {
-  if (p.avatar === null) return com(el("span", `ini-retrato ${classe}`, inicialDe(p.nome)), { "aria-hidden": "true" });
-  return com(el("img", `ini-retrato ${classe}`), { src: p.avatar, alt: "", decoding: "async" });
+  const inicial = (): HTMLElement => com(el("span", `ini-retrato ${classe}`, inicialDe(p.nome)), { "aria-hidden": "true" });
+  if (p.avatar === null) return inicial();
+  return comReserva(com(el("img", `ini-retrato ${classe}`), { src: p.avatar, alt: "", decoding: "async" }), inicial);
 }
 
 /** Parado sem `disabled`, que tiraria o foco de quem usa o teclado. */
@@ -124,7 +126,7 @@ export const telaInicio: TelaWeb = {
     function ajustarPainel(): void {
       const largura = pagina.elemento.clientWidth;
       if (naTela && largura === 0 && painel !== null) return; // janela sumindo: nada muda
-      const quer = naTela && estado !== null && mostraPainel(largura, estado);
+      const quer = naTela && estado !== null && mostraPainel(motor.temApp(), largura, estado);
       if (quer === (painel !== null)) return;
       ini.classList.toggle("com-painel", quer);
       pagina.elemento.classList.toggle("com-painel", quer);
@@ -281,8 +283,9 @@ export const telaInicio: TelaWeb = {
         resto.replaceChildren(estadoVazio({ frase: e.sala.frase, ilustracao: mumuDorminhoca("ini-mumu"), botao: { texto: "Abrir Grupos", aoClicar: () => { if (podeClicar()) void motor.irParaTela("grupos"); } } }));
       } else if (tipo === "mumu") {
         const mumu = mumuDorminhoca("ini-mumu");
-        // com o painel à vista o botão repetiria a ação dele (spec 014)
-        resto.replaceChildren(estadoVazio({ frase: "Ninguém está transmitindo", ilustracao: mumu, ...(painel === null ? { botao: { texto: "Transmitir", aoClicar: () => void motor.irParaTela("transmitir") } } : {}) }));
+        // o botão some com o painel à vista, que já faz isso (spec 014), e no navegador, de onde não dá para transmitir
+        const botaoDoVazio = { texto: "Transmitir", aoClicar: () => void motor.irParaTela("transmitir") };
+        resto.replaceChildren(estadoVazio({ frase: "Ninguém está transmitindo", ilustracao: mumu, ...(painel === null && motor.temApp() ? { botao: botaoDoVazio } : {}) }));
       } else if (tipo === "so") resto.replaceChildren(el("p", "ini-so", "Só você está ao vivo agora."));
       else resto.replaceChildren();
     }
@@ -303,7 +306,7 @@ export const telaInicio: TelaWeb = {
 
       salaCaixa.hidden = e.sala.situacao === "ligada" || vazioDoInicio(e) === "semGrupo"; // sem grupo e sem live, o vazio do palco diz o mesmo
       escrever(salaFrase, e.sala.frase);
-      salaApoio.hidden = e.sala.situacao !== "fora";
+      salaApoio.hidden = e.sala.situacao !== "fora" || e.sala.apoio === false;
       salaGrupos.hidden = e.sala.situacao !== "semGrupo";
       linhaDoAviso.hidden = e.aviso === null;
       escrever(linhaDoAviso, e.aviso?.texto ?? "");

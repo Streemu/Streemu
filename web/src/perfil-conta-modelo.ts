@@ -11,16 +11,29 @@ export interface EstadoDaMinhaConta {
   /** `data:image/png` (no máximo 256 px de lado) ou nulo (vale a inicial do nome). */
   readonly avatar: string | null;
   readonly temAvatar: boolean;
+  /** O envio da foto da conta (spec 058): a frase ("Enviando a foto..." ou o motivo) e se dá para tentar de novo; nulo ou ausente = nada a dizer. */
+  readonly foto?: { readonly texto: string; readonly tentar: boolean } | null;
   readonly usarDiscord: boolean;
   readonly participarDiscord: boolean;
   readonly situacao: string;
   readonly podeVincular: boolean;
+  /** Só o navegador manda: sem os cartões do Discord e de excluir, e sair é "Sair". */
+  readonly navegador?: boolean;
+  /** Só o navegador manda: há um envio ou remoção da foto em curso, e os botões dela esperam. */
+  readonly ocupada?: boolean;
+  /** O servidor não guarda foto: os botões dela somem. */
+  readonly semFoto?: boolean;
   /** Ação esperando o navegador; nulo = nenhuma. */
   readonly espera: string | null;
   readonly aviso: { readonly texto: string; readonly erro: boolean } | null;
   /** O navegador não abriu: `minhaconta.copiarEndereco` leva o endereço à área de transferência. */
   readonly temEndereco: boolean;
   readonly textos: { readonly sairDestePc: string; readonly vincular: string; readonly sairDeTodos: string; readonly excluir: string };
+}
+
+/** Os botões da foto desabilitados. `ocupada` ausente (o app) deixa escolher e tentar como a tela os deixou. */
+export function botoesDaFoto(e: Pick<EstadoDaMinhaConta, "temAvatar" | "ocupada">): { readonly remover: boolean; readonly escolherETentar: boolean | null } {
+  return { remover: !e.temAvatar || e.ocupada === true, escolherETentar: e.ocupada ?? null };
 }
 
 /** O motivo de o nome digitado não poder ser salvo, ou nulo (pode). Igual ao atual não é erro: só não há o que salvar. */

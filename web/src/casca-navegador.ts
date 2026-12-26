@@ -1,0 +1,235 @@
+// A casca do navegador: a barra lateral (com a cara da do app: barra.css) e, ao lado, as mesmas telas do app. Sem a sessão, só a Entrada.
+// Dos itens da barra do app ficam os que existem no navegador; no celular ela vira o trilho só com os ícones. A lista de amigos e o cartão do perfil da barra do app não estão aqui.
+
+import "./barra.css";
+import "./casca-navegador.css";
+import { naVez, type Travas } from "./aba-unica";
+import { armazemDoNavegador } from "./armazem-web";
+import { abrirImagemDoNavegador, escolherImagem } from "./canvas-web";
+import { ehTelaDoNavegador, fotoDaBarra, primeiroPasso, telaDoEndereco, type TelaDoNavegador } from "./casca-navegador-modelo";
+import type { Motor, VersaoNovidades } from "./contrato";
+import { avisar, perguntar } from "./dialogo";
+import { com, el } from "./dom";
+import { FRASE_LINK_SEM_LIVE, abrirLiveDoLink } from "./assistir-grade";
+import { convitePendente, esquecerConvitePendente, esquecerLivePendente, guardarConviteDoEndereco, guardarLiveDoEndereco, livePendente } from "./entrada-convite";
+import { icone, type NomeDeIcone } from "./icones";
+import { FRASE_SO_NO_APP } from "./modulos-web/canal";
+import { criarModulosDoNavegador, type ModulosDoNavegador } from "./modulos-web/navegador";
+import { fotoVista } from "./modulos-web/visual";
+import { criarMotorWeb } from "./motor-web";
+import { aquecerWebRtc, criarParWeb, servidoresIce } from "./par-web";
+import { semSuporte, type Capacidades } from "./player-modelo";
+import { preferenciasWeb } from "./preferencias-web";
+import { criarTelaDoPalcoWeb } from "./telas/palco-web";
+import type { SocketDaSala } from "./sala-web";
+import { ErroDeSessao } from "./sessao-web";
+import { montarTelasDaCasca, type TelasDaCasca } from "./telas-casca";
+import type { EstadoDaMinhaConta } from "./perfil-conta-modelo";
+import { avatarComMoldura } from "./perfil-pecas";
+import { telaPerfilWeb } from "./telas/perfil-web";
+
+const ITENS: readonly { readonly tela: TelaDoNavegador; readonly rotulo: string; readonly icone: NomeDeIcone }[] = [
+  { tela: "inicio", rotulo: "Início", icone: "inicio" },
+  { tela: "palco", rotulo: "Assistindo", icone: "olho" },
+  { tela: "grupos", rotulo: "Grupos", icone: "grupos" },
+  { tela: "perfil", rotulo: "Perfil", icone: "pessoa" },
+  { tela: "novidades", rotulo: "Novidades", icone: "novidades" },
+  { tela: "configuracoes", rotulo: "Configurações", icone: "engrenagem" },
+];
+
+interface Casca {
+  readonly modulos: ModulosDoNavegador;
+  readonly telas: TelasDaCasca;
+  readonly barra: HTMLElement;
+  readonly botoes: ReadonlyMap<TelaDoNavegador, HTMLElement>;
+}
+
+function itemDaBarra(rotulo: string, nome: NomeDeIcone, aoClicar: () => void): HTMLButtonElement {
+  // o nome acessível e a dica valem no trilho do celular, onde o rótulo some
+  const botao = com(el("button", "barra-item", undefined, [icone(nome, 22), el("span", "barra-rotulo", rotulo)]), { type: "button", "aria-label": rotulo, title: rotulo });
+  botao.addEventListener("click", aoClicar);
+  return botao;
+}
+
+interface BarraDoNavegador {
+  readonly barra: HTMLElement;
+  readonly botoes: Map<TelaDoNavegador, HTMLElement>;
+  /** O meu nome e a minha foto, no pé. */
+  eu(nome: string, foto: string | null): void;
+}
+
+function montarBarra(aoIr: (tela: TelaDoNavegador) => void, aoSair: () => void): BarraDoNavegador {
+  const botoes = new Map<TelaDoNavegador, HTMLElement>(ITENS.map((i) => [i.tela, itemDaBarra(i.rotulo, i.icone, () => aoIr(i.tela))]));
+  const logo = el("span", "barra-logo", undefined, [com(el("span", "barra-logo-img"), { role: "img", "aria-label": "Streemu" })]);
+  const eu = com(el("button", "barra-eu"), { type: "button" });
+  eu.addEventListener("click", () => aoIr("perfil"));
+  const nav = com(el("nav", "barra-itens"), { "aria-label": "Telas" });
+  nav.append(...botoes.values(), itemDaBarra("Sair", "linkExterno", aoSair));
+  const barra = el("div", "casca-trilho", undefined, [
+    com(el("aside", "barra", undefined, [el("div", "barra-topo", undefined, [logo]), nav, el("div", "barra-rodape", undefined, [eu])]), { "aria-label": "Barra lateral" }),
+  ]);
+  barra.hidden = true;
+  const estreita = window.matchMedia("(max-width: 640px)");
+  const acertar = (): void => { barra.dataset["estado"] = estreita.matches ? "recolhida" : "aberta"; };
+  estreita.addEventListener("change", acertar);
+  acertar();
+  let desenhado = "";
+  return {
+    barra,
+    botoes,
+    eu(nome, avatar) {
+      const foto = fotoDaBarra(avatar), marca = `${nome}\n${foto ?? ""}`;
+      if (marca === desenhado) return; // refazer o <img> a cada aviso faria a foto piscar
+      desenhado = marca;
+      eu.setAttribute("aria-label", nome === "" ? "Abrir o meu perfil" : `${nome}, abrir o meu perfil`);
+      eu.title = nome;
+      eu.replaceChildren(
+        el("span", "barra-eu-avatar", undefined, [avatarComMoldura({ apelido: nome, avatar: foto, nivel: null }, {}, 36)]),
+        el("span", "barra-eu-texto", undefined, [el("span", "barra-amigo-nome", nome)]),
+      );
+    },
+  };
+}
+
+/** Mostra a tela e marca o item. `historico`: "novo" cria uma volta no navegador, "atual" só acerta o endereço, "nenhum" é a própria volta. */
+async function mostrar(c: Casca, tela: TelaDoNavegador, historico: "novo" | "atual" | "nenhum"): Promise<void> {
+  if (c.modulos.salas.situacao.tipo === "deslogada") return;
+  if (historico === "novo" && telaDoEndereco(location.hash) !== tela) history.pushState(null, "", `#${tela}`);
+  else if (historico !== "nenhum") history.replaceState(null, "", `#${tela}`);
+  c.barra.hidden = false;
+  for (const [nome, botao] of c.botoes) {
+    if (nome === tela) botao.setAttribute("aria-current", "page");
+    else botao.removeAttribute("aria-current");
+  }
+  await c.telas.abrir(tela);
+}
+
+async function mostrarEntrada(c: Casca): Promise<void> {
+  c.barra.hidden = true;
+  history.replaceState(null, "", location.pathname + location.search);
+  await c.telas.abrir("entrada");
+}
+
+async function perguntarConvite(c: Casca, codigo: string): Promise<void> {
+  if (!codigo) return;
+  esquecerConvitePendente(); // sim ou não, a pergunta é uma só
+  try { await c.modulos.grupos.perguntarConvite(codigo); }
+  catch { avisar("Não deu para tratar o convite. Cole o link em Grupos.", "erro"); }
+}
+
+async function comecar(c: Casca): Promise<void> {
+  let logada = true;
+  try { logada = (await c.modulos.salas.carregar()).tipo !== "deslogada"; }
+  catch (e) { if (!(e instanceof ErroDeSessao)) throw e; } // sem rede: a Início mostra o erro e o "Tentar"
+  const passo = primeiroPasso({ logada, live: livePendente(), convite: convitePendente(), fragmento: location.hash });
+  if (passo.tipo === "entrada") return mostrarEntrada(c);
+  await mostrar(c, passo.tela, "atual");
+  const situacao = c.modulos.salas.situacao;
+  // o link "Abrir no navegador": sem a conta carregada (sem rede) a live fica guardada para a próxima vez
+  if (passo.live && situacao.tipo === "logada") {
+    esquecerLivePendente();
+    abrirLiveDoLink({
+      salas: c.modulos.salas, grade: c.modulos.grade, live: passo.live, eu: situacao.conta,
+      agendar: (acao, ms) => { const id = window.setTimeout(acao, ms); return () => window.clearTimeout(id); },
+      naoAchou: () => avisar(FRASE_LINK_SEM_LIVE, "info"),
+    });
+  }
+  // sem a conta carregada (sem rede) o convite fica guardado para a próxima vez
+  if (c.modulos.salas.situacao.tipo === "logada") await perguntarConvite(c, passo.convite);
+}
+
+function ligarEnderecos(c: Casca): void {
+  // `#convite=` e `#live=` digitados também disparam popstate: esses são do hashchange
+  window.addEventListener("popstate", () => { if (!location.hash.includes("=")) void mostrar(c, telaDoEndereco(location.hash) ?? "inicio", "nenhum"); });
+  // um convite ou uma live colados no endereço com a página aberta
+  window.addEventListener("hashchange", () => {
+    guardarConviteDoEndereco();
+    guardarLiveDoEndereco();
+    if (c.modulos.salas.situacao.tipo === "logada" && (livePendente() || convitePendente())) void comecar(c);
+  });
+}
+
+async function sairDaConta(c: Casca): Promise<void> {
+  try { await c.modulos.salas.sair(); }
+  catch (e) { avisar(e instanceof ErroDeSessao ? e.frase : "Não consegui sair. Tente de novo.", "erro"); }
+}
+
+export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonly VersaoNovidades[], versaoApp: string): Promise<void> {
+  guardarConviteDoEndereco(); // antes de qualquer coisa: o código não pode ficar na barra de endereço
+  guardarLiveDoEndereco();
+  const armazem = armazemDoNavegador();
+  let irAoPalco = (): void => {};
+  const modulos = criarModulosDoNavegador({
+    buscar: (url, inicio) => fetch(url, inicio),
+    abrirPar: async (eventos) => criarParWeb(await servidoresIce((url, inicio) => fetch(url, inicio)), eventos),
+    novaSessao: () => crypto.randomUUID(),
+    irAoPalco: () => irAoPalco(),
+    semSuporte: () => semSuporte(globalThis as unknown as Capacidades),
+    origem: location.origin,
+    abrirSocket: (url) => new WebSocket(url) as unknown as SocketDaSala,
+    agendar: (acao, ms) => { const id = window.setTimeout(acao, ms); return () => window.clearTimeout(id); },
+    agora: () => Date.now(),
+    navegar: (url) => location.assign(url),
+    copiar: (texto) => navigator.clipboard.writeText(texto),
+    perguntar, avisar, armazem, abrirImagem: abrirImagemDoNavegador, escolherArquivo: escolherImagem,
+  });
+  const motor: Motor = criarMotorWeb({ armazem, versoes, canal: modulos.canal });
+  document.documentElement.dataset["tema"] = motor.tema();
+  motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+  motor.aoMudarConfig(() => modulos.mudouAConfig());
+
+  const area = el("main", "casca-conteudo");
+  let casca: Casca | null = null;
+  const { barra, botoes, eu } = montarBarra((tela) => { if (casca) void mostrar(casca, tela, "novo"); }, () => { if (casca) void sairDaConta(casca); });
+  raiz.classList.add("casca-navegador");
+  raiz.replaceChildren(el("div", "casca", undefined, [barra, area]));
+  const minhaConta = motor.modulo<EstadoDaMinhaConta>("minhaconta");
+  minhaConta.aoMudar((e) => eu(e.nome, e.avatar));
+  const meuNome = (): void => {
+    const s = modulos.salas.situacao;
+    if (s.tipo !== "logada") return;
+    if (!aquecido) { aquecido = true; setTimeout(aquecerWebRtc, 500); } // a tela se desenha antes
+    if (minhaConta.estado === undefined) eu(s.nome, null);
+    // a foto não vem da sessão: pergunta uma vez por conta, e as trocas chegam pelo aviso do módulo
+    if (perguntada !== s.conta) { perguntada = s.conta; minhaConta.obter().catch(() => { perguntada = ""; }); }
+  };
+  let perguntada = "", aquecido = false;
+  modulos.salas.aoMudar(meuNome);
+  const conta = (): string => (modulos.salas.situacao.tipo === "logada" ? modulos.salas.situacao.conta : "");
+  const palco = criarTelaDoPalcoWeb({
+    grade: modulos.grade, preferencias: () => preferenciasWeb(armazem, conta()),
+    verLives: () => { if (casca) void mostrar(casca, "inicio", "novo"); },
+    fotoDe: (quem) => fotoVista(modulos.salas.visDe(quem)),
+    aoMudarAsFotos: (ouvinte) => { modulos.salas.aoMudar(ouvinte); },
+  });
+  const montada: Casca = (casca = { modulos, telas: montarTelasDaCasca(area, motor, versaoApp, undefined, { trocadas: [palco], extras: [telaPerfilWeb] }), barra, botoes });
+  irAoPalco = () => { void mostrar(montada, "palco", "novo"); };
+  // "Assistindo (N)": a volta à live de qualquer tela
+  const assistindo = botoes.get("palco")!;
+  const contar = (): void => {
+    const n = modulos.grade.quantas();
+    assistindo.hidden = n === 0;
+    const rotulo = `Assistindo (${n})`;
+    assistindo.querySelector(".barra-rotulo")!.textContent = rotulo;
+    assistindo.setAttribute("aria-label", rotulo);
+    assistindo.title = rotulo;
+  };
+  modulos.grade.aoMudar(contar);
+  contar();
+
+  motor.aoAbrirTela((nome) => {
+    if (ehTelaDoNavegador(nome)) void mostrar(montada, nome, "novo");
+    else avisar(FRASE_SO_NO_APP, "info"); // palco, transmitir, cinema...: nunca uma tela quebrada
+  });
+  modulos.salas.aoMudar(() => { if (modulos.salas.situacao.tipo === "deslogada" && !barra.hidden) void mostrarEntrada(montada); });
+  ligarEnderecos(montada);
+  // a rede voltou ou o aparelho acordou: reconecta agora, sem esperar o prazo
+  window.addEventListener("online", () => modulos.grade.agora());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") modulos.grade.agora(); });
+
+  const soltar = naVez(navigator.locks as unknown as Travas | undefined, () => modulos.salas.ativar(), () => {});
+  window.addEventListener("pagehide", () => { modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o `web_parar` sai antes de a sala fechar
+  window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+
+  await comecar(montada);
+}

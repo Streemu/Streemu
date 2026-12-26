@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <!-- Foto de perfil (spec 058): preparar a imagem, enviar, receber e sincronizar contra um servidor FALSO dentro do HttpClient. Sem janela, rede nem %LOCALAPPDATA%. -->
+  <ItemGroup><ProjectReference Include="../../app/Streemu/Streemu.csproj" /></ItemGroup>
+</Project>

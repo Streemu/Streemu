@@ -2087,17 +2087,24 @@ public sealed class StreamSender : IDisposable
         return a;
     }
 
+    /// <summary>Só a instância do sandbox de dev (mesmas travas do resto do sandbox) e com <c>STREEMU_TEST_TOM=1</c>: live sem áudio capturado ganha um tom de 440 Hz.</summary>
+    static bool TomDeTeste => Environment.GetEnvironmentVariable("STREEMU_TEST_TOM") == "1" && Environment.GetEnvironmentVariable("STREEMU_TEST_SANDBOX") == "1"
+        && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("STREEMU_TEST_DIR"));
+
     /// <summary>Captura + encoder; o mpegts sai pelo stdout para o <see cref="TsPipe"/>.</summary>
     internal List<string> CaptureArgs(Settings s, CaptureSpec cap, Pipeline p, bool withAudio)
     {
         var a = new List<string> { "-hide_banner", "-loglevel", "warning", "-stats", "-stats_period", "1" };
         var outputs = new List<string>();
         int audioInput = cap.Args(VideoFilter(p, SourceSize, OutSize), a, outputs);
+        bool tom = !withAudio && TomDeTeste; // o sandbox transmite sem som: o tom sintético prova o áudio de ponta a ponta sem captar o PC de ninguém
         if (withAudio) a.AddRange(AudioInputArgs());
+        else if (tom) a.AddRange(new[] { "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000" });
         a.AddRange(outputs);
-        if (withAudio) a.AddRange(new[] { "-map", $"{audioInput}:a:0" });
+        if (withAudio || tom) a.AddRange(new[] { "-map", $"{audioInput}:a:0" });
         a.AddRange(EncoderArgs(p, s.Preset));
-        if (withAudio) a.AddRange(AudioEncoderArgs());
+        if (withAudio || tom) a.AddRange(AudioEncoderArgs());
+        if (tom) a.AddRange(new[] { "-ac", "2" });
         a.AddRange(new[] { "-f", "mpegts", "-flush_packets", "1", "-muxdelay", "0", "-muxpreload", "0", "pipe:1" });
         return a;
     }

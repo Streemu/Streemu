@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Interface única do Streemu (spec 045): o mesmo HTML/CSS/TS roda no WebView2 do app e no navegador. Ver LEIA-ME.md.",
   "scripts": {
-    "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --external:/enfeites/* --external:/arte/* --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js && esbuild src/assistir-principal.ts --bundle --external:/arte/* --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/assistir.js && esbuild src/entrada.ts --bundle --external:/arte/* --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/entrada.js",
+    "build": "node gerar-novidades.mjs && esbuild src/principal.ts --bundle --external:/enfeites/* --external:/arte/* --format=esm --minify --legal-comments=none --target=es2022 --outfile=dist/principal.js",
     "tipos": "node gerar-novidades.mjs && tsc --noEmit",
     "test": "node -e \"fs.rmSync('dist-testes', { recursive: true, force: true })\" && esbuild \"testes/*.teste.ts\" --bundle --platform=node --format=esm --target=node24 --outdir=dist-testes --out-extension:.js=.mjs && node --test \"dist-testes/*.teste.mjs\""
   },

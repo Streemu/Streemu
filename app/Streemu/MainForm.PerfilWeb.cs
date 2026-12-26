@@ -181,10 +181,10 @@ public sealed partial class MainForm
             if (casca == null && barra == null) return;
             // quem entrou ou saiu, quem foi ao vivo, quem eu estou assistindo e o grupo mostrado na barra entram na assinatura: a lista da barra muda por qualquer um deles
             string sala = string.Join("|", PessoasDaSalaParaOPerfil().Select(p =>
-                $"{p.Id}:{p.Apelido}:{p.Online}:{p.AoVivo}:{p.Assistindo}:{p.Visual?.Insignia}:{p.Visual?.Cor}:{p.Visual?.NivelDaMoldura}:{p.Visual?.NivelConta}:{p.Visual?.Estilo}:{_friendAvatars?.ImageOf(p.Id) != null}")) + "#" + _filtroGrupo;
+                $"{p.Id}:{p.Apelido}:{p.Online}:{p.AoVivo}:{p.Assistindo}:{p.Visual?.Insignia}:{p.Visual?.Cor}:{p.Visual?.NivelDaMoldura}:{p.Visual?.NivelConta}:{p.Visual?.Estilo}:{_friendAvatars?.ImageOf(p.Id)?.GetHashCode()}")) + "#" + _filtroGrupo;
             if (sala != _perfilWebAssinatura) { _perfilWebAssinatura = sala; casca?.EmitirPerfilMudou("sala"); barra?.EmitirPerfilMudou("sala"); }
             var eu = VisualDaSalaOuDeTeste();
-            string minha = $"{Nick}:{eu?.Insignia}:{eu?.Cor}:{eu?.NivelDaMoldura}:{eu?.NivelConta}:{eu?.Estilo}:{MyAvatarImage() != null}";
+            string minha = $"{Nick}:{eu?.Insignia}:{eu?.Cor}:{eu?.NivelDaMoldura}:{eu?.NivelConta}:{eu?.Estilo}:{MyAvatarImage()?.GetHashCode()}";
             // catálogo novo ou arte nova (pacote chegou): a página relê o fichário e o perfil (nada pesado: só compara texto; o relógio de 2 s já existia)
             string catalogo = AssinaturaDoCatalogoDeInsignias();
             if (catalogo != _perfilWebCatalogo) { bool primeira = _perfilWebCatalogo == ""; _perfilWebCatalogo = catalogo; ArteParaAPagina.Invalidar(); /* a arte guardada era da fonte antiga */ if (!primeira) { casca?.EmitirPerfilMudou("eu"); barra?.EmitirPerfilMudou("eu"); casca?.EmitirPerfilMudou("sala"); barra?.EmitirPerfilMudou("sala"); /* a arte da insígnia dos amigos também vem dela */ if (_ficharioDeQuem is { } alheio) casca?.EmitirPerfilMudou("fichario", alheio); } }

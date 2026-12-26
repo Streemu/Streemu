@@ -36,6 +36,7 @@ export const minhaContaFalsa: ModuloFalso<Estado> = {
     },
     escolherAvatar(e) { e.temAvatar = true; },
     removerAvatar(e) { e.temAvatar = false; e.avatar = null; },
+    tentarFoto(e) { e.foto = null; },
     usarDiscord(e, dados) { e.usarDiscord = dados["ligado"] === true; },
     participarDiscord(e, dados) { e.participarDiscord = dados["ligado"] === true; },
     entrar(e) { e.geracao++; e.temConta = true; e.situacao = "Você entra com e-mail e senha."; e.podeVincular = true; },

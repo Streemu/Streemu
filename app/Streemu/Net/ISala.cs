@@ -10,6 +10,8 @@ public interface ISala : IDisposable
 {
     string MyId { get; }
     bool Connected { get; }
+    /// <summary>Verdadeiro só quando todas as salas estão conectadas e já mandaram a lista desta conexão: aí quem não aparece saiu mesmo do grupo.</summary>
+    bool ListaRecebida => false;
     /// <summary>Última situação da sala, em português, para mostrar na tela.</summary>
     string Status { get; }
     /// <summary>Quem está online agora (com a folga que evita a lista piscar). NÃO inclui quem está offline: ver <see cref="Ausentes"/>.</summary>
@@ -37,8 +39,8 @@ public interface ISala : IDisposable
     void AnunciarDeNovo();
     void SetLive(LiveInfo? live);
     Task SendTo(string id, JsonObject msg);
-    /// <summary>Manda só à conexão <paramref name="cx"/> da conta <paramref name="id"/> (o <c>cx</c> do <c>de</c>; <see cref="GroupRoom.ChaveDoCx"/>). Salas falsas de teste caem no <see cref="SendTo"/>.</summary>
-    Task SendToConexao(string id, string cx, JsonObject msg) => SendTo(id, msg);
+    /// <summary>Manda só à conexão <paramref name="cx"/> (nulo: a qualquer uma, pela mesma sala) da conta <paramref name="id"/> (o <c>cx</c> do <c>de</c>; <see cref="GroupRoom.ChaveDoCx"/>). Salas falsas de teste caem no <see cref="SendTo"/>.</summary>
+    Task SendToConexao(string id, string? cx, JsonObject msg) => SendTo(id, msg);
     Task SendTelemetryNow(IEnumerable<string> ids);
 
     event Action? Changed;

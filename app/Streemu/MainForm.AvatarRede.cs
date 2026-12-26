@@ -32,9 +32,10 @@ public sealed partial class MainForm
         // (não está online nem em Ausentes). Na sala antiga Ausentes é vazia e vale o de antes. O pedido e o envio continuam só a quem está online.
         var membros = new HashSet<string>(present);
         foreach (var a in _room.Ausentes) membros.Add(a.Id);
-        _friendAvatars?.Forget(_avatarMembros.Where(id => !membros.Contains(id)).ToList());
+        _friendAvatars?.Forget(_avatarMembros.Where(id => !membros.Contains(id)).ToList(), _room.ListaRecebida);
         _avatarMembros = membros;
         _avatarRoomIds = present;
+        AplicarFotosDaSala(); // MainForm.Foto.cs: o vis.foto do servidor vence a miniatura P2P
         AskMissingAvatars(arrived);
         AnnounceAvatar();
     }
@@ -87,6 +88,7 @@ public sealed partial class MainForm
     /// <summary>Manda o avatar atual a quem ainda não o tem. Sem sala conectada não faz nada (e não marca ninguém como atendido).</summary>
     void AnnounceAvatar()
     {
+        _sincroniaDaFoto?.UsarPastaDaConta(); // outra conta entrou: a foto da anterior não segue para os amigos desta
         if (_room is not { Connected: true } || _myAvatar == null) return;
         string signature = AvatarSignature();
         var friends = _room.Friends.ToList();

@@ -13,6 +13,8 @@
 .conta-nome-linha .campo { flex: 1; min-width: 160px; }
 .conta-previa-nome { font-weight: 700; overflow-wrap: anywhere; }
 .conta-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.conta-foto { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.conta-foto[hidden] { display: none; }
 .conta-recado { color: var(--text-muted); font-size: var(--tipo-caption); }
 .conta-recado:empty { display: none; }
 .conta-recado.erro { color: var(--tela-erro-texto); }

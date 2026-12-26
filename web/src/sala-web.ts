@@ -55,6 +55,8 @@ export interface SalaWeb {
 const PING_MS = 25_000;
 const ESPERA_MINIMA_MS = 2_000;
 const ESPERA_MAXIMA_MS = 60_000;
+// uma conexão que não abre nem fecha (barrada pela CSP não avisa o fecho; um proxy pode só segurar) deixaria a sala parada para sempre
+export const PRAZO_PARA_ABRIR_MS = 20_000;
 // Fechos em que reconectar é errado (PROTOCOLO-SALA 6 e CONTRATO 5.7: no navegador o 4000 é outra aba, e insistir derrubaria as duas sem parar).
 const FECHOS_FINAIS: Readonly<Record<number, "outra_aba" | "removido" | "sessao" | "saiu">> = { 4000: "outra_aba", 4003: "removido", 4004: "sessao", 4005: "saiu" };
 
@@ -84,10 +86,12 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
   let socket: SocketDaSala | null = null;
   let aberta = false, parada = false, espera = ESPERA_MINIMA_MS;
   let cancelar: () => void = () => {};
+  let cancelarAbertura: () => void = () => {};
 
   const bater = (): void => { cancelar = agendar(() => { socket?.send("ping"); bater(); }, PING_MS); };
 
   function aoAbrir(): void {
+    cancelarAbertura();
     aberta = true;
     espera = ESPERA_MINIMA_MS;
     socket?.send(JSON.stringify({ t: "ola", apelido, versao: "web" }));
@@ -99,6 +103,7 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
     const abriu = aberta;
     aberta = false;
     cancelar();
+    cancelarAbertura();
     if (parada) return;
     const final = FECHOS_FINAIS[codigo];
     if (final) { parada = true; ouvintes.aoMudarEstado({ tipo: final }); return; }
@@ -109,10 +114,15 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
   }
 
   function conectar(): void {
-    socket = abrirSocket();
-    socket.onopen = aoAbrir;
-    socket.onmessage = (e) => { const m = lerObjeto(e.data); if (m) entregar(ouvintes, m); };
-    socket.onclose = (e) => aoFechar(e.code);
+    const novo = (socket = abrirSocket());
+    novo.onopen = aoAbrir;
+    novo.onmessage = (e) => { const m = lerObjeto(e.data); if (m) entregar(ouvintes, m); };
+    novo.onclose = (e) => aoFechar(e.code);
+    cancelarAbertura = agendar(() => {
+      novo.onopen = novo.onmessage = novo.onclose = null; // o que ainda vier dela não vale
+      novo.close();
+      aoFechar(1006);
+    }, PRAZO_PARA_ABRIR_MS);
   }
 
   function mandar(objeto: Record<string, unknown>): boolean {
@@ -130,6 +140,7 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
       parada = true;
       aberta = false;
       cancelar();
+      cancelarAbertura();
       socket?.close();
       ouvintes.aoMudarEstado({ tipo: "parada" });
     },

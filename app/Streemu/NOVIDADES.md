@@ -45,6 +45,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Quarto da Mumu:** o Cantinho da Mumu ganhou a ilustração dela no PC, com a gata dormindo, de fundo da tela.
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
 - **Início na interface nova:** amigos ao vivo em cartões com a imagem da live e quem assiste, convites de stream privada e a sua transmissão. Assista, abra todas juntas ou pare a sua ali mesmo. Só na interface nova.
+- **Sua foto agora fica na sua conta:** trocou, muda para os amigos na hora. Pode escolher arquivo de até 25 MB, que o app reduz sozinho, até GIF grande.
 
 ### Melhorias
 - **Fichário para de vez ao sair dele:** na interface nova, o som ambiente e as animações do fichário param assim que você troca de tela, sem pesar no PC. Ao voltar, ele abre de novo na hora.

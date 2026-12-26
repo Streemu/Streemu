@@ -229,16 +229,20 @@ export function categoriaPorId(id: string): CategoriaDaTela | undefined {
   return CATEGORIAS.find((c) => c.id === id);
 }
 
-/** As categorias que este motor mostra. Sem app (navegador) o Diagnóstico some: ele é do PC (plano 045). */
+/** Sem app (navegador) estas ficariam vazias ou só tratam do PC: o Perfil (sem `motor.perfil`), a Live, o Assistir (placa de vídeo) e o Diagnóstico. */
+const SO_DO_PC: readonly IdDaCategoria[] = ["perfil", "live", "assistir", "diagnostico"];
+
+/** As categorias que este motor mostra (plano 045). */
 export function categoriasVisiveis(temApp: boolean): readonly CategoriaDaTela[] {
-  return temApp ? CATEGORIAS : CATEGORIAS.filter((c) => c.telaPropria !== "diagnostico");
+  return temApp ? CATEGORIAS : CATEGORIAS.filter((c) => !SO_DO_PC.includes(c.id));
 }
 
 /** O cartão só existe para pedir algo ao app (procurar atualização, Firewall, selo de exemplo) e este motor não tem como: ele nem aparece (um botão morto só confunde). */
 export function semUsoAqui(o: OpcaoDeConfig, motor: { temApp(): boolean; podeProcurarAtualizacao(): boolean }): boolean {
-  if (o.controle.tipo === "firewall") return !motor.temApp();
+  if (o.controle.tipo === "firewall" || o.controle.tipo === "versao") return !motor.temApp(); // o navegador não tem versão instalada
   if (o.controle.tipo !== "botao") return false;
   if ("procurarAtualizacao" in o.controle.acao) return !motor.podeProcurarAtualizacao();
+  if ("tela" in o.controle.acao) return o.controle.acao.tela === "apoiar" && !motor.temApp(); // a tela Apoiar é do app
   return "verSelo" in o.controle.acao && !motor.temApp();
 }
 

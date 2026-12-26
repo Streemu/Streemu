@@ -28,7 +28,8 @@ public sealed partial class MainForm
 
     ModuloDaPonte ModuloDaMinhaConta() => ContaDaPonte.MinhaConta(new FonteDaMinhaConta(
         DadosDaMinhaContaAgora, _contaNaTela, MudarNomePelaCascaAsync, EscolherAvatarPelaCascaAsync,
-        () => _myAvatar?.Clear(),
+        () => _ = RemoverFotoAsync(),
+        () => _ = TentarFotoDeNovoAsync(),
         ligado => _useDiscordAvatar.Checked = ligado,
         ligado => { if (_participarSemNavegador != null) _participarSemNavegador.Checked = ligado; AvisarMinhaConta(); },
         () => BeginInvoke(EntrarPelaConta), // troca de tela só depois da resposta
@@ -85,17 +86,18 @@ public sealed partial class MainForm
         var conta = _conta;
         var imagem = MyAvatarImage();
         return new(conta is { TemConta: true }, Nick, imagem == null ? null : AvatarParaAPagina(imagem), _myAvatar?.HasAvatar == true,
-            _useDiscordAvatar.Checked, _state.DiscordJoinNativo, conta?.Metodo, conta?.GoogleVinculado == true);
+            _useDiscordAvatar.Checked, _state.DiscordJoinNativo, conta?.Metodo, conta?.GoogleVinculado == true,
+            _sincroniaDaFoto?.Situacao, _sincroniaDaFoto?.PodeTentarDeNovo == true);
     }
 
-    /// <summary>O quadro parado do avatar, na versão maior quando a origem tinha (o Perfil mostra a 88 px, em tela com escala; 64 px saíam borrados), feito uma vez por imagem.</summary>
-    string AvatarParaAPagina(AvatarImage imagem) => _avatarDaPagina.GetValue(imagem, i =>
+    /// <summary>A minha imagem no Perfil (MainForm.Foto.cs guarda a foto), feita uma vez por imagem.</summary>
+    string? AvatarParaAPagina(AvatarImage imagem)
     {
-        if (i.Grande is { } maior) return ArteParaAPagina.DataPng(maior);
-        using var memoria = new MemoryStream();
-        i.FrameAt(0).Save(memoria, ImageFormat.Png);
-        return ArteParaAPagina.DataPng(memoria.ToArray());
-    });
+        if (_avatarDaPagina.TryGetValue(imagem, out var pronto)) return pronto;
+        var novo = ArteParaAPagina.DoPerfil(imagem, ReferenceEquals(imagem, _myAvatar?.Image) ? _myAvatar.Mini : null);
+        if (novo != null) _avatarDaPagina.AddOrUpdate(imagem, novo);
+        return novo;
+    }
 
     async Task<(bool Ok, string Texto)> MudarNomePelaCascaAsync(string novo)
     {
@@ -111,19 +113,13 @@ public sealed partial class MainForm
         finally { _nomeSalvando = false; }
     }
 
-    /// <summary>A ação é assíncrona e a ponte já a começa fora do evento da página: o diálogo do Windows pode abrir.</summary>
-    Task<(string? Recusa, string? Aviso)> EscolherAvatarPelaCascaAsync() => Task.FromResult(EscolherAvatarPelaCasca());
-
-    (string? Recusa, string? Aviso) EscolherAvatarPelaCasca()
+    /// <summary>A ação é assíncrona e a ponte já a começa fora do evento da página: o diálogo do Windows pode abrir. O envio à conta (<see cref="EscolherFotoAsync"/>) é esperado aqui; a tela mostra o "Enviando" pelo estado.</summary>
+    async Task<(string? Recusa, string? Aviso)> EscolherAvatarPelaCascaAsync()
     {
         if (IsDisposed || PedirArquivoDoAvatar() is not { } caminho) return (null, null);
-        var r = AplicarAvatar(caminho);
-        if (r.Error != null)
-        {
-            // o motivo de um arquivo que não abre pode trazer a pasta: à página só vai a frase, nunca o caminho
-            string motivo = r.Error.Contains('\\') ? "Não consegui abrir essa imagem." : r.Error;
-            return (motivo + " Escolha outra imagem.", null);
-        }
-        return (null, r.Notice);
+        var (recusa, aviso) = await EscolherFotoAsync(caminho);
+        // o motivo de um arquivo que não abre pode trazer a pasta: à página só vai a frase, nunca o caminho
+        if (recusa?.Contains('\\') == true) recusa = "Não consegui abrir essa imagem. Escolha outra imagem.";
+        return (recusa, aviso);
     }
 }

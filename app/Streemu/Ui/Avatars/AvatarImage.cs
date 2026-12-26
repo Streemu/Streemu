@@ -2,7 +2,7 @@ namespace Streemu.Ui.Avatars;
 
 /// <summary>
 /// Um avatar já pronto para desenhar: quadros quadrados de <see cref="AvatarLimits.RenderSize"/> px, recortados em círculo,
-/// com os tempos de cada quadro (um só quadro se for imagem parada). É imutável: a tela e a rede podem lê-lo ao mesmo tempo.
+/// com os tempos de cada quadro (a foto parada do servidor ou a minha pode ser maior, para as telas grandes) (um só quadro se for imagem parada). É imutável: a tela e a rede podem lê-lo ao mesmo tempo.
 /// Uso: <c>g.DrawImage(avatar.FrameAt(elapsedMs), rect);</c>
 /// </summary>
 public sealed class AvatarImage : IDisposable
@@ -16,11 +16,9 @@ public sealed class AvatarImage : IDisposable
         if (frames.Length > 1 && delaysMs.Length != frames.Length)
             throw new ArgumentException($"{frames.Length} quadros pedem {frames.Length} tempos, recebi {delaysMs.Length}", nameof(delaysMs));
         _frames = frames;
+        Bytes = (long)frames.Length * frames[0].Width * frames[0].Height * 4;
         _endsAtMs = Accumulate(frames.Length > 1 ? delaysMs : Array.Empty<int>());
     }
-
-    /// <summary>PNG redondo do primeiro quadro em até <see cref="AvatarLimits.PerfilSide"/> px, só quando a origem passa de <see cref="AvatarLimits.RenderSize"/> (nunca ampliado); nulo = vale o quadro.</summary>
-    public byte[]? Grande { get; set; }
 
     public int FrameCount => _frames.Length;
     /// <summary>Tempo de cada quadro em ms (vazio se parado).</summary>
@@ -29,7 +27,7 @@ public sealed class AvatarImage : IDisposable
     /// <summary>Duração de uma volta inteira do GIF (0 se parado).</summary>
     public int LoopMs => _endsAtMs.Length == 0 ? 0 : _endsAtMs[^1];
     /// <summary>Memória que os quadros ocupam (32 bits por pixel), para o teto do <see cref="AvatarCache"/>.</summary>
-    public long Bytes => (long)_frames.Length * AvatarLimits.RenderSize * AvatarLimits.RenderSize * 4;
+    public long Bytes { get; }
 
     /// <summary>O quadro que deve aparecer depois de <paramref name="elapsedMs"/> ms (o GIF repete em laço).</summary>
     public Bitmap FrameAt(long elapsedMs)

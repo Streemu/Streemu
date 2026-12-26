@@ -57,8 +57,11 @@ export const MENU_DO_DONO: readonly { readonly id: AcaoDoGrupo; readonly rotulo:
 ];
 
 /** A marca de um cartão: se ela não mudou, o cartão fica como está (o foco e a rolagem não se perdem). */
+/** O `data:` é grande demais para comparar inteiro (vale o tamanho); o endereço de foto tem sempre o mesmo tamanho, então vale ele. */
+const marcaDoAvatar = (a: string | undefined): string | number => (a === undefined ? 0 : a.startsWith("/") ? a : a.length);
+
 export function marcaDoCartao(g: Grupo, e: Pick<EstadoDosGrupos, "avatares" | "artes">, molduras: number): string {
-  const imagens = (g.pessoas ?? []).map((p) => `${e.avatares[p.id]?.length ?? 0}.${p.insignia === null ? 0 : (e.artes[p.insignia]?.length ?? 0)}`);
+  const imagens = (g.pessoas ?? []).map((p) => `${marcaDoAvatar(e.avatares[p.id])}.${p.insignia === null ? 0 : (e.artes[p.insignia]?.length ?? 0)}`);
   return JSON.stringify([g, imagens, molduras]); // "ocupado" fica fora: refazer o cartão perderia o foco
 }
 

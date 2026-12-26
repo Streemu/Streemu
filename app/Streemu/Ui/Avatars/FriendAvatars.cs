@@ -26,15 +26,80 @@ public sealed class FriendAvatars
     /// <summary>Disparado quando o avatar de alguém mudou (em thread de fundo: quem usa passa para a tela).</summary>
     public event Action? Changed;
 
+    /// <summary>A foto de cada um no servidor (spec 058, o <c>vis.foto</c>): a que ele tem agora e a última que ficou pronta.</summary>
+    readonly Dictionary<string, string> _noServidor = new(), _mostrada = new();
+    FotosDoServidor? _fotos;
+
+    public FotosDoServidor? Fotos
+    {
+        get => _fotos;
+        set { _fotos = value; if (value != null) value.Chegou += _ => Changed?.Invoke(); }
+    }
+
+    /// <summary>
+    /// O que a sala diz do amigo. Com foto no servidor ela vale mais que a P2P; enquanto a nova baixa (ou se falha) fica o que já estava. Removida: volta à inicial,
+    /// sem ressuscitar a miniatura P2P antiga guardada.
+    /// </summary>
+    public void DefinirFotoDoServidor(string friendId, string? foto)
+    {
+        if (foto != null && !FotosDoServidor.IdValido(foto)) foto = null;
+        List<string> saem;
+        lock (_gate)
+        {
+            _noServidor.TryGetValue(friendId, out var antes);
+            if (antes == foto) return;
+            _mostrada.TryGetValue(friendId, out var mostrada);
+            if (foto == null)
+            {
+                _noServidor.Remove(friendId);
+                _mostrada.Remove(friendId);
+                if (_keyByFriend.TryGetValue(friendId, out var p2p) && p2p.StartsWith("img:", StringComparison.Ordinal)) _keyByFriend.Remove(friendId);
+            }
+            else _noServidor[friendId] = foto;
+            saem = SemUso(foto, antes, mostrada);
+        }
+        foreach (var id in saem) _fotos?.ApagarCopia(id);
+        if (foto != null) { _fotos?.Querer(foto); _fotos?.Pegar(foto); } // pede em fundo
+        Changed?.Invoke();
+    }
+
+    /// <summary>Dos ids que alguém deixou de usar, os que ninguém mais usa (chamar dentro do cadeado).</summary>
+    List<string> SemUso(string? atual, params string?[] ids) =>
+        ids.OfType<string>().Where(id => id != atual && !_noServidor.ContainsValue(id)).Distinct().ToList();
+
+    /// <summary>A foto que o servidor diz ser a do amigo (nulo = só P2P).</summary>
+    public string? FotoNoServidor(string friendId)
+    {
+        lock (_gate) return _noServidor.GetValueOrDefault(friendId);
+    }
+
     public AvatarImage? ImageOf(string friendId)
     {
-        lock (_gate) return _keyByFriend.TryGetValue(friendId, out var key) ? _cache.Get(key) : null;
+        string? quer, tinha, p2p;
+        lock (_gate)
+        {
+            _noServidor.TryGetValue(friendId, out quer);
+            _mostrada.TryGetValue(friendId, out tinha);
+            _keyByFriend.TryGetValue(friendId, out p2p);
+        }
+        if (quer != null && _fotos != null)
+        {
+            if (_fotos.Pegar(quer) is { } nova)
+            {
+                lock (_gate) if (_noServidor.GetValueOrDefault(friendId) == quer) _mostrada[friendId] = quer;
+                return nova;
+            }
+            if (tinha != null && tinha != quer && _fotos.Pegar(tinha) is { } velha) return velha;
+        }
+        return p2p == null ? null : _cache.Get(p2p);
     }
 
     /// <summary>Os ids que têm avatar agora (para o relatório de teste).</summary>
     public IReadOnlyList<string> FriendsWithAvatar()
     {
-        lock (_gate) return _keyByFriend.Where(p => _cache.Contains(p.Value)).Select(p => p.Key).ToList();
+        List<string> ids;
+        lock (_gate) ids = _keyByFriend.Keys.Union(_noServidor.Keys).ToList();
+        return ids.Where(id => ImageOf(id) != null).ToList();
     }
 
     /// <summary>
@@ -42,10 +107,11 @@ public sealed class FriendAvatars
     /// na lista agora": a mensagem de avatar de um amigo novo pode chegar ANTES da lista de membros que o inclui, e apagá-lo aí o
     /// deixaria sem avatar para sempre (ele não reenvia).
     /// </summary>
-    public void Forget(IEnumerable<string> leftIds)
+    /// <param name="saidaCerta">Só com as salas todas conectadas e com a lista recebida: queda de rede ou uma sala fora não apaga a cópia do disco.</param>
+    public void Forget(IEnumerable<string> leftIds, bool saidaCerta)
     {
         lock (_gate)
-            foreach (var id in leftIds) Forget(id);
+            foreach (var id in leftIds) Forget(id, saidaCerta);
     }
 
     /// <summary>Aplica a mensagem de um amigo. Mensagem malformada (campo com o tipo errado, por exemplo) é ignorada, nunca lança.</summary>
@@ -126,9 +192,12 @@ public sealed class FriendAvatars
         Changed?.Invoke();
     }
 
-    void Forget(string friendId)
+    void Forget(string friendId, bool apagarCopias)
     {
         if (_pending.Remove(friendId, out var old)) old.Cancel();
         _keyByFriend.Remove(friendId);
+        _noServidor.Remove(friendId, out var tinha);
+        _mostrada.Remove(friendId, out var mostrada);
+        if (apagarCopias) foreach (var id in SemUso(null, tinha, mostrada)) _fotos?.ApagarCopia(id);
     }
 }

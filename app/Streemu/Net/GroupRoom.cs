@@ -53,6 +53,7 @@ public sealed class GroupRoom : ISala
     public IReadOnlyList<Ausente> Ausentes { get { lock (_gate) return _ausentes; } }
     IReadOnlyList<Ausente> _ausentes = Array.Empty<Ausente>();
     public bool Connected { get; private set; }
+    public bool ListaRecebida { get; private set; }
     const int AtividadesMax = 50;
     IReadOnlyList<Atividade> _atividades = Array.Empty<Atividade>();
     /// <summary>Atividades recentes, da mais nova para a mais antiga.</summary>
@@ -179,7 +180,7 @@ public sealed class GroupRoom : ISala
 
     /// <summary>Como <see cref="SendTo"/>, mas só àquela conexão da conta (o <c>cx</c> que veio no <c>de</c>): é como a resposta chega ao navegador que pediu, e não a outro
     /// aparelho da mesma conta (spec 045, B4). Ex.: <c>sala.SendToConexao(amigo, cx, resposta)</c>.</summary>
-    public Task SendToConexao(string id, string cx, JsonObject msg) => SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["cx"] = cx, ["msg"] = msg });
+    public Task SendToConexao(string id, string? cx, JsonObject msg) => cx == null ? SendTo(id, msg) : SendAsync(new JsonObject { ["t"] = "para", ["para"] = id, ["cx"] = cx, ["msg"] = msg });
 
     /// <summary>Chave de uso interno que leva o <c>cx</c> do <c>de</c> até quem trata a mensagem. É sempre reescrita aqui (nunca vem do amigo), senão um app adulterado a forjaria.</summary>
     public const string ChaveDoCx = "_cx";
@@ -300,6 +301,7 @@ public sealed class GroupRoom : ISala
             {
                 _ws = null;
                 Connected = false;
+                ListaRecebida = false;
                 SetMembers(new List<Member>()); // quem estava fica na lista pela folga, enquanto reconecto
                 Changed?.Invoke();
                 ws.Dispose();
@@ -425,6 +427,7 @@ public sealed class GroupRoom : ISala
                         if (node is JsonObject a && a["id"]?.GetValue<string>() is string aid) aus.Add(new Ausente(aid, a["apelido"]?.GetValue<string>() ?? "amigo", VisualPublico.Parse(a["vis"])));
                     lock (_gate) _ausentes = aus;
                 }
+                ListaRecebida = true;
                 SetMembers(list);
                 Changed?.Invoke();
                 break;

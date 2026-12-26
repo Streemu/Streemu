@@ -13,6 +13,24 @@ export function dataSegura(origem: string | null | undefined): string | null {
   return typeof origem === "string" && /^data:image\/(png|svg\+xml)[;,]/.test(origem) ? origem : null;
 }
 
+/** A foto do servidor no navegador (spec 058): só o caminho da própria origem, nunca um endereço de fora. No app o avatar segue vindo em `data:`. */
+export function avatarSeguro(origem: string | null | undefined): string | null {
+  return typeof origem === "string" && /^\/fotos\/[0-9a-f]{32}\/[gm]$/.test(origem) ? origem : dataSegura(origem);
+}
+
+/** Se a imagem não carregar, entra a reserva (a inicial) no lugar: nunca o ícone de imagem quebrada. */
+export function comReserva(imagem: HTMLImageElement, reserva: () => HTMLElement): HTMLImageElement {
+  imagem.addEventListener("error", () => imagem.replaceWith(reserva()));
+  return imagem;
+}
+
+/** A foto que não carregou dá lugar à inicial e perde o `src`: o próximo desenho tenta de novo (tirar o atributo não dispara outro `error`). */
+export function semImagem(imagem: { hidden: boolean; removeAttribute(nome: string): void }, inicial: { hidden: boolean }): void {
+  imagem.hidden = true;
+  inicial.hidden = false;
+  imagem.removeAttribute("src");
+}
+
 function caixa(lado: number, classe: string): HTMLSpanElement {
   const c = el("span", `moldurado ${classe}`);
   c.style.setProperty("--lado", `${lado}px`);
@@ -34,14 +52,15 @@ function porMoldura(c: HTMLElement, nivel: number | null, molduras: Molduras): v
 export function avatarComMoldura(p: Pick<PessoaDoPerfil, "apelido" | "avatar" | "nivel">, molduras: Molduras, lado: number): HTMLElement {
   const c = caixa(lado, "moldurado-avatar");
   const miolo = el("span", "moldurado-miolo avatar");
-  const imagem = dataSegura(p.avatar);
+  const imagem = avatarSeguro(p.avatar);
+  const inicial = (): HTMLElement => el("span", "moldurado-inicial", inicialDe(p.apelido));
   if (imagem !== null) {
     const i = el("img", "moldurado-imagem");
     i.src = imagem;
     i.alt = "";
     i.draggable = false;
-    miolo.append(i);
-  } else miolo.append(el("span", "moldurado-inicial", inicialDe(p.apelido)));
+    miolo.append(comReserva(i, inicial));
+  } else miolo.append(inicial());
   c.append(miolo);
   porMoldura(c, p.nivel, molduras);
   return c;

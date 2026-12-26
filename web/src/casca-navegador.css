@@ -1,0 +1,14 @@
+/* A casca do navegador: a barra lateral do app (barra.css) e, ao lado, as telas. Só o que o navegador muda. */
+#raiz.casca-navegador { display: flex; flex-direction: column; }
+.casca-navegador .casca { flex: 1; height: auto; min-height: 0;
+  /* a página usa viewport-fit=cover: sem este recuo o entalhe e a barra do sistema cobrem a barra e as telas */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+/* o palco já recua a barra dele pela base: fora da tela cheia seria em dobro */
+.casca-navegador .pw-peca:not(:fullscreen) .pw-barra { padding-bottom: 6px; }
+.casca-navegador .casca-conteudo { display: flex; flex-direction: column; }
+.casca-navegador .casca-trilho[hidden] { display: none; }
+/* sem a barra (Entrada) as telas ocupam as duas colunas */
+.casca-navegador .casca-trilho[hidden] + .casca-conteudo { grid-column: 1 / -1; }
+.casca-navegador .barra-itens { flex: 1; min-height: 0; overflow-y: auto; }
+.casca-navegador .barra-item { min-height: 44px; }
+.casca-navegador .barra-item[hidden] { display: none; }

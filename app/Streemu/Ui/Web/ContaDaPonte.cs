@@ -93,7 +93,8 @@ internal sealed class ModeloDaContaNaTela
 }
 
 internal sealed record DadosDaMinhaConta(
-    bool TemConta, string Nome, string? Avatar, bool TemAvatarEscolhido, bool UsarDiscord, bool ParticiparDiscord, string? Metodo, bool GoogleVinculado);
+    bool TemConta, string Nome, string? Avatar, bool TemAvatarEscolhido, bool UsarDiscord, bool ParticiparDiscord, string? Metodo, bool GoogleVinculado,
+    string? FotoSituacao = null, bool FotoPodeTentar = false);
 
 /// <param name="Entrar">Mostra a tela de entrada (pode ser adiado para depois da resposta).</param>
 /// <param name="EscolherAvatar">Abre o diálogo do Windows. <c>Recusa</c> = a imagem não serve (a frase diz o motivo); <c>Aviso</c> = serviu, com ressalva.</param>
@@ -103,6 +104,7 @@ internal sealed record FonteDaMinhaConta(
     Func<string, Task<(bool Ok, string Texto)>> MudarNome,
     Func<Task<(string? Recusa, string? Aviso)>> EscolherAvatar,
     Action RemoverAvatar,
+    Action TentarFoto,
     Action<bool> UsarDiscord,
     Action<bool> ParticiparDiscord,
     Action Entrar,
@@ -153,6 +155,7 @@ internal static class ContaDaPonte
         ["nomeMaximo"] = ApelidosLocais.Limite,
         ["avatar"] = d.Avatar,
         ["temAvatar"] = d.TemAvatarEscolhido,
+        ["foto"] = d.FotoSituacao == null ? null : new JsonObject { ["texto"] = d.FotoSituacao, ["tentar"] = d.FotoPodeTentar },
         ["usarDiscord"] = d.UsarDiscord,
         ["participarDiscord"] = d.ParticiparDiscord,
         ["situacao"] = Situacao(d),
@@ -228,6 +231,12 @@ internal static class ContaDaPonte
             {
                 if (!f.Dados().TemAvatarEscolhido) throw Recusa("Não há imagem escolhida para remover.");
                 f.RemoverAvatar();
+                return null;
+            })
+            .Acao("tentarFoto", _ =>
+            {
+                if (!f.Dados().FotoPodeTentar) throw Recusa("Não há envio de foto para tentar de novo.");
+                f.TentarFoto();
                 return null;
             })
             .Acao("usarDiscord", d => { f.UsarDiscord(d.Booleano("ligado")); return null; })

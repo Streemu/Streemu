@@ -98,7 +98,22 @@ test("assistir: ignora outra conta, outra sessão, outra conexão e a sala que c
   m.assistir.naoEntregue("c-a", "CX2");
   m.eventos().aoConectar(MIDIA);
   m.assistir.naoEntregue("c-a", "CX1");
+  m.receber({ tipo: "web_resposta", sdp: "outra" }, "CX2");
+  m.receber({ tipo: "web_parar" }, "CX2", "c-outra");
+  m.receber({ tipo: "web_parar", sessao: "velha" }, "CX2");
   assert.deepEqual(m.tipos(), ["pedindo", "conectando", "assistindo"]);
+});
+
+test("assistir: com o vídeo no ar, o fim vale mesmo se a sala do anfitrião voltou com outra conexão", async () => {
+  for (const [msg, trecho] of [[{ tipo: "web_parar" }, "encerrou"], [{ tipo: "web_recusado", motivo: "Você abriu esta live em outro navegador." }, "outro navegador"]] as const) {
+    const m = montar();
+    await assentar();
+    m.receber({ tipo: "web_resposta", sdp: "r" });
+    m.eventos().aoConectar(MIDIA);
+    m.receber(msg, "CX2");
+    assert.ok(m.motivo().includes(trecho), m.motivo());
+    assert.equal(m.feito.at(-1), "fechar");
+  }
 });
 
 test("assistir: live pública que sai da lista encerra depois da folga; privada e anfitrião ausente não", async () => {

@@ -75,6 +75,7 @@ export const ICONES = {
   lupaMenos: [["circle", { cx: 10.5, cy: 10.5, r: 6.5 }], linha("M15.4 15.4 L20.5 20.5"), linha("M8 10.5 H13")],
   cracha: [["rect", { x: 3, y: 6, width: 18, height: 12, rx: 3 }], ["rect", { x: 6, y: 9, width: 4.5, height: 6, rx: 1.2 }], linha("M13.5 10.5 H18 M13.5 13.5 H16.5")], // usar no nome: a plaquinha com a insígnia ao lado
   moldura: [["rect", { x: 3.5, y: 3.5, width: 17, height: 17, rx: 2.5 }], ["rect", { x: 7.5, y: 7.5, width: 9, height: 9, rx: 1 }], linha("M3.5 3.5 L7.5 7.5 M20.5 3.5 L16.5 7.5 M3.5 20.5 L7.5 16.5 M20.5 20.5 L16.5 16.5")], // moldura com cantoneiras
+  telaCheia: [linha("M4 9 V4 H9"), linha("M15 4 H20 V9"), linha("M20 15 V20 H15"), linha("M9 20 H4 V15")],
   janela: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M3 8 H21")],
   monitor: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M12 18 V21 M8 21 H16")],
 } as const satisfies Record<string, readonly Parte[]>;

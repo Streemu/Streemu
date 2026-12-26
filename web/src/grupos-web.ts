@@ -6,7 +6,7 @@ import { chamarWeb, type Buscar } from "./sessao-web";
 export interface GrupoCriado { readonly id: string; readonly nome: string; readonly convite: string }
 export interface GrupoDetalhado extends GrupoCriado {
   readonly papel: "dono" | "membro";
-  readonly membros: readonly { readonly conta: string; readonly apelido: string; readonly vis?: unknown }[];
+  readonly membros: readonly { readonly id: string; readonly apelido: string; readonly papel?: string; readonly vis?: unknown }[];
 }
 
 /** Toda falha vira `ErroDeSessao` com o `texto` do relay, que já diz o que fazer. */

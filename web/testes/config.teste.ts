@@ -300,7 +300,7 @@ test("o que só o app faz some no motor web e aparece com o da ponte e o falso (
   const todas = CATEGORIAS.flatMap((c) => c.opcoes);
   const web = criarMotorWeb({ armazem: armazemEmMemoria(), versoes: [] });
   const ponte = criarPonte(transporteFalso());
-  for (const id of ["atualizacao", "firewall", "selo-ver"]) {
+  for (const id of ["atualizacao", "firewall", "selo-ver", "versao", "apoiar"]) {
     const opcao = todas.find((o) => o.id === id)!;
     assert.equal(semUsoAqui(opcao, web), true, id);
     assert.equal(semUsoAqui(opcao, criarMotorPonte(ponte)), false, id);

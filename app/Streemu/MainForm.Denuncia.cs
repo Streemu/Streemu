@@ -1,5 +1,6 @@
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -26,15 +27,50 @@ public sealed partial class MainForm
         return new DenunciaAlvo(grupo, live, apelido);
     }
 
-    /// <summary>Abre a janela (modal) e, ao enviar, tira a imagem (se a pessoa pediu), manda em segundo plano e agradece. Cancelar não faz nada e não captura nada.</summary>
+    /// <summary>Abre a caixa (a da página, com a interface nova; a janela de sempre sem ela) e, ao enviar, tira a imagem (se a pessoa pediu), manda em segundo plano e agradece. Cancelar não faz nada e não captura nada.</summary>
     void AbrirDenuncia(DenunciaAlvo alvo, Func<byte[]?>? capturar)
+    {
+        if (MenuNaPagina) { _ = AbrirDenunciaNaPaginaAsync(alvo, capturar); return; }
+        AbrirDenunciaDeSempre(alvo, capturar);
+    }
+
+    /// <summary>A caixa na janela de página, por cima do palco (MainForm.MenusWeb.cs). Ela já está escondida quando o pedido volta, então não sai na imagem.</summary>
+    async Task AbrirDenunciaNaPaginaAsync(DenunciaAlvo alvo, Func<byte[]?>? capturar)
+    {
+        try
+        {
+            var janela = Janela();
+            if (!await janela.PrepararAsync()) { if (!IsDisposed) AbrirDenunciaDeSempre(alvo, capturar); return; }
+            if (IsDisposed) return;
+            var escolha = await janela.PedirDenunciaAsync(alvo.Apelido, capturar != null);
+            if (IsDisposed) return;
+            if (escolha is not { } pedido) { if (janela.DenunciaSemPagina || janela.Desistiu) AbrirDenunciaDeSempre(alvo, capturar); return; } // a página caiu no meio: a janela de sempre, para a denúncia não se perder
+            EnviarDenuncia(alvo, pedido.Categoria, pedido.Texto, ImagemDaDenuncia(pedido, capturar));
+        }
+        catch (Exception) { /* sem log: nada da denúncia vai a arquivo nem à telemetria */ }
+    }
+
+    /// <summary>A imagem só nasce aqui, depois do Enviar. Se a captura falhar (player fechou, sem memória), a denúncia vai sem imagem em vez de sumir.</summary>
+    internal static byte[]? ImagemDaDenuncia(PedidoDeDenuncia pedido, Func<byte[]?>? capturar)
+    {
+        if (!pedido.Anexar || !Denuncia.PodeAnexarImagem(pedido.Categoria)) return null;
+        try { return capturar?.Invoke(); }
+        catch (Exception) { return null; } // sem log: nada da denúncia vai a arquivo nem à telemetria
+    }
+
+    void AbrirDenunciaDeSempre(DenunciaAlvo alvo, Func<byte[]?>? capturar)
     {
         using var janela = new DenunciaForm(alvo.Apelido, capturar);
         bool comDono = Visible && WindowState != FormWindowState.Minimized; // minimizado o "centro do dono" cairia fora da tela
         janela.StartPosition = comDono ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen;
         var resultado = comDono ? janela.ShowDialog(this) : janela.ShowDialog();
         if (resultado != DialogResult.OK || janela.Categoria is not { } categoria) return;
-        var corpo = Denuncia.MontarCorpo(alvo, categoria, janela.Texto, janela.CapturarAoEnviar()); // a imagem só nasce aqui, depois do Enviar
+        EnviarDenuncia(alvo, categoria, janela.Texto, janela.CapturarAoEnviar()); // a imagem só nasce aqui, depois do Enviar
+    }
+
+    void EnviarDenuncia(DenunciaAlvo alvo, CategoriaDenuncia categoria, string? texto, byte[]? imagem)
+    {
+        var corpo = Denuncia.MontarCorpo(alvo, categoria, texto, imagem);
         if (_conta is { TemConta: true } conta)
             _ = Task.Run(async () => { try { await conta.DenunciarAsync(corpo); } catch { /* sem log: o agradecimento já foi dado e o servidor não diz se aceitou */ } });
         AvisoDaDenuncia(Denuncia.Agradecimento);
@@ -44,6 +80,7 @@ public sealed partial class MainForm
     void AvisoDaDenuncia(string texto)
     {
         _groupStatus.Text = texto;
+        if (CascaAVista) _cascaWeb?.EmitirEvento(DialogosDaCasca.EventoAviso, new System.Text.Json.Nodes.JsonObject { ["texto"] = texto, ["tipo"] = "info" }); // direto, sem a reserva que loga
         if (_tray != null && !Automated && !ModoSilencio.Ativo) _tray.ShowBalloonTip(5000, UiBrand.Name, texto, ToolTipIcon.Info);
     }
 }

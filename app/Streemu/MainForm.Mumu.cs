@@ -75,6 +75,7 @@ public sealed partial class MainForm
         if (MumuViraFichario) { if (CascaPodeAbrirFichario) AbrirFicharioNaCasca(null); else { if (!_side.InsigniasVisivel) AdicionarFichario(); MostrarFichario(); } return; } // sem a casca web, o fichário do WinForms (nunca o Perfil); o item pode não ter entrado na barra ainda (a chave mudou há pouco), e MostrarFichario o ignora sem ele: o clique morreria
         _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _gruposView = _novidadesView = _apoiarView = _ficharioView = false;
         _mumuView = true;
+        _mumuNaPagina = new([], false, null); // abertura nova: o "novo" sai do estado, não do que a página mostrava antes (MainForm.MumuWeb.cs)
         ApplyView();
         MostrarRecadosDaMumu(RecadosSalvos(), marcarVisto: true);
         _ = AtualizarRecadoDaMumuAsync(_closing.Token);
@@ -131,6 +132,7 @@ public sealed partial class MainForm
             if (recados[0].Sprite == null || MumuPoses.Arquivo(recados[0].Sprite) == null) { _state.MumuPoseRecado = recados[0].Id; _state.MumuPose = pose; }
         }
         _mumuTela?.MostrarRecados(recados, novo, pose);
+        GuardarRecadosDaPagina(recados, novo, pose); // MainForm.MumuWeb.cs: a tela Mumu da casca mostra o mesmo
         if (marcarVisto && novo) _state.MumuRecadoVisto = maisNovo;
         if (!Automated) _state.Save();
         AtualizarSeloMumu(recados);
@@ -146,22 +148,31 @@ public sealed partial class MainForm
 
     /// <summary>
     /// Manda o feedback pela conta (spec 031, D5). A resposta aparece dentro do cartão, em frase curta com o motivo e a próxima ação; nunca vira janela de erro.
-    /// O texto da pessoa não vai para o log nem para a telemetria (só o resultado: ok ou o código do erro).
     /// </summary>
     async Task EnviarFeedbackDaMumuAsync(MumuFeedbackCartao cartao)
     {
-        if (_conta is not { } conta) { cartao.MostrarResultado(false, "Entre na sua conta para mandar sua mensagem."); return; }
         cartao.Ocupado(true);
+        var (ok, frase) = await EnviarFeedbackAsync(cartao.Mensagem, cartao.ComNome);
+        if (IsDisposed) return;
+        cartao.Ocupado(false);
+        cartao.MostrarResultado(ok, frase);
+    }
+
+    /// <summary>
+    /// O envio em si, o mesmo da aba de sempre e da tela da casca (MainForm.MumuWeb.cs). Devolve a frase que a pessoa lê.
+    /// O texto da pessoa não vai para o log nem para a telemetria (só o resultado: ok ou o código do erro).
+    /// </summary>
+    async Task<(bool Ok, string Frase)> EnviarFeedbackAsync(string mensagem, bool comNome)
+    {
+        if (_conta is not { } conta) return (false, "Entre na sua conta para mandar sua mensagem.");
         ResultadoConta r;
-        try { r = await conta.EnviarFeedbackAsync(cartao.Mensagem, cartao.ComNome, Program.Version); }
+        try { r = await conta.EnviarFeedbackAsync(mensagem, comNome, Program.Version); }
         catch (Exception ex)
         {
             Log.Info($"Aba da Mumu: o feedback não saiu ({ex.GetType().Name})");
             r = new(false, "erro", FeedbackDaMumu.Frase(null));
         }
-        if (IsDisposed) return;
-        cartao.Ocupado(false);
-        cartao.MostrarResultado(r.Ok, r.Texto ?? (r.Ok ? FeedbackDaMumu.Enviado : FeedbackDaMumu.Frase(r.Erro)));
         Log.Info(r.Ok ? "Aba da Mumu: feedback enviado." : $"Aba da Mumu: o feedback não saiu ({r.Erro}).");
+        return (r.Ok, r.Texto ?? (r.Ok ? FeedbackDaMumu.Enviado : FeedbackDaMumu.Frase(r.Erro)));
     }
 }

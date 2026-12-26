@@ -22,6 +22,10 @@ public sealed partial class MainForm : IStageHost
     int _lastStreamCount;
     FormBorderStyle _borderBeforeFullscreen;
     FormWindowState _stateBeforeFullscreen;
+    Util.Native.WINDOWPLACEMENT _lugarAntesDaTelaCheia;
+    Rectangle _limitesAntesDaTelaCheia;
+    bool _foraDosMonitoresAntes;
+    bool _devolucaoPendente; // a tela cheia terminou com a janela na bandeja ou minimizada: ela volta ao que era quando reaparecer
     bool _thumbsAsked;
     DateTime _nextThumbAsk = DateTime.MinValue;
     SideFlyout? _flyout;
@@ -47,7 +51,7 @@ public sealed partial class MainForm : IStageHost
         Controls.Add(_side);
         _side.HomeClicked += () => ShowView(stage: false);
         _side.StageClicked += () => ShowView(stage: true);
-        _side.SettingsClicked += () => { _ajustesNoWinForms = false; ShowSettings(); }; // a engrenagem sempre abre a web (MainForm.ConfigWeb.cs: o pedido da tela de sempre vale só para a entrada que o fez)
+        _side.SettingsClicked += () => { ZerarPedidoDoFichario(); ShowSettings(); };
         _side.TransmitClicked += OpenTransmission;
         _side.ProfileClicked += () => ShowSettingsAt("Perfil");
         _side.SelfClicked += ToggleMyLive; // MainForm.MinhaLive.cs
@@ -75,12 +79,13 @@ public sealed partial class MainForm : IStageHost
         _hoverTimer.Tick += (_, _) => TickFlyout();
         _hoverTimer.Start();
         LocationChanged += (_, _) => _playerStage?.Relayout(); // os vídeos acompanham a janela
-        SizeChanged += (_, _) => { FitSidebarToWidth(); _playerStage?.Relayout(); };
+        SizeChanged += (_, _) => { FitSidebarToWidth(); _playerStage?.Relayout(); if (_devolucaoPendente) BeginInvoke(AplicarDevolucaoPendente); }; // a pendência também espera a janela sair de minimizada
         VisibleChanged += (_, _) =>
         {
             _playerStage?.Relayout();
             // Visible dos filhos é false com a janela escondida (bandeja): um host que ganhou handle assim não contou na ordem e voltaria embaixo da barra
             if (Visible && IsHandleCreated) BeginInvoke(CorrigirOrdemDoEncaixe);
+            if (Visible && IsHandleCreated && _devolucaoPendente) BeginInvoke(AplicarDevolucaoPendente); // depois: quem mostra ainda pode mexer no estado (ShowMain)
         };
         Shown += (_, _) => { CorrigirOrdemDoEncaixe(); AjustarAlturaMinima(); };
         VigiarOrdemDoEncaixe();
@@ -262,9 +267,18 @@ public sealed partial class MainForm : IStageHost
         if (!_fullscreenStage)
         {
             if (!_stageView && !_filmeView) return;
-            _stateBeforeFullscreen = WindowState; _borderBeforeFullscreen = FormBorderStyle; _sideWasCollapsed = _side.Collapsed;
+            AplicarDevolucaoPendente(); // senão guardaria os limites encolhidos como "os de antes"
+            // ainda pendente (minimizada ou na bandeja): a janela de agora não é a de antes; valem os guardados
+            if (!_devolucaoPendente)
+            {
+                _stateBeforeFullscreen = WindowState; _borderBeforeFullscreen = FormBorderStyle;
+                GuardarLugarDaJanela();
+            }
+            _devolucaoPendente = false;
+            _sideWasCollapsed = _side.Collapsed;
             WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.None;
+            CantosDaJanela(retos: true);
             WindowState = FormWindowState.Maximized;
             _side.Visible = false;
         }
@@ -272,12 +286,97 @@ public sealed partial class MainForm : IStageHost
         {
             _side.Visible = true;
             _side.Collapsed = _sideWasCollapsed;
-            FormBorderStyle = _borderBeforeFullscreen;
-            WindowState = _stateBeforeFullscreen;
+            // minimizada (a live acabou com a pessoa no jogo): mexer no estado a restauraria por cima do jogo; tudo volta quando ela restaurar
+            if (Visible && WindowState == FormWindowState.Minimized) _devolucaoPendente = true;
+            else
+            {
+                DevolverLugarNormalDaJanela();
+                FormBorderStyle = _borderBeforeFullscreen;
+                WindowState = _stateBeforeFullscreen;
+                // de novo com o estado já reposto: quem voltou da bandeja em Normal sem moldura ganhava uma moldura no retângulo "normal" ao repor a moldura (~18x47)
+                if (_stateBeforeFullscreen == FormWindowState.Maximized) DevolverLugarNormalDaJanela();
+                DevolverLimitesDaJanela();
+                CantosDaJanela(retos: false);
+                _devolucaoPendente = !Visible;
+            }
         }
         _fullscreenStage = !_fullscreenStage;
         PerformLayout();
         _playerStage?.Relayout();
+        SincronizarTelaCheiaDoFilme();
+    }
+
+    // Tirar a moldura com a janela normal faz o WinForms conservar a área de dentro: os limites encolhem do tamanho da moldura, e era esse tamanho menor que voltava
+    // (18x47 px por ciclo a 125%). Guardam-se os de antes e devolvem-se na saída.
+    void GuardarLugarDaJanela()
+    {
+        var lugar = new Util.Native.WINDOWPLACEMENT { length = System.Runtime.InteropServices.Marshal.SizeOf<Util.Native.WINDOWPLACEMENT>() };
+        _lugarAntesDaTelaCheia = IsHandleCreated && Util.Native.GetWindowPlacement(Handle, ref lugar) ? lugar : default;
+        _limitesAntesDaTelaCheia = Bounds;
+        _foraDosMonitoresAntes = !SystemInformation.VirtualScreen.IntersectsWith(Bounds);
+    }
+
+    /// <summary>
+    /// O que não deu para devolver com a janela na bandeja (Alt+F4 em tela cheia e a live acaba depois) ou minimizada (moldura, estado e limites). Só com ela já à vista
+    /// e fora de minimizada: não a mostra nem toma o foco (SHOWNOACTIVATE/SHOWNA).
+    /// </summary>
+    void AplicarDevolucaoPendente()
+    {
+        if (!_devolucaoPendente || _fullscreenStage || IsDisposed || !Visible || WindowState == FormWindowState.Minimized) return;
+        _devolucaoPendente = false; // antes de mexer: o SizeChanged daqui de dentro não repete
+        if (FormBorderStyle != _borderBeforeFullscreen) // a tela cheia terminou minimizada: a moldura ainda é a dela
+        {
+            DevolverLugarNormalDaJanela();
+            FormBorderStyle = _borderBeforeFullscreen;
+            CantosDaJanela(retos: false);
+        }
+        if (_lugarAntesDaTelaCheia.length != 0)
+        {
+            var lugar = _lugarAntesDaTelaCheia;
+            lugar.showCmd = _stateBeforeFullscreen == FormWindowState.Normal ? Util.Native.SW_SHOWNOACTIVATE : Util.Native.SW_SHOWNA;
+            lugar.flags = 0;
+            Util.Native.SetWindowPlacement(Handle, ref lugar);
+        }
+        if (WindowState != _stateBeforeFullscreen) WindowState = _stateBeforeFullscreen; // SW_SHOWNA não maximiza nem restaura
+        DevolverLimitesDaJanela();
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")] static extern int DwmCantos(IntPtr janela, int atributo, ref int valor, int tamanho);
+
+    /// <summary>Em tela cheia pede cantos retos ao Windows 11 (DWMWCP_DONOTROUND) e devolve o padrão na saída. No Windows 10 o atributo não existe: a chamada só falha.</summary>
+    void CantosDaJanela(bool retos)
+    {
+        if (!IsHandleCreated) return;
+        int preferencia = retos ? 1 : 0; // DWMWCP_DONOTROUND : DWMWCP_DEFAULT
+        try { _ = DwmCantos(Handle, 33, ref preferencia, sizeof(int)); } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
+    }
+
+    /// <summary>Com a janela ainda maximizada sem moldura: troca só o retângulo "normal", e a volta vai direto a ele, sem passo intermediário.</summary>
+    void DevolverLugarNormalDaJanela()
+    {
+        if (!Visible || _lugarAntesDaTelaCheia.length == 0) return;
+        var lugar = _lugarAntesDaTelaCheia;
+        lugar.showCmd = Util.Native.SW_SHOWNA; // conserva o estado de agora (não maximiza, não restaura, não ativa)
+        lugar.flags = 0;
+        Util.Native.SetWindowPlacement(Handle, ref lugar);
+    }
+
+    /// <summary>Janela que era normal: os limites exatos (encaixada na borda, ou fora dos monitores, o retângulo "normal" do Windows é outro). Monitor que sumiu no meio fica com o que o Windows escolheu.</summary>
+    void DevolverLimitesDaJanela()
+    {
+        if (!Visible || _stateBeforeFullscreen != FormWindowState.Normal || WindowState != FormWindowState.Normal || Bounds == _limitesAntesDaTelaCheia) return;
+        if (_foraDosMonitoresAntes || Screen.AllScreens.Any(t => t.Bounds.IntersectsWith(_limitesAntesDaTelaCheia))) Bounds = _limitesAntesDaTelaCheia;
+    }
+
+    /// <summary>
+    /// A marca de tela cheia do player do filme sai daqui (quem alterna a tela cheia e quem troca de tela chamam), não de quem pediu: a tela cheia só é do filme com o
+    /// Cinema à vista. Sem isso ela ficava velha (Transmitir, live entrando) e o vídeo cobria a página na volta.
+    /// </summary>
+    void SincronizarTelaCheiaDoFilme()
+    {
+        bool doFilme = _fullscreenStage && _filmeView && !_stageView;
+        if (_filmeForm is { IsDisposed: false } filme && filme.EmTelaCheia != doFilme) filme.EmTelaCheia = doFilme;
+        if (_streamTela is { IsDisposed: false, TopLevel: false } transmissao) transmissao.EmTelaCheia = doFilme; // na janela própria a marca é dela
     }
 
     // ------------------------------------------------------------------ vistas
@@ -358,11 +457,13 @@ public sealed partial class MainForm : IStageHost
         SincronizarBarraWeb(); // MainForm.BarraWeb.cs: o navegador da barra lateral (F8b), por cima da régua _side
         _stageCanvas.Visible = _stageView;
         PlacePreparation();
+        CobrirHostDaVista(); // o palco e a preparação mudam de visibilidade depois da casca (MainForm.ModulosWeb.cs)
         CorrigirOrdemDoEncaixe(); // mostrar um painel pela 1a vez cria o handle dele, e o WinForms pode trocar a ordem nessa hora
         PerformLayout();
         PintarSuperficieDaCasca(); // MainForm.CascaWeb.cs: só com o layout refeito o host da casca tem o retângulo de agora
         RefreshSide();
         _playerStage?.Relayout();
+        SincronizarTelaCheiaDoFilme();
         NotificarTela(); // MainForm.Telemetria.cs: só grava quando a tela mudou de fato
     }
 
@@ -422,7 +523,10 @@ public sealed partial class MainForm : IStageHost
         SinalSilencio(); // MainForm.Silencio.cs: o prazo pode ter acabado sozinho
         AcompanharOlharSala(); // MainForm.Acompanhar.cs: o prazo da espera acaba sem a sala mudar
         RefreshSide();
-        bool want = Visible && WindowState != FormWindowState.Minimized && _homeHost.Visible && _liveCards.Visible;
+        ConferirInicioDaCasca(); // MainForm.InicioWeb.cs: entrar ou sair da conta troca a Início de interface
+        TickDosModulosWeb(); // MainForm.ModulosWeb.cs: só os módulos que dependem do tempo, com a tela à vista
+        // na casca o host do WinForms fica escondido atrás dela: quem diz se a Início está à vista é a própria casca (MainForm.InicioWeb.cs)
+        bool want = QuerMiniaturas(Visible && WindowState != FormWindowState.Minimized && _homeHost.Visible && _liveCards.Visible);
         if (want && DateTime.Now >= _nextThumbAsk) { _nextThumbAsk = DateTime.Now.AddSeconds(30); _thumbsAsked = true; AskThumbnails(true); }
         else if (!want && _thumbsAsked) { _thumbsAsked = false; _nextThumbAsk = DateTime.MinValue; AskThumbnails(false); }
     }
@@ -434,6 +538,7 @@ public sealed partial class MainForm : IStageHost
         var cards = LiveCards();
         _liveCards.SetCards(cards);
         UpdateLiveSummary(_room?.Friends.ToList() ?? []);
+        AvisarInicio(); // a sala, uma ligação ou uma miniatura mudou (só sai com a Início da casca à vista e se mudou)
     }
 
     /// <summary>Os blocos da home ocupam a largura que a janela tem (menos a folga dos lados): margens iguais e texto que quebra na largura certa.</summary>
@@ -474,11 +579,13 @@ public sealed partial class MainForm : IStageHost
     /// </summary>
     void TickFlyout()
     {
+        ContarPrazoDaBarra(); // MainForm.BarraWeb.cs: a página que nunca avisa que desenhou
         if (!IsHandleCreated || _animandoBarra) return; // a barra flutuante está deslizando no lugar da encaixada (MainForm.BarraAnimada.cs)
         if (BarraWebAtiva) { TickBarraWeb(); return; } // a barra web abre por cima do conteúdo no lugar da flutuante (MainForm.BarraWeb.cs)
         if (_settingsView) { TickBarraNasConfiguracoes(); return; }
         var cursor = Cursor.Position;
-        bool canShow = FlutuantePermitida();
+        // com a interface só web a flutuante é só reserva; a trava fica aqui, e não em FlutuantePermitida, porque a barra web usa aquela para abrir pelo trilho
+        bool canShow = FlutuantePermitida() && Streemu.Ui.Web.RegraDaInterface.BarraFlutuantePodeAbrir(InterfaceSoWeb, _barraDesistiu);
         var rail = canShow ? _side.RectangleToScreen(_side.ClientRectangle) : Rectangle.Empty;
         bool shown = _flyout is { Visible: true };
         bool overFlyout = shown && _flyout!.Bounds.Contains(cursor);
@@ -504,6 +611,7 @@ public sealed partial class MainForm : IStageHost
     /// controles dele (relato de 2026-11-16); ali o « » abre a barra encaixada, empurrando o vídeo;
     /// com um menu aberto pela barra (amigo, sino), porque ela é "sempre por cima" e abria em cima do menu com o mouse ainda no trilho.
     /// Nas Configurações ela também não abre: ali o mouse abre a barra encaixada (MainForm.BarraConfiguracoes.cs).
+    /// A barra web aberta pelo trilho (<c>TickBarraWeb</c>) obedece às mesmas travas.
     /// </summary>
     bool FlutuantePermitida() => _side.Visible && _side.Collapsed && Visible && WindowState != FormWindowState.Minimized && !_fullscreenStage
         && !_menuDaBarraAberto && !VideoNaTela() && !_settingsView;
@@ -591,7 +699,7 @@ public sealed partial class MainForm : IStageHost
         panel.InsigniasClicked += MostrarFichario; // MainForm.Fichario.cs
         panel.ApoiarClicked += MostrarApoiar; // MainForm.Apoiar.cs
         panel.StageClicked += () => { HideFlyout(); ShowView(stage: true); };
-        panel.SettingsClicked += () => { HideFlyout(); _ajustesNoWinForms = false; ShowSettings(); }; // como a engrenagem da barra (:50): sempre abre a web, mesmo vindo do Perfil
+        panel.SettingsClicked += () => { HideFlyout(); ZerarPedidoDoFichario(); ShowSettings(); };
         panel.ToggleClicked += () => { HideFlyout(); ToggleSidebar(); }; // o « » da barra flutuante a fixa aberta
         panel.FriendClicked += friend => ToggleWatchFriend(friend.Id);
         panel.FriendAvatarClicked += (amigo, foto) => { HideFlyout(); MostrarMenuAmigo(amigo, foto); };

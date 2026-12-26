@@ -14,6 +14,8 @@ public static class AvatarLimits
 {
     /// <summary>Lado, em pixels, em que todo avatar é guardado (a faixa mostra ~28 a 56 px; 64 cobre até 200% de escala).</summary>
     public const int RenderSize = 64;
+    /// <summary>Lado da cópia maior do MEU avatar, só para o Perfil (88 px na tela, até 200% de escala). Não vai aos amigos.</summary>
+    public const int PerfilSide = 192;
     public const long LocalFileMaxBytes = 25L * 1024 * 1024;
     public const long RemoteMaxBytes = 256L * 1024;
     /// <summary>

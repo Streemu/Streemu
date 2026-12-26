@@ -91,6 +91,7 @@ public partial class MainForm
             if (tipo == "filme_fim") GravarSerieFilme();
         };
         tela.TelaCheiaPedida += AlternarTelaCheiaCinema;
+        LigarCinemaNaCasca(tela); // MainForm.CinemaWeb.cs
         tela.Saiu += () => { if (_fullscreenStage) { ToggleFullscreen(); tela.EmTelaCheia = false; } ShowView(stage: false); };
         ConectarStreamFilme(tela); // MainForm.FilmeStream.cs: filme pela transmissão (spec 011)
         if (TestDir != null)

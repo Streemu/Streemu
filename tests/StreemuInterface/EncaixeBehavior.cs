@@ -222,6 +222,8 @@ static class EncaixeBehavior
             if (trocada > 3) problems.Add($"recolher/abrir/por cima: {trocada} correções (esperado no máximo 3)");
             if (naoAssenta != 0) problems.Add($"recolher/abrir/por cima: {naoAssenta} linhas \"{NaoAssenta}\" (esperado 0)");
 
+            await BarraCartaoBehavior.HoverNoTrilhoAsync(form, problems);
+
             // o cartão do amigo por cima da casca (campo de 2026-12-14): a lista de amigos de mentira e o fichário na casca
             await BarraCartaoBehavior.TrilhoAsync(form, problems, 700, 760, 900);
             await BarraCartaoBehavior.CartaoAsync(form, problems);
@@ -284,11 +286,27 @@ static class EncaixeBehavior
             await Settle(1200);
 
             // descartar a barra (queda ou chave desligada) devolve a janela como era: sem host, a régua desenhando, ordem certa
+            // o caminho da queda do renderizador: a barra já não está pronta quando é descartada, e a altura mínima tem de voltar à da barra de sempre assim mesmo.
+            // A sentinela (100 px) só sai se o descarte recalcular
+            CallAny(form, "EsperarBarraRecarregada");
+            form.MinimumSize = new Size(form.MinimumSize.Width, 100);
             CallAny(form, "DescartarBarraWeb");
             await Settle(500);
+            int depois = form.MinimumSize.Height;
+            Call(form, "AjustarAlturaMinima");
+            if (depois == 100 || depois != form.MinimumSize.Height) problems.Add($"descartada a barra que caiu, a altura mínima ficou em {depois} px (esperado {form.MinimumSize.Height})");
             if (Field<bool>(form, "_barraNoLugar") || host.Parent != null) problems.Add("descartada a barra, o host deveria sair da janela (_barraNoLugar falso)");
             if (Escondida()) problems.Add("descartada a barra, a régua deveria voltar a desenhar as linhas");
             if (Errada()) problems.Add($"depois de descartar a barra a ordem está errada: {Call(form, "DescreverEncaixe")}");
+
+            // outra barra: a queda do renderizador recarrega a página, e a que nunca avisa que desenhou é descartada
+            CallAny(form, "SincronizarBarraWeb");
+            limite = Environment.TickCount64 + 60_000;
+            while (!Field<bool>(form, "_barraPronta") && Environment.TickCount64 < limite) await Settle(100);
+            if (!Field<bool>(form, "_barraPronta")) { problems.Add("a segunda barra web não ficou pronta em 60 s"); return; }
+            await BarraCartaoBehavior.RecargaDaBarraAsync(form, problems);
+            await BarraCartaoBehavior.PrazoDaProntaAsync(form, problems);
+            if (Escondida() || Field<bool>(form, "_barraNoLugar")) problems.Add("vencido o prazo, a barra de sempre deveria voltar e o navegador sair da janela");
         }
         finally { Log.Line -= OnLine; }
     }

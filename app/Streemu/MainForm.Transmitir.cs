@@ -45,9 +45,18 @@ public sealed partial class MainForm
         _editingTransmission = changing && _sender.Running;
         _prepColumn = ColumnPossible();
         _stageView = _prepColumn; _settingsView = _filmeView = false;
-        EnsurePreparation(changing);
-        _preparation!.RefreshFriends(ComNomesDaTela(_room?.Friends ?? []));
-        if (convidarId != null) _preparation.Invite(convidarId);
+        if (TransmitirNaWeb)
+        {
+            // MainForm.TransmitirWeb.cs: a tela é a da casca, sem controle nem temporizador do WinForms. Se ela não cobrir, o ApplyView monta a de reserva com este rascunho
+            AdotarPreparacaoNativa();
+            PrepararRascunhoWeb(changing, convidarId);
+        }
+        else
+        {
+            EnsurePreparation(changing);
+            _preparation!.RefreshFriends(ComNomesDaTela(_room?.Friends ?? []));
+            if (convidarId != null) _preparation.Invite(convidarId);
+        }
         ApplyView();
     }
 
@@ -73,13 +82,24 @@ public sealed partial class MainForm
         _preparation?.Dispose();
         _preparationChanging = changing;
         var current = changing ? _sender.Current : null;
-        var view = new GoLiveView(current?.Source, _state.GoLiveProcess, current?.Preset.IsSource == true ? 0 : current?.Preset.Height ?? _state.GoLiveHeight,
-            current != null ? _sender.RequestedFps : _state.GoLiveFps, current != null ? (int)current.Audio : _state.GoLiveAudio, changing, _room?.Friends.ToList() ?? [], null,
+        // tela de reserva de quem usa a interface nova: continua do que a web tinha escolhido (nulo na interface antiga, que nunca cria rascunho)
+        var r = _rascunhoWeb != null || _convidadosDaQueCaiu != null ? GarantirRascunhoWeb(changing) : null;
+        var daWeb = r == null ? null : r.FonteDesejada ?? (r.Selecionada == null ? null : _fontesWeb.Fonte(r.Selecionada));
+        var view = new GoLiveView(daWeb ?? current?.Source, _state.GoLiveProcess, r?.Altura ?? (current?.Preset.IsSource == true ? 0 : current?.Preset.Height ?? _state.GoLiveHeight),
+            r?.Fps ?? (current != null ? _sender.RequestedFps : _state.GoLiveFps), r?.Som ?? (current != null ? (int)current.Audio : _state.GoLiveAudio), changing, _room?.Friends.ToList() ?? [], null,
             [NovoInterruptorDaOfertaNaTransmissao(), Streemu.Ui.AjusteBlocos.Nota("Desligado, o aviso de 30 FPS aparece só na janela do Streemu."),
                 NovoInterruptorDoFpsSegueCaptura(), Streemu.Ui.AjusteBlocos.Nota(NotaFpsSegueCaptura)]);
         _preparation = view;
         view.BackRequested += ReturnFromPreparation;
         view.SubmitRequested += async () => await SubmitPreparationAsync(view);
+        if (r != null)
+        {
+            view.Restaurar(r.Privada, r.Marcados);
+            view.EscolhidaPelaPessoa = daWeb != null && (r.FonteDaPessoa || r.FonteDesejada != null && r.DesejadaPelaPessoa); // na volta à casca a escolha dela continua dela
+            view.SetFailure(r.Falha);
+            if (!_preparationBusy) _rascunhoWeb = null; // a escolha passou para esta tela
+        }
+        if (_preparationBusy) view.SetBusy(true);
     }
 
     async Task SubmitPreparationAsync(GoLiveView view)
@@ -90,27 +110,12 @@ public sealed partial class MainForm
         bool success = false;
         try
         {
-            if (!source.StillExists()) { view.SetFailure("A janela escolhida fechou. Abra o jogo e selecione a janela novamente."); return; }
-            RememberGoLive(source, view.SelectedPreset, view.AudioIndex);
-            if (_preparationChanging && _sender.Running && _sender.Current is { } current)
-            {
-                var next = current with { Source = source, Preset = view.SelectedPreset, Audio = (AudioMode)view.AudioIndex };
-                success = await ApplyPreparationChangeAsync(next);
-            }
-            else
-            {
-                _comecarPrivada = view.Privada; _convidarAoComecar = view.ConvidadosIds.ToList();
-                await StartWithAsync(source, view.SelectedPreset, view.AudioIndex);
-                success = _sender.Running;
-            }
-            if (!success && !view.IsDisposed) view.SetFailure(_preparationChanging
-                ? _sender.Running
-                    ? "Não foi possível trocar a fonte ou a qualidade. A transmissão continua como estava. Confira a janela escolhida e tente novamente."
-                    : "A transmissão parou durante a troca. Confira a fonte escolhida e tente começar novamente."
-                : _sendStatus.Text + " Confira a fonte escolhida e tente novamente.");
+            string? falha = await ExecutarPreparacaoAsync(source, view.SelectedPreset, view.AudioIndex, _preparationChanging, () => (view.Privada, view.ConvidadosIds));
+            success = falha == null;
+            if (!success && !view.IsDisposed) view.SetFailure(falha);
         }
         catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
-        catch (Exception ex) { if (!view.IsDisposed) view.SetFailure("Não foi possível preparar a transmissão. " + ex.Message + " Confira a fonte e tente novamente."); }
+        catch (Exception ex) { if (!view.IsDisposed) view.SetFailure(FalhaAoPreparar(ex)); }
         finally { _preparationBusy = false; if (!view.IsDisposed) view.SetBusy(false); }
         if (success && !IsDisposed)
         {
@@ -118,6 +123,37 @@ public sealed partial class MainForm
             // Uma live nova sempre começa pública; só o rascunho atual conserva a escolha ao voltar ou falhar.
             _preparation?.Dispose(); _preparation = null;
         }
+    }
+
+    static string FalhaAoPreparar(Exception ex) => "Não foi possível preparar a transmissão. " + ex.Message + " Confira a fonte e tente novamente.";
+
+    /// <summary>
+    /// O que "Começar a transmitir" e "Aplicar alteração" fazem, na tela WinForms e na web: confere a janela, guarda a escolha e começa (ou troca) a live pelos mesmos caminhos.
+    /// Devolve nulo se deu certo, senão a frase do motivo. Quem chama cuida do <c>_preparationBusy</c>.
+    /// </summary>
+    async Task<string?> ExecutarPreparacaoAsync(CaptureSource source, Preset preset, int audio, bool trocando, Func<(bool Privada, IReadOnlyList<string> Convidados)> convite)
+    {
+        if (!source.StillExists()) return "A janela escolhida fechou. Abra o jogo e selecione a janela novamente.";
+        RememberGoLive(source, preset, audio);
+        bool success;
+        if (trocando && _sender.Running && _sender.Current is { } current)
+        {
+            var next = current with { Source = source, Preset = preset, Audio = (AudioMode)audio };
+            success = await ApplyPreparationChangeAsync(next);
+        }
+        else
+        {
+            var (privada, convidados) = convite();
+            _comecarPrivada = privada; _convidarAoComecar = convidados.ToList();
+            await StartWithAsync(source, preset, audio);
+            success = _sender.Running;
+        }
+        if (success) return null;
+        return trocando
+            ? _sender.Running
+                ? "Não foi possível trocar a fonte ou a qualidade. A transmissão continua como estava. Confira a janela escolhida e tente novamente."
+                : "A transmissão parou durante a troca. Confira a fonte escolhida e tente começar novamente."
+            : _sendStatus.Text + " Confira a fonte escolhida e tente novamente.";
     }
 
     async Task<bool> ApplyPreparationChangeAsync(StreamSender.Settings next)
@@ -172,12 +208,14 @@ public sealed partial class MainForm
     /// </summary>
     bool _prepColumn;
 
-    bool ColumnPossible() => _stageView && (_playerStage?.Count ?? 0) > 0 && ClientSize.Width - (_side.Visible ? _side.Width : 0) >= Dp(UiMetrics.PreparationColumnWidth + 40 + 520); // coluna + ao menos 520 dp para os vídeos
+    // só o palco antigo divide a janela: o da casca mora na própria casca, que é quem mostra o Transmitir
+    bool ColumnPossible() => _stageView && _playerStage is Streemu.Ui.Multistream.PlayerStage { Count: > 0 } && ClientSize.Width - (_side.Visible ? _side.Width : 0) >= Dp(UiMetrics.PreparationColumnWidth + 40 + 520); // coluna + ao menos 520 dp para os vídeos
 
     int PrepColumnWidth => Dp(UiMetrics.PreparationColumnWidth + 40);
 
     void PlaceHostAsColumnOrPage()
     {
+        PlaceCascaAsColumnOrPage(); // MainForm.TransmitirWeb.cs: com a interface nova a coluna é a casca, na mesma medida
         if (_preparationView && _prepColumn)
         {
             _preparationHost.Dock = DockStyle.None;
@@ -193,6 +231,14 @@ public sealed partial class MainForm
         var home = _homePage!;
         bool active = _sender.Running;
         PlaceHostAsColumnOrPage();
+        AjustarSugestaoNaTela(); // MainForm.Sugestao30Fps.cs: na tela Transmitir da casca a oferta é a da página
+        if (_cascaCobre && !PaginaDeTesteDaCasca) // a casca é a tela: nada da preparação WinForms é criado nem liga temporizador (MainForm.TransmitirWeb.cs)
+        {
+            AdotarPreparacaoNativa();
+            if (_preparation != null) _preparation.Visible = false;
+            _liveControl.Visible = false;
+            return;
+        }
         Control? target = _preparationView ? _preparationHost : _homeHost.Visible && home.HasPreparationSpace ? home.PreparationHost : null;
         if (target == null) { if (_preparation != null) _preparation.Visible = false; _liveControl.Visible = false; return; }
         if (active && !_editingTransmission && !_preparationBusy)
@@ -208,7 +254,13 @@ public sealed partial class MainForm
             return;
         }
         _liveControl.Visible = false;
-        if (!_preparationBusy) EnsurePreparation(active && _editingTransmission);
+        if (target == home.PreparationHost && TransmitirNaWeb) // o Início não tem rascunho próprio com a interface nova: Transmitir é a tela da casca
+        {
+            if (_preparation != null) _preparation.Visible = false;
+            return;
+        }
+        // ocupado e sem tela: a casca caiu (ou a chave desligou, ou a conta reabriu a tela) no meio de "Preparando…". Ela nasce ocupada, com o que a web tinha escolhido
+        if (_preparation == null || !_preparationBusy) EnsurePreparation(_preparationBusy ? _rascunhoWeb?.Trocando ?? (active && _editingTransmission) : active && _editingTransmission);
         if (_preparation!.Parent != target) target.Controls.Add(_preparation);
         _preparation.SetInline(target != _preparationHost || _prepColumn, showBack: _prepColumn);
         _preparation.Visible = true;

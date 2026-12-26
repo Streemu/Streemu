@@ -187,7 +187,7 @@ public sealed partial class MainForm
     void ShowMain()
     {
         Show();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Desminimizar();
         ShowInTaskbar = true;
         Activate();
     }
@@ -216,14 +216,18 @@ public sealed partial class MainForm
         if (_state.DicaBandejaVista || Automated) return;
         _state.DicaBandejaVista = true;
         _state.Save(); // antes da caixa: se algo travar, não repete
-        MessageBox.Show(this, $"O {UiBrand.Name} continua aberto aqui na bandeja (perto do relógio), para os amigos te verem e você receber os avisos.\n\nPara fechar de vez: botão direito no ícone da bandeja → Sair.",
-            $"{UiBrand.Name} continua aberto", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        string titulo = $"{UiBrand.Name} continua aberto";
+        string texto = $"O {UiBrand.Name} continua aberto aqui na bandeja (perto do relógio), para os amigos te verem e você receber os avisos.\n\nPara fechar de vez: botão direito no ícone da bandeja → Sair.";
+        // interface nova: balão do Windows, direto (o sino silenciado não pode engolir o aviso, que só sai uma vez)
+        if (InterfaceSoWeb) _tray!.ShowBalloonTip(10000, titulo, texto, ToolTipIcon.Info);
+        else MessageBox.Show(this, texto, titulo, MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     void ShutdownGroup()
     {
         EnviarUsoAoSair(); // MainForm.Uso.cs: antes de as ligações caírem, para o último bloco de uso ainda saber o que estava em uso
         foreach (var sid in _links.Keys.ToList()) EndLink(sid, tellPeer: true, why: null, wait: true);
+        PalcoDaCasca?.Dispose(); // antes do último envio: o resumo do palco vai nele (o FormClosed chama de novo e não faz nada)
         FecharTelemetria(); // MainForm.Telemetria.cs: depois das ligações (os relatórios delas entram no último envio)
         _discord?.Dispose();
         _contaTimer.Stop();
@@ -661,7 +665,7 @@ public sealed partial class MainForm
     Task<string?>? _preparandoPlayerDirect3D;
 
     /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste (mora na <see cref="_sessao"/>).</summary>
-    PlayerStage? _playerStage { get => _sessao.PlayerStage; set => _sessao.PlayerStage = value; }
+    IPalcoDeLives? _playerStage { get => _sessao.PlayerStage; set => _sessao.PlayerStage = value; }
 
     void StartLinkViewer(PeerLink link)
     {
@@ -672,7 +676,8 @@ public sealed partial class MainForm
             AvoidVulkan = EvitarVulkan(),
             // acima de 60 FPS o ffplay só mostra ~60 quadros/s (Media/PlayerPorFps.cs): abre pelo Direct3D 11 e, se ele falhar, volta ao Vulkan
             PreferDirect3D = PlayerPorFps.AbrePeloDirect3D(_room?.Members.FirstOrDefault(m => m.Id == link.PeerId)?.Live?.Quality),
-            PrepareDirect3D = _hwDecode.Checked && !Automated ? PrepararPlayerDirect3D : null,
+            // no sandbox de dev o mpv só entra se já estiver no PC (nada é baixado): sem ele o palco da casca não teria o que hospedar
+            PrepareDirect3D = !_hwDecode.Checked ? null : !Automated ? PrepararPlayerDirect3D : TesteSandbox ? () => Task.FromResult(Filme.Mpv.Find()) : null,
         };
         if (TestDir != null) v.ExtraArgs = new[] { "-volume", "0" };
         // spec 038, D5: a live de cada amigo abre no último volume usado com ele; sem lembrança, vale o do app
@@ -692,10 +697,15 @@ public sealed partial class MainForm
         // o conserto manual terminou em "não voltou" com a janela à vista: o host decide se reabre a captura (spec 049, fase B); não entregue = ignorado
         v.TravouAqui += () => { _ = _room?.SendTo(link.PeerId, new JsonObject { ["tipo"] = "travou_aqui", ["sessao"] = sid }); };
         _linkViewers[sid] = v;
-        var stage = _playerStage ??= new PlayerStage(this);
-        stage.Add(v, () => StreamCaption(link.PeerId), () => AvatarOfMember(link.PeerId), () => _room?.Find(link.PeerId)?.Visual); // antes do Start: o ffplay novo já abre no lugar que a janela de streams reservou
+        var stage = PalcoParaNovaLive();
+        // antes do Start: o ffplay novo já abre no lugar que a janela de streams reservou. Sem lugar, a live não abre solta
+        if (!stage.Add(v, () => StreamCaption(link.PeerId), () => AvatarOfMember(link.PeerId), () => _room?.Find(link.PeerId)?.Visual))
+        {
+            EndLink(sid, tellPeer: true, why: $"Já são {PlayerStage.MaxStreams} streams na janela. Feche uma para abrir outra.");
+            return;
+        }
         v.Start(link.Relay.Port, link.Tunnel.Passphrase, LatenciaDoEspectador(link), $"{UiBrand.Name} — {link.PeerNick}");
-        PlayerOverlay.ShowFor(v, () => _room?.Members.FirstOrDefault(m => m.Id == link.PeerId)?.Live?.Quality ?? "", () => WatchersRoster(link), new AppStateMiniStore(_state, !Automated), text => Ui(() => Notify(text)), stage, DenunciaDoPlayer(link), QualidadeDaLigacao(link)); // MainForm.Denuncia.cs; MainForm.QualidadeLive.cs
+        LigarControlesDaLive(stage, v, link); // MainForm.PalcoWeb.cs
         _groupStatus.Text = DefaultStatus();
         AtualizarIconeAtividade(); // passou a assistir (o fim sai pelo EndLink, que chama o UpdateLive)
         AvisarSomDoAmigoNaLive(); // MainForm.AvisoSom.cs
@@ -1019,6 +1029,8 @@ public sealed partial class MainForm
     {
         Log.Info(msg);
         _groupStatus.Text = msg;
+        AvisoNaCasca(msg); // MainForm.AvisosWeb.cs: com a casca à vista, o aviso flutuante na página
+        PalcoDaCasca?.Avisar(msg); // com vídeo por cima, o flutuante ficaria atrás dele
         if (!Visible) MostrarBalao(5000, UiBrand.Name, msg, ToolTipIcon.Info);
     }
 

@@ -105,7 +105,22 @@ public static class AvatarDecoder
         }
         using var stream = new MemoryStream(data);
         using var source = Image.FromStream(stream, false, true);
-        return format == AvatarFormat.Gif ? DecodeGif(source, data.Length, origin) : new AvatarLoad(StillImage(source), null, null);
+        var load = format == AvatarFormat.Gif ? DecodeGif(source, data.Length, origin) : new AvatarLoad(StillImage(source), null, null);
+        if (load.Image != null) load.Image.Grande = Larger(source, format);
+        return load;
+    }
+
+    static byte[]? Larger(Image source, AvatarFormat format)
+    {
+        int side = Math.Min(source.Width, source.Height);
+        if (side <= AvatarLimits.RenderSize) return null;
+        if (format == AvatarFormat.Gif) source.SelectActiveFrame(FrameDimension.Time, 0);
+        using var oriented = OrientedCopy(source);
+        using var square = RenderSquare(oriented ?? source, null, Math.Min(side, AvatarLimits.PerfilSide));
+        using var round = MaskCircle(square);
+        using var memory = new MemoryStream();
+        round.Save(memory, ImageFormat.Png);
+        return memory.ToArray();
     }
 
     static string? RejectDimensions(int w, int h, AvatarOrigin origin)
@@ -217,9 +232,9 @@ public static class AvatarDecoder
     /// </summary>
     static readonly Color AnimatedBackdrop = Color.FromArgb(0x2B, 0x2D, 0x31);
 
-    static Bitmap RenderSquare(Image source, Color? backdrop)
+    static Bitmap RenderSquare(Image source, Color? backdrop, int size = AvatarLimits.RenderSize)
     {
-        int size = AvatarLimits.RenderSize, side = Math.Min(source.Width, source.Height);
+        int side = Math.Min(source.Width, source.Height);
         var square = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(square);
         using var edge = new ImageAttributes();

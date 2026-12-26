@@ -1,0 +1,49 @@
+/* A tela Grupos. O andaime (página, cartão, grade, vazio) é o base.css. */
+.grupos-aviso { margin: 0; color: var(--ok); }
+.grupos-aviso.erro { color: var(--error); }
+.grupos-aviso[hidden] { display: none; }
+/* a página tem um teto próprio: título, cartão, grade e a Mumu do pé dividem o mesmo eixo */
+.pg:has(.grupos-forms) { --pg-largura: 1100px; }
+.pg:has(.grupos-forms) .pg-rodape-mumu { width: 100%; max-width: var(--pg-largura); margin-inline: auto; }
+@container raiz (min-width: 1920px) { .pg:has(.grupos-forms) { --pg-largura: 1320px; } }
+/* criar e entrar num cartão só: lado a lado quando cabe, empilhados no estreito, com um fio pespontado entre os dois */
+.pg-cartao.grupos-forms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.grupos-form { display: flex; flex-direction: column; min-width: 0; }
+.grupos-form + .grupos-form { padding-top: 16px; border-top: 1.5px dashed var(--costura); }
+.grupos-linha { display: flex; gap: 8px; }
+@container raiz (min-width: 760px) {
+  .pg-cartao.grupos-forms { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .grupos-form + .grupos-form { padding: 0 0 0 20px; border-top: 0; border-left: 1.5px dashed var(--costura); }
+}
+.grupos-form .campo { flex: 1; min-width: 0; max-width: none; }
+.grupos-lista { min-width: 0; }
+.grupos-cartao { align-self: start; container: grupo / inline-size; }
+.grupos-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.grupos-titulos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.grupos-titulos .t-secao { margin: 0; overflow-wrap: anywhere; }
+.grupos-acoes { position: relative; display: flex; flex: none; gap: 8px; }
+.grupos-icone { display: grid; place-items: center; width: 34px; min-width: 34px; height: var(--ui-action-height); padding: 0; }
+.grupos-pessoas { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+/* colunas fixas: nível, insígnia e ação caem no mesmo eixo em todas as linhas. Estreito, o papel fica embaixo do nome; largo, ganha coluna própria */
+.grupos-pessoa { display: grid; grid-template-columns: 36px minmax(0, 1fr) 48px 32px 32px; grid-template-areas: "foto nome nivel arte acao" "foto papel nivel arte acao"; align-content: center; align-items: center; column-gap: 8px; min-height: 44px; min-width: 0; }
+.grupos-pessoa > :first-child { grid-area: foto; }
+.grupos-quem { grid-area: nome; min-width: 0; line-height: 1.25; }
+.grupos-papel { grid-area: papel; line-height: 1.25; }
+.grupos-pessoa:not(:has(.grupos-papel)) .grupos-quem { grid-row: 1 / 3; }
+/* o nome nunca é cortado: quebra em outra linha (os degradês do perfil pedem uma linha só, daí o segundo seletor); as outras colunas não saem do eixo */
+.grupos-quem .nome { display: block; }
+.grupos-quem .nome, .grupos-quem .nome[data-cor] { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.grupos-papel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupos-nv { grid-area: nivel; justify-self: end; padding: 0 8px; border-radius: 999px; background: var(--accent-muted); color: var(--accent-text); font-size: var(--tipo-note); font-weight: 700; line-height: 18px; }
+.grupos-insignia { grid-area: arte; display: grid; }
+.grupos-pessoa .grupos-icone { grid-area: acao; width: 32px; min-width: 32px; height: 32px; background: transparent; }
+.grupos-pessoa .grupos-icone:hover:not(:disabled) { background: var(--neutral-hover); }
+.grupos-mumu { width: 140px; }
+/* um ou dois grupos: cartões largos, enchendo a largura da página */
+.pg-grade.grupos-poucos { grid-template-columns: minmax(0, 1fr); }
+@container raiz (min-width: 900px) { .pg-grade.grupos-poucos.grupos-dois { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container grupo (min-width: 500px) {
+  .grupos-pessoa { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 10rem) 48px 32px 32px; grid-template-areas: "foto nome papel nivel arte acao"; }
+  .grupos-pessoa:not(:has(.grupos-papel)) .grupos-quem { grid-area: 1 / 2 / 2 / 4; }
+}
+.grupos-cartao .pg-esqueleto-bloco { height: 44px; }

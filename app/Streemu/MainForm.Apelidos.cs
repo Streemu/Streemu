@@ -1,5 +1,6 @@
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -71,11 +72,34 @@ public sealed partial class MainForm
         Apelidos.Tem(amigo.Id) && NomeReal(amigo.Id) is { Length: > 0 } real ? $"{amigo.Nick} ({real})" : amigo.Nick;
 
     /// <summary>"Dar apelido..." / "Mudar apelido..." e, com apelido, "Tirar apelido" (menu da foto).</summary>
-    IEnumerable<ToolStripItem> ItensDeApelido(SideFriend amigo)
+    IEnumerable<ItemDeMenu> ItensDeApelido(SideFriend amigo)
     {
         bool tem = Apelidos.Tem(amigo.Id);
-        yield return new ToolStripMenuItem(tem ? "Mudar apelido..." : "Dar apelido...", null, (_, _) => BeginInvoke(() => PedirApelido(amigo)));
-        if (tem) yield return new ToolStripMenuItem("Tirar apelido", null, (_, _) => Apelidos.Tirar(amigo.Id));
+        yield return new("apelido", tem ? "Mudar apelido..." : "Dar apelido...", () => BeginInvoke(() => { if (MenuNaPagina) _ = PedirApelidoNaPaginaAsync(amigo); else PedirApelido(amigo); }));
+        if (tem) yield return new("tirarApelido", "Tirar apelido", () => Apelidos.Tirar(amigo.Id));
+    }
+
+    string TextoDoPedidoDeApelido(string real) => $"Como você quer chamar {real}?\nSó você vê este apelido; ele não vai para o grupo.";
+
+    /// <summary>O mesmo pedido da caixinha de sempre, na interface nova: até 24 letras, vazio tira, e as mesmas regras de <see cref="ApelidosLocais.Problema"/>.</summary>
+    async Task PedirApelidoNaPaginaAsync(SideFriend amigo)
+    {
+        try
+        {
+            string real = NomeReal(amigo.Id) ?? amigo.Nick;
+            var dialogo = new DialogoWeb("Apelido", TextoDoPedidoDeApelido(real),
+                [new("salvar", "Salvar", TipoDeBotao.Primario), new("cancelar", "Cancelar")],
+                Campo: new(ApelidosLocais.Limite, Apelidos.Nome(amigo.Id, ""))) { Global = true }; // vem da barra: não é da tela à vista
+            if (await PedirTextoNoAppAsync(dialogo) is { } texto && !IsDisposed) DefinirApelido(amigo.Id, texto);
+        }
+        catch (Exception e) { Log.Info($"Interface web: o apelido não foi pedido ({e.GetType().Name})."); }
+    }
+
+    /// <summary>Guarda o que a pessoa digitou, se puder; senão diz o motivo.</summary>
+    void DefinirApelido(string id, string texto)
+    {
+        if (Apelidos.Problema(id, texto, Nick) is { } problema) { AvisarNoApp(problema, TipoDeAviso.Atencao); return; }
+        Apelidos.Definir(id, texto);
     }
 
     /// <summary>A caixinha do apelido (modal, no padrão do <c>PedirNota</c>): até 24 caracteres, vazio tira. O apelido só aparece para você.</summary>
@@ -89,7 +113,7 @@ public sealed partial class MainForm
             BackColor = Theme.Surface, ForeColor = Theme.Text,
         };
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
-        layout.Controls.Add(new Label { Text = $"Como você quer chamar {real}?\nSó você vê este apelido; ele não vai para o grupo.", AutoSize = true });
+        layout.Controls.Add(new Label { Text = TextoDoPedidoDeApelido(real), AutoSize = true });
         var box = new TextBox { Width = UiScale.Dp(this, 300), MaxLength = ApelidosLocais.Limite, Text = Apelidos.Nome(amigo.Id, ""), PlaceholderText = real };
         var ok = new Button { Text = "Salvar", AutoSize = true, DialogResult = DialogResult.OK };
         Theme.StyleButton(ok, true);
@@ -99,8 +123,7 @@ public sealed partial class MainForm
         f.AcceptButton = ok;
         f.Shown += (_, _) => { box.Focus(); box.SelectAll(); };
         if (f.ShowDialog(this) != DialogResult.OK) return;
-        if (Apelidos.Problema(amigo.Id, box.Text, Nick) is { } problema) { Notify(problema); return; }
-        Apelidos.Definir(amigo.Id, box.Text);
+        DefinirApelido(amigo.Id, box.Text);
     }
 
     /// <summary>Os amigos com o nome que a tela mostra (o apelido local), para telas que só recebem a lista da sala (Transmitir, convidados da privada).</summary>

@@ -5,6 +5,8 @@
 
 import type { ModoDeTema, Motor } from "./contrato";
 import type { NomeDoTema } from "./envelope";
+import { relatar } from "./erros";
+import { criarModulos } from "./modulo";
 import type { Ponte } from "./ponte";
 
 /** O que a tela precisa do motor da ponte antes de desenhar: o motor e o tema que o app já tinha ao responder `app.iniciar`. */
@@ -43,7 +45,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     if (nome === atual) return;
     atual = nome;
     for (const aoMudar of [...ouvintes]) {
-      try { aoMudar(nome); } catch { /* um ouvinte com defeito não pode calar os outros */ }
+      try { aoMudar(nome); } catch (e) { relatar(e, "ouvinte"); /* um ouvinte com defeito não pode calar os outros */ }
     }
   };
   ponte.aoEvento("app.tema", (dados) => {
@@ -56,11 +58,13 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
   /** O modo leve e o som que uma resposta traz (carta ou fichário): avisa quem escuta, como o evento `perfil.mudou` faria. */
   const avisarModo = (leve: unknown, som: unknown, transmitindo?: unknown, foco?: unknown): void => {
     if (typeof leve !== "boolean") return;
-    for (const aviso of [...ouvintesDoLeve]) { try { aviso("leve", undefined, leve, typeof som === "boolean" ? som : undefined, typeof transmitindo === "boolean" ? transmitindo : undefined, typeof foco === "boolean" ? foco : undefined); } catch { /* ouvinte com defeito não derruba a carta */ } }
+    for (const aviso of [...ouvintesDoLeve]) { try { aviso("leve", undefined, leve, typeof som === "boolean" ? som : undefined, typeof transmitindo === "boolean" ? transmitindo : undefined, typeof foco === "boolean" ? foco : undefined); } catch (e) { relatar(e, "ouvinte"); /* ouvinte com defeito não derruba a carta */ } }
   };
   // as dicas da primeira vez: a lista vem no `app.iniciar` e cresce aqui na hora (a tela pode ser recriada antes de o app responder)
   const dicasVistas = new Set<string>();
   const motor: Motor = {
+    modulo: criarModulos(ponte),
+    async irParaTela(tela, id) { await ponte.chamar("tela.ir", id === undefined ? { tela } : { tela, id }); },
     tema: (): ModoDeTema => atual,
     definirTema(_modo: ModoDeTema): void {
       throw new Error(ERRO_TROCAR_TEMA);
@@ -79,13 +83,10 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
     // F6 (PROPOSTA ao dono do Motor): Configurações e navegação entre as telas da casca
     configObter: () => ponte.chamar("config.obter", {}),
     async configDefinir(chave, valor) {
-      return (await ponte.chamar("config.definir", { chave, valor })).valor;
+      return (await ponte.chamar("config.definir", { chave, valor })).valor as typeof valor;
     },
     aoMudarConfig: (aoMudar) => ponte.aoEvento("config.mudou", (dados) => aoMudar(dados)),
-    podeAbrirNoApp: () => true,
-    async configAbrirNoApp(categoria) {
-      await ponte.chamar("config.abrirNoApp", { categoria });
-    },
+    temApp: () => true,
     async configCategoria(pagina, ms) {
       await ponte.chamar("config.categoria", ms === undefined ? { pagina } : { pagina, ms });
     },
@@ -130,7 +131,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
         for (const i of novas) dicasVistas.add(i);
         ponte.chamar("fichario.dicas.vistas", { ids: novas }).catch(() => { /* o app não gravou: a dica só volta na próxima abertura */ });
       },
-      async leveDefinir(leve) { return (await ponte.chamar("config.definir", { chave: "animacoesLeves", valor: leve })).valor; }, // a mesma opção das Configurações: o app a grava por conta
+      async leveDefinir(leve) { return (await ponte.chamar("config.definir", { chave: "animacoesLeves", valor: leve })).valor === true; }, // a mesma opção das Configurações: o app a grava por conta
       async salaMembros() {
         // a arte da insígnia equipada vem uma vez por id (`insigniaArtes`); aqui cada pessoa a recebe pelo id da sua insígnia
         const r = await ponte.chamar("sala.membros", {});
@@ -148,7 +149,7 @@ function montar(ponte: Ponte, temaInicial: NomeDoTema): Montado {
       async insigniasVistas(ids) { return (await ponte.chamar("conta.insignia.vista", { ids })).novas; },
       ficharioVisualDefinir: (visual) => ponte.chamar("fichario.visual.definir", { tipo: visual.tipo ?? null, cor: visual.cor ?? null, nome: visual.nome ?? null, bolso: visual.bolso ?? null, pingente: visual.pingente ?? null, fonte: visual.fonte ?? null }),
       // o app espera até 15 s por tentativa HTTP e enfileira as ações: com os 10 s da ponte a tela desistia do que ainda ia dar certo
-      async atelieFazer(acao) { return (await ponte.chamar("atelie.acao", acao, 40_000)).atelie; },
+      async atelieFazer(acao) { return (await ponte.chamar("atelie.acao", acao, { prazoMs: 40_000 })).atelie; },
       async perfilCarta(id, dono) {
         const r = await ponte.chamar("insignia.carta", dono === undefined ? { id } : { id, dono });
         avisarModo(r.leve, r.som, r.transmitindo, r.foco);

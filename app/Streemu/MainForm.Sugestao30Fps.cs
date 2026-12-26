@@ -47,14 +47,16 @@ public sealed partial class MainForm
     {
         if (!_sugestaoFps.Visivel)
         {
+            AvisarModulo(ModuloTransmitir);
             if (_sugestaoCard != null) _sugestaoCard.Visible = false;
             FecharOfertaSobreOJogo();
             return;
         }
         GarantirSugestaoCard().Mostrar(_sugestaoFps.Tipico);
         PosicionarSugestaoCard();
-        _sugestaoCard!.Visible = true;
+        _sugestaoCard!.Visible = !SugestaoNaPagina;
         _sugestaoCard.BringToFront();
+        AvisarModulo(ModuloTransmitir);
         Log.Info($"[qualidade] oferta de 30 FPS: a captura chega a ~{_sugestaoFps.Tipico} quadros/s com a live em 60 FPS.");
         string onde = AvisarOfertaForaDaJanela();
         _teleSessao?.Evento("sugestao_fps", new JsonObject { ["acao"] = "mostrou", ["quadros_s"] = _sugestaoFps.Tipico, ["onde"] = onde });
@@ -157,6 +159,19 @@ public sealed partial class MainForm
         _sugestaoCard.Recusou += RecusarSugestao30Fps;
         Controls.Add(_sugestaoCard);
         return _sugestaoCard;
+    }
+
+    /// <summary>A tela Transmitir da casca está na frente e mostra a oferta: o card WinForms por cima dela seria a segunda cópia.</summary>
+    bool SugestaoNaPagina => _cascaCobre && _telaNaCasca == Streemu.Ui.Web.RotasDaCasca.Transmitir;
+
+    /// <summary>A vista mudou: o card volta (ou sai) conforme a página mostre a oferta.</summary>
+    void AjustarSugestaoNaTela()
+    {
+        if (_sugestaoCard == null) return;
+        bool quer = _sugestaoFps.Visivel && !SugestaoNaPagina;
+        if (_sugestaoCard.Visible == quer) return;
+        _sugestaoCard.Visible = quer;
+        if (quer) { PosicionarSugestaoCard(); _sugestaoCard.BringToFront(); }
     }
 
     void PosicionarSugestaoCard()

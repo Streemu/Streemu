@@ -583,6 +583,14 @@ public sealed class StreamTela : Form
     // ------------------------------------------------------------------ fila de episódios e lista "Na sessão" (mensagens novas do anfitrião; app antigo não as manda)
 
     readonly Ui.FilaFilmeView _filaView = new() { Dock = DockStyle.Right, Width = 300, Visible = false };
+    bool _filaNaPagina;
+    /// <summary>Na casca web a fila é desenhada pela página, ao lado do vídeo: o painel daqui não aparece.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool FilaNaPagina { get => _filaNaPagina; set { if (_filaNaPagina == value) return; _filaNaPagina = value; _filaView.Visible = _filaAberta && !value; } }
+    public bool FilaAberta => _filaAberta;
+    public int FilaAtual => _filaAtual;
+    /// <summary>As teclas do player, para quando o foco está na página da casca. Falso = não era tecla dele.</summary>
+    public bool Tecla(Keys tecla) { var e = new KeyEventArgs(tecla); OnTecla(this, e); return e.Handled; }
     string[] _filaNomes = [];
     int _filaAtual = -1;
     bool _filaAberta;
@@ -653,7 +661,7 @@ public sealed class StreamTela : Form
         if (quer && _filaNomes.Length == 0) { Aviso("Não há fila nesta sessão."); return; }
         _filaAberta = quer;
         _filaView.Width = UiScale.Dp(this, 300);
-        _filaView.Visible = quer;
+        _filaView.Visible = quer && !_filaNaPagina;
     }
 
     public void Aviso(string texto) { _aviso = texto; _avisoAte = DateTime.Now.AddSeconds(6); _info.Text = texto; }

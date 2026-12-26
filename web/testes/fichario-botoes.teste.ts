@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { atalhoDe, avisoDoAtelie, DICA_DA_NOVIDADE, type TeclaDoAtalho } from "../src/fichario-botoes-modelo";
+import { atalhoDe, auraParada, avisoDoAtelie, cobertoPeloApp, DICA_DA_NOVIDADE, SELETOR_DE_CAMADA_DO_APP, type TeclaDoAtalho } from "../src/fichario-botoes-modelo";
 
 const tecla = (key: string, extra: Partial<TeclaDoAtalho> = {}): TeclaDoAtalho => ({ key, ctrlKey: false, altKey: false, metaKey: false, repeat: false, defaultPrevented: false, ...extra });
 const livre = { campo: false, coberta: false };
@@ -30,4 +30,21 @@ test("a novidade do Ateliê: aura até o guia ser visto; parada no modo leve, mo
   assert.equal(avisoDoAtelie(true, false), "nenhum");
   assert.equal(avisoDoAtelie(true, true), "nenhum");
   assert.equal(DICA_DA_NOVIDADE, "atelie-novidade");
+});
+
+test("pergunta ou central de avisos por cima: os atalhos não agem por trás", () => {
+  const comCamada = { querySelector: (s: string) => (s === SELETOR_DE_CAMADA_DO_APP ? {} : null) };
+  assert.equal(cobertoPeloApp(comCamada), true);
+  assert.equal(cobertoPeloApp({ querySelector: () => null }), false);
+  assert.ok(SELETOR_DE_CAMADA_DO_APP.includes(".dlg-fundo"));
+  assert.ok(SELETOR_DE_CAMADA_DO_APP.includes(".central:not([hidden])"));
+  for (const k of ["s", "l", "z", "u", "d", "m"]) assert.equal(atalhoDe("insignia", tecla(k), { campo: false, coberta: cobertoPeloApp(comCamada) }), null, k);
+});
+
+test("a aura do Ateliê para no modo leve, transmitindo e assistindo", () => {
+  const parado = { transmitindo: false, foco: false };
+  assert.equal(auraParada(false, parado), false);
+  assert.equal(auraParada(true, parado), true);
+  assert.equal(auraParada(false, { ...parado, transmitindo: true }), true);
+  assert.equal(auraParada(false, { ...parado, foco: true }), true);
 });

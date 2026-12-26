@@ -35,7 +35,7 @@ public sealed class DiscordAvatarSource
     /// <summary>Passa a usar essa conta. Id ou código nulos ou inválidos (conta sem avatar próprio) limpam o avatar.</summary>
     public async Task SetAccountAsync(string? id, string? code)
     {
-        bool valid = DiscordAvatarUrl.TryBuild(id, code, out var url);
+        bool valid = DiscordAvatarUrl.TryBuild(id, code, out var url, 256); // o meu: o Perfil mostra maior; o dos amigos segue em 64
         string? key = valid ? "discord:" + code : null;
         CancellationToken token;
         lock (_gate)

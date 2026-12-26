@@ -3,8 +3,8 @@
 // estes tipos só ajudam quem escreve a tela; não são prova de nada.
 
 import type {
-  AbaDeConfig, AcaoDoAtelie, AcaoDoDiagnostico, AtelieDoPerfil, CategoriaDeConfig, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RetanguloCss,
-  RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio,
+  AbaDeConfig, AcaoDoAtelie, AcaoDoDiagnostico, AtelieDoPerfil, ChaveEditavel, DestinoDoApp, EscolhaDoPerfil, EstadoDaBarra, IdDeCorDeFichario, ItemDaCarta, ModoDoDiagnostico, NomeDeTela, NovaDoPerfil, PessoaDoPerfil, QuemMudou, RetanguloCss, ValorDeConfig,
+  RespostaConfig, RespostaDiagnostico, RespostaFichario, RespostaNovidades, RespostaPerfilProprio, PedidoDeDialogo, Rota, TipoDeAviso,
 } from "./contrato";
 
 /** A versão do contrato que esta interface fala (`v` do envelope). O motor recusa versão maior com `versao_nao_suportada`. */
@@ -62,6 +62,14 @@ export interface IniciarSaida {
   readonly dicasVistas?: readonly string[];
 }
 
+/** O que a página relata de um erro dela. O app confere tudo de novo. */
+export interface ErroDaPagina {
+  readonly tipo: string;
+  /** `arquivo.js:linha:coluna`, sem caminho nem endereço. */
+  readonly onde?: string;
+  readonly contexto: "inesperado" | "promessa" | "tela" | "ouvinte";
+}
+
 /**
  * Os comandos que existem, com a entrada e a saída de cada um: a lista fechada do contrato (seção 2, regra 1).
  * `app.iniciar` está implementado no app (F3); `novidades.obter` e `novidades.vistas` também (F5, `Ui/Web/Ponte.Novidades.cs`), a PROPOSTA ao dono do Motor
@@ -69,17 +77,24 @@ export interface IniciarSaida {
  */
 export interface Comandos {
   "app.iniciar": { entrada: IniciarEntrada; saida: IniciarSaida };
+  /** Um erro de JavaScript da própria página (`erros.ts`), para a telemetria `erro_web`. Só o nome do erro e arquivo:linha:coluna; nunca mensagem nem pilha. */
+  "app.erroDaPagina": { entrada: ErroDaPagina; saida: Record<string, never> };
   "novidades.obter": { entrada: Record<string, never>; saida: RespostaNovidades };
   "novidades.vistas": { entrada: { readonly chaves: readonly string[] }; saida: Record<string, never> };
   /** F6 (`Ui/Web/Ponte.Config.cs`, CONTRATO 3.8): `config.obter` e `config.definir` (na F6b só `dicasDeUso`, `animacoesLeves` e `avisosDesligados`, booleanos). */
   "config.obter": { entrada: Record<string, never>; saida: RespostaConfig };
-  "config.definir": { entrada: { readonly chave: ChaveEditavel; readonly valor: boolean }; saida: { readonly valor: boolean } };
+  "config.definir": { entrada: { readonly chave: ChaveEditavel; readonly valor: ValorDeConfig }; saida: { readonly valor: ValorDeConfig } };
   /** PROPOSTA (F6a): abre a categoria na tela WinForms de Configurações (enquanto a web não a tem inteira). */
-  "config.abrirNoApp": { entrada: { readonly categoria: CategoriaDeConfig }; saida: Record<string, never> };
   /** PROPOSTA (plano 048): a página avisa a aba das Configurações que mostrou, só para a telemetria. `ms` é opcional (só na troca de aba: clique até a pintura; de 0 a 60000). O app recusa fora das Configurações. */
   "config.categoria": { entrada: { readonly pagina: AbaDeConfig; readonly ms?: number }; saida: Record<string, never> };
   /** PROPOSTA (F6a): leva a pessoa a outra tela da casca (hoje só `novidades`). */
   "tela.abrir": { entrada: { readonly tela: NomeDeTela }; saida: Record<string, never> };
+  /** Vai a uma tela qualquer do app, pelos mesmos métodos da barra lateral. */
+  "tela.ir": { entrada: { readonly tela: Rota; readonly id?: string }; saida: Record<string, never> };
+  /** A página recebeu um `dialogo.abrir` (a resposta vem depois, no `dialogo.responder`). */
+  "dialogo.aberto": { entrada: { readonly id: string }; saida: Record<string, never> };
+  /** A resposta de um `dialogo.abrir`; sem `botao` = cancelou. */
+  "dialogo.responder": { entrada: { readonly id: string; readonly botao?: string; readonly texto?: string }; saida: Record<string, never> };
   /** CONTRATO 3.5: "Procurar atualização". O app aceita na hora e mostra o resultado nos próprios avisos (o mesmo do botão da tela WinForms). */
   "atualizacao.procurar": { entrada: Record<string, never>; saida: { readonly resultado: "procurando" } };
   /** F9 (`Ui/Web/Ponte.Diagnostico.cs`, CONTRATO 3.8): o Diagnóstico das Configurações. Tudo em lista fechada ou número. */
@@ -134,4 +149,10 @@ export interface Eventos {
   "perfil.mudou": { readonly quem: QuemMudou; readonly id?: string; readonly leve?: boolean; readonly som?: boolean; readonly transmitindo?: boolean; readonly foco?: boolean };
   /** F8b (PROPOSTA): algo da barra mudou; os dados são os do `barra.obter` (só sai quando o estado muda de fato). */
   "barra.mudou": EstadoDaBarra;
+  /** O app faz uma pergunta na página; responda com `dialogo.responder`. */
+  "dialogo.abrir": PedidoDeDialogo & { readonly id: string };
+  /** A pergunta deixou de valer (a pessoa saiu da tela): feche sem responder. */
+  "dialogo.fechar": { readonly id: string };
+  /** Um aviso curto do app (toast). */
+  "aviso.mostrar": { readonly texto: string; readonly tipo: TipoDeAviso };
 }

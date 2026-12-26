@@ -13,9 +13,6 @@ namespace Streemu.Ui;
 /// </summary>
 public sealed class GoLiveView : UserControl, IAparenciaDoTema
 {
-    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
-    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
-
     List<CaptureSource> _sources = new();
     readonly CaptureSource? _current;
     readonly string? _lastProcess;
@@ -27,7 +24,6 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
     /// <paramref name="showBack"/>: na coluna ao lado das lives (preparação com o palco aberto) o painel também leva o link "← Voltar às lives" no alto, como no desenho.
     /// </summary>
     public void SetInline(bool inline, bool showBack = false) { if (_inline == inline && _showBack == showBack) return; _inline = inline; _showBack = showBack; PerformLayout(); }
-    static readonly SemaphoreSlim ThumbnailGate = new(2);
     readonly CancellationTokenSource _lifetime = new();
     public event Action? SubmitRequested, BackRequested;
     readonly System.Windows.Forms.Timer _watch = new() { Interval = 1500 };
@@ -51,6 +47,9 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
     int _height, _fps;
 
     public CaptureSource? SelectedSource { get; private set; }
+    /// <summary>A pessoa clicou num cartão; falso enquanto vale a escolha automática.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool EscolhidaPelaPessoa { get; set; }
     public Preset SelectedPreset => Preset.Pick(_height, _fps);
     public int AudioIndex => _audioSeg.Selected;
     /// <summary>Spec 012: a live é só para convidados (D6: a janela sempre abre em "Aberta ao grupo").</summary>
@@ -145,6 +144,13 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
         if (_failure.Visible) _body.ScrollControlIntoView(_failure);
     }
     public void Invite(string id) => PreSelecionar(id);
+    /// <summary>A privacidade que a pessoa já tinha escolhido na tela da casca (a tela de reserva nunca volta para "Aberta" sozinha). Não faz nada ao trocar.</summary>
+    public void Restaurar(bool privada, IReadOnlyCollection<string> convidados)
+    {
+        if (!privada || _changing) return;
+        _privacySeg.Selected = 1;
+        foreach (var (box, id) in _inviteBoxes) if (convidados.Contains(id)) box.Checked = true;
+    }
     public void RefreshFriends(IReadOnlyList<Member> friends)
     {
         if (_changing) return;
@@ -296,11 +302,8 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
 
     void ChooseInitialSource()
     {
-        SelectedSource = _current != null ? _sources.FirstOrDefault(s => s.Handle == _current.Handle && s.IsWindow == _current.IsWindow) : null;
-        SelectedSource ??= _lastProcess != null ? _sources.FirstOrDefault(s => s.IsWindow && s.ProcessName.Equals(_lastProcess, StringComparison.OrdinalIgnoreCase) && s.IsFullScreen) : null;
-        SelectedSource ??= _sources.FirstOrDefault(s => s.IsFullScreen);
-        SelectedSource ??= _lastProcess != null ? _sources.FirstOrDefault(s => s.IsWindow && s.ProcessName.Equals(_lastProcess, StringComparison.OrdinalIgnoreCase)) : null;
-        SelectedSource ??= _sources.FirstOrDefault(s => !s.IsWindow && s.IsPrimary);
+        SelectedSource = RegrasDaFonte.Inicial(_sources, _current, _lastProcess); // a mesma escolha da tela web (MainForm.TransmitirWeb.cs)
+        if (_current == null || SelectedSource?.Handle != _current.Handle || SelectedSource.IsWindow != _current.IsWindow) EscolhidaPelaPessoa = false; // a dela já tinha fechado: esta é a automática
         ShowTab(SelectedSource is { IsWindow: false });
     }
 
@@ -378,7 +381,7 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
         _tiles.Clear();
         _grid.Controls.Clear();
         _emptyHint = null;
-        foreach (var s in ScreensFirst(_sources)) AddTile(s);
+        foreach (var s in RegrasDaFonte.TelasPrimeiro(_sources)) AddTile(s);
         ShowEmptyHint();
         _grid.ResumeLayout();
         PerformLayout(); // a altura da lista acompanha quantas fontes a aba tem
@@ -388,24 +391,13 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
 
     void AddTile(CaptureSource s)
     {
-        string caption = s.IsWindow ? WindowTitle(s) : ScreenCaption(s);
+        string caption = RegrasDaFonte.Legenda(s, _sources);
         var tile = new Tile(s, caption, UiMetrics.SourceWidth, UiMetrics.SourceHeight) { Selected = s == SelectedSource };
         tile.Click += (_, _) => Select(tile);
         // Selecionar uma miniatura nunca começa a transmissão.
         _tiles.Add(tile);
         _grid.Controls.Add(tile);
         LoadThumbnail(tile);
-    }
-
-    /// <summary>As telas primeiro e as janelas depois, cada grupo na ordem de sempre (o OrderBy do LINQ é estável).</summary>
-    static IEnumerable<CaptureSource> ScreensFirst(IEnumerable<CaptureSource> sources) => sources.OrderBy(s => s.IsWindow ? 1 : 0);
-
-    /// <summary>"Tela inteira" quando há um monitor só; com vários, "Tela 1 (principal)", "Tela 2"...</summary>
-    string ScreenCaption(CaptureSource s)
-    {
-        var screens = _sources.Where(x => !x.IsWindow).ToList();
-        if (screens.Count <= 1) return "Tela inteira";
-        return $"Tela {screens.IndexOf(s) + 1}" + (s.IsPrimary ? " (principal)" : "");
     }
 
     /// <summary>A mensagem de "nada aqui" só existe enquanto não há nenhuma peça.</summary>
@@ -417,7 +409,7 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
             return;
         }
         if (_emptyHint != null) return;
-        _emptyHint = new Label { Text = "Nenhuma tela ou janela encontrada. Abra o jogo e ele aparece aqui.", AutoSize = true, ForeColor = Theme.TextMuted };
+        _emptyHint = new Label { Text = RegrasDaFonte.SemFontes, AutoSize = true, ForeColor = Theme.TextMuted };
         _grid.Controls.Add(_emptyHint);
     }
 
@@ -462,7 +454,7 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
         if (fresh.Select(s => (s.Handle, s.IsWindow, s.Label)).SequenceEqual(_sources.Select(s => (s.Handle, s.IsWindow, s.Label)))) return;
         // quem já estava na lista continua sendo o mesmo objeto (a seleção e a peça apontam para ele)
         var merged = fresh.Select(f => _sources.FirstOrDefault(o => o.Handle == f.Handle && o.IsWindow == f.IsWindow) ?? f).ToList();
-        var shown = ScreensFirst(merged).ToList();
+        var shown = RegrasDaFonte.TelasPrimeiro(merged).ToList();
         _sources = merged;
         int shownBefore = _tiles.Count;
         _grid.SuspendLayout();
@@ -481,23 +473,13 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
     void Select(Tile tile)
     {
         SelectedSource = tile.Source;
+        EscolhidaPelaPessoa = true;
         foreach (var t in _tiles) t.Selected = t == tile;
         _go.Enabled = !_busy;
         UpdateSummary();
     }
 
-    static string WindowTitle(CaptureSource s)
-    {
-        var sb = new StringBuilder(256);
-        Native.GetWindowText(s.Handle, sb, sb.Capacity);
-        var t = sb.ToString().Trim();
-        return t.Length > 0 ? t : s.ProcessName;
-    }
-
-    /// <summary>
-    /// Miniatura em segundo plano: PrintWindow com PW_RENDERFULLCONTENT (pega janelas DirectX na maioria dos casos);
-    /// tela pela área de trabalho. Se vier preta (jogo em tela cheia exclusiva, janela minimizada), mostra o ícone do jogo.
-    /// </summary>
+    /// <summary>Miniatura em segundo plano (<see cref="MiniaturaDaFonte"/>): a captura fica fora da thread da tela, duas por vez.</summary>
     async void LoadThumbnail(Tile tile)
     {
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_UI_ONLY") == "1") return;
@@ -509,93 +491,18 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
         tile.Loading = true;
         try
         {
-            await ThumbnailGate.WaitAsync(token);
+            await MiniaturaDaFonte.Portao.WaitAsync(token);
             try
             {
                 if (token.IsCancellationRequested || tile.IsDisposed) return;
-                thumbnail = await Task.Run(() =>
-                {
-                    Bitmap? shot = null;
-                    try { shot = src.IsWindow ? CaptureWindow(src.Handle) : CaptureMonitor(src.Handle); } catch { }
-                    using (shot) return shot != null && !IsBlank(shot) ? Fit(shot, w, h) : IconThumb(src, w, h);
-                });
+                thumbnail = await Task.Run(() => MiniaturaDaFonte.Gerar(src, w, h));
                 if (!tile.IsDisposed && !token.IsCancellationRequested) { tile.Image = thumbnail; thumbnail = null; }
             }
-            finally { ThumbnailGate.Release(); }
+            finally { MiniaturaDaFonte.Portao.Release(); }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Log.Info("[transmitir] miniatura indisponível: " + ex.Message); }
         finally { thumbnail?.Dispose(); tile.Loading = false; }
-    }
-
-    static Bitmap? CaptureWindow(IntPtr hwnd)
-    {
-        if (IsIconic(hwnd)) return null;
-        Native.GetWindowRect(hwnd, out var r);
-        if (r.Width <= 0 || r.Height <= 0) return null;
-        var bmp = new Bitmap(r.Width, r.Height);
-        using var g = Graphics.FromImage(bmp);
-        IntPtr hdc = g.GetHdc();
-        bool ok = PrintWindow(hwnd, hdc, 2);
-        g.ReleaseHdc(hdc);
-        if (!ok) { bmp.Dispose(); return null; }
-        return bmp;
-    }
-
-    static Bitmap CaptureMonitor(IntPtr monitor)
-    {
-        var info = new Native.MONITORINFOEX { cbSize = Marshal.SizeOf<Native.MONITORINFOEX>() };
-        Native.GetMonitorInfo(monitor, ref info);
-        var r = info.rcMonitor;
-        var bmp = new Bitmap(r.Width, r.Height);
-        using var g = Graphics.FromImage(bmp);
-        g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(r.Width, r.Height));
-        return bmp;
-    }
-
-    static bool IsBlank(Bitmap b)
-    {
-        int bright = 0;
-        for (int i = 1; i <= 8; i++)
-            for (int j = 1; j <= 8; j++)
-            {
-                var c = b.GetPixel(b.Width * i / 9, b.Height * j / 9);
-                if (c.R + c.G + c.B > 30) bright++;
-            }
-        return bright < 3;
-    }
-
-    static Bitmap Fit(Bitmap src, int w, int h)
-    {
-        var dst = new Bitmap(w, h);
-        using var g = Graphics.FromImage(dst);
-        g.Clear(Theme.VideoMargin);
-        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-        double k = Math.Min((double)w / src.Width, (double)h / src.Height);
-        int dw = (int)(src.Width * k), dh = (int)(src.Height * k);
-        g.DrawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
-        return dst;
-    }
-
-    static Bitmap? IconThumb(CaptureSource s, int w, int h)
-    {
-        var dst = new Bitmap(w, h);
-        using var g = Graphics.FromImage(dst);
-        g.Clear(Theme.SurfaceRaised);
-        try
-        {
-            var exe = s.IsWindow ? GameName.ExePath(s.ProcessId) : null;
-            using var icon = exe != null ? Icon.ExtractAssociatedIcon(exe) : null;
-            if (icon != null)
-            {
-                int size = Math.Min(48, h - 16);
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                using var bitmap = icon.ToBitmap();
-                g.DrawImage(bitmap, (w - size) / 2, (h - size) / 2, size, size);
-            }
-        }
-        catch { }
-        return dst;
     }
 
     protected override void Dispose(bool disposing)
@@ -704,5 +611,133 @@ public sealed class GoLiveView : UserControl, IAparenciaDoTema
             if (disposing) { _image?.Dispose(); _image = null; }
             base.Dispose(disposing);
         }
+    }
+}
+
+/// <summary>Como as fontes se chamam, em que ordem aparecem e qual já vem marcada: a mesma regra na tela WinForms e na tela web do Transmitir.</summary>
+internal static class RegrasDaFonte
+{
+    public const string SemFontes = "Nenhuma tela ou janela encontrada. Abra o jogo e ele aparece aqui.";
+
+    /// <summary>A fonte atual; senão a janela do último jogo em tela cheia, outra em tela cheia, a do último programa e, por fim, o monitor principal.</summary>
+    public static CaptureSource? Inicial(IReadOnlyList<CaptureSource> fontes, CaptureSource? atual, string? ultimoProcesso, Func<CaptureSource, bool>? minimizada = null)
+    {
+        minimizada ??= s => s.IsMinimized;
+        bool DoUltimo(CaptureSource s) => ultimoProcesso != null && s.IsWindow && s.ProcessName.Equals(ultimoProcesso, StringComparison.OrdinalIgnoreCase);
+        return (atual != null ? fontes.FirstOrDefault(s => s.Handle == atual.Handle && s.IsWindow == atual.IsWindow) : null)
+            ?? fontes.FirstOrDefault(s => DoUltimo(s) && s.IsFullScreen)
+            ?? fontes.FirstOrDefault(s => s.IsFullScreen && !minimizada(s)) // o jogo aberto agora antes do que ficou minimizado
+            ?? fontes.FirstOrDefault(s => s.IsFullScreen)
+            ?? fontes.FirstOrDefault(DoUltimo)
+            ?? fontes.FirstOrDefault(s => !s.IsWindow && s.IsPrimary);
+    }
+
+    /// <summary>As telas primeiro e as janelas depois, cada grupo na ordem de sempre (o OrderBy do LINQ é estável).</summary>
+    public static IEnumerable<CaptureSource> TelasPrimeiro(IEnumerable<CaptureSource> fontes) => fontes.OrderBy(s => s.IsWindow ? 1 : 0);
+
+    /// <summary>"Tela inteira" quando há um monitor só; com vários, "Tela 1 (principal)", "Tela 2"...; janela leva o título dela.</summary>
+    public static string Legenda(CaptureSource s, IReadOnlyList<CaptureSource> fontes)
+    {
+        if (s.IsWindow) return TituloDaJanela(s);
+        var telas = fontes.Where(x => !x.IsWindow).ToList();
+        if (telas.Count <= 1) return "Tela inteira";
+        return $"Tela {telas.IndexOf(s) + 1}" + (s.IsPrimary ? " (principal)" : "");
+    }
+
+    static string TituloDaJanela(CaptureSource s)
+    {
+        var sb = new StringBuilder(256);
+        Native.GetWindowText(s.Handle, sb, sb.Capacity);
+        var t = sb.ToString().Trim();
+        return t.Length > 0 ? t : s.ProcessName;
+    }
+}
+
+/// <summary>
+/// A miniatura de uma fonte: PrintWindow com PW_RENDERFULLCONTENT (pega janelas DirectX na maioria dos casos); tela pela área de trabalho. Se vier preta (jogo em tela cheia
+/// exclusiva, janela minimizada), o ícone do jogo. Chame fora da thread da tela, com o <see cref="Portao"/> (duas capturas por vez, somando as duas interfaces).
+/// </summary>
+internal static class MiniaturaDaFonte
+{
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+
+    public static readonly SemaphoreSlim Portao = new(2);
+
+    public static Bitmap? Gerar(CaptureSource src, int w, int h)
+    {
+        Bitmap? shot = null;
+        try { shot = src.IsWindow ? CaptureWindow(src.Handle) : CaptureMonitor(src.Handle); } catch { }
+        using (shot) return shot != null && !IsBlank(shot) ? Fit(shot, w, h) : IconThumb(src, w, h);
+    }
+
+    static Bitmap? CaptureWindow(IntPtr hwnd)
+    {
+        if (IsIconic(hwnd)) return null;
+        Native.GetWindowRect(hwnd, out var r);
+        if (r.Width <= 0 || r.Height <= 0) return null;
+        var bmp = new Bitmap(r.Width, r.Height);
+        using var g = Graphics.FromImage(bmp);
+        IntPtr hdc = g.GetHdc();
+        bool ok = PrintWindow(hwnd, hdc, 2);
+        g.ReleaseHdc(hdc);
+        if (!ok) { bmp.Dispose(); return null; }
+        return bmp;
+    }
+
+    static Bitmap CaptureMonitor(IntPtr monitor)
+    {
+        var info = new Native.MONITORINFOEX { cbSize = Marshal.SizeOf<Native.MONITORINFOEX>() };
+        Native.GetMonitorInfo(monitor, ref info);
+        var r = info.rcMonitor;
+        var bmp = new Bitmap(r.Width, r.Height);
+        using var g = Graphics.FromImage(bmp);
+        g.CopyFromScreen(r.Left, r.Top, 0, 0, new Size(r.Width, r.Height));
+        return bmp;
+    }
+
+    static bool IsBlank(Bitmap b)
+    {
+        int bright = 0;
+        for (int i = 1; i <= 8; i++)
+            for (int j = 1; j <= 8; j++)
+            {
+                var c = b.GetPixel(b.Width * i / 9, b.Height * j / 9);
+                if (c.R + c.G + c.B > 30) bright++;
+            }
+        return bright < 3;
+    }
+
+    static Bitmap Fit(Bitmap src, int w, int h)
+    {
+        var dst = new Bitmap(w, h);
+        using var g = Graphics.FromImage(dst);
+        g.Clear(Theme.VideoMargin);
+        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        double k = Math.Min((double)w / src.Width, (double)h / src.Height);
+        int dw = (int)(src.Width * k), dh = (int)(src.Height * k);
+        g.DrawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        return dst;
+    }
+
+    static Bitmap? IconThumb(CaptureSource s, int w, int h)
+    {
+        var dst = new Bitmap(w, h);
+        using var g = Graphics.FromImage(dst);
+        g.Clear(Theme.SurfaceRaised);
+        try
+        {
+            var exe = s.IsWindow ? GameName.ExePath(s.ProcessId) : null;
+            using var icon = exe != null ? Icon.ExtractAssociatedIcon(exe) : null;
+            if (icon != null)
+            {
+                int size = Math.Min(48, h - 16);
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                using var bitmap = icon.ToBitmap();
+                g.DrawImage(bitmap, (w - size) / 2, (h - size) / 2, size, size);
+            }
+        }
+        catch { }
+        return dst;
     }
 }

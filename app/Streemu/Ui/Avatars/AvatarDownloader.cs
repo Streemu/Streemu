@@ -63,12 +63,12 @@ public static partial class DiscordAvatarUrl
     /// o par pode vir de um amigo pela sala, e não pode levar o app a pedir um endereço que ele não escolheu.
     /// Uso: <c>if (DiscordAvatarUrl.TryBuild(id, code, out var url)) await downloader.GetAsync(url, ...);</c>
     /// </summary>
-    public static bool TryBuild(string? id, string? code, out Uri url)
+    public static bool TryBuild(string? id, string? code, out Uri url, int size = AvatarLimits.RenderSize)
     {
         url = null!;
         if (id == null || code == null || !IdPattern().IsMatch(id) || !CodePattern().IsMatch(code)) return false;
         string ext = code.StartsWith("a_", StringComparison.Ordinal) ? "gif" : "png";
-        url = new Uri($"https://cdn.discordapp.com/avatars/{id}/{code}.{ext}?size=64");
+        url = new Uri($"https://cdn.discordapp.com/avatars/{id}/{code}.{ext}?size={(ext == "png" ? size : AvatarLimits.RenderSize)}"); // o animado grande passaria do teto de download
         return true;
     }
 }

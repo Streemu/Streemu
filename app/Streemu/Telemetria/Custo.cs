@@ -70,6 +70,7 @@ public static class Custo
                 ["ocupada_pct"] = Math.Round(ocupadoMs * 100.0 / periodoMs, 3),
                 ["app"] = new JsonObject { ["cpu_ms"] = Math.Round(cpuMs, 0), ["alocado_mb"] = Math.Round(alocMb, 1) },
                 ["ui"] = UiSinais.Recursos(), // objetos GDI/USER (agora e pico), memória residente e exceções da tela no intervalo
+                ["web"] = WebCusto.Bloco(), // interface em uso, processos do WebView2 e erros da interface nova no intervalo
 
             };
         }

@@ -20,6 +20,20 @@ internal static partial class ArtesDaCasca
         "motor/revelacao.html", "motor/revelacao.js", "motor/revelacao.css", "motor/revelacao-efeito.js", "motor/revelacao-efeito.css", // a revelação de insígnia nova, a mesma página da janela do WinForms, num iframe do fichário (spec 054, fatia 3)
     };
 
+    /// <summary>A arte do app que a página pede por endereço, já no tamanho em que aparece (a Mumu do vazio, o logo da barra, o gato dos Arquivos e a Mumu da Entrada): lista fechada. Vai por endereço e não em base64 no pacote, que toda WebView2 carrega.</summary>
+    static readonly Dictionary<string, string> ArteDoApp = new(StringComparer.Ordinal)
+    {
+        ["arte/mumu-inicio.png"] = "Streemu.Arte.mumu-inicio.png",
+        ["arte/mumu-inicio-claro.png"] = "Streemu.Arte.mumu-inicio-claro.png",
+        ["arte/logo-barra.png"] = "Streemu.Arte.logo-barra.png",
+        ["arte/logo-barra-claro.png"] = "Streemu.Arte.logo-barra-claro.png",
+        ["arte/arquivos-gato.png"] = "Streemu.Arte.arquivos-gato.png",
+        ["arte/entrada-mumu.png"] = "Streemu.Arte.entrada-mumu.png",
+    };
+
+    /// <summary>Os caminhos da arte do app que a página pode pedir.</summary>
+    public static IEnumerable<string> CaminhosDaArte => ArteDoApp.Keys;
+
     /// <summary>Os caminhos do motor que a página pode pedir.</summary>
     public static IEnumerable<string> CaminhosDoMotor => Motor;
 
@@ -33,6 +47,7 @@ internal static partial class ArtesDaCasca
     public static byte[]? Ler(string caminho)
     {
         if (Motor.Contains(caminho)) return InsigniasEmbutidas.LerRecurso(caminho);
+        if (ArteDoApp.TryGetValue(caminho, out var nome)) return LerArte(nome);
         var m = CaminhoDeCamada().Match(caminho);
         if (!m.Success) return null;
         string id = m.Groups[1].Value, arquivo = m.Groups[2].Value;
@@ -40,5 +55,14 @@ internal static partial class ArtesDaCasca
         if (CatalogoDeInsignias.Secreta(id) && Possui is { } possui && !possui(id)) return null;
         try { return FonteDeInsignias.Atual.Arquivo(id, arquivo); }
         catch (Exception e) when (e is IOException or InvalidOperationException) { return null; } // arquivo ruim do pacote: a carta fica sem essa camada, a tela não cai
+    }
+
+    static byte[]? LerArte(string nome)
+    {
+        using var fluxo = typeof(ArtesDaCasca).Assembly.GetManifestResourceStream(nome);
+        if (fluxo == null) return null;
+        var bytes = new byte[fluxo.Length];
+        fluxo.ReadExactly(bytes);
+        return bytes;
     }
 }

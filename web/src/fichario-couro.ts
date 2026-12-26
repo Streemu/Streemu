@@ -32,11 +32,20 @@ function enrolado(lado: number, f: (dx: number, dy: number) => void): void {
   for (const dx of [-lado, 0, lado]) for (const dy of [-lado, 0, lado]) f(dx, dy);
 }
 
+const FATIA_MS = 6; // cabe num quadro de 60 Hz com folga
+/** Devolve a vez à página quando a fatia de tempo acaba: o desenho inteiro de uma vez prendia a thread principal ~130 ms (~0,5 s num PC fraco), bem quando a pessoa clica na capa. */
+function criarRespiro(): () => Promise<void> | null {
+  let desde = performance.now();
+  return () => performance.now() - desde < FATIA_MS ? null : new Promise<void>((ok) => { window.setTimeout(() => { desde = performance.now(); ok(); }, 0); });
+}
+type Respiro = ReturnType<typeof criarRespiro>;
+
 /** O couro: grão de couro curtido, uma grade de células irregulares (cada uma com um desvio ao acaso) que cobre tudo sem montes nem buracos; cada célula é um gomo com o bisel de uma luz no alto à esquerda e a fresta fina e definida entre os gomos. */
-function couro(x: Ctx, lado: number, r: () => number): void {
+async function couro(x: Ctx, lado: number, r: () => number, respiro: Respiro): Promise<void> {
   const k = lado / 1024; // tudo escala com o ladrilho
   const n = 76, c = lado / n; // 76 x 76 gomos por ladrilho (cerca de 3,4 px de tela cada, no tamanho padrão): grão miúdo e denso
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    if (j % 8 === 0) { const vez = respiro(); if (vez !== null) await vez; }
     const cx = (i + 0.5 + (r() - 0.5) * 0.5) * c + (j % 2) * c * 0.25, cy = (j + 0.5 + (r() - 0.5) * 0.5) * c;
     const raio = c * (0.56 + r() * 0.16), forte = 0.65 + r() * 0.35;
     enrolado(lado, (dx, dy) => {
@@ -52,9 +61,10 @@ function couro(x: Ctx, lado: number, r: () => number): void {
 }
 
 /** O tecido: fios horizontais e verticais que se cruzam (por cima e por baixo, alternando), cada fio com luz no meio e sombra nas beiras; as beiras são nítidas. */
-function tecido(x: Ctx, lado: number, r: () => number): void {
+async function tecido(x: Ctx, lado: number, r: () => number, respiro: Respiro): Promise<void> {
   const fios = 64, passo = lado / fios, fio = passo * 0.82;
   for (let i = 0; i < fios; i++) for (let j = 0; j < fios; j++) {
+    if (j % 16 === 0) { const vez = respiro(); if (vez !== null) await vez; }
     const porCima = (i + j) % 2 === 0; // o fio de cima neste cruzamento: horizontal ou vertical
     const forte = 0.75 + r() * 0.25;
     const px = j * passo, py = i * passo;
@@ -66,9 +76,10 @@ function tecido(x: Ctx, lado: number, r: () => number): void {
 }
 
 /** O fosco: um grão fino e seco (pontinhos definidos, claros e escuros, de alfa baixo e sem ficar branco): quase liso, com uma poeira que pega a luz. */
-function fosco(x: Ctx, lado: number, r: () => number): void {
+async function fosco(x: Ctx, lado: number, r: () => number, respiro: Respiro): Promise<void> {
   const k = lado / 1024, n = Math.round(16000 * k * k);
   for (let i = 0; i < n; i++) {
+    if (i % 64 === 0) { const vez = respiro(); if (vez !== null) await vez; }
     const px = Math.floor(r() * lado), py = Math.floor(r() * lado), claro = r() > 0.55, t = (1 + (r() > 0.8 ? 1 : 0)) * Math.max(1, Math.round(k * 1.5));
     x.fillStyle = claro ? `rgba(255, 255, 255, ${(0.05 + r() * 0.07).toFixed(3)})` : `rgba(0, 0, 0, ${(0.06 + r() * 0.1).toFixed(3)})`;
     enrolado(lado, (dx, dy) => { if (px + dx > -t && py + dy > -t && px + dx < lado && py + dy < lado) x.fillRect(px + dx, py + dy, t, t); });
@@ -93,10 +104,10 @@ export async function gerarMaterial(p: ParametrosDoMaterial): Promise<string> {
   const lado = Math.min(LADO_TETO, Math.max(LADO_MINIMO, Math.round(p.lado ?? LADO_PADRAO)));
   const t = tela(lado, lado);
   if (t === null) return "";
-  const r = semente(p.semente ?? 37);
-  if (p.tipo === "couro") couro(t.x, lado, r);
-  else if (p.tipo === "tecido") tecido(t.x, lado, r);
-  else fosco(t.x, lado, r);
+  const r = semente(p.semente ?? 37), respiro = criarRespiro();
+  if (p.tipo === "couro") await couro(t.x, lado, r, respiro);
+  else if (p.tipo === "tecido") await tecido(t.x, lado, r, respiro);
+  else await fosco(t.x, lado, r, respiro);
   if (p.cor !== undefined) { t.x.globalAlpha = 0.06; t.x.fillStyle = p.cor; t.x.fillRect(0, 0, lado, lado); t.x.globalAlpha = 1; } // um tom leve da cor escolhida, para o material acompanhar
   const url = await codificar(t.c);
   t.c.width = 0; t.c.height = 0; // zera o canvas: a memória volta já

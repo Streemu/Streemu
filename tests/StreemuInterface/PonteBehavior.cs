@@ -134,18 +134,27 @@ static class PonteBehavior
         await EsperaJs(Avisos + ".getAttribute('aria-checked') === 'false'", "a página não mostrou os avisos desligados");
         Console.WriteLine("  avisosDesligados: a chave invertida e o efeito colateral (fila limpa) são os mesmos do WinForms.");
 
-        // o que a web ainda não edita: o app recusa, nada muda, e a página mostra o interruptor desabilitado
+        // chave só de leitura e valor de tipo errado: o app recusa e nada muda; as opções de Live mudam pela página, pelo mesmo controle do WinForms
         bool sinalAntes = estado.LiveBadgeHidden;
-        await Js("chrome.webview.postMessage({v:1,id:'d1',tipo:'config.definir',dados:{chave:'liveBadgeHidden',valor:" + (!sinalAntes ? "true" : "false") + "}});'ok'");
+        await Js("chrome.webview.postMessage({v:1,id:'d1',tipo:'config.definir',dados:{chave:'interfaceNovaErro',valor:true}});'ok'");
         await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ChaveDesconhecida) == 1, 5_000, $"config.definir de uma chave só de leitura deveria ser recusado: {Descreve(casca)}");
         await Js("chrome.webview.postMessage({v:1,id:'d2',tipo:'config.definir',dados:{chave:'dicasDeUso',valor:'sim'}});'ok'");
         await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido) == 1, 5_000, $"valor de tipo errado deveria ser recusado: {Descreve(casca)}");
         Check(estado.LiveBadgeHidden == sinalAntes && estado.DicasDeUso, "as recusas não podem ter mudado nada");
         await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Live').click(); 'ok'");
-        await EsperaJs("[...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].length === 5 && [...document.querySelectorAll('.config-pagina:not([hidden]) .interruptor')].every(b => b.disabled)", "as opções de Live deviam aparecer só leitura");
-        Console.WriteLine("  chave só de leitura e valor de tipo errado recusados pelo app; Live aparece desabilitada.");
+        const string Sinal = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"sinal\"]')";
+        var sinalWinForms = Campo<CheckBox>(form, "_badgeOn");
+        try
+        {
+            await EsperaJs(Sinal + " !== null && " + Sinal + ".getAttribute('aria-checked') === '" + (sinalAntes ? "false" : "true") + "' && !" + Sinal + ".disabled", "a categoria Live não mostrou o sinal como o estado de agora");
+            await Js(Sinal + ".click(); 'ok'");
+            await Ate(() => estado.LiveBadgeHidden != sinalAntes, 5_000, "clicar no sinal pela página não mudou o AppState");
+            Check(sinalWinForms.Checked == !estado.LiveBadgeHidden, "o interruptor do sinal no WinForms acompanha");
+        }
+        finally { sinalWinForms.Checked = !sinalAntes; estado.LiveBadgeHidden = sinalAntes; }
+        Console.WriteLine("  chave só de leitura e valor de tipo errado recusados pelo app; o sinal muda pela página e o WinForms acompanha.");
 
-        // config.mudou de uma chave que a web ainda não edita: o interruptor do WinForms muda e a página (categoria Live, aberta) acompanha. Só _openMyLive: ele só grava o estado
+        // config.mudou quando o WinForms muda uma opção de Live: a página (categoria Live, aberta) acompanha. Só _openMyLive: ele só grava o estado
         // (o _somNaLiveOn mexeria no SomDaLive estático)
         var minhaLive = Campo<CheckBox>(form, "_openMyLive");
         bool minhaLiveAntes = minhaLive.Checked;
@@ -154,10 +163,10 @@ static class PonteBehavior
         {
             await EsperaJs(MinhaLive + ".getAttribute('aria-checked') === '" + (minhaLiveAntes ? "true" : "false") + "'", "a página deveria mostrar a opção Abrir a minha live como o estado de agora");
             minhaLive.Checked = !minhaLiveAntes;
-            await EsperaJs(MinhaLive + ".getAttribute('aria-checked') === '" + (!minhaLiveAntes ? "true" : "false") + "'", "o config.mudou de uma chave que só o WinForms edita não chegou à página");
+            await EsperaJs(MinhaLive + ".getAttribute('aria-checked') === '" + (!minhaLiveAntes ? "true" : "false") + "'", "o config.mudou de uma opção mudada pelo WinForms não chegou à página");
         }
         finally { minhaLive.Checked = minhaLiveAntes; estado.OpenMyLiveOnStart = minhaLiveAntes; }
-        Console.WriteLine("  config.mudou também para as chaves que só o WinForms edita (openMyLiveOnStart).");
+        Console.WriteLine("  config.mudou também quando o WinForms muda uma opção de Live (openMyLiveOnStart).");
 
         // Sistema: o botão "Ver novidades" leva à tela Novidades (já migrada) e a volta às Configurações traz a página certa
         await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Sistema').click(); 'ok'");
@@ -171,6 +180,10 @@ static class PonteBehavior
         await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "assistir", 5_000, "o config.categoria válido (assistir) não chegou à telemetria");
         Check(ponteReal.Contagem(Ponte.Motivo.RequisicaoInvalida) == recusasDaCategoria + 2, "firewall e ms negativo deveriam ser recusados pela ponte real");
         Console.WriteLine("  config.categoria: a troca de aba chega à telemetria; página fora da lista e ms negativo são recusados.");
+        // o Firewall vem do módulo "ajustes" (só leitura do Windows aqui: nenhum botão é clicado)
+        await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Sistema').click(); 'ok'");
+        const string Firewall = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"firewall\"]')";
+        await EsperaJs(Firewall + " !== null && !" + Firewall + ".disabled", "o Firewall não leu o estado (módulo ajustes)", 60_000);
         await Js("document.querySelector('[data-opcao=\"novidades\"]').click(); 'ok'");
         await Ate(() => Campo<bool>(form, "_novidadesView"), 5_000, "o botão Ver novidades não abriu a tela Novidades do app");
         await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "", 5_000, "ao sair das Configurações a página da telemetria deveria zerar (não ficar em assistir)");
@@ -179,21 +192,16 @@ static class PonteBehavior
         await EsperaJs("!document.querySelector('.config-pagina').hidden && document.querySelector('.pagina').hidden", "ao voltar às Configurações a página deveria mostrar a tela certa (tela.aberta)");
         Console.WriteLine("  Sistema > Ver novidades abre a tela Novidades; voltar às Configurações mostra a página certa (tela.aberta).");
 
-        // "Abrir no app": a página pede a tela WinForms; a casca se esconde até sair das Configurações, e a engrenagem de novo traz a web
-        await Js("chrome.webview.postMessage({v:1,id:'a1',tipo:'config.abrirNoApp',dados:{categoria:'assistir'}});'ok'");
-        await Ate(() => hostWinForms.Visible && !host.Visible, 10_000, "config.abrirNoApp deveria mostrar a tela WinForms de Configurações");
-        var paginaDoWinForms = Campo<object>(form, "_settingsPage");
-        Check((string?)paginaDoWinForms.GetType().GetProperty("SelectedCategory")!.GetValue(paginaDoWinForms) == "Assistir", "a categoria pedida abre no WinForms");
+        // nada abre mais no WinForms: o pedido antigo é desconhecido, e o atalho do avatar (Perfil) abre a web direto na aba
+        int recusasDeAbrir = casca.Ponte.Contagem(Ponte.Motivo.ComandoDesconhecido);
+        await Js("chrome.webview.postMessage({v:1,id:'a1',tipo:'config.abrirNoApp',dados:{categoria:'perfil'}});'ok'");
+        await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ComandoDesconhecido) == recusasDeAbrir + 1, 5_000, "config.abrirNoApp não existe mais");
+        Check(host.Visible && !hostWinForms.Visible, "a recusa não pode trocar de tela");
         form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]); // sai das Configurações
-        form.GetType().GetMethod("ShowSettings", Hidden)!.Invoke(form, null);
-        await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "depois de sair das Configurações a engrenagem deveria trazer a web de volta");
-        // o Perfil ainda não existe na web (o Diagnóstico chegou na F9): chegar por ele vai à tela de sempre
-        form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Perfil", false]);
-        Check(hostWinForms.Visible && !host.Visible, "o Perfil ainda é só do WinForms: a casca se esconde");
-        // quem entrou pelo avatar (Perfil no WinForms) e clica na engrenagem (o evento SettingsClicked da barra, não o método) volta à web, na mesma ida
-        ((Delegate?)side.GetType().GetField("SettingsClicked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(side))?.DynamicInvoke();
-        await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "a engrenagem, depois de entrar pelo Perfil do WinForms, deveria abrir as Configurações da web");
-        Console.WriteLine("  config.abrirNoApp abre a categoria no WinForms; o Perfil segue no WinForms; a engrenagem (mesmo depois do Perfil) traz a web de volta.");
+        form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Perfil"]);
+        await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "o atalho do avatar deveria abrir as Configurações da web");
+        await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .config-categoria.selecionada')?.textContent === 'Perfil' && document.querySelector('.config-pagina:not([hidden]) .conta-bloco')?.hidden === false", "o atalho do avatar deveria abrir a web direto na aba Perfil (irPara), com o nome e a conta");
+        Console.WriteLine("  o Perfil abre na própria web (aba Perfil); não há mais comando para abrir a tela WinForms.");
 
         // Diagnóstico (F9): o sinal da barra abre a web direto na aba; a escolha do modo passa pelos interruptores do WinForms (e vice-versa); o interruptor da série vai por config.definir; ação fora da lista é recusada
         var enviarWinForms = Campo<CheckBox>(form, "_teleEnviar");
@@ -202,10 +210,23 @@ static class PonteBehavior
         bool soMarcarAntes = estado.TelemetriaSoQuandoMarcar;
         try
         {
-            form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Diagnóstico", false]); // o que o sinal do diagnóstico faz
+            form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Diagnóstico"]); // o que o sinal do diagnóstico faz
+            // Resposta perdida (prazo, suspensão, página recarregada): um config.obter cuja resposta ninguém recebe, antes dos pedidos da própria página (que só rodam quando esta volta do laço acabar).
+            // O pedido da aba não pode ser gasto nele.
+            var navegador = Campo<Microsoft.Web.WebView2.WinForms.WebView2>(casca, "_web");
+            var perdida = casca.Ponte.Receber(navegador.CoreWebView2.Source, "{\"v\":1,\"id\":\"perdida\",\"tipo\":\"config.obter\",\"dados\":{}}");
+            Check(perdida != null && perdida.Contains("\"irPara\":\"diagnostico\""), "o primeiro config.obter depois do sinal deveria trazer o irPara");
             await Ate(() => host.Visible && !hostWinForms.Visible, 10_000, "o sinal do diagnóstico deveria abrir as Configurações da web");
             string Modo(string m) => "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"modo-" + m + "\"]')";
-            await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .config-categoria.selecionada')?.textContent === 'Diagnóstico' && " + Modo("ligado") + " !== null", "o sinal do diagnóstico deveria abrir a web direto na aba Diagnóstico (irPara)");
+            try
+            {
+                await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .config-categoria.selecionada')?.textContent === 'Diagnóstico' && " + Modo("ligado") + " !== null", "o sinal do diagnóstico deveria abrir a web direto na aba Diagnóstico (irPara)");
+            }
+            catch (InvalidOperationException e)
+            {
+                // qual das duas metades falhou: a aba (irPara) ou o desenho do Diagnóstico (diag.obter)
+                throw new InvalidOperationException(e.Message + " | página: " + await Js("JSON.stringify({aba:document.querySelector('.config-pagina .config-categoria.selecionada')?.textContent,diag:document.querySelector('.config-pagina .diag-tela')?.textContent?.slice(0,120)})"), e);
+            }
             await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "diagnostico", 5_000, "a aba Diagnóstico não foi avisada à telemetria (config.categoria)");
             // ponto de partida: Ligado nos dois lados
             Streemu.Telemetria.Envio.GravarModo(estado, Streemu.Telemetria.ModoEnvio.Completo);
@@ -222,6 +243,21 @@ static class PonteBehavior
             await EsperaJs(Modo("ligado") + ".getAttribute('aria-checked') === 'true'", "o diag.mudou do WinForms não chegou à página");
             // o texto da 018 está na página e o histórico (só leitura) não traz caminho
             await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .diag-tela')?.textContent.includes('Anônimo não é anonimato completo') && document.querySelector('.config-pagina:not([hidden]) .diag-tela').textContent.includes('sem IP ou senhas')", "os textos obrigatórios da spec 018 deveriam estar na página");
+            // módulo "detalhes": o que é enviado abre na própria página e o registro ao vivo mostra linhas do app
+            await Js("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"ver-previa\"]').click(); 'ok'");
+            await EsperaJs("(document.querySelector('.config-pagina:not([hidden]) .diag-texto pre')?.textContent.length ?? 0) > 0", "Ver o que é enviado não mostrou o texto na página");
+            await Js("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"registro\"]').click(); 'ok'");
+            await EsperaJs("(document.querySelector('.config-pagina:not([hidden]) .diag-registro')?.textContent.length ?? 0) > 0", "o log ao vivo não chegou à página");
+            // sair das Configurações com o registro aberto: quem fecha é o app, e a página só esconde o painel (um pedido dela seria recusado com fora_da_tela)
+            var registro = Campo<object>(form, "_registroDaCasca");
+            bool RegistroAberto() => (bool)registro.GetType().GetProperty("Aberto")!.GetValue(registro)!;
+            Check(RegistroAberto(), "o registro deveria estar aberto");
+            int foraDaTela = casca.Ponte.Contagem(Ponte.Motivo.RequisicaoInvalida);
+            form.GetType().GetMethod("ShowView", Hidden)!.Invoke(form, [false]);
+            Check(!RegistroAberto(), "sair das Configurações deveria fechar o registro no app");
+            form.GetType().GetMethod("ShowSettingsAt", Hidden)!.Invoke(form, ["Diagnóstico"]);
+            await EsperaJs("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"registro\"]')?.getAttribute('aria-expanded') === 'false'", "de volta, o painel do registro deveria estar fechado");
+            Check(casca.Ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) == foraDaTela, "sair da tela não pode pedir nada à ponte");
             // o interruptor da série vai por config.definir, pelo mesmo caminho do interruptor do WinForms
             const string SoMarcar = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"so-marcar\"]')";
             await Js(SoMarcar + ".click(); 'ok'");
@@ -445,6 +481,8 @@ static class PonteBehavior
         {
             Theme.Use(!antes);
             var e = await Mensagem(casca, 5, form);
+            // o tema também é uma opção das Configurações: o config.mudou pode chegar junto, antes ou depois do app.tema
+            for (int i = 6; (string?)e["tipo"] == "config.mudou" && i < 9; i++) e = await Mensagem(casca, i, form);
             Check((string?)e["tipo"] == "app.tema" && e["re"] == null && (string?)e["dados"]!["nome"] == (!antes ? "claro" : "escuro"), "evento app.tema: " + e.ToJsonString());
         }
         finally { Theme.Use(antes); }

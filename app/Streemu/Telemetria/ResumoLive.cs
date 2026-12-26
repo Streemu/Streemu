@@ -17,7 +17,7 @@ public sealed class ResumoLive
     public static ResumoLive? Do(string lado) => lado == CaminhoMidia.Host ? Host : lado == CaminhoMidia.Viewer ? Viewer : null;
 
     sealed class Minuto { public readonly Dictionary<string, List<int>> V = new(); public int Segundos, Pausa; }
-    sealed class Ligacao { public long InicioMs; public DateTime InicioUtc; public readonly SortedDictionary<int, Minuto> Min = new(); public readonly HashSet<int> Descartados = new(); }
+    sealed class Ligacao { public string? Interface; public long InicioMs; public DateTime InicioUtc; public readonly SortedDictionary<int, Minuto> Min = new(); public readonly HashSet<int> Descartados = new(); }
 
     readonly string _lado;
     readonly Func<long> _agoraMs;
@@ -36,6 +36,9 @@ public sealed class ResumoLive
 
     /// <summary>Marca o começo da live (host: ligação ""; viewer: o id da ligação). Recomeça se já havia.</summary>
     public void Iniciar(string lig = "") { lock (_g) { _lig.Remove(lig); Pegar(lig); } } // num lock só: um Marcar da captura no meio recriaria a ligação velha
+
+    /// <summary>Em que interface a ligação é vista (<c>web</c> | <c>winforms</c>); vale a da primeira amostra.</summary>
+    public void NaInterface(bool web, string lig = "") { lock (_g) Pegar(lig).Interface ??= CaminhoMidia.Interface(web); }
 
     /// <summary>Soma um segundo com amostra no minuto atual.</summary>
     public void Marcar(string lig = "") { lock (_g) { var m = Minuto_(Pegar(lig)); if (m != null) m.Segundos++; } }
@@ -123,6 +126,7 @@ public sealed class ResumoLive
         };
         try { if (CaminhoMidia.Lives?.Invoke() is { } lives) r["lives"] = lives; } catch { }
         if (lig != "") r["ligacao"] = lig;
+        if (l.Interface != null) r["interface"] = l.Interface;
         return r;
     }
 }

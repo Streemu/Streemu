@@ -32,7 +32,7 @@ public sealed class SessaoDeLive
     public HashSet<string> LinkPeerAway { get; } = new();
 
     /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste.</summary>
-    public PlayerStage? PlayerStage { get; set; }
+    public IPalcoDeLives? PlayerStage { get; set; }
 
     /// <summary>Cria o envio no mesmo ponto do construtor da janela em que ele sempre foi criado (depois de carregar o estado). Uma vez só:
     /// a MainForm guarda o mesmo objeto no campo <c>_sender</c>, e um segundo envio deixaria os dois diferentes.</summary>

@@ -91,7 +91,7 @@ test("atelie.acao tem prazo de 40 s e os outros comandos seguem com o da ponte",
   const t = transporteFalso();
   const ponte = criarPonte(t, { prazoMs: 20 });
   const prazos: Array<number | undefined> = [];
-  const motor = criarMotorPonte({ ...ponte, chamar: (tipo, dados, prazo) => { prazos.push(prazo); return ponte.chamar(tipo, dados, prazo); } });
+  const motor = criarMotorPonte({ ...ponte, chamar: (tipo, dados, opcoes) => { prazos.push(opcoes?.prazoMs); return ponte.chamar(tipo, dados, opcoes); } });
   const atelie = motor.perfil!.atelieFazer!({ acao: "reforcar", insignia: "gato-cozy" });
   const comum = ponte.chamar("app.iniciar", DADOS_INICIAR);
   await assert.rejects(comum, (e) => e instanceof ErroDaPonte && e.codigo === "sem_resposta"); // passou o prazo da ponte

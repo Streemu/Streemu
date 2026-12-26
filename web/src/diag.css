@@ -1,8 +1,9 @@
 /* O Diagnóstico das Configurações (spec 048, F9). Só tokens de tokens.css; os cartões, o interruptor e o botão são os de config.css e componentes.css. */
 
 .diag-tela { display: flex; flex-direction: column; gap: 12px; }
-.diag-corpo { display: flex; flex-direction: column; gap: 16px; }
-.diag-grupo { display: flex; flex-direction: column; gap: 8px; }
+.diag-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 24px; align-items: start; }
+.diag-grupo { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.diag-grupo[hidden], .diag-registro-corpo[hidden] { display: none; }
 .diag-grupo > p { margin: 0; }
 .diag-legenda { margin: 0; }
 .diag-status:empty { display: none; }
@@ -18,13 +19,30 @@
 
 /* As três escolhas de envio: um grupo de rádio, cada uma um botão do tamanho do conteúdo, a marcada com o realce de seleção */
 .diag-modos { display: flex; flex-wrap: wrap; gap: 8px; }
-.diag-modo { min-height: 40px; padding: 0 16px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); color: var(--text);
+.diag-modo { min-height: 40px; padding: 0 16px; border: 1px solid var(--card-border); border-radius: var(--raio-controle); background: var(--surface-raised); color: var(--text);
   font-size: var(--tipo-body); cursor: pointer; }
 .diag-modo:hover { background: var(--selection-soft); }
 .diag-modo[aria-checked="true"] { background: var(--card-selected); border-color: var(--card-selected-border); font-weight: 600; }
 
 .diag-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* O histórico: só leitura, uma linha por envio */
-.diag-historico { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.diag-envio { padding: 8px 16px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface-raised); overflow-wrap: anywhere; }
+/* O histórico: uma linha por envio, com o texto dele aberto embaixo */
+.diag-historico { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+/* os envios formam um cartão só, com divisórias finas */
+.diag-envio { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border: solid var(--card-border); border-width: 1px 1px 0; background: var(--surface-raised); overflow-wrap: anywhere; }
+.diag-envio:first-child { border-radius: var(--raio-m) var(--raio-m) 0 0; }
+.diag-envio:last-child { border-bottom-width: 1px; border-radius: 0 0 var(--raio-m) var(--raio-m); }
+.diag-envio:only-child { border-radius: var(--raio-m); }
+.diag-envio-linha { flex: 1; min-width: 0; }
+.diag-envio .diag-texto { flex-basis: 100%; }
+
+.diag-link { padding: 0; border: 0; background: none; color: var(--accent-soft); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Textos do app (o que sobe, o sobre, um envio) e o log: texto puro, com rolagem própria */
+.diag-texto { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.diag-texto h4 { margin: 0; }
+.diag-texto pre, .diag-registro { margin: 0; max-height: 280px; overflow: auto; padding: 10px 12px; border: 1px solid var(--card-border); border-radius: var(--ui-small-radius); background: var(--surface);
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; user-select: text; }
+.diag-texto pre { font-family: inherit; font-size: var(--tipo-body); }
+.diag-registro-corpo { display: flex; flex-direction: column; gap: 8px; }
+.diag-tecnico { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }

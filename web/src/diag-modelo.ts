@@ -4,7 +4,9 @@
 import type { AcaoDoDiagnostico, EnvioDoHistorico, EstadoDoDiagnostico, MotivoDoEnvio, ModoDoDiagnostico, RespostaDiagnostico } from "./contrato";
 
 /** O que o app sabe fazer pelos botões (`diag.acao`); tem de ser a mesma lista do app (`DiagnosticoDaPonte.Acoes`). */
-export const ACOES: readonly AcaoDoDiagnostico[] = ["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"];
+export const ACOES: readonly AcaoDoDiagnostico[] = ["marcar", "copiarRelatorio", "abrirPastaLogs"];
+/** Apagar um envio espera a pessoa responder e o servidor apagar (o app dá 5 min). */
+export const PRAZO_DE_APAGAR_MS = 6 * 60_000;
 /** Os três estados da 018, na ordem da tela (`DiagnosticoDaPonte.Modos`). */
 export const MODOS: readonly ModoDoDiagnostico[] = ["ligado", "anonimo", "desligado"];
 
@@ -14,14 +16,13 @@ export const FRASE_DE_PRIVACIDADE =
 /** Spec 018: o aviso do anônimo. Sempre visível. */
 export const AVISO_DO_ANONIMO =
   "Anônimo ajuda a achar bugs sem dizer quem você é (sem seu nome, seu Discord nem o nome dos amigos). Anônimo não é anonimato completo: cruzando os dados, dá para chegar em você.";
-/** Spec 018, D31: a linha da IA. Sempre visível. O "Saiba mais" (a política) abre pela tela do app. */
+/** Spec 018, D31: a linha da IA. Sempre visível, com o "Saiba mais" (a política, no navegador). */
 export const LINHA_DA_IA = "A equipe usa ferramentas de IA para ler o diagnóstico, sem o seu nome.";
 
 export const NOTA_DA_SERIE =
   "A série segundo a segundo da live (quadros, sincronia) fica 7 dias só no seu PC. Ela só sobe se você marcar um problema, se o app tiver uma falha grave, se a live tiver um problema que dura vários minutos ou se um amigo da mesma live marcar um problema. O que subiu aparece aqui por 30 dias.";
 export const DICA_SO_QUANDO_MARCAR = "Com isto ligado, só a sua marcação sobe a série da live. O diagnóstico em si não desliga.";
 export const HISTORICO_VAZIO = "Nada da série da live foi enviado nos últimos 30 dias.";
-export const DICA_VER_E_APAGAR = "Para ver o que foi enviado e apagar um envio do servidor, abra pelo app.";
 
 export interface OpcaoDeModo {
   readonly modo: ModoDoDiagnostico;
@@ -34,7 +35,7 @@ export interface OpcaoDeModo {
 export const OPCOES_DE_MODO: readonly OpcaoDeModo[] = [
   { modo: "ligado", rotulo: "Enviar diagnóstico", dica: "Manda log e dados do PC com o seu nome no app e o id do seu PC, para a equipe achar e consertar bugs." },
   { modo: "anonimo", rotulo: "Enviar diagnóstico anônimo", dica: "Manda log e dados do PC sem o seu nome, o seu Discord nem o nome dos amigos que o Streemu conhece." },
-  { modo: "desligado", rotulo: "Não enviar", dica: "Nenhum log nem dado do PC sai. Se você marcar um problema, uma janela mostra o que iria e só envia se você pedir." },
+  { modo: "desligado", rotulo: "Não enviar", dica: "Nenhum log nem dado do PC sai. Se você marcar um problema, o app mostra o que iria e só envia se você pedir." },
 ];
 
 export interface ResumoDoDiagnostico {
@@ -51,7 +52,7 @@ export function resumoDe(r: Pick<RespostaDiagnostico, "estado" | "ultimoOkUtc">,
     const hora = r.ultimoOkUtc !== null ? ` Último contato com o servidor: ${formatarHora(r.ultimoOkUtc)}.` : "";
     return { tom: "ok", titulo: "Diagnóstico em dia", detalhe: `Envio confirmado pelo servidor.${hora}` };
   }
-  if (e === "erro") return { tom: "erro", titulo: "Diagnóstico com problema", detalhe: "O último envio não foi confirmado. Nada se perde: fica guardado no PC e o app tenta de novo sozinho. Os detalhes técnicos estão na tela do app." };
+  if (e === "erro") return { tom: "erro", titulo: "Diagnóstico com problema", detalhe: "O último envio não foi confirmado. Nada se perde: fica guardado no PC e o app tenta de novo sozinho. Veja os detalhes técnicos abaixo." };
   if (e === "desligado") return { tom: "neutro", titulo: "Diagnóstico desligado", detalhe: "Nenhum log nem dado do PC sai. Segue só o essencial: a contagem de uso e de falhas graves, sem guardar quem foi." };
   return { tom: "neutro", titulo: "Preparando diagnóstico", detalhe: "Ainda sem confirmação do servidor. Se você acabou de mudar a escolha, ela vale a partir da próxima abertura." };
 }

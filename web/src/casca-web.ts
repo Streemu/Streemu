@@ -7,6 +7,7 @@ import type { Motor, PessoaDoPerfil } from "./contrato";
 import { el } from "./dom";
 import { criarArmazemDoPerfil } from "./perfil-estado";
 import { montarTelasDaCasca } from "./telas-casca";
+import { TELAS } from "./telas/registro";
 
 /** O que a página faz com os cliques que o app ainda não atende (Assistir): no motor falso só registra. A F8b troca por comandos da ponte. */
 export interface AcoesDaCasca {
@@ -36,7 +37,7 @@ export async function montarCasca(raiz: HTMLElement, motor: Motor, versaoApp: st
     if (destino === "fichario") {
       sem.hidden = true;
       await telas.abrir("fichario", id);
-    } else if (destino === "configuracoes" || destino === "novidades") {
+    } else if (TELAS.some((t) => t.nome === destino)) {
       sem.hidden = true;
       await telas.abrir(destino);
     } else {
@@ -72,8 +73,8 @@ export async function montarCasca(raiz: HTMLElement, motor: Motor, versaoApp: st
   // O que as telas pedem pelo motor (o botão "Ver novidades" das Configurações): a área acompanha e a barra desmarca a engrenagem.
   motor.aoAbrirTela((nome, id) => {
     if (nome === "fichario") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("fichario", id); return; }
-    if (nome === "apoiar") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("apoiar"); return; } // no app é a tela WinForms; no navegador, a frase de sempre
-    if (nome === "novidades" || nome === "configuracoes") { barra.fecharTudo(); barra.marcarAtivo(nome === "configuracoes" ? "configuracoes" : null); void mostrar(nome); }
+    if (nome === "apoiar") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("apoiar"); return; } // no app é o módulo apoiar (MainForm.ApoiarWeb.cs); no navegador, a frase de sempre
+    if (nome === "novidades" || nome === "configuracoes" || nome === "arquivos") { barra.fecharTudo(); barra.marcarAtivo(nome === "novidades" ? null : nome); void mostrar(nome); }
   });
 
   raiz.replaceChildren(el("div", "casca", undefined, [barra.elemento, area]));

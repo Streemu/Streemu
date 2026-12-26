@@ -66,6 +66,7 @@ public sealed partial class MainForm
         HideFlyout();
         if (_preparationBusy) return;
         if (!_vitrineInsignias && ContaBloqueia()) return;
+        if (CascaPodeAbrirFichario) { AbrirFicharioNaCasca(null); return; } // interface nova: os bolsos viram o fichário da casca
         _preparationView = _stageView = _settingsView = _filmeView = _arquivosView = _gruposView = _novidadesView = _mumuView = _apoiarView = false;
         _ficharioView = true;
         ApplyView();

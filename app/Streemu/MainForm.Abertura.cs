@@ -49,7 +49,7 @@ public sealed partial class MainForm
             if (Automated) return;
             _groupStatus.Text = texto;
             if (Form.ActiveForm == null) MostrarBalao(8000, UiBrand.Name, texto, ToolTipIcon.Warning);
-            if (precisaDeVoce) MessageBox.Show(this, texto, UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (precisaDeVoce) _ = AvisarEmCaixaAsync(UiBrand.Name, texto, MessageBoxIcon.Warning); // na casca, se ela está à vista (MainForm.AvisosWeb.cs)
         });
         Binarios.IniciarConferencia();
     }

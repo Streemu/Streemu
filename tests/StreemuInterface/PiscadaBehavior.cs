@@ -32,7 +32,7 @@ static class PiscadaBehavior
     [
         new("inicio", "ShowView", [false], "Home"),
         new("configuracoes", "ShowSettings", [], "Settings"),
-        new("diagnostico", "ShowSettingsAt", ["Diagnóstico", false], "Settings"), // a aba do sinal da barra: web para WinForms/web na spec 047 §1.4
+        new("diagnostico", "ShowSettingsAt", ["Diagnóstico"], "Settings"), // a aba do sinal da barra: web para WinForms/web na spec 047 §1.4
         new("novidades", "MostrarNovidades", [], "Novidades"),
         // a Mumu fica de fora do anel: anima a cena de fundo de propósito e a foto dela nunca assenta (--mumu a inclui)
         new("apoiar", "MostrarApoiar", [], "Apoiar"),

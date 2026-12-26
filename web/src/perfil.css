@@ -11,7 +11,7 @@
 .moldurado-inicial { line-height: 1; }
 
 /* ---------- a tela ---------- */
-.perfil-tela { display: flex; flex-direction: column; gap: 20px; }
+.perfil-tela, .perfil-miolo { display: flex; flex-direction: column; gap: 20px; }
 .perfil-eu { display: flex; align-items: center; gap: 20px; padding: 18px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); }
 .perfil-eu-botao { padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; flex: none; }
 .perfil-eu-botao:hover .moldurado-miolo { filter: brightness(1.1); }

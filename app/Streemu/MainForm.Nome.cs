@@ -1,5 +1,6 @@
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -16,6 +17,7 @@ public sealed partial class MainForm
     string? _nomeDeTeste;        // só nos cenários automáticos sem conta (MainForm.Grupo.cs, RunRoomTestAsync)
     string? _nomeAplicado;       // o último nome que a tela e a sala receberam
     bool _nomeSalvando, _escolhendoNome;
+    DialogoWeb? _perguntaDoNome; // a "Escolha seu nome" aberta na casca: a saída da conta a cancela (MainForm.Conta.cs)
 
     /// <summary>Chamado no fim do construtor (MainForm.cs).</summary>
     void InitNick()
@@ -60,6 +62,7 @@ public sealed partial class MainForm
         AtualizarQuem(); // MainForm.Telemetria.cs
         RefreshSide();
         RefreshMembers();
+        AvisarMinhaConta(); // MainForm.ContaWeb.cs
     }
 
     /// <summary>A sala difundiu os membros: se o meu nome ali é outro e a conta já tem nome, a troca foi feita em outro aparelho.</summary>
@@ -81,13 +84,20 @@ public sealed partial class MainForm
         _nomeSalvando = true;
         try
         {
-            var r = await conta.MudarNomeAsync(novo);
+            var r = await TrocarNomeDaContaAsync(conta, novo);
             if (IsDisposed) return;
-            Notify(r.Ok ? $"Seu nome agora é {conta.Nome} em todos os aparelhos." : r.Texto ?? "Não consegui mudar o nome. Tente de novo.");
+            Notify(r.Texto);
             _nick.Text = Nick; // o servidor pode ter ajeitado espaços; no erro, volta ao nome de antes
             AplicarNomeDaConta();
         }
         finally { _nomeSalvando = false; }
+    }
+
+    /// <summary>Pede a troca ao servidor e devolve a frase para a pessoa, a mesma nas duas telas.</summary>
+    static async Task<(bool Ok, string Texto)> TrocarNomeDaContaAsync(Conta conta, string novo)
+    {
+        var r = await conta.MudarNomeAsync(novo);
+        return (r.Ok, r.Ok ? $"Seu nome agora é {conta.Nome} em todos os aparelhos." : r.Texto ?? "Não consegui mudar o nome. Tente de novo.");
     }
 
     /// <summary>O renovar trouxe um nome para uma conta que não tinha: o servidor adotou o apelido de antes (spec 027, seção 5). Avisa uma vez (não há link "Mudar": o Perfil é onde se muda).</summary>
@@ -110,6 +120,33 @@ public sealed partial class MainForm
 
     async Task PedirNomeDaContaAsync(Conta conta)
     {
+        string? deQuem = conta.ContaId; // a pergunta pode ficar aberta enquanto a pessoa sai e entra em outra conta
+        string? nome;
+        // com a interface nova a pergunta é o diálogo da casca (sem a casca à vista, o de reserva dele)
+        if (ChaveInterfaceWeb.Ligada)
+        {
+            var pergunta = _perguntaDoNome = ContaDaPonte.PerguntaDoNome(_apelidoAntigo ?? "");
+            try { nome = await Dialogos.PedirTextoAsync(pergunta, aceitaVazio: true); }
+            finally { _perguntaDoNome = null; }
+        }
+        else nome = PedirNomeNaJanela();
+        if (IsDisposed || !ContaDaPonte.RespostaDoNomeVale(nome, deQuem, conta.TemConta ? conta.ContaId : null)) return;
+        if (ChaveInterfaceWeb.Ligada && nome!.Length == 0) { AvisarSobreONome(ContaDaPonte.NomeEmBranco, TipoDeAviso.Atencao); return; }
+        var r = await conta.MudarNomeAsync(nome!);
+        if (IsDisposed || conta.ContaId != deQuem) return;
+        if (r.Ok) { AvisarSobreONome($"Seu nome agora é {conta.Nome} em todos os aparelhos.", TipoDeAviso.Sucesso); AplicarNomeDaConta(); return; }
+        if (r.Erro == "sem_rede") _state.EscolhaDeNomeMostrada = false; // não chegou ao servidor: pergunta de novo no próximo renovar
+        AvisarSobreONome(r.Texto ?? "Não consegui salvar o nome. Tente de novo em Configurações > Perfil.", TipoDeAviso.Erro);
+    }
+
+    void AvisarSobreONome(string texto, TipoDeAviso tipo)
+    {
+        if (ChaveInterfaceWeb.Ligada) Dialogos.Avisar(texto, tipo);
+        else Notify(texto);
+    }
+
+    string? PedirNomeNaJanela()
+    {
         using var f = new Form
         {
             Text = "Escolha seu nome", FormBorderStyle = FormBorderStyle.FixedToolWindow, StartPosition = FormStartPosition.CenterParent,
@@ -126,11 +163,6 @@ public sealed partial class MainForm
         f.Controls.Add(layout);
         f.AcceptButton = ok;
         f.Shown += (_, _) => { box.Focus(); box.SelectAll(); };
-        if (f.ShowDialog(this) != DialogResult.OK) return;
-        var r = await conta.MudarNomeAsync(box.Text);
-        if (IsDisposed) return;
-        if (r.Ok) { Notify($"Seu nome agora é {conta.Nome} em todos os aparelhos."); AplicarNomeDaConta(); return; }
-        if (r.Erro == "sem_rede") _state.EscolhaDeNomeMostrada = false; // não chegou ao servidor: pergunta de novo no próximo renovar
-        Notify(r.Texto ?? "Não consegui salvar o nome. Tente de novo em Configurações > Perfil.");
+        return f.ShowDialog(this) == DialogResult.OK ? box.Text : null;
     }
 }

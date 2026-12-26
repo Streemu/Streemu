@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Streemu.Media;
@@ -35,14 +36,20 @@ static class Program
         Viewer.Direct3DPreparingNoticeAfter = TimeSpan.FromMilliseconds(100);
         Viewer.Direct3DRetryDelay = TimeSpan.FromMilliseconds(200);
         Viewer.DropGrace = TimeSpan.FromMilliseconds(400);
+        if (Viewer.QuadroAposVidAutoPrazo != TimeSpan.FromSeconds(5)) { Console.WriteLine("FALHA player-prazos: o prazo do quadro depois do vid=auto mudou (5 s)."); return 1; }
+        Viewer.QuadroAposVidAutoPrazo = TimeSpan.FromMilliseconds(800);
         File.Copy(Environment.ProcessPath!, Path.Combine(AppContext.BaseDirectory, "ffplay.exe"), true);
         File.Copy(Environment.ProcessPath!, Path.Combine(AppContext.BaseDirectory, "mpv.exe"), true);
         var results = new List<string>();
         int failed = 0;
         CaminhoMidia.Ligar((tipo, dados) => { lock (Midia) Midia.Add((tipo, dados)); });
-        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram", "d3d11-vulkan-queda-tardia", "preview-vulkan-queda-tardia", "vulkan-queda-no-fim" })
+        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram", "d3d11-vulkan-queda-tardia", "preview-vulkan-queda-tardia", "vulkan-queda-no-fim", "args-antigos", "hospedado-args", "hospedado-sem-peca", "hospedado-falha", "hospedado-recuperacao", "hospedado-estado", "hospedado-nulo", "antigo-ordem", "hospedado-cascata", "hospedado-parou-no-pedido", "hospedado-vid-falha", "hospedado-vid-recusado", "hospedado-sem-quadro", "hospedado-sem-linha" })
         {
             if (Environment.GetEnvironmentVariable("VIEWER_CASE_FILTER") is { } filter && name != filter) continue;
+            // o padrão do palco é o ffplay: os casos do mpv hospedado o pedem como a instância de teste pede (spec 056); os outros rodam sem as variáveis
+            bool hospedado = name.StartsWith("hospedado", StringComparison.Ordinal);
+            Environment.SetEnvironmentVariable("STREEMU_NOSTATE", hospedado ? "1" : null);
+            Environment.SetEnvironmentVariable("STREEMU_TEST_PALCO_MPV", hospedado ? "1" : null);
             try { CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)); lock (Midia) Midia.Clear(); await Check(name); ConferirMidia(name); results.Add($"OK    player-{name}"); }
             catch (Exception e) { failed++; results.Add($"FALHA player-{name}: {e.Message}"); }
         }
@@ -51,8 +58,66 @@ static class Program
         return failed == 0 ? 0 : 1;
     }
 
+    /// <summary>Horário de cada comando que o mpv falso recebeu, para o estouro do <see cref="Until"/>. Arquivo que só o falso escreve e só o estouro lê.</summary>
+    static void Anotar(string ipc, string texto)
+    {
+        try { File.AppendAllText(ipc + ".horas", $"{DateTime.Now:HH:mm:ss.fff} {texto}\n"); }
+        catch (IOException) { }
+    }
+
+    static string Diagnostico()
+    {
+        static string Ler(string? caminho)
+        {
+            try { return caminho != null && File.Exists(caminho) ? File.ReadAllText(caminho) : "(nada)"; }
+            catch (IOException e) { return "(" + e.Message + ")"; }
+        }
+        var ipc = Environment.GetEnvironmentVariable("VIEWER_FAKE_IPC");
+        return $"\n--- IPC com horário (agora {DateTime.Now:HH:mm:ss.fff})\n{Ler(ipc == null ? null : ipc + ".horas")}--- IPC que o teste conta\n{Ler(ipc)}--- player\n{Ler(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE"))}--- log\n{string.Join('\n', Log.Lines.TakeLast(20))}";
+    }
+
+    static async Task ServirPipe(string nome)
+    {
+        var arq = Environment.GetEnvironmentVariable("VIEWER_FAKE_IPC")!;
+        int falhas = int.TryParse(Environment.GetEnvironmentVariable("VIEWER_FAKE_IPC_FALHAS"), out var n) ? n : 0;
+        while (true)
+        {
+            // um cliente que desiste antes de ser atendido faz o pipe lançar: o laço tem de seguir, senão nenhum comando depois disso é contado
+            try
+            {
+                using var servidor = new System.IO.Pipes.NamedPipeServerStream(nome, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+                await servidor.WaitForConnectionAsync();
+                using var leitor = new StreamReader(servidor, new System.Text.UTF8Encoding(false), false, 512, leaveOpen: true);
+                if (await leitor.ReadLineAsync() is not { } linha) continue;
+                Anotar(arq, linha);
+                try { File.AppendAllText(arq, linha + "\n"); }
+                catch (Exception e) { Anotar(arq, "SERVIDOR MORREU ao gravar o comando: " + e.Message); throw; }
+                // os primeiros N "vid=auto" são recusados, como um mpv que não consegue religar o vídeo
+                bool recusa = falhas > 0 && linha.Contains("\"vid\",\"auto\"", StringComparison.Ordinal) && falhas-- > 0;
+                // "sem-linha": o vídeo voltou (o pipe diz os FPS), mas a linha de estado não se repetiu
+                bool temFps = linha.Contains("\"estimated-vf-fps\"", StringComparison.Ordinal) && Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE") == "hospedado-sem-linha";
+                var resposta = System.Text.Encoding.UTF8.GetBytes(recusa ? "{\"error\":\"invalid parameter\"}\n" : temFps ? "{\"data\":60.0,\"error\":\"success\"}\n" : "{\"error\":\"success\"}\n");
+                try { await servidor.WriteAsync(resposta); await servidor.FlushAsync(); servidor.WaitForPipeDrain(); }
+                catch (IOException) { }
+            }
+            catch (IOException e) { Anotar(arq, "o servidor seguiu depois de: " + e.Message); }
+        }
+    }
+
+    /// <summary>A linha de argumentos exata que o "player" recebeu, um por linha (o teste do modo antigo compara byte a byte).</summary>
+    static void GuardarArgs(string[] args)
+    {
+        if (Environment.GetEnvironmentVariable("VIEWER_FAKE_ARGS") is not { Length: > 0 } arq) return;
+        File.WriteAllLines(arq + ".novo", args);
+        // o teste lê enquanto o player falso grava: a troca pode colidir com a leitura, e sem repetir o falso morreria antes do rastro
+        for (int i = 0; ; i++)
+            try { File.Move(arq + ".novo", arq, overwrite: true); return; }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && i < 100) { Thread.Sleep(10); }
+    }
+
     static async Task<int> FakePlayer(string[] args)
     {
+        GuardarArgs(args);
         string name = Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE")!;
         bool hardware = args.Contains("-enable_vulkan");
         File.AppendAllText(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!, hardware ? "gpu\n" : "cpu\n");
@@ -116,7 +181,7 @@ static class Program
             return unchecked((int)0xC0000005);
         }
         if (name == "normal-close") { await Task.Delay(100); return 0; }
-        if (name is "stop-early" or "resize") { await Task.Delay(20000); return 0; }
+        if (name is "stop-early" or "resize" or "hospedado-falha") { await Task.Delay(20000); return 0; }
         if (name == "network-close") { Console.Error.WriteLine("Connection to srt://127.0.0.1 failed: I/O error"); return 0; }
         if (name == "exit-error") return 1;
         if (name == "surface-late") await Task.Delay(4200);
@@ -156,6 +221,7 @@ static class Program
         if (args.Count(a => a.StartsWith(@"--input-ipc-server=\\.\pipe\streemu-live-", StringComparison.Ordinal)) != 1
             || !args.Any(a => a.StartsWith("--term-status-msg=", StringComparison.Ordinal) && a.EndsWith("${=estimated-vf-fps:0}", StringComparison.Ordinal)))
             return 2;
+        GuardarArgs(args);
         File.AppendAllText(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!, "d3d11\n");
         string name = Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE")!;
         if (QuedaD3D(name))
@@ -176,8 +242,27 @@ static class Program
             return 0;
         }
         // d3d11-device-lost-retry: o driver ainda voltando na 1ª abertura do mpv, já de volta na 2ª; d3d11-device-lost-twice: não volta
-        int abertura = File.ReadAllLines(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!).Count(l => l == "d3d11");
-        bool semHardware = name is "d3d11-fails" or "d3d11-device-lost-twice" or "d3d11-prefere-falha" || name == "d3d11-device-lost-retry" && abertura == 1;
+        if (name.StartsWith("hospedado-"))
+        {
+            // o pipe do mpv: cada comando que chega vai para o arquivo, e o "player" repete a linha de "tocando" sem hwdec (como ao religar o vídeo)
+            _ = ServirPipe(args.Single(a => a.StartsWith(@"--input-ipc-server=\\.\pipe\", StringComparison.Ordinal)).Split('\\')[^1]);
+            if (name is "hospedado-vid-falha" or "hospedado-vid-recusado" or "hospedado-sem-quadro" or "hospedado-sem-linha")
+            {
+                Console.WriteLine("STREEMU_D3D11 d3d11va 1280 720 1.7778");
+                int fps = name is "hospedado-sem-quadro" or "hospedado-sem-linha" ? 0 : 60;
+                for (int i = 0; i < 200; i++) { Console.WriteLine($"STREEMU_MPV_STATUS 0.001 0 0 60 {fps}"); await Task.Delay(100); }
+                return 0;
+            }
+            if (name is "hospedado-falha" or "hospedado-cascata") { Console.WriteLine("STREEMU_D3D11 no 1280 720 1.7778"); await Task.Delay(20000); return 0; }
+            Console.WriteLine("STREEMU_D3D11 d3d11va 1280 720 1.7778");
+            await Task.Delay(500);
+            Console.WriteLine("STREEMU_D3D11  1280 720 1.7778");
+            Console.WriteLine("STREEMU_D3D11 no 1280 720 1.7778");
+            await Task.Delay(20000);
+            return 0;
+        }
+        int abertura = LerLinhas(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!).Count(l => l == "d3d11");
+        bool semHardware = name is "d3d11-fails" or "antigo-ordem" or "d3d11-device-lost-twice" or "d3d11-prefere-falha" || name == "d3d11-device-lost-retry" && abertura == 1;
         Console.WriteLine(semHardware ? "STREEMU_D3D11 no 1280 720 1.7778" : "STREEMU_D3D11 d3d11va 1280 720 1.7778");
         Console.WriteLine("STREEMU_MPV_STATUS -0.012 9 2");
         await Task.Delay(20000);
@@ -187,9 +272,326 @@ static class Program
     /// <summary>Os casos em que o mpv simulado mostra vídeo de 3440x1370 a 120 FPS e depois sai, de jeitos diferentes.</summary>
     static bool QuedaD3D(string name) => name is "d3d11-queda-srt" or "d3d11-queda-conexao" or "d3d11-fim-sem-srt" or "d3d11-fecha-janela" or "d3d11-live-acabou";
 
+    /// <summary>
+    /// O modo antigo (sem Hospedeiro) tem de sair byte a byte igual ao de antes do player hospedado. As listas abaixo foram fotografadas do código anterior.
+    /// Só o nome do pipe do mpv (processo + contador) é normalizado.
+    /// </summary>
+    static async Task ConferirArgsAntigos()
+    {
+        const string url = "srt://127.0.0.1:12345?mode=caller&latency=80000&passphrase=somente-teste&pbkeylen=16&transtype=live&connect_timeout=10000";
+        string[] Ffplay(string[] janela, string[] placa) => ["-hide_banner", "-loglevel", "level+verbose", "-window_title", "teste", "-fflags", "nobuffer", "-flags", "low_delay", "-framedrop",
+            "-probesize", "3000000", "-analyzeduration", "2500000", "-sync", "audio", "-autoexit", .. janela, .. placa,
+            "-f", "mpegts", "-format_whitelist", "mpegts", "-protocol_whitelist", "srt", "-codec_whitelist", "h264,opus,libopus", url];
+        string[] Mpv(string geometria, string borda) => ["--no-config", "--load-scripts=no", "--load-auto-profiles=no", "--ytdl=no",
+            "--access-references=no", "--autoload-files=no", "--sid=no", "--no-osc", "--drag-and-drop=no", "--profile=low-latency", "--video-sync=audio",
+            "--video-latency-hacks=no", "--framedrop=vo", "--vo=gpu-next", "--gpu-api=d3d11", "--gpu-context=d3d11", "--hwdec=d3d11va", "--hwdec-software-fallback=no",
+            "--demuxer=lavf", "--demuxer-lavf-format=mpegts", "--vd=h264", "--ad=opus,libopus", "--demuxer-lavf-probesize=3000000", "--demuxer-lavf-analyzeduration=2.5",
+            "--stream-lavf-o=protocol_whitelist=srt", "--demuxer-lavf-o=protocol_whitelist=srt,format_whitelist=mpegts,codec_whitelist=%17%h264,opus,libopus",
+            "--title=teste", geometria, borda, "--msg-color=no", "--term-osd=force", "--input-ipc-server=PIPE",
+            "--term-playing-msg=STREEMU_D3D11 ${hwdec-current} ${width} ${height} ${video-params/aspect}",
+            "--term-status-msg=STREEMU_MPV_STATUS ${=avsync:nan} ${=frame-drop-count:0} ${=decoder-frame-drop-count:0} ${=container-fps:0} ${=estimated-vf-fps:0}",
+            "--", url];
+
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        var onde = new System.Drawing.Rectangle(10, 20, 640, 360);
+        foreach (var (rotulo, hardware, direct3D, comOnde, zero, esperado) in new (string, bool, bool, bool, bool, string[])[]
+        {
+            ("ffplay vulkan", true, false, false, false, Ffplay(["-x", "1280", "-y", "720"], ["-enable_vulkan", "-hwaccel", "vulkan"])),
+            ("ffplay cpu sem borda", false, false, true, false, Ffplay(["-x", "640", "-y", "360", "-left", "10", "-top", "20", "-noborder"], [])),
+            ("mpv", true, true, false, false, Mpv("--geometry=1280x720", "--border")),
+            ("mpv sem borda", true, true, true, false, Mpv("--geometry=640x360", "--no-border")),
+        })
+        {
+            string trace = Path.GetTempFileName(), arqArgs = Path.GetTempFileName();
+            Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", direct3D ? "d3d11-resize" : "stop-early");
+            Environment.SetEnvironmentVariable("VIEWER_FAKE_TRACE", trace);
+            Environment.SetEnvironmentVariable("VIEWER_FAKE_ARGS", arqArgs);
+            var viewer = new Viewer
+            {
+                UseHardware = hardware, AvoidVulkan = direct3D, Borderless = comOnde, OpenAt = comOnde ? onde : null,
+                PrepareDirect3D = direct3D ? () => Task.FromResult<string?>(mpv) : null,
+            };
+            try
+            {
+                viewer.Start(12345, "somente-teste", 80, "teste");
+                await Until(() => ReadTrace(arqArgs).Length > 0 && ReadTrace(trace).Length > 0);
+                var veio = File.ReadAllLines(arqArgs).Select(a => System.Text.RegularExpressions.Regex.Replace(a, @"^--input-ipc-server=\\\\\.\\pipe\\streemu-live-\d+-\d+$", "--input-ipc-server=PIPE")).ToArray();
+                Require(veio.SequenceEqual(esperado), $"{rotulo}: argumentos mudaram.\nveio:     {string.Join(' ', veio)}\nesperado: {string.Join(' ', esperado)}");
+            }
+            finally
+            {
+                viewer.Stop();
+                Environment.SetEnvironmentVariable("VIEWER_FAKE_ARGS", null);
+                await Until(() => !viewer.Running);
+                File.Delete(trace); File.Delete(arqArgs);
+            }
+        }
+    }
+
+    /// <summary>
+    /// O player hospedado (<see cref="Viewer.Hospedeiro"/>): a decisão hospedado/seguido, o <c>--wid</c> em toda abertura, o estado da peça pelo pipe e o descarte da abertura.
+    /// O mpv é o falso deste teste (nada de janela); o mesmo caminho com o mpv de verdade fica em tests/PalcoPlayer.
+    /// </summary>
+    static async Task ConferirHospedado(string name)
+    {
+        string trace = Path.GetTempFileName(), arqArgs = Path.GetTempFileName(), arqIpc = Path.GetTempFileName();
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", name is "hospedado-args" or "hospedado-estado" ? "hospedado-ok" : name == "hospedado-falha" ? "hospedado-falha" : "d3d11-resize");
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_TRACE", trace);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_ARGS", arqArgs);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_IPC", arqIpc);
+        Log.Lines.Clear();
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        string[] Args() { try { return File.Exists(arqArgs) ? LerLinhas(arqArgs) : []; } catch (IOException) { return []; } } // o falso pode estar gravando
+        // os comandos têm vírgulas: lê por linha (não como o trace)
+        string[] Comandos() { try { return LerLinhas(arqIpc); } catch (IOException) { return []; } }
+        int Vezes(string trecho) => Comandos().Count(l => l.Contains(trecho, StringComparison.Ordinal));
+        IntPtr peca = name == "hospedado-sem-peca" ? IntPtr.Zero : new IntPtr(0x1234);
+        int preparos = 0;
+        var viewer = new Viewer
+        {
+            UseHardware = true,
+            // na recuperação o primeiro preparo falha (cai no ffplay, que estoura a memória de vídeo) e o segundo entrega o mpv
+            PrepareDirect3D = () => Task.FromResult<string?>(name == "hospedado-recuperacao" && Interlocked.Increment(ref preparos) == 1 ? null : mpv),
+        };
+        viewer.Hospedeiro = () => peca;
+        try
+        {
+            if (name == "hospedado-recuperacao") Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", "d3d11-after-vram");
+            viewer.Start(12345, "somente-teste", 80, "teste");
+            if (name == "hospedado-recuperacao")
+            {
+                await Until(() => ReadTrace(trace) == "gpu,d3d11" && viewer.Hospedado);
+                Require(Args().Contains("--wid=4660") && viewer.Window.Peca == peca, "A recuperação pelo Direct3D 11 não levou o --wid: " + string.Join(' ', Args()));
+                return;
+            }
+            if (name == "hospedado-falha")
+            {
+                await Until(() => ReadTrace(trace) == "d3d11,gpu");
+                await Until(() => Args().Contains("-enable_vulkan"));
+                Require(!viewer.Hospedado && viewer.Window.Peca == IntPtr.Zero, "Caiu para o ffplay e seguiu hospedado.");
+                Require(!Args().Any(a => a.StartsWith("--wid", StringComparison.Ordinal)), "O ffplay levou --wid.");
+                return;
+            }
+            if (name == "hospedado-sem-peca")
+            {
+                await Until(() => Args().Length > 0 && ReadTrace(trace) == "d3d11");
+                Require(!viewer.Hospedado && !Args().Any(a => a.StartsWith("--wid", StringComparison.Ordinal) || a.StartsWith("--force-window", StringComparison.Ordinal)),
+                    "Sem peça o mpv devia abrir como antes: " + string.Join(' ', Args()));
+                Require(Log.Lines.Any(l => l.Contains("não há lugar dentro da janela")), "Abrir fora da peça tem de ficar no log.");
+                // HWND que já não existe e hospedeiro que lança: mesma coisa, sem travar
+                foreach (var ruim in new Func<IntPtr>[] { () => new IntPtr(0xDEAD), () => throw new InvalidOperationException("x") })
+                {
+                    viewer.Stop();
+                    await Until(() => !viewer.Running);
+                    File.WriteAllText(arqArgs, ""); Log.Lines.Clear();
+                    // um Viewer por hospedeiro, como o app (um por live): no mesmo, o Start que vem logo depois do Stop desfaz a marca de parado antes de a saída do mpv morto ser lida,
+                    // e ela virava uma falha da tentativa anterior no meio deste caso (intermitente)
+                    viewer = new Viewer { UseHardware = true, PrepareDirect3D = viewer.PrepareDirect3D, Hospedeiro = ruim };
+                    viewer.Start(12345, "somente-teste", 80, "teste");
+                    await Until(() => Args().Length > 0);
+                    Require(!viewer.Hospedado && !Args().Any(a => a.StartsWith("--wid", StringComparison.Ordinal)), "Peça inválida levou --wid.");
+                    Require(Log.Lines.Any(l => l.Contains("não há lugar dentro da janela")), "Peça inválida sem aviso no log.");
+                }
+                return;
+            }
+            await Until(() => viewer.VideoSize != null && Args().Length > 0);
+            Require(viewer.Hospedado && viewer.Window.Peca == peca, "Devia estar hospedado.");
+            foreach (var a in new[] { "--wid=4660", "--force-window=yes", "--input-default-bindings=no", "--input-vo-keyboard=no", "--input-cursor=no" })
+                Require(Args().Contains(a), $"Falta {a} no modo hospedado: {string.Join(' ', Args())}");
+            Require(Array.IndexOf(Args(), "--wid=4660") < Array.IndexOf(Args(), "--"), "O --wid ficou depois do fim das opções.");
+            if (name == "hospedado-args")
+            {
+                // reabrir: a peça nova é lida de novo, o mesmo vale na reabertura da vigia e na do conserto (todas passam pelo Reopen)
+                peca = new IntPtr(0x5678);
+                viewer.Reopen(null);
+                await Until(() => ReadTrace(trace) == "d3d11,d3d11" && Args().Contains("--wid=22136"));
+                await Until(() => viewer.Hospedado && viewer.Window.Peca == peca);
+                await Task.Delay(1000); // as linhas "tocando" repetidas (sem hwdec e com "no") não podem derrubar o player hospedado
+                Require(viewer.Running && viewer.Hospedado && ReadTrace(trace) == "d3d11,d3d11", "Uma linha de 'tocando' repetida derrubou o player.");
+                // o descarte da abertura (#597): uma vez por processo, ~3 s depois do primeiro quadro
+                await Until(() => Vezes("drop-buffers") >= 1);
+                await Task.Delay(1000);
+                Require(Vezes("drop-buffers") == 1, $"O descarte da abertura saiu {Vezes("drop-buffers")} vezes.");
+                return;
+            }
+            // hospedado-estado
+            viewer.ForaDeVista(true); viewer.ForaDeVista(true);
+            viewer.PecaPequena(true); viewer.PecaPequena(true);
+            await Until(() => Vezes("\"vid\",\"no\"") == 1 && Vezes("\"scale\",\"bilinear\"") == 1 && Vezes("\"dscale\",\"bilinear\"") == 1);
+            Require(!viewer.ReabrirPelaVigia(), "Fora de vista a vigia não pode reabrir o player.");
+            viewer.ForaDeVista(false);
+            await Until(() => Vezes("\"vid\",\"auto\"") == 1);
+            viewer.ForaDeVista(true);
+            await Until(() => Vezes("\"vid\",\"no\"") == 2);
+            // reabrir: o processo novo começa do zero, e o estado desejado é mandado de novo, uma vez
+            viewer.Reopen(null);
+            await Until(() => ReadTrace(trace) == "d3d11,d3d11" && Vezes("\"vid\",\"no\"") == 3 && Vezes("\"scale\",\"bilinear\"") == 2);
+            viewer.PecaPequena(false);
+            await Until(() => Vezes($"\"scale\",\"{Viewer.EscalaPadrao}\"") == 1 && Vezes($"\"dscale\",\"{Viewer.ReducaoPadrao}\"") == 1);
+            await Task.Delay(300);
+            Require(Vezes("\"vid\",\"no\"") == 3 && Vezes("\"vid\",\"auto\"") == 1 && Vezes("\"scale\",\"bilinear\"") == 2, "Comando repetido sem mudança: " + string.Join(" | ", Comandos()));
+        }
+        finally
+        {
+            viewer.Stop();
+            await Until(() => !viewer.Running);
+            Environment.SetEnvironmentVariable("VIEWER_FAKE_ARGS", null);
+            Environment.SetEnvironmentVariable("VIEWER_FAKE_IPC", null);
+            try { File.Delete(trace); File.Delete(arqArgs); File.Delete(arqIpc); } catch (IOException) { }
+        }
+    }
+
+    static (string Trace, string Args, string Ipc) PrepararFalso(string caso, int falhasIpc = 0)
+    {
+        string trace = Path.GetTempFileName(), args = Path.GetTempFileName(), ipc = Path.GetTempFileName();
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", caso);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_TRACE", trace);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_ARGS", args);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_IPC", ipc);
+        Environment.SetEnvironmentVariable("VIEWER_FAKE_IPC_FALHAS", falhasIpc.ToString());
+        Log.Lines.Clear();
+        return (trace, args, ipc);
+    }
+
+    static async Task FecharFalso(Viewer viewer, (string Trace, string Args, string Ipc) f)
+    {
+        viewer.Stop();
+        await Until(() => !viewer.Running);
+        foreach (var v in new[] { "VIEWER_FAKE_ARGS", "VIEWER_FAKE_IPC", "VIEWER_FAKE_IPC_FALHAS" }) Environment.SetEnvironmentVariable(v, null);
+        try { File.Delete(f.Trace); File.Delete(f.Args); File.Delete(f.Ipc); } catch (IOException) { }
+    }
+
+    /// <summary>Direct3D falha, o Vulkan falha, o Direct3D falha de novo e sobra a CPU: a mesma ordem de chamadas no modo antigo e no hospedado (que só acrescenta os avisos de hospedagem).</summary>
+    static async Task ConferirCascata(string name)
+    {
+        bool hospedado = name == "hospedado-cascata";
+        var f = PrepararFalso(name);
+        var ordem = new List<string>();
+        var hospedagem = new List<bool>();
+        void Anotar(string s) { lock (ordem) ordem.Add(s); }
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        var viewer = new Viewer
+        {
+            UseHardware = true, PreferDirect3D = true,
+            PrepareDirect3D = () => { Anotar("preparar"); return Task.FromResult<string?>(mpv); },
+        };
+        if (hospedado) viewer.Hospedeiro = () => new IntPtr(0x1234);
+        viewer.HospedagemMudou += () => { lock (hospedagem) hospedagem.Add(viewer.Hospedado); };
+        viewer.JanelaPropriaApareceu += () => Anotar("janela-propria");
+        viewer.Direct3DRejected += () => Anotar("direct3d-rejeitado");
+        viewer.VulkanFailed += (_, _) => Anotar("vulkan-falhou");
+        viewer.Restarting += () => Anotar("reiniciando");
+        viewer.Exited += () => Anotar("saiu");
+        try
+        {
+            viewer.Start(12345, "somente-teste", 80, "teste");
+            await Until(() => ReadTrace(f.Trace) == "d3d11,gpu,d3d11,cpu");
+            await Task.Delay(500); // a CPU fica rodando
+            Require(ReadTrace(f.Trace) == "d3d11,gpu,d3d11,cpu", "caminho errado: " + ReadTrace(f.Trace));
+            string veio;
+            lock (ordem) veio = string.Join(",", ordem);
+            Require(veio == "preparar,direct3d-rejeitado,reiniciando,vulkan-falhou,preparar,reiniciando,direct3d-rejeitado,reiniciando" + (hospedado ? ",janela-propria" : ""), "ordem das chamadas: " + veio);
+            string avisos;
+            lock (hospedagem) avisos = string.Join(",", hospedagem);
+            Require(avisos == (hospedado ? "True,False,True,False" : ""), "avisos de hospedagem: " + avisos);
+            Require(!viewer.Hospedado, "acabou na CPU e seguiu hospedado");
+        }
+        finally { await FecharFalso(viewer, f); }
+    }
+
+    static async Task ConferirAntigoSemDescarte()
+    {
+        var f = PrepararFalso("hospedado-ok");
+        int avisos = 0;
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        var viewer = new Viewer { UseHardware = true, AvoidVulkan = true, PrepareDirect3D = () => Task.FromResult<string?>(mpv) };
+        viewer.HospedagemMudou += () => avisos++;
+        viewer.JanelaPropriaApareceu += () => avisos++;
+        try
+        {
+            viewer.Start(12345, "somente-teste", 80, "teste");
+            await Until(() => viewer.VideoSize != null);
+            await Task.Delay(Viewer.DescarteDaAberturaMs + 1500);
+            Require(!LerLinhas(f.Ipc).Any(l => l.Contains("drop-buffers")), "o modo antigo mandou drop-buffers");
+            Require(avisos == 0 && !viewer.Hospedado, "o modo antigo avisou hospedagem");
+        }
+        finally { await FecharFalso(viewer, f); }
+    }
+
+    static async Task ConferirParouNoPedido()
+    {
+        var f = PrepararFalso("hospedado-ok");
+        int avisos = 0, pedidos = 0;
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        var viewer = new Viewer { UseHardware = true, PrepareDirect3D = () => Task.FromResult<string?>(mpv) };
+        viewer.Hospedeiro = () => { pedidos++; viewer.Stop(); return new IntPtr(0x1234); };
+        viewer.HospedagemMudou += () => avisos++;
+        try
+        {
+            viewer.Start(12345, "somente-teste", 80, "teste");
+            await Task.Delay(700);
+            Require(pedidos == 1 && !viewer.Running && !viewer.Hospedado && avisos == 0 && ReadTrace(f.Trace) == "",
+                $"a live fechada durante o pedido da peça abriu player: pedidos {pedidos}, avisos {avisos}, rastro {ReadTrace(f.Trace)}");
+        }
+        finally { await FecharFalso(viewer, f); }
+    }
+
+    /// <summary>O vid=auto que não vale: recusado ele é repetido; aceito sem quadro, ou recusado sempre, o player reabre. Fora de vista de novo, não.</summary>
+    static async Task ConferirVidAuto(string name)
+    {
+        var f = PrepararFalso(name, name == "hospedado-vid-falha" ? 2 : name == "hospedado-vid-recusado" ? 5 : 0);
+        string mpv = Path.Combine(AppContext.BaseDirectory, "mpv.exe");
+        var viewer = new Viewer { UseHardware = true, PrepareDirect3D = () => Task.FromResult<string?>(mpv) };
+        viewer.Hospedeiro = () => new IntPtr(0x1234);
+        int Vezes() { try { return LerLinhas(f.Ipc).Count(l => l.Contains("\"vid\",\"auto\"")); } catch (IOException) { return 0; } }
+        try
+        {
+            viewer.Start(12345, "somente-teste", 80, "teste");
+            await Until(() => viewer.VideoSize != null);
+            viewer.ForaDeVista(true);
+            await Until(() => LerLinhas(f.Ipc).Any(l => l.Contains("\"vid\",\"no\"")));
+            await Task.Delay(300);
+            if (name == "hospedado-sem-quadro")
+            {
+                viewer.ForaDeVista(false);
+                await Until(() => Vezes() == 1);
+                viewer.ForaDeVista(true); // escondeu de novo antes do prazo: não reabre
+                await Task.Delay(1500);
+                Require(ReadTrace(f.Trace) == "d3d11", "reabriu um player que está fora de vista: " + ReadTrace(f.Trace));
+            }
+            viewer.ForaDeVista(false);
+            if (name == "hospedado-vid-falha")
+            {
+                await Until(() => Vezes() == 3);
+                await Task.Delay(1500);
+                Require(Vezes() == 3 && ReadTrace(f.Trace) == "d3d11", $"depois de religar: {Vezes()} tentativas, rastro {ReadTrace(f.Trace)}");
+                return;
+            }
+            if (name == "hospedado-sem-linha")
+            {
+                await Until(() => LerLinhas(f.Ipc).Any(l => l.Contains("\"estimated-vf-fps\"")));
+                await Task.Delay(1500);
+                Require(ReadTrace(f.Trace) == "d3d11", "reabriu um player com o vídeo de volta: " + ReadTrace(f.Trace));
+                return;
+            }
+            await Until(() => ReadTrace(f.Trace) == "d3d11,d3d11");
+            Require(Log.Lines.Any(l => l.Contains("vou reabrir o player")), "reabriu sem dizer o motivo no log");
+            if (name == "hospedado-vid-recusado") Require(Vezes() == 5, "tentativas do vid=auto: " + Vezes());
+            await Task.Delay(1500);
+            Require(ReadTrace(f.Trace) == "d3d11,d3d11", "reabriu em laço: " + ReadTrace(f.Trace));
+        }
+        finally { await FecharFalso(viewer, f); }
+    }
+
     static async Task Check(string name)
     {
         if (name == "mpv-linhas") { ConferirLinhasMpv(); return; }
+        if (name == "args-antigos") { await ConferirArgsAntigos(); return; }
+        if (name is "antigo-ordem" or "hospedado-cascata") { await ConferirCascata(name); return; }
+        if (name == "hospedado-nulo") { await ConferirAntigoSemDescarte(); return; }
+        if (name == "hospedado-parou-no-pedido") { await ConferirParouNoPedido(); return; }
+        if (name is "hospedado-vid-falha" or "hospedado-vid-recusado" or "hospedado-sem-quadro" or "hospedado-sem-linha") { await ConferirVidAuto(name); return; }
+        if (name.StartsWith("hospedado-")) { await ConferirHospedado(name); return; }
         if (name == "player-por-fps") { ConferirPlayerPorFps(); return; }
         string trace = Path.GetTempFileName();
         Environment.SetEnvironmentVariable("VIEWER_FAKE_CASE", name);
@@ -685,6 +1087,51 @@ static class Program
             }
             finally { Streemu.Media.PlayerWindow.FakeHandle = new IntPtr(1); Streemu.Media.PlayerWindow.FakeMinimizada = Streemu.Media.PlayerWindow.FakeEscondida = false; }
         }
+        // no palco da casca (com Hospedeiro) quem esconde a janela seguida é o próprio palco enquanto o ffplay reabre: só o conserto pedido pela pessoa não toma isso por "fora" (o prazo anda e as
+        // amostras chegam); a vigia sozinha, a linha parada e o travou_aqui continuam tratando escondida como fora
+        {
+            long agora = Environment.TickCount64;
+            try
+            {
+                Streemu.Media.PlayerWindow.FakeEscondida = true;
+                var v = new Viewer { Hospedeiro = () => IntPtr.Zero };
+                v.Conserto.Clicar(agora, temIpc: false);
+                v.ConsertoPasso();
+                Require(v.ConsertoAtivo, "No palco da casca o conserto terminou porque o próprio palco escondeu a janela: " + v.TextoDoConserto);
+                bool Vigia(Viewer x) => (bool)typeof(Viewer).GetMethod("JanelaVisivelParaVigia", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(x, [Environment.TickCount64])!;
+                Require(Vigia(v), "Com o conserto ativo as amostras da janela escondida pelo palco não chegaram.");
+                Require(!v.ReabrirPelaVigia(), "A vigia reabriu por cima do conserto.");
+                // com a janela à vista também: acima a janela escondida sozinha já recusaria
+                Streemu.Media.PlayerWindow.FakeEscondida = false;
+                Require(!v.ReabrirPelaVigia(), "A vigia reabriu por cima do conserto, com a janela à vista.");
+                Streemu.Media.PlayerWindow.FakeEscondida = true;
+                var prazo = new Viewer { Hospedeiro = () => IntPtr.Zero };
+                prazo.Conserto.Clicar(agora, temIpc: false);
+                prazo.ConsertoPassoEm(agora + 120_000, false);
+                Require(!prazo.ConsertoAtivo && prazo.TextoDoConserto != ConsertoManual.Mensagem(ResultadoDoConserto.Interrompido), "Com a janela escondida pelo palco o prazo do conserto não andou: " + prazo.TextoDoConserto);
+                var sem = new Viewer { Hospedeiro = () => IntPtr.Zero };
+                Require(!Vigia(sem), "Sem conserto, a vigia mediu uma live escondida atrás de outra.");
+                Require(!sem.ReabrirPelaVigia(), "Sem conserto, a vigia reabriu uma live escondida.");
+                typeof(Viewer).GetField("_videoSeen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(sem, true);
+                bool Parada() => (bool)typeof(Viewer).GetMethod("LinhaParada", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(sem, [1L])!;
+                Require(!Parada(), "A linha parada foi lida com a janela escondida.");
+                Streemu.Media.PlayerWindow.FakeEscondida = false;
+                Require(Parada(), "A linha parada não foi lida com a janela à vista.");
+                Streemu.Media.PlayerWindow.FakeEscondida = true;
+                v.ConsertoPasso(anfitriaoFora: true);
+                Require(!v.ConsertoAtivo && v.TextoDoConserto == ConsertoManual.Mensagem(ResultadoDoConserto.Interrompido), "Com o anfitrião fora o conserto seguiu: " + v.TextoDoConserto);
+                var w = new Viewer { Hospedeiro = () => IntPtr.Zero }; int avisos = 0; w.TravouAqui += () => avisos++;
+                w.AplicarConserto(new DecisaoDoConserto(AcaoDoConserto.Concluir, ResultadoDoConserto.NaoVoltou, ConsertoManual.Reabriu, 20_000, 5, 90, 80, 10, Registrar: true));
+                Require(avisos == 0, "O nao_voltou com a janela escondida mandou travou_aqui (" + avisos + ").");
+                Streemu.Media.PlayerWindow.FakeEscondida = false;
+                w.AplicarConserto(new DecisaoDoConserto(AcaoDoConserto.Concluir, ResultadoDoConserto.NaoVoltou, ConsertoManual.Reabriu, 20_000, 5, 90, 80, 10, Registrar: true));
+                Require(avisos == 1, "O nao_voltou à vista no palco da casca não avisou quem transmite (" + avisos + ").");
+                w.Stop();
+                Require(CaminhoMidia.Descarregar(TimeSpan.FromSeconds(15)), "A fila dos eventos de mídia não esvaziou.");
+                lock (Midia) Midia.RemoveAll(e => e.Tipo == CaminhoMidia.TipoConsertoManual);
+            }
+            finally { Streemu.Media.PlayerWindow.FakeEscondida = false; }
+        }
         // fase B da spec 049: o conserto que termina em nao_voltou, com a janela à vista, avisa o host (travou_aqui) uma vez e espera a resposta; o conserto_manual sai com o campo host
         {
             long agora = Environment.TickCount64;
@@ -832,9 +1279,21 @@ static class Program
         Require(!Viewer.PlayerFellBehind(false, Amostra(9000), 500), "Atraso sem sinal do SRT acusou o player (é a conexão).");
     }
 
+    /// <summary>
+    /// Lê um arquivo que o player falso está gravando. O <c>File.ReadAllLines</c> nega escrita enquanto lê: o <c>AppendAllText</c> do falso estourava,
+    /// o servidor do pipe morria e nenhum comando depois disso era contado ("Tempo limite", 2 em 40 rodadas medidas em 2026-12-23).
+    /// </summary>
+    static string[] LerLinhas(string caminho)
+    {
+        using var leitor = new StreamReader(new FileStream(caminho, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var linhas = new List<string>();
+        while (leitor.ReadLine() is { } linha) linhas.Add(linha);
+        return linhas.ToArray();
+    }
+
     static string ReadTrace(string path)
     {
-        try { return string.Join(',', File.ReadAllLines(path)); }
+        try { return string.Join(',', LerLinhas(path)); }
         catch (IOException) { return ""; }
     }
 
@@ -843,7 +1302,10 @@ static class Program
         var elapsed = Stopwatch.StartNew();
         while (!condition())
         {
-            if (elapsed.Elapsed.TotalSeconds > 10) throw new Exception("Tempo limite esperando o player.");
+            if (elapsed.Elapsed.TotalSeconds > 10) {
+                Console.WriteLine(Diagnostico());
+                throw new Exception("Tempo limite esperando o player.");
+            }
             await Task.Delay(20);
         }
     }

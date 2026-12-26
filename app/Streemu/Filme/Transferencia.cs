@@ -116,7 +116,7 @@ static class Simulador
                     tratar(it.Pkt);
                 }
             }
-            catch (Exception e) when (!fim()) { Log.Info($"[filme] simulador parou: {e.Message}"); }
+            catch (Exception e) { if (!fim()) Log.Info($"[filme] simulador parou: {e.Message}"); } // o pacote atrasado pode chegar com a transferência já fechada
             finally { Pacote.timeEndPeriod(1); }
         }) { IsBackground = true, Name = "filme-simulador" }.Start();
         return pkt => { if (Random.Shared.NextDouble() >= Perda) fila.Add((AteComExtra(Stopwatch.GetTimestamp()), pkt.ToArray())); };

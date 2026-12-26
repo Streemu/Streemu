@@ -11,8 +11,8 @@ namespace Streemu.Ui;
 public sealed class SugestaoFpsCard : Control
 {
     const int LarguraAt96 = 320, PadAt96 = 14, IconeAt96 = 22, RaioAt96 = 8;
-    readonly Button _aceitar = new() { Text = "Usar 30 FPS", AutoSize = true, AccessibleName = "Trocar a live para 30 FPS" };
-    readonly Button _recusar = new() { Text = "Agora não", AutoSize = true, AccessibleName = "Manter a live em 60 FPS" };
+    readonly Button _aceitar = new() { Text = Streemu.Media.SugestaoDe30Fps.BotaoAceitar, AutoSize = true, AccessibleName = "Trocar a live para 30 FPS" };
+    readonly Button _recusar = new() { Text = Streemu.Media.SugestaoDe30Fps.BotaoRecusar, AutoSize = true, AccessibleName = "Manter a live em 60 FPS" };
     readonly Font _titulo = UiTypography.Create(UiTypography.Heading, FontStyle.Bold), _apoio = UiTypography.Create(UiTypography.Caption);
     readonly LinkLabel _desligar = new() { Text = "Não mostrar no jogo", AutoSize = true, Visible = false, AccessibleName = "Parar de avisar por cima do jogo" };
     int _quadros;
@@ -47,7 +47,7 @@ public sealed class SugestaoFpsCard : Control
     // sobre o jogo o texto é curto (a pessoa está jogando): o número e o atalho; na janela, a explicação inteira
     string Apoio => _compacto
         ? $"Chegam ~{_quadros} quadros/s. " + (_dica ?? "Em 30 FPS fica mais estável.")
-        : $"Chegam ~{_quadros} quadros por segundo. Em 30 FPS a imagem fica mais estável e o PC trabalha menos." + (_dica == null ? "" : " " + _dica);
+        : Streemu.Media.SugestaoDe30Fps.TextoDaOferta(_quadros) + (_dica == null ? "" : " " + _dica);
 
     /// <summary>
     /// Atualiza o número mostrado e recalcula o tamanho (a escala da tela muda a altura). <paramref name="dica"/> é uma frase a mais
@@ -140,7 +140,7 @@ public sealed class SugestaoFpsCard : Control
             TextRenderer.DrawText(g, _mensagem, _apoio, new Rectangle(left, pad, largura, Height - 2 * pad), Theme.Text, flags | TextFormatFlags.WordBreak | TextFormatFlags.VerticalCenter);
             return;
         }
-        TextRenderer.DrawText(g, "Sua live está abaixo de 60 FPS", _titulo, new Rectangle(left, pad, largura, _titulo.Height + 2), Theme.Text, flags | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, Streemu.Media.SugestaoDe30Fps.TituloDaOferta, _titulo, new Rectangle(left, pad, largura, _titulo.Height + 2), Theme.Text, flags | TextFormatFlags.EndEllipsis);
         int topoApoio = pad + _titulo.Height + UiScale.Dp(this, 4);
         TextRenderer.DrawText(g, Apoio, _apoio, new Rectangle(left, topoApoio, largura, _aceitar.Top - topoApoio), Theme.TextMuted, flags | TextFormatFlags.WordBreak);
     }

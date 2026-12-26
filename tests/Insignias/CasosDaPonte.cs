@@ -1,3 +1,6 @@
+using Streemu.Ui;
+using System.Text.Json;
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using Streemu.Net;
@@ -46,13 +49,11 @@ static partial class CasosDaPonte
     {
         public Dictionary<string, object> Valores = new() { ["dicasDeUso"] = true };
         public Dictionary<string, string> Bloqueadas = new();
-        public readonly List<(string Chave, bool Valor)> Definidas = [];
-        public readonly List<string> Abertas = [];
+        public readonly List<(string Chave, object Valor)> Definidas = [];
         public readonly List<string> Telas = [];
         public readonly List<(string Pagina, int? Ms)> Categorias = [];
         public void Categoria(string pagina, int? ms) => Categorias.Add((pagina, ms));
-        public bool Definir(string chave, bool valor) { Definidas.Add((chave, valor)); return valor; }
-        public void Abrir(string categoria) => Abertas.Add(categoria);
+        public object Definir(string chave, object valor) { Definidas.Add((chave, valor)); return valor; }
         public void AbrirTela(string tela) => Telas.Add(tela);
         public int Procuradas;
         public void Procurar() => Procuradas++;
@@ -81,6 +82,11 @@ static partial class CasosDaPonte
 
     public static void Registrar(Action<string, Action> caso)
     {
+        RegistrarModulos(caso);
+        RegistrarConta(caso); // CasosDaConta.cs
+        CasosDosAvisos.Registrar(caso);
+        CasosDoErroWeb.Registrar(caso);
+
         caso("web-ponte-app-iniciar", () =>
         {
             var ponte = Nova(tema: "claro");
@@ -263,14 +269,14 @@ static partial class CasosDaPonte
             Exige((bool)rr["ok"]! && ((JsonArray)rr["dados"]!["versoes"]!).Count == Novidades.Embutidas().Count, $"as novidades reais saem inteiras: {(rr["ok"]!.GetValue<bool>() ? "ok" : rr.ToJsonString()[..Math.Min(200, rr.ToJsonString().Length)])}");
         });
 
-        // ---- as Configurações (F6): config.obter, config.definir (só as três da F6b), config.abrirNoApp e tela.abrir, com a fonte injetada (nenhuma janela, nenhum navegador)
+        // ---- as Configurações (F6): config.obter, config.definir (só as três da F6b), tela.abrir, com a fonte injetada (nenhuma janela, nenhum navegador)
 
         static (Ponte Ponte, FonteDeConfigDoCaso Fonte) ComConfig(Dictionary<string, object>? valores = null, Dictionary<string, string>? bloqueadas = null, Func<string?>? tela = null)
         {
             var f = new FonteDeConfigDoCaso();
             if (valores != null) f.Valores = valores;
             if (bloqueadas != null) f.Bloqueadas = bloqueadas;
-            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela, f.Categoria)) { TelaAtual = tela };
+            var ponte = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.AbrirTela, f.Categoria)) { TelaAtual = tela };
             return (ponte, f);
         }
 
@@ -291,9 +297,10 @@ static partial class CasosDaPonte
             Exige(bloqueadas.Count == 1 && ((string)bloqueadas["animacoesLeves"]!).Contains("liberação"), $"bloqueadas só com chave da lista e com o motivo: {bloqueadas.ToJsonString()}");
             Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
             // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
-            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova", "interfaceNovaErro"]),
+            Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova", "interfaceNovaErro",
+                "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", "encoder", "latencia", "escala", "tema"]),
                 "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
-            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova", "soQuandoMarcarSerie"]) && ConfigDaPonte.Editaveis.All(ConfigDaPonte.Chaves.Contains), "só cinco chaves editam (as três da F6b, a da série da live, F9, e a interface nova, spec 053), e todas estão na lista de leitura");
+            Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(ConfigDaPonte.Chaves.Where(c => c != "interfaceNovaErro").OrderBy(c => c)), "tudo o que se lê se edita, menos o texto do erro da interface nova");
         });
 
         caso("web-ponte-config-interface-nova", () =>
@@ -303,7 +310,7 @@ static partial class CasosDaPonte
             var valores = (JsonObject)Resp(ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!["valores"]!;
             Exige(!(bool)valores["interfaceNova"]! && ((string)valores["interfaceNovaErro"]!).StartsWith("O servidor"), $"config.obter leva a opção e o erro: {valores.ToJsonString()}");
             var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNova\",\"valor\":true}")));
-            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("interfaceNova", true)]), $"interfaceNova edita: {r.ToJsonString()}");
+            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("interfaceNova", (object)true)]), $"interfaceNova edita: {r.ToJsonString()}");
             ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNovaErro\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida);
             var (naLive, fonteLive) = ComConfig(new Dictionary<string, object> { ["interfaceNova"] = true }, new Dictionary<string, string> { ["interfaceNova"] = ConviteInterfaceNova.Bloqueada });
             string? recusa = naLive.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"interfaceNova\",\"valor\":false}"));
@@ -317,12 +324,12 @@ static partial class CasosDaPonte
             // válido: chama o gravador comum com a chave e o valor, devolve o que ficou
             var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"dicasDeUso\",\"valor\":false}")));
             Exige((bool)r["ok"]! && !(bool)r["dados"]!["valor"]! && ((JsonObject)r["dados"]!).Count == 1, $"config.definir válido responde {{ valor }}: {r.ToJsonString()}");
-            Exige(fonte.Definidas.SequenceEqual([("dicasDeUso", false)]), "chamou o gravador uma vez com a chave e o valor");
+            Exige(fonte.Definidas.SequenceEqual([("dicasDeUso", (object)false)]), "chamou o gravador uma vez com a chave e o valor");
             Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"avisosDesligados\",\"valor\":true}")))["dados"]!["valor"]!, "avisosDesligados também");
             Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"animacoesLeves\",\"valor\":true}")))["ok"]!, "animacoesLeves também (sem bloqueio)");
             Exige(fonte.Definidas.Count == 3, "três chamadas válidas");
             // chave fora da lista, ou na lista mas só de leitura: chave_desconhecida e NADA muda (nenhuma chamada ao gravador)
-            foreach (var chave in new[] { "liveBadgeHidden", "canalAtualizacao", "iniciarComWindows", "decodificarNaPlaca", "contaSegredoProtegido", "ContaSegredoProtegido", "relayUrl", "DicasDeUso", "x", "temaClaro", "interfaceScale" })
+            foreach (var chave in new[] { "interfaceNovaErro", "contaSegredoProtegido", "ContaSegredoProtegido", "relayUrl", "DicasDeUso", "x", "temaClaro", "interfaceScale", "telemetriaModo" })
                 ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":true}}")), Ponte.Motivo.ChaveDesconhecida);
             // valor de tipo errado numa chave editável: valor_invalido
             foreach (var valor in new[] { "\"true\"", "1", "0", "null", "{}", "[]", "\"\"", "1.5" })
@@ -334,21 +341,141 @@ static partial class CasosDaPonte
             ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"config.definir\"}"), Ponte.Motivo.RequisicaoInvalida); // sem dados
             Exige(fonte.Definidas.Count == 3, "nenhum pedido inválido pode ter chamado o gravador");
             // bloqueada nesta conta (animacoesLeves sem a liberação): chave_desconhecida com frase, nada muda
-            var (bloqueada, f2) = ComConfig(bloqueadas: new Dictionary<string, string> { ["animacoesLeves"] = "sem liberação" });
+            var (bloqueada, f2) = ComConfig(bloqueadas: new Dictionary<string, string> { ["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias." });
             ExigeErro(bloqueada.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"animacoesLeves\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida);
             Exige(f2.Definidas.Count == 0, "chave bloqueada não grava");
             Exige((bool)Resp(bloqueada.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"dicasDeUso\",\"valor\":true}")))["ok"]!, "as outras seguem valendo");
         });
 
+        caso("web-ponte-config-escolhas-e-numeros", () =>
+        {
+            var (ponte, fonte) = ComConfig();
+            // cada chave de escolha aceita só os valores dela; o de número, só o intervalo; a resposta devolve no mesmo tipo
+            foreach (var (chave, lista) in ConfigDaPonte.Opcoes)
+                foreach (var valor in lista)
+                {
+                    var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":\"{valor}\"}}")));
+                    Exige((bool)r["ok"]! && (string)r["dados"]!["valor"]! == valor, $"{chave} = {valor}: {r.ToJsonString()}");
+                }
+            foreach (var n in new[] { 30, 75, 100 })
+                Exige((int)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"seloOpacidade\",\"valor\":{n}}}")))["dados"]!["valor"]! == n, $"opacidade {n}");
+            foreach (var chave in new[] { "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide" })
+                Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":true}}")))["ok"]!, $"{chave} liga");
+            int aceitas = fonte.Definidas.Count;
+            foreach (var (chave, valor) in new[] { ("seloEstilo", "\"Pilula\""), ("seloEstilo", "true"), ("seloCanto", "\"meio\""), ("canalAtualizacao", "\"beta\""), ("encoder", "\"libx264\""), ("latencia", "80"), ("latencia", "\"90\""),
+                ("escala", "100"), ("tema", "\"\""), ("seloOpacidade", "29"), ("seloOpacidade", "101"), ("seloOpacidade", "75.5"), ("seloOpacidade", "\"75\""), ("seloPiscar", "\"sim\"") })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":{valor}}}")), Ponte.Motivo.ValorInvalido);
+            Exige(fonte.Definidas.Count == aceitas, "valor inválido não grava");
+            // ao vivo, o encoder e a latência vêm bloqueados com o motivo
+            const string motivo = "Você está ao vivo. Pare a live para trocar: vale para a próxima.";
+            var (aoVivo, f2) = ComConfig(bloqueadas: new Dictionary<string, string> { ["encoder"] = motivo, ["latencia"] = motivo });
+            string? recusa = aoVivo.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"encoder\",\"valor\":\"x264\"}"));
+            ExigeErro(recusa, Ponte.Motivo.ChaveDesconhecida);
+            Exige((string?)Resp(recusa)["erro"]!["frase"] == motivo && f2.Definidas.Count == 0, $"ao vivo diz o motivo e não grava: {recusa}");
+        });
+
+        caso("web-ajustes-firewall", () =>
+        {
+            Exige(AjustesDaPonte.Firewall(null).Estado == "verificando", "sem leitura: verificando");
+            Exige(AjustesDaPonte.Firewall(new FirewallCheck.Result("Firewall ligado; regra de bloqueio", true, false, false)).Estado == "bloqueado", "bloqueando");
+            Exige(AjustesDaPonte.Firewall(new FirewallCheck.Result("Firewall ligado; permitido", false, true, false)).Estado == "liberado", "liberado");
+            Exige(AjustesDaPonte.Firewall(new FirewallCheck.Result("Firewall ligado; sem regra", false, false, true)).Estado == "semRegra", "sem regra");
+            Exige(AjustesDaPonte.Firewall(new FirewallCheck.Result("Não deu para ler", false, false, false)).Estado == "desconhecido", "desconhecido");
+            var d = (JsonObject)AjustesDaPonte.Estado(new FirewallCheck.Result("Firewall ligado; C:\\Users\\ana\\x.exe 192.168.0.10", false, false, true), true)["firewall"]!;
+            Exige(d.Select(kv => kv.Key).SequenceEqual(["estado", "frase", "ocupado"]) && (bool)d["ocupado"]! && !d.ToJsonString().Contains("192.168") && !d.ToJsonString().Contains("ana"), $"o resumo técnico não sai: {d.ToJsonString()}");
+        });
+
+        caso("web-firewall-motivo-para-a-pagina", () =>
+        {
+            foreach (var casa in new[] { "a permissão de administrador foi recusada", "o netsh devolveu o código 1", "o comando do Firewall não terminou em 30 s", FirewallCheck.AindaBloqueado })
+                Exige(FirewallCheck.MotivoParaAPagina(casa) == casa, $"a frase da casa passa: {casa}");
+            foreach (var cru in new[] { "An error occurred trying to start process 'C:\\Windows\\system32\\cmd.exe' with working directory 'D:\\pasta\\ana'.", "o netsh devolveu o código 1 em D:\\pasta" })
+            {
+                string p = FirewallCheck.MotivoParaAPagina(cru);
+                Exige(!p.Contains("cmd.exe") && !p.Contains("pasta\\") && !p.Contains("ana") && p.Contains("tente de novo"), $"mensagem de exceção não vai à página: {p}");
+            }
+        });
+
+        caso("web-envio-falha-sem-detalhe-na-pagina", () =>
+        {
+            const string Cru = "Access to the path 'D:\\pasta\\ana\\log.txt' is denied (203.0.113.7).";
+            var frases = new Func<bool, string>[] { p => FraseDeFalha.AoPrepararOEnvio(Cru, p), p => FraseDeFalha.NoEnvio(Cru, p), p => FraseDeFalha.AoFalarNoEnvio(Cru, p), p => FraseDeFalha.AoFalarParaApagar(Cru, p), p => FraseDeFalha.AoApagar(Cru, p) };
+            foreach (var f in frases)
+            {
+                Exige(!f(true).Contains("pasta\\") && !f(true).Contains("203.0.113.7") && !f(true).Contains("denied"), $"o detalhe saiu para a página: {f(true)}");
+                Exige(f(false).Contains("denied"), $"a janela do WinForms segue mostrando o detalhe: {f(false)}");
+            }
+        });
+
+        caso("web-marcacao-desligada-pergunta", () =>
+        {
+            var pagina = DialogoNativo.Pagina(DiagnosticoDaPonte.PerguntaDaMarcacaoDesligada("texto", true));
+            Exige(pagina.Buttons.Select(b => (b.Text, (string?)b.Tag)).SequenceEqual([("Não enviar", "nao"), ("Enviar só isto", "enviar")]) && (string?)pagina.DefaultButton!.Tag == "nao", "a reserva do Windows tem os mesmos rótulos e ids, com Não enviar como padrão");
+            Exige(DiagnosticoDaPonte.PerguntaDaMarcacaoDesligada("texto", false).Botoes.Single().Id == "nao", "sem itens não há Enviar");
+        });
+
+        CasoSemBomba(caso, "web-firewall-pergunta-da-abertura", () =>
+        {
+            Exige(AjustesDaPonte.PerguntaDaAbertura().Global, "a pergunta da abertura é do app: trocar de tela não a cancela");
+            var adiados = new Queue<Action>();
+            var eventos = new List<(string Tipo, JsonObject Dados)>();
+            var dialogos = new DialogosDaCasca(() => true, (t, d) => { eventos.Add((t, d)); return true; }, _ => throw new Exception("não deveria cair no nativo"), _ => { }, adiados.Enqueue);
+            void Rodar() { while (adiados.Count > 0) adiados.Dequeue()(); }
+            int liberou = 0, avisou = 0;
+            foreach (var botao in new[] { "liberar", "depois", null })
+            {
+                var t = AjustesDaPonte.PerguntarNaAberturaAsync(dialogos, () => { liberou++; return Task.CompletedTask; }, () => avisou++, () => false);
+                Rodar();
+                dialogos.CancelarDaTela(caixaPerdida: false);
+                Exige(!t.IsCompleted, "trocar de tela não responde pela pessoa");
+                dialogos.Responder((string)eventos.Last(e => e.Tipo == DialogosDaCasca.EventoAbrir).Dados["id"]!, botao, null);
+                Exige(t.Wait(5000), "a pergunta respondida tem de terminar");
+                Rodar();
+            }
+            Exige(liberou == 1 && avisou == 1, $"liberar libera uma vez; sem resposta vale o aviso de bloqueio: liberou={liberou} avisou={avisou}");
+        });
+
+        caso("web-detalhes-linha-e-id", () =>
+        {
+            string l = DetalhesDaPonte.Linha("amigo ana@exemplo.com em 192.168.0.10 com sa1.eyJjIjoiYy0xMjM0In0.abcdefghij");
+            Exige(!l.Contains("ana@exemplo.com") && !l.Contains("192.168.0.10") && !l.Contains("eyJj") && !Ponte.TemDadoSensivel(l), $"linha limpa: {l}");
+            Exige(DetalhesDaPonte.Linha(new string('a', 5000)).Length <= DetalhesDaPonte.TetoDaLinha + 3, "linha comprida é cortada");
+            var texto = DetalhesDaPonte.Texto("Título", "a\r\nb\n\n");
+            Exige((string)texto["titulo"]! == "Título" && (string)texto["texto"]! == "a\nb", $"texto: {texto.ToJsonString()}");
+            static string Id(string json) => DetalhesDaPonte.Id(new LeitorDeDados(System.Text.Json.JsonDocument.Parse(json).RootElement.Clone()));
+            Exige(Id("{\"id\":\"a1b2c3d4e5f6\"}") == "a1b2c3d4e5f6", "id válido");
+            foreach (var ruim in new[] { "{}", "{\"id\":\"\"}", "{\"id\":\"../x\"}", "{\"id\":\"a b\"}", "{\"id\":\"10.1.2.3\"}", "{\"id\":7}", $"{{\"id\":\"{new string('a', 33)}\"}}" })
+            {
+                bool recusou = false;
+                try { Id(ruim); } catch (RecusaDaPonte) { recusou = true; }
+                Exige(recusou, $"id recusado: {ruim}");
+            }
+        });
+
+        caso("web-detalhes-registro", () =>
+        {
+            var registro = new RegistroDaCasca();
+            Exige(!registro.Aberto && DetalhesDaPonte.Estado(registro, "x")["registro"] == null, "fechado não leva linha nenhuma");
+            registro.Receber("antes de abrir");
+            Exige(registro.Linhas().Count == 0, "fechado não junta");
+            registro.Abrir();
+            try
+            {
+                for (int i = 0; i < DetalhesDaPonte.TetoDeLinhas + 20; i++) registro.Receber($"linha {i} de 10.1.2.3");
+                var linhas = registro.Linhas();
+                Exige(linhas.Count == DetalhesDaPonte.TetoDeLinhas && linhas[^1].StartsWith($"linha {DetalhesDaPonte.TetoDeLinhas + 19}") && linhas.All(x => !x.Contains("10.1.2.3")), $"teto e filtro: {linhas.Count} {linhas[^1]}");
+                var estado = (JsonObject)DetalhesDaPonte.Estado(registro, "✓ em dia 192.168.1.1")["registro"]!;
+                Exige(!((string)estado["tecnico"]!).Contains("192.168.1.1") && ((JsonArray)estado["linhas"]!).Count == DetalhesDaPonte.TetoDeLinhas, "a linha técnica também passa pelo filtro");
+            }
+            finally { registro.Fechar(); }
+            Exige(!registro.Aberto && registro.Linhas().Count == 0, "fechar esvazia");
+        });
+
         caso("web-ponte-config-abrir-e-tela", () =>
         {
             var (ponte, fonte) = ComConfig();
-            foreach (var categoria in ConfigDaPonte.Categorias)
-                Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.abrirNoApp", dados: $"{{\"categoria\":\"{categoria}\"}}")))["ok"]!, $"a categoria {categoria} da lista fechada abre");
-            Exige(fonte.Abertas.SequenceEqual(["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"]), "as oito categorias, na ordem, e a Conexão não é uma delas: " + string.Join(",", fonte.Abertas));
-            foreach (var ruim in new[] { "{}", "{\"categoria\":\"conexao\"}", "{\"categoria\":\"Perfil\"}", "{\"categoria\":3}", "{\"categoria\":null}", "{\"categoria\":\"\"}", "{\"categoria\":\"../x\"}" })
-                ExigeErro(ponte.Receber(Origem + "/", Cmd("config.abrirNoApp", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
-            Exige(fonte.Abertas.Count == 8, "categoria fora da lista não abre nada");
+            // não há mais como a página pedir a tela WinForms das Configurações
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("config.abrirNoApp", dados: "{\"categoria\":\"perfil\"}")), Ponte.Motivo.ComandoDesconhecido);
             Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("tela.abrir", dados: "{\"tela\":\"novidades\"}")))["ok"]!, "tela.abrir novidades");
             Exige(fonte.Telas.SequenceEqual(["novidades"]), "levou à tela Novidades");
             foreach (var ruim in new[] { "{}", "{\"tela\":\"configuracoes\"}", "{\"tela\":\"inicio\"}", "{\"tela\":1}", "{\"tela\":null}", "{\"tela\":\"\"}" })
@@ -359,9 +486,8 @@ static partial class CasosDaPonte
         caso("web-ponte-config-categoria", () =>
         {
             var (ponte, fonte) = ComConfig(tela: () => "configuracoes");
-            // as sete abas da web entram na lista fechada, sem o firewall, e cada uma tem um nome de telemetria (avisos vira notificacoes, live é valor novo)
+            // as sete abas da web, na lista fechada, cada uma com um nome de telemetria (avisos vira notificacoes, live é valor novo)
             Exige(UiSinais.PaginasWeb.SequenceEqual(["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "diagnostico"]), "as sete abas da web");
-            Exige(UiSinais.PaginasWeb.SequenceEqual(ConfigDaPonte.Categorias.Where(c => c != "firewall")), "a lista das abas é a das categorias sem o firewall");
             foreach (var aba in UiSinais.PaginasWeb)
             {
                 var r = Resp(ponte.Receber(Origem + "/", Cmd("config.categoria", dados: $"{{\"pagina\":\"{aba}\",\"ms\":12}}")));
@@ -411,7 +537,7 @@ static partial class CasosDaPonte
             Exige(ponte.Contagem(Ponte.Motivo.RequisicaoInvalida) > 0, "o formato inválido, com as Configurações à vista, continua contando");
             // uma fonte que lança não derruba a ponte
             var quebrada = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null,
-                new FonteDeConfig(() => new Dictionary<string, object>(), () => new Dictionary<string, string>(), (_, v) => v, _ => { }, _ => { }, (_, _) => throw new InvalidOperationException("boom"))) { TelaAtual = () => "configuracoes" };
+                new FonteDeConfig(() => new Dictionary<string, object>(), () => new Dictionary<string, string>(), (_, v) => v, _ => { }, (_, _) => throw new InvalidOperationException("boom"))) { TelaAtual = () => "configuracoes" };
             Exige((bool)Resp(quebrada.Receber(Origem + "/", Cmd("config.categoria", dados: "{\"pagina\":\"perfil\",\"ms\":5}")))["ok"]!, "erro na telemetria não vira erro da ponte");
             // o abrir_pagina da web: troca com ms >= 50 grava pagina, ms e interface "web"; abaixo de 50 e o WinForms não (o WinForms não leva o campo)
             var gravados = new List<(string Tipo, JsonObject Dados)>();
@@ -433,7 +559,7 @@ static partial class CasosDaPonte
         {
             // sem a fonte (a tela não está ligada) os comandos continuam desconhecidos, como os das Novidades
             var sem = Nova();
-            foreach (var tipo in new[] { "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", "diag.obter", "diag.definirModo", "diag.acao" })
+            foreach (var tipo in new[] { "config.obter", "config.definir", "config.categoria", "tela.abrir", "atualizacao.procurar", "diag.obter", "diag.definirModo", "diag.acao" })
                 ExigeErro(sem.Receber(Origem + "/", Cmd(tipo, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
             // fonte presente mas sem a ação de procurar atualização: o comando segue desconhecido
             var (semAcao, _) = ComConfig();
@@ -441,7 +567,7 @@ static partial class CasosDaPonte
             // com a ação: aceite imediato e a ação roda uma vez
             var fp = new FonteDeConfigDoCaso();
             var comAcao = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null,
-                new FonteDeConfig(() => fp.Valores, () => fp.Bloqueadas, fp.Definir, fp.Abrir, fp.AbrirTela, fp.Categoria, null, fp.Procurar));
+                new FonteDeConfig(() => fp.Valores, () => fp.Bloqueadas, fp.Definir, fp.AbrirTela, fp.Categoria, null, fp.Procurar));
             var respProcurar = Resp(comAcao.Receber(Origem + "/", Cmd("atualizacao.procurar", dados: "{}")));
             Exige((bool)respProcurar["ok"]! && respProcurar["dados"]!.ToJsonString() == "{\"resultado\":\"procurando\"}", "atualizacao.procurar responde o aceite: " + respProcurar.ToJsonString());
             Exige(fp.Procuradas == 1, "a ação de procurar roda uma vez: " + fp.Procuradas);
@@ -519,7 +645,7 @@ static partial class CasosDaPonte
             Exige(h3.Count == DiagnosticoDaPonte.TetoDoHistorico && DiagnosticoDaPonte.TetoDoHistorico == 30 && (string)h3[0]!["id"]! == "id0", $"no máximo 30, os mais novos primeiro: {h3.Count}");
             // as listas fechadas
             Exige(DiagnosticoDaPonte.Modos.SequenceEqual(["ligado", "anonimo", "desligado"]) && DiagnosticoDaPonte.Estados.SequenceEqual(["preparando", "ok", "erro", "desligado"]), "modos e estados");
-            Exige(DiagnosticoDaPonte.Motivos.SequenceEqual(["marcou", "falhaGrave", "problemaNaLive", "pedidoDeAmigo", "outro"]) && DiagnosticoDaPonte.Acoes.SequenceEqual(["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]), "motivos e ações");
+            Exige(DiagnosticoDaPonte.Motivos.SequenceEqual(["marcou", "falhaGrave", "problemaNaLive", "pedidoDeAmigo", "outro"]) && DiagnosticoDaPonte.Acoes.SequenceEqual(["marcar", "copiarRelatorio", "abrirPastaLogs"]), "motivos e ações");
             Exige(TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Marcacao)) == "marcou" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.FalhaGrave)) == "falhaGrave"
                 && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.ResumoComProblema)) == "problemaNaLive" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Pedido)) == "pedidoDeAmigo"
                 && TelaDoHistoricoDeEnvios.MotivoParaAPagina("") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina("Texto antigo") == "outro" && TelaDoHistoricoDeEnvios.MotivoParaAPagina(nameof(Disparo.Conserto)) == "outro" && Enum.GetValues<Disparo>().Length == 5,
@@ -565,11 +691,11 @@ static partial class CasosDaPonte
                 var r = Resp(ponte.Receber(Origem + "/", Cmd("diag.acao", dados: $"{{\"acao\":\"{acao}\"}}")));
                 Exige((bool)r["ok"]! && r["dados"]!.ToJsonString() == "{}", $"a ação {acao} é aceita e responde {{}}: {r.ToJsonString()}");
             }
-            Exige(fonte.Acoes.SequenceEqual(["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]), "a fonte recebeu as cinco, na ordem");
-            foreach (var ruim in new[] { "{}", "{\"acao\":\"apagar\"}", "{\"acao\":\"Marcar\"}", "{\"acao\":\"abrirPasta\"}", "{\"acao\":\"\"}", "{\"acao\":null}", "{\"acao\":3}", "{\"acao\":\"../x\"}", "{\"acao\":\"marcar \"}", "[]" })
+            Exige(fonte.Acoes.SequenceEqual(["marcar", "copiarRelatorio", "abrirPastaLogs"]), "a fonte recebeu as três, na ordem");
+            foreach (var ruim in new[] { "{}", "{\"acao\":\"apagar\"}", "{\"acao\":\"sobre\"}", "{\"acao\":\"verEnviado\"}", "{\"acao\":\"Marcar\"}", "{\"acao\":\"abrirPasta\"}", "{\"acao\":\"\"}", "{\"acao\":null}", "{\"acao\":3}", "{\"acao\":\"../x\"}", "{\"acao\":\"marcar \"}", "[]" })
                 ExigeErro(ponte.Receber(Origem + "/", Cmd("diag.acao", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
             ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"diag.acao\"}"), Ponte.Motivo.RequisicaoInvalida);
-            Exige(fonte.Acoes.Count == 5, "ação fora da lista não chega à fonte");
+            Exige(fonte.Acoes.Count == 3, "ação fora da lista não chega à fonte");
             // a fonte diz que não fez: a resposta é recusa com frase de motivo e próxima ação, nunca ok (a página não pode dizer "copiado")
             var recusasAntes = ponte.Contagem(Ponte.Motivo.RequisicaoInvalida);
             fonte.Falha = true;
@@ -615,19 +741,19 @@ static partial class CasosDaPonte
             // "Só enviar a série da live quando eu marcar" é a quarta chave editável (F9), pelo mesmo gravador comum
             var (ponte, fonte) = ComConfig(new Dictionary<string, object> { ["soQuandoMarcarSerie"] = true, ["dicasDeUso"] = true });
             var r = Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"soQuandoMarcarSerie\",\"valor\":true}")));
-            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("soQuandoMarcarSerie", true)]), $"soQuandoMarcarSerie edita: {r.ToJsonString()}");
+            Exige((bool)r["ok"]! && (bool)r["dados"]!["valor"]! && fonte.Definidas.SequenceEqual([("soQuandoMarcarSerie", (object)true)]), $"soQuandoMarcarSerie edita: {r.ToJsonString()}");
             ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"soQuandoMarcarSerie\",\"valor\":\"sim\"}")), Ponte.Motivo.ValorInvalido);
             ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: "{\"chave\":\"telemetriaModo\",\"valor\":true}")), Ponte.Motivo.ChaveDesconhecida); // o modo vai por diag.definirModo, não por aqui
             var valores = (JsonObject)Resp(ponte.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!["valores"]!;
             Exige((bool)valores["soQuandoMarcarSerie"]!, "config.obter devolve a chave nova");
-            // irPara: a aba que o app pede, uma vez só, só no config.obter e só se for uma das abas da web
+            // irPara: o que a fonte pedir (quando ela esquece é com o app), só no config.obter e só se for uma das abas da web
             string? pedida = "diagnostico";
             var f = new FonteDeConfigDoCaso();
-            var p2 = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.Abrir, f.AbrirTela, f.Categoria, () => { var a = pedida; pedida = null; return a; }));
+            var p2 = new Ponte(Origem, () => true, () => "escuro", "0.6.0", _ => { }, null, new FonteDeConfig(() => f.Valores, () => f.Bloqueadas, f.Definir, f.AbrirTela, f.Categoria, () => { var a = pedida; pedida = null; return a; }));
             var d1 = (JsonObject)Resp(p2.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!;
             Exige(d1.ContainsKey("irPara") && (string)d1["irPara"]! == "diagnostico", $"a primeira leitura traz o irPara: {d1.ToJsonString()}");
             var d2 = (JsonObject)Resp(p2.Receber(Origem + "/", Cmd("config.obter", dados: "{}")))["dados"]!;
-            Exige(!d2.ContainsKey("irPara"), "a segunda leitura não repete o pedido");
+            Exige(!d2.ContainsKey("irPara"), "a fonte que esqueceu o pedido não o repete");
             pedida = "diagnostico";
             Exige(!((JsonObject)Resp(p2.EventoDeConfig())["dados"]!).ContainsKey("irPara") && pedida == "diagnostico", "o config.mudou nunca leva o irPara nem gasta o pedido");
             foreach (var fora in new[] { "firewall", "Diagnostico", "../x", "", "perfil " })
@@ -2077,6 +2203,7 @@ static partial class CasosDaPonte
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-ABC\"}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"inicio\",\"id\":\"c-bbbbbbbbbbbb\"}")), "requisicao_invalida");
             Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-bbbbbbbbbbbb\"}")))["ok"]! && f.Pedidos[^1].Id == "c-bbbbbbbbbbbb", "menuAmigo com o id de conta vale");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-bbbbbbbbbbbb\",\"retangulo\":{\"x\":4,\"y\":5,\"largura\":200,\"altura\":44}}")))["ok"]! && f.Pedidos[^1].X == 4, "menuAmigo aceita a linha do amigo");
             Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"configuracoes\",\"categoria\":\"perfil\"}")))["ok"]! && f.Pedidos[^1].Categoria == "perfil", "configuracoes com a categoria perfil vale");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"configuracoes\",\"categoria\":\"live\"}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"mumu\",\"categoria\":\"perfil\"}")), "requisicao_invalida");
@@ -2169,6 +2296,468 @@ static partial class CasosDaPonte
             var lia = membros.OfType<JsonObject>().First(m => (string)m["apelido"]! == "Lia");
             var bia = membros.OfType<JsonObject>().First(m => (string)m["apelido"]! == "Bia");
             Exige((bool)lia["aoVivo"]! && (bool)lia["assistindo"]! && !(bool)bia["aoVivo"]! && !(bool)bia["assistindo"]!, "quem está ao vivo e quem eu estou assistindo saem na lista da sala");
+        });
+    }
+
+    // ---- os módulos das telas, o tela.ir e os diálogos (Ui/Web/ModuloDaPonte.cs, Ponte.Modulos.cs, DialogosDaCasca.cs): regra pura, sem navegador e sem janela
+
+    static (Ponte Ponte, BlockingCollection<string> Saidas, List<string> Log) ComModulo(ModuloDaPonte modulo)
+    {
+        var log = new List<string>();
+        var saidas = new BlockingCollection<string>();
+        var ponte = Nova(log);
+        ponte.Registrar(modulo);
+        ponte.Enviar = saidas.Add;
+        return (ponte, saidas, log);
+    }
+
+    /// <summary>O caso bloqueia esperando: sem isso a continuação iria para a fila de mensagens que outros casos deixam na thread, e que ninguém bombeia aqui.</summary>
+    static void CasoSemBomba(Action<string, Action> caso, string nome, Action corpo) => caso(nome, () =>
+    {
+        var antes = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try { corpo(); }
+        finally { SynchronizationContext.SetSynchronizationContext(antes); }
+    });
+
+    static string Saida(BlockingCollection<string> saidas) => saidas.TryTake(out var s, TimeSpan.FromSeconds(10)) ? s : throw new Exception("a resposta assíncrona não saiu");
+
+    static void ExigeLanca(Action acao, string msg)
+    {
+        try { acao(); }
+        catch (ArgumentException) { return; }
+        throw new Exception(msg);
+    }
+
+    static void RegistrarModulos(Action<string, Action> caso)
+    {
+        caso("web-ponte-modulo-lista-fechada", () =>
+        {
+            var semModulo = Nova();
+            ExigeErro(semModulo.Receber(Origem + "/", Cmd("demo.obter", dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            int n = 1;
+            var (ponte, _, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject { ["n"] = n }).Acao("somar", d => { n += d.Inteiro("quanto", 1, 10); return null; }));
+            Exige((int)Resp(ponte.Receber(Origem + "/", Cmd("demo.obter", dados: "{}")))["dados"]!["n"]! == 1, "obter devolve o estado");
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("demo.somar", dados: "{\"quanto\":3}")));
+            Exige((bool)r["ok"]! && ((JsonObject)r["dados"]!).Count == 0 && n == 4, $"ação síncrona sem retorno responde {{}}: {r.ToJsonString()}");
+            foreach (var fora in new[] { "demo.apagar", "demo.mudou", "demo", "demo.", "outro.obter", "Demo.obter" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd(fora, dados: "{}")), Ponte.Motivo.ComandoDesconhecido);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("demo.somar", dados: "[]")), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("demo.somar", dados: "{\"quanto\":99}")), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c1\",\"tipo\":\"demo.somar\"}"), Ponte.Motivo.RequisicaoInvalida);
+            Exige(ponte.Receber("https://evil.com/", Cmd("demo.obter", dados: "{}")) == null, "a origem vale para os módulos também");
+        });
+
+        caso("web-ponte-modulo-colisao", () =>
+        {
+            foreach (var reservado in new[] { "app", "novidades", "config", "tela", "atualizacao", "diag", "conta", "sala", "perfil", "fichario", "insignia", "barra", "arquivo", "dialogo", "aviso" })
+                ExigeLanca(() => new ModuloDaPonte(reservado, () => new JsonObject()), $"o módulo \"{reservado}\" colide com um comando ou evento e deveria lançar");
+            foreach (var ruim in new[] { "", "a", "Demo", "de.mo", "de-mo", "1demo", new string('a', 25) })
+                ExigeLanca(() => new ModuloDaPonte(ruim, () => new JsonObject()), $"o nome de módulo \"{ruim}\" deveria ser recusado");
+            var m = new ModuloDaPonte("arquivos", () => new JsonObject()).Acao("enviar", _ => null).Acao("pasta.abrir", _ => null);
+            foreach (var ruim in new[] { "obter", "mudou", "enviar", "", "Enviar", "a..b", "a.", new string('a', 40) })
+                ExigeLanca(() => m.Acao(ruim, _ => null), $"a ação \"{ruim}\" deveria ser recusada");
+            var ponte = Nova();
+            ponte.Registrar(m);
+            ExigeLanca(() => ponte.Registrar(new ModuloDaPonte("arquivos", () => new JsonObject())), "o mesmo módulo duas vezes deveria lançar");
+            var todas = new[] { "inicio", "transmitir", "palco", "cinema", "arquivos", "grupos", "mumu", "apoiar" };
+            foreach (var rota in todas) _ = new ModuloDaPonte(rota, () => new JsonObject()); // os nomes das telas que ainda vêm precisam estar livres
+        });
+
+        caso("web-ponte-modulo-recusa-e-excecao", () =>
+        {
+            var (ponte, _, log) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject())
+                .Acao("recusar", _ => throw new RecusaDaPonte("grupo_cheio", "Esse grupo está cheio. Peça ao dono para abrir espaço."))
+                .Acao("explodir", _ => throw new InvalidOperationException(@"D:\pasta-de-fulano\segredo.txt"))
+                .Acao("vazar", _ => throw new RecusaDaPonte("falhou", "O servidor 203.0.113.25 não respondeu. Tente de novo.")));
+            var r = Resp(ponte.Receber(Origem + "/", Cmd("demo.recusar", dados: "{}")));
+            ExigeErro(r.ToJsonString(), "grupo_cheio");
+            Exige(((string)r["erro"]!["frase"]!).StartsWith("Esse grupo"), "a frase da recusa vai como veio");
+            string erro = ponte.Receber(Origem + "/", Cmd("demo.explodir", dados: "{}"))!;
+            ExigeErro(erro, Ponte.Motivo.Falhou);
+            Exige(!erro.Contains("fulano") && !erro.Contains("Invalid"), $"a mensagem da exceção não sai: {erro}");
+            Exige(log.Any(l => l.Contains("InvalidOperationException")) && !log.Any(l => l.Contains("fulano")), "o log leva o tipo, nunca a mensagem: " + string.Join(" | ", log));
+            string vazou = ponte.Receber(Origem + "/", Cmd("demo.vazar", dados: "{}"))!;
+            Exige(!vazou.Contains("203.0.113.25"), $"a frase com IP é trocada: {vazou}");
+        });
+
+        CasoSemBomba(caso, "web-ponte-modulo-dado-sensivel", () =>
+        {
+            JsonObject Grupos() => new()
+            {
+                ["grupos"] = new JsonArray(new JsonObject { ["nome"] = "10.0.0.1", ["pessoas"] = 3 }, new JsonObject { ["nome"] = "Galera", ["pessoas"] = 5 }),
+                ["apelidos"] = new JsonArray("Lia", "Bearer abc.def"),
+            };
+            var guardado = Grupos();
+            var (ponte, saidas, log) = ComModulo(new ModuloDaPonte("demo", () => guardado)
+                .Acao("listar", _ => Grupos())
+                .AcaoAsync("listarDepois", async (_, _) => { await Task.Yield(); return Grupos(); })
+                .Acao("chave", _ => new JsonObject { ["203.0.113.25"] = 1 }));
+            void Confere(string json, string onde)
+            {
+                var d = Resp(json)["dados"]!;
+                Exige(!json.Contains("10.0.0.1") && !json.Contains("abc.def"), $"{onde}: o texto sensível não sai: {json}");
+                Exige((string)d["grupos"]![0]!["nome"]! == "•••" && (int)d["grupos"]![0]!["pessoas"]! == 3 && (string)d["grupos"]![1]!["nome"]! == "Galera"
+                    && (string)d["apelidos"]![0]! == "Lia" && (string)d["apelidos"]![1]! == "•••", $"{onde}: só a folha é trocada: {d.ToJsonString()}");
+            }
+            Confere(ponte.Receber(Origem + "/", Cmd("demo.obter", dados: "{}"))!, "obter");
+            Confere(ponte.EventoDeModulo("demo")!, "mudou");
+            Confere(ponte.Receber(Origem + "/", Cmd("demo.listar", dados: "{}"))!, "ação");
+            Exige(ponte.Receber(Origem + "/", Cmd("demo.listarDepois", dados: "{}")) == null, "a assíncrona não responde na hora");
+            Confere(Saida(saidas), "ação assíncrona");
+            Exige((string)guardado["grupos"]![0]!["nome"]! == "10.0.0.1", "o estado guardado pelo módulo não é alterado");
+            Exige(log.Any(l => l.Contains("demo.obter.grupos[].nome")) && !log.Any(l => l.Contains("10.0.0.1") || l.Contains("abc.def")), "o log leva o caminho, nunca o valor: " + string.Join(" | ", log));
+            int linhas = log.Count;
+            ponte.Receber(Origem + "/", Cmd("demo.obter", dados: "{}"));
+            Exige(log.Count == linhas, "o mesmo campo não enche o log");
+            // o filtro da mensagem inteira continua como última barreira (aqui, o dado está no nome do campo)
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("demo.chave", dados: "{}")), Ponte.Motivo.DadoRecusado);
+        });
+
+        CasoSemBomba(caso, "web-ponte-modulo-assincrona", () =>
+        {
+            var liberar = new TaskCompletionSource();
+            var cancelada = new TaskCompletionSource();
+            var (ponte, saidas, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject())
+                .AcaoAsync("buscar", async (d, _) => { string nome = d.Texto("nome", 20); await liberar.Task; return new JsonObject { ["nome"] = nome }; })
+                .AcaoAsync("falhar", async (_, _) => { await Task.Yield(); throw new HttpRequestException("segredo"); })
+                .AcaoAsync("recusar", async (_, _) => { await Task.Yield(); throw new RecusaDaPonte("convite_invalido", "Esse convite não vale mais. Peça um novo."); })
+                .AcaoAsync("demorar", async (_, ct) => { try { await Task.Delay(Timeout.Infinite, ct); } finally { cancelada.TrySetResult(); } return null; }, TimeSpan.FromMilliseconds(50)));
+            Exige(ponte.Receber(Origem + "/", Cmd("demo.buscar", "a1", "{\"nome\":\"ana\"}")) == null && saidas.Count == 0, "a resposta não sai antes de a ação terminar");
+            liberar.SetResult(); // os dados já foram copiados: o documento do pedido não existe mais
+            var r = Resp(Saida(saidas));
+            Exige((string)r["re"]! == "a1" && (bool)r["ok"]! && (string)r["dados"]!["nome"]! == "ana", $"a resposta sai depois, com o mesmo id: {r.ToJsonString()}");
+            ponte.Receber(Origem + "/", Cmd("demo.falhar", dados: "{}"));
+            string falha = Saida(saidas);
+            ExigeErro(falha, Ponte.Motivo.Falhou);
+            Exige(!falha.Contains("segredo"), "a mensagem da exceção não sai");
+            ponte.Receber(Origem + "/", Cmd("demo.recusar", dados: "{}"));
+            ExigeErro(Saida(saidas), "convite_invalido");
+            ponte.Receber(Origem + "/", Cmd("demo.demorar", dados: "{}"));
+            ExigeErro(Saida(saidas), Ponte.Motivo.Demorou);
+            Exige(cancelada.Task.Wait(TimeSpan.FromSeconds(10)), "passado o prazo, o token da ação é cancelado");
+            // sem por onde enviar, a assíncrona é recusada em vez de sumir
+            var muda = Nova();
+            muda.Registrar(new ModuloDaPonte("demo", () => new JsonObject()).AcaoAsync("x", (_, _) => Task.FromResult<JsonObject?>(null)));
+            ExigeErro(muda.Receber(Origem + "/", Cmd("demo.x", dados: "{}")), Ponte.Motivo.Falhou);
+        });
+
+        CasoSemBomba(caso, "web-ponte-modulo-cancelamento", () =>
+        {
+            var comecou = new TaskCompletionSource();
+            var cancelada = new TaskCompletionSource();
+            var ordem = new List<string>();
+            var (ponte, saidas, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject())
+                .AcaoAsync("anotar", (d, _) => { ordem.Add(d.Texto("n", 8)); return Task.FromResult<JsonObject?>(null); })
+                .AcaoAsync("esperar", async (_, ct) => { comecou.SetResult(); try { await Task.Delay(Timeout.Infinite, ct); } finally { cancelada.TrySetResult(); } return null; }));
+            // a ação começa fora do evento da página (postada), na ordem de chegada
+            var postadas = new List<Action>();
+            ponte.Adiar = postadas.Add;
+            ponte.Receber(Origem + "/", Cmd("demo.anotar", dados: "{\"n\":\"um\"}"));
+            ponte.Receber(Origem + "/", Cmd("demo.anotar", dados: "{\"n\":\"dois\"}"));
+            Exige(ordem.Count == 0 && saidas.Count == 0 && postadas.Count == 2, "nada começa dentro do Receber");
+            postadas.ForEach(x => x()); postadas.Clear();
+            Exige(ordem.SequenceEqual(["um", "dois"]), "na ordem de chegada");
+            Saida(saidas); Saida(saidas);
+            var (encerrada, mudas, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject()).AcaoAsync("anotar", (_, _) => { ordem.Add("não"); return Task.FromResult<JsonObject?>(null); }));
+            encerrada.Adiar = postadas.Add;
+            encerrada.Receber(Origem + "/", Cmd("demo.anotar", dados: "{}"));
+            encerrada.Encerrar();
+            postadas.ForEach(x => x()); postadas.Clear();
+            Exige(!ordem.Contains("não") && mudas.Count == 0, "ponte encerrada entre postar e executar: a ação não roda");
+            ponte.Adiar = acao => acao();
+            ponte.Receber(Origem + "/", Cmd("demo.esperar", dados: "{}"));
+            Exige(comecou.Task.Wait(TimeSpan.FromSeconds(10)), "a ação deveria ter começado");
+            ponte.Encerrar();
+            Exige(cancelada.Task.Wait(TimeSpan.FromSeconds(10)), "descartar a casca cancela a ação");
+            Exige(!saidas.TryTake(out _, TimeSpan.FromMilliseconds(200)), "e nenhuma resposta sai depois");
+        });
+
+        caso("web-ponte-modulo-evento", () =>
+        {
+            int n = 1, montagens = 0;
+            var guardado = new JsonObject { ["fixo"] = true };
+            var (ponte, _, _) = ComModulo(new ModuloDaPonte("demo", () => { montagens++; return new JsonObject { ["n"] = n }; }));
+            ponte.Registrar(new ModuloDaPonte("parado", () => guardado));
+            var e = Resp(ponte.EventoDeModulo("demo"));
+            Exige((string)e["tipo"]! == "demo.mudou" && (int)e["dados"]!["n"]! == 1 && montagens == 1, $"o primeiro aviso sai, montando o estado uma vez: {e.ToJsonString()}");
+            Exige(ponte.EventoDeModulo("demo") == null, "estado igual não volta a viajar");
+            n = 2;
+            Exige(ponte.EventoDeModulo("demo") != null, "estado novo viaja");
+            ponte.Receber(Origem + "/", Cmd("demo.obter", dados: "{}"));
+            Exige(ponte.EventoDeModulo("demo") != null, "depois de um obter o próximo aviso sai, para a página não ficar atrás");
+            Exige(ponte.EventoDeModulo("outro") == null && ponte.Evento("outro.mudou", new JsonObject()) == null, "só os módulos registrados têm evento");
+            // um estado guardado (o mesmo objeto a cada chamada) não quebra na segunda vez
+            Exige(ponte.EventoDeModulo("parado") != null && (bool)Resp(ponte.Receber(Origem + "/", Cmd("parado.obter", dados: "{}")))["ok"]!
+                && (bool)Resp(ponte.Receber(Origem + "/", Cmd("parado.obter", dados: "{}")))["ok"]!, "o estado reaproveitado é copiado");
+        });
+
+        caso("web-ponte-leitor-estrito", () =>
+        {
+            using var doc = JsonDocument.Parse("{\"t\":\"abc\",\"vazio\":\"\",\"n\":5,\"f\":1.5,\"b\":true,\"id\":\"c-abcdefgh1234\",\"ruim\":\"c-ABC\",\"l\":[\"a\",\"b\"],\"lm\":[1],\"nulo\":null}");
+            var d = new LeitorDeDados(doc.RootElement.Clone());
+            Exige(d.Texto("t", 3) == "abc" && d.TextoOpcional("nada", 3) == null && d.TextoOpcional("nulo", 3) == null && d.TextoOpcional("vazio", 3) == "", "texto");
+            Exige(d.Inteiro("n", 0, 5) == 5 && d.Booleano("b") && d.Id("id") == "c-abcdefgh1234" && d.UmDe("t", "x", "abc") == "abc", "número, sim/não, id e um-de");
+            Exige(d.ListaDeTexto("l", 2, 1).SequenceEqual(["a", "b"]), "lista");
+            void Recusa(Action ler, string oQue)
+            {
+                try { ler(); }
+                catch (RecusaDaPonte r) when (r.Codigo == Ponte.Motivo.RequisicaoInvalida) { return; }
+                throw new Exception($"deveria recusar: {oQue}");
+            }
+            Recusa(() => d.Texto("t", 2), "texto longo"); Recusa(() => d.Texto("vazio", 3), "texto vazio"); Recusa(() => d.Texto("nada", 3), "ausente"); Recusa(() => d.Texto("n", 3), "número como texto");
+            Recusa(() => d.Inteiro("n", 6, 9), "abaixo do mínimo"); Recusa(() => d.Inteiro("f", 0, 9), "fracionário"); Recusa(() => d.Inteiro("t", 0, 9), "texto como número");
+            Recusa(() => d.Booleano("n"), "número como sim/não"); Recusa(() => d.Id("ruim"), "id fora do formato"); Recusa(() => d.Id("t"), "id curto");
+            Recusa(() => d.UmDe("t", "x"), "valor fora da lista"); Recusa(() => d.ListaDeTexto("l", 1, 5), "itens demais"); Recusa(() => d.ListaDeTexto("lm", 3, 5), "item que não é texto"); Recusa(() => d.ListaDeTexto("t", 3, 5), "não é lista");
+            Recusa(() => new LeitorDeDados(default).Texto("t", 3), "sem dados");
+        });
+
+        caso("web-ponte-tela-ir", () =>
+        {
+            var idas = new List<(string, string?)>();
+            var ponte = Nova();
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("tela.ir", dados: "{\"tela\":\"inicio\"}")), Ponte.Motivo.ComandoDesconhecido);
+            ponte.IrParaTela = (t, id) => idas.Add((t, id));
+            foreach (SideView vista in Enum.GetValues<SideView>())
+                Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("tela.ir", dados: $"{{\"tela\":\"{RotasDaCasca.Tela(vista)}\"}}")))["ok"]!, $"a rota de {vista} deveria valer");
+            Exige(idas.Count == Enum.GetValues<SideView>().Length && idas.Select(i => i.Item1).Distinct().Count() == idas.Count, "cada vista tem a sua rota");
+            ponte.Receber(Origem + "/", Cmd("tela.ir", dados: "{\"tela\":\"fichario\",\"id\":\"c-abcdefgh1234\"}"));
+            Exige(idas[^1] == ("fichario", "c-abcdefgh1234"), "o id vai junto");
+            foreach (var ruim in new[] { "{\"tela\":\"fichario\",\"id\":\"amigo\"}", "{}", "{\"tela\":\"teste\"}", "{\"tela\":\"Inicio\"}", "{\"tela\":1}", "{\"tela\":\"inicio\",\"id\":\"../x\"}", "{\"tela\":\"inicio\",\"id\":1}" })
+                ExigeErro(ponte.Receber(Origem + "/", Cmd("tela.ir", dados: ruim)), Ponte.Motivo.RequisicaoInvalida);
+        });
+
+        var sair = new DialogoWeb("Sair", "Sair do grupo?", [new("ficar", "Ficar"), new("sair", "Sair", TipoDeBotao.Perigo)]);
+        var renomear = new DialogoWeb("Renomear", "Novo nome", [new("salvar", "Salvar", TipoDeBotao.Primario), new("cancelar", "Cancelar")], Campo: new(20, "Antigo"));
+
+        CasoSemBomba(caso, "web-ponte-dialogo-na-casca", () =>
+        {
+            var eventos = new List<(string Tipo, JsonObject Dados)>();
+            var adiados = new List<Action>();
+            var dialogos = new DialogosDaCasca(() => true, (t, d) => { eventos.Add((t, d)); return true; }, _ => throw new Exception("não deveria cair no nativo"), _ => throw new Exception("não deveria cair no aviso nativo"), adiados.Add);
+            var a = dialogos.PerguntarAsync(sair);
+            var b = dialogos.PedirTextoAsync(renomear);
+            void Bombear() { while (adiados.Count > 0) { var x = adiados[0]; adiados.RemoveAt(0); x(); } }
+            Exige(eventos.Count == 0, "nada abre na pilha de quem pediu");
+            Bombear();
+            Exige(eventos.Count == 1 && eventos[0].Tipo == "dialogo.abrir", "um diálogo por vez");
+            var d1 = eventos[0].Dados;
+            Exige((string)d1["titulo"]! == "Sair" && (string)d1["padrao"]! == "sair" && (string)d1["botoes"]![1]!["tipo"]! == "perigo" && d1["campo"] == null, $"o evento leva a pergunta: {d1.ToJsonString()}");
+            string id = (string)d1["id"]!;
+            Exige(!dialogos.Responder("outro", "sair", null) && !a.IsCompleted, "resposta de outro diálogo é ignorada");
+            Exige(dialogos.Responder(id, "sair", null) && a.Wait(5000) && a.Result == "sair", "a resposta resolve com o id do botão");
+            Exige(!dialogos.Responder(id, "sair", null), "responder duas vezes não vale");
+            Exige(eventos.Count == 1, "o próximo abre depois, fora do evento da página");
+            Bombear();
+            Exige(eventos.Count == 2 && (int)eventos[1].Dados["campo"]!["maximo"]! == 20, "o da fila abre em seguida");
+            Exige(dialogos.Responder((string)eventos[1].Dados["id"]!, "salvar", "  Novo  ") && b.Wait(5000) && b.Result == "Novo", "o texto volta aparado");
+            var c = dialogos.PedirTextoAsync(renomear);
+            Bombear();
+            Exige(dialogos.Responder((string)eventos[^1].Dados["id"]!, "cancelar", "Novo") && c.Wait(5000) && c.Result == null, "cancelar não devolve o texto");
+            // resposta inválida do diálogo aberto: vale como cancelar e a fila anda
+            string Abrir() { Bombear(); return (string)eventos[^1].Dados["id"]!; }
+            var errado = dialogos.PerguntarAsync(sair);
+            var longo = dialogos.PerguntarAsync(renomear);
+            var semCampo = dialogos.PerguntarAsync(sair);
+            Exige(!dialogos.Responder(Abrir(), "apagar", null) && errado.Wait(5000) && errado.Result == null, "botão que não é dele cancela");
+            Exige(!dialogos.Responder(Abrir(), "salvar", new string('a', 21)) && longo.Wait(5000) && longo.Result == null, "texto acima do teto cancela");
+            Exige(!dialogos.Responder(Abrir(), "sair", "texto sem campo") && semCampo.Wait(5000) && semCampo.Result == null, "texto sem campo cancela");
+            var cortado = new DialogoWeb("t", "x", [new("ok", "OK")], Campo: new(3, "abcdef")).ParaJson("d9");
+            var emoji = new DialogoWeb("t", "x", [new("ok", "OK")], Campo: new(3, "ab\U0001F600")).ParaJson("d9");
+            Exige((string)cortado["campo"]!["valor"]! == "abc" && (string)emoji["campo"]!["valor"]! == "ab", "o valor inicial é cortado no teto, sem partir um emoji");
+            var d = dialogos.PerguntarAsync(sair);
+            var e = dialogos.PerguntarAsync(sair);
+            Bombear();
+            dialogos.CancelarTudo();
+            Exige(d.Wait(5000) && e.Wait(5000) && d.Result == null && e.Result == null && eventos[^1].Tipo == "dialogo.fechar", "casca fora da vista: o aberto e a fila viram cancelado");
+            dialogos.Avisar("Salvo.", TipoDeAviso.Sucesso);
+            Exige(eventos[^1].Tipo == "aviso.mostrar" && (string)eventos[^1].Dados["tipo"]! == "sucesso", "o aviso vai à página");
+            ExigeLanca(() => _ = dialogos.PerguntarAsync(new DialogoWeb("t", "x", [])).GetAwaiter().GetResult(), "sem botão deveria lançar");
+            // os nomes dos eventos estão na lista fechada e o comando chega ao serviço
+            var ponte = Nova();
+            foreach (var (tipo, dados) in eventos) Exige(ponte.Evento(tipo, (JsonObject)dados.DeepClone()) != null, $"a ponte deveria deixar sair {tipo}");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: "{\"id\":\"d1\"}")), Ponte.Motivo.ComandoDesconhecido);
+            var respostas = new List<(string, string?, string?)>();
+            ponte.ResponderDialogo = (i, botao, texto) => respostas.Add((i, botao, texto));
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: "{\"id\":\"d1\",\"botao\":\"sair\"}")))["ok"]!, "responder é aceito");
+            ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: "{\"id\":\"d2\"}"));
+            Exige(respostas.SequenceEqual([("d1", "sair", null), ("d2", null, null)]), "sem botão = cancelou");
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: "{\"botao\":\"sair\"}")), Ponte.Motivo.RequisicaoInvalida);
+            // fora do formato já na ponte: recusa o pedido e cancela o diálogo
+            respostas.Clear();
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: $"{{\"id\":\"d3\",\"botao\":\"{new string('a', 33)}\"}}")), Ponte.Motivo.RequisicaoInvalida);
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("dialogo.responder", dados: $"{{\"id\":\"d4\",\"botao\":\"sair\",\"texto\":\"{new string('a', 2001)}\"}}")), Ponte.Motivo.RequisicaoInvalida);
+            Exige(respostas.SequenceEqual([("d3", null, null), ("d4", null, null)]), "resposta fora do formato chega como cancelamento");
+        });
+
+        CasoSemBomba(caso, "web-ponte-dialogo-troca-de-tela", () =>
+        {
+            var eventos = new List<(string Tipo, JsonObject Dados)>();
+            var adiados = new Queue<Action>();
+            void Bombear() { while (adiados.TryDequeue(out var x)) x(); }
+            var nativos = new List<string>();
+            var relogios = new List<Action>();
+            bool aVista = true;
+            int focos = 0;
+            var dialogos = new DialogosDaCasca(() => aVista, (t, d) => { eventos.Add((t, d)); return true; }, d => { nativos.Add(d.Titulo); return new("sair", null); }, _ => { }, adiados.Enqueue)
+            {
+                Focar = () => focos++,
+                Depois = (_, a) => relogios.Add(a),
+            };
+            var daLive = sair with { Titulo = "Encerrar", Global = true };
+            var daTela = dialogos.PerguntarAsync(sair);
+            var global = dialogos.PerguntarAsync(daLive);
+            var naFila = dialogos.PerguntarAsync(sair);
+            Exige(dialogos.Perguntando, "há pergunta");
+            Bombear();
+            Exige(focos == 1, "a casca recebe o foco quando a pergunta vai à página");
+            dialogos.CancelarDaTela(caixaPerdida: false);
+            Bombear();
+            Exige(daTela.Wait(5000) && daTela.Result == null && naFila.Wait(5000) && naFila.Result == null && !global.IsCompleted, "a troca de tela cancela as da tela e deixa a global");
+            string id = (string)eventos[^1].Dados["id"]!;
+            Exige(eventos[^1].Tipo == "dialogo.abrir" && (string)eventos[^1].Dados["titulo"]! == "Encerrar", "a global abre em seguida");
+            int antes = eventos.Count;
+            dialogos.CancelarDaTela(caixaPerdida: false);
+            Exige(eventos.Count == antes && !global.IsCompleted, "a global aberta atravessa a troca");
+            dialogos.CancelarDaTela(caixaPerdida: true); // recarregou: a caixa se foi
+            Bombear();
+            Exige(eventos[^1].Tipo == "dialogo.abrir" && (string)eventos[^1].Dados["id"]! != id && !global.IsCompleted, "a global abre de novo");
+            aVista = false;
+            dialogos.CancelarDaTela(caixaPerdida: true); // a casca saiu da vista
+            Bombear();
+            Exige(global.Wait(5000) && global.Result == "sair" && nativos.SequenceEqual(["Encerrar"]) && !dialogos.Perguntando, "sem a casca, a global vai para o diálogo do Windows");
+
+            // a página que não confirma que recebeu
+            aVista = true; nativos.Clear(); relogios.Clear();
+            var muda = dialogos.PerguntarAsync(sair);
+            Bombear();
+            relogios[^1]();
+            Exige(eventos[^1].Tipo == "dialogo.fechar" && muda.Wait(5000) && muda.Result == "sair" && nativos.SequenceEqual(["Sair"]), "sem confirmação, vira diálogo do Windows e a fila anda");
+            nativos.Clear();
+            var ok = dialogos.PerguntarAsync(sair);
+            Bombear();
+            id = (string)eventos[^1].Dados["id"]!;
+            dialogos.Abriu(id);
+            relogios[^1]();
+            Exige(nativos.Count == 0 && !ok.IsCompleted, "confirmada, fica na página");
+            dialogos.Responder(id, "ficar", null);
+            Exige(ok.Wait(5000) && ok.Result == "ficar", "e a resposta vale");
+
+            var ponte = Nova();
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("dialogo.aberto", dados: "{\"id\":\"d1\"}")), Ponte.Motivo.ComandoDesconhecido);
+            var chegaram = new List<string>();
+            ponte.DialogoAberto = chegaram.Add;
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("dialogo.aberto", dados: "{\"id\":\"d1\"}")))["ok"]! && chegaram.SequenceEqual(["d1"]), "a confirmação chega ao serviço");
+        });
+
+        CasoSemBomba(caso, "web-ponte-modulo-prazo-e-pergunta", () =>
+        {
+            var fim = new TaskCompletionSource();
+            var (ponte, saidas, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject())
+                .AcaoAsync("perguntar", async (_, _) => { await fim.Task; return null; }, TimeSpan.FromMilliseconds(100)));
+            bool perguntando = true;
+            ponte.Perguntando = () => Volatile.Read(ref perguntando);
+            ponte.Receber(Origem + "/", Cmd("demo.perguntar", dados: "{}"));
+            Exige(!saidas.TryTake(out _, TimeSpan.FromMilliseconds(600)), "com a pergunta esperando a pessoa o prazo não conta");
+            Volatile.Write(ref perguntando, false);
+            ExigeErro(Saida(saidas), Ponte.Motivo.Demorou);
+        });
+
+        caso("web-ponte-modulo-fora-da-tela", () =>
+        {
+            int n = 0;
+            var (ponte, _, _) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject()).Acao("somar", _ => { n++; return null; }));
+            var global = new ModuloDaPonte("selo", () => new JsonObject(), global: true).Acao("somar", _ => { n++; return null; });
+            ponte.Registrar(global);
+            ponte.NaTela = _ => false;
+            ExigeErro(ponte.Receber(Origem + "/", Cmd("demo.somar", dados: "{}")), Ponte.Motivo.ForaDaTela);
+            Exige(n == 0 && (bool)Resp(ponte.Receber(Origem + "/", Cmd("demo.obter", dados: "{}")))["ok"]!, "fora da tela a ação é recusada e o obter vale");
+            Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("selo.somar", dados: "{}")))["ok"]! && n == 1, "o módulo global age de qualquer tela");
+            global.ConferirRota(null);
+            new ModuloDaPonte("demo", () => new JsonObject()).ConferirRota("arquivos");
+            ExigeLanca(() => new ModuloDaPonte("demo", () => new JsonObject()).ConferirRota(null), "módulo sem tela e não global deveria ser recusado");
+        });
+
+        caso("web-ponte-modulo-estado-que-lanca", () =>
+        {
+            var (ponte, _, log) = ComModulo(new ModuloDaPonte("demo", () => throw new InvalidOperationException("x")));
+            for (int i = 0; i < 200; i++) Exige(ponte.EventoDeModulo("demo") == null, "estado que lança não vira evento");
+            Exige(log.Count == 7, $"5 primeiras e uma a cada 100: {log.Count}");
+        });
+
+        CasoSemBomba(caso, "web-ponte-modulo-encerrar-com-defeito", () =>
+        {
+            var registrou = new TaskCompletionSource();
+            var (ponte, _, log) = ComModulo(new ModuloDaPonte("demo", () => new JsonObject())
+                .AcaoAsync("esperar", async (_, ct) => { ct.Register(() => throw new InvalidOperationException("callback")); registrou.SetResult(); await Task.Delay(Timeout.Infinite, ct); return null; }));
+            ponte.Receber(Origem + "/", Cmd("demo.esperar", dados: "{}"));
+            Exige(registrou.Task.Wait(5000), "a ação deveria ter começado");
+            ponte.Encerrar(); // não pode lançar: quem descarta a casca ainda solta o navegador
+            Exige(log.Any(l => l.Contains("cancelada")), "o defeito vai ao log: " + string.Join(" | ", log));
+        });
+
+        CasoSemBomba(caso, "web-ponte-dialogo-nativo", () =>
+        {
+            // o caso de Arquivos: três botões, o perigoso fora do padrão, em todas as ordens
+            BotaoDoDialogo abrir = new("abrir", "Abrir", TipoDeBotao.Perigo), cancelar = new("cancelar", "Cancelar"), pasta = new("pasta", "Mostrar na pasta", TipoDeBotao.Primario);
+            foreach (var ordem in new BotaoDoDialogo[][] { [abrir, cancelar, pasta], [abrir, pasta, cancelar], [cancelar, abrir, pasta], [cancelar, pasta, abrir], [pasta, abrir, cancelar], [pasta, cancelar, abrir] })
+            {
+                var d = new DialogoWeb("Abrir", "Abrir o arquivo?", ordem, "pasta");
+                var pagina = DialogoNativo.Pagina(d);
+                Exige(pagina.AllowCancel && DialogoNativo.Escolhido(TaskDialogButton.Cancel) == null, "Esc e X cancelam");
+                Exige(pagina.Buttons.Select(b => (b.Text, DialogoNativo.Escolhido(b))).SequenceEqual(ordem.Select(b => ((string?)b.Rotulo, (string?)b.Id))), "cada rótulo leva o seu id");
+                Exige(DialogoNativo.Escolhido(pagina.DefaultButton!) == "pasta" && pagina.Icon == TaskDialogIcon.Warning, "o padrão é o pedido, com o ícone de atenção");
+                var reserva = DialogoNativo.Reserva(d);
+                Exige(reserva.Ok == pasta && reserva.Texto.Contains("Mostrar na pasta") && !reserva.PadraoNoCancelar, "na reserva o OK é o padrão seguro");
+                // principal de perigo: o Enter e o OK da reserva vão no que não destrói
+                var perigo = d with { Padrao = "abrir" };
+                Exige(DialogoNativo.Escolhido(DialogoNativo.Pagina(perigo).DefaultButton!) != "abrir" && DialogoNativo.Reserva(perigo).Ok is { Tipo: not TipoDeBotao.Perigo }, "o perigoso não é o padrão nem o OK da reserva");
+                // o TaskDialog não abre: a reserva responde, e fechar (não deu OK) nunca escolhe nada
+                int falhas = 0;
+                Exige(DialogoNativo.Perguntar(perigo, _ => throw new InvalidOperationException(), _ => false, _ => falhas++) == null && falhas == 1, "fechar a reserva cancela");
+                Exige(DialogoNativo.Perguntar(perigo, _ => throw new InvalidOperationException(), _ => true) is "cancelar" or "pasta", "o OK da reserva nunca abre");
+                Exige(DialogoNativo.Perguntar(d, p => p.Buttons.First(b => b.Text == "Abrir"), _ => false) == "abrir", "o clique no TaskDialog vale pelo botão");
+                Exige(DialogoNativo.Perguntar(perigo, _ => TaskDialogButton.Cancel, _ => true) == null, "fechar o TaskDialog cancela");
+            }
+            // FocoNoSeguro (convite por link): o principal não é de perigo, mas o Enter não pode aceitar sem querer
+            var convite = new DialogoWeb("Convite", "Entrar?", [new("nao", "Agora não"), new("entrar", "Entrar no grupo", TipoDeBotao.Primario)], FocoNoSeguro: true);
+            Exige(DialogoNativo.Inicial(convite).Id == "nao" && DialogoNativo.Reserva(convite) is { PadraoNoCancelar: true, Ok.Id: "entrar" }, "foco no seguro vale também no diálogo do Windows");
+            // dois botões: a reserva confirma o perigoso só com OK, e o Enter fica no Cancelar
+            var sairDoGrupo = DialogoNativo.Reserva(sair);
+            Exige(sairDoGrupo.Ok?.Id == "sair" && sairDoGrupo.PadraoNoCancelar, "confirmação de perigo com o padrão no Cancelar");
+            Exige(DialogoNativo.Escolhido(DialogoNativo.Pagina(sair).DefaultButton!) == "ficar", "no TaskDialog o Enter fica");
+            // três de perigo: não há OK possível
+            var todos = new DialogoWeb("t", "x", [new("a", "A", TipoDeBotao.Perigo), new("b", "B", TipoDeBotao.Perigo), new("c", "C & D", TipoDeBotao.Perigo)]);
+            Exige(DialogoNativo.Reserva(todos).Ok == null && DialogoNativo.Perguntar(todos, _ => throw new InvalidOperationException(), _ => true) == null, "sem OK de perigo");
+            Exige(DialogoNativo.Pagina(todos).Buttons.Any(b => b.Text == "C && D"), "o & do rótulo não vira atalho");
+        });
+
+        CasoSemBomba(caso, "web-ponte-dialogo-sem-casca", () =>
+        {
+            var nativos = new List<string>();
+            var avisos = new List<string>();
+            var adiados = new Queue<Action>();
+            void Bombear() { while (adiados.TryDequeue(out var x)) x(); }
+            DialogosDaCasca dialogos = null!;
+            Task<string?>? reentrante = null;
+            dialogos = new DialogosDaCasca(() => false, (_, _) => throw new Exception("sem casca nada vai à página"),
+                d =>
+                {
+                    nativos.Add(d.Titulo);
+                    if (nativos.Count == 1) { reentrante = dialogos.PerguntarAsync(renomear); Bombear(); Exige(nativos.Count == 1, "com um MessageBox aberto o próximo espera na fila"); }
+                    return new("sair", d.Campo == null ? null : "Outro");
+                }, avisos.Add, adiados.Enqueue);
+            var a = dialogos.PerguntarAsync(sair);
+            Exige(nativos.Count == 0 && !a.IsCompleted, "o MessageBox nunca abre na pilha de quem pediu");
+            Bombear();
+            Exige(a.Wait(5000) && a.Result == "sair" && reentrante!.Wait(5000) && nativos.SequenceEqual(["Sair", "Renomear"]), "cai no diálogo de sempre, um por vez");
+            dialogos.Avisar("Salvo.");
+            Exige(avisos.SequenceEqual(["Salvo."]), "e o aviso vai ao de sempre");
+            // a página não aceitou o evento (dado suprimido): o nativo cobre
+            var suprimido = new DialogosDaCasca(() => true, (_, _) => false, _ => null, avisos.Add, adiados.Enqueue);
+            var c = suprimido.PerguntarAsync(sair);
+            Bombear();
+            Exige(c.Wait(5000) && c.Result == null, "evento que não saiu vira diálogo nativo");
         });
     }
 }

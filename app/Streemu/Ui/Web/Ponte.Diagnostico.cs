@@ -34,10 +34,18 @@ internal static class DiagnosticoDaPonte
     public static readonly IReadOnlyList<string> Motivos = ["marcou", "falhaGrave", "problemaNaLive", "pedidoDeAmigo", "outro"];
 
     /// <summary>Os botões da página que abrem janela ou agem no PC: os mesmos da tela WinForms.</summary>
-    public static readonly IReadOnlyList<string> Acoes = ["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"];
+    public static readonly IReadOnlyList<string> Acoes = ["marcar", "copiarRelatorio", "abrirPastaLogs"];
 
     /// <summary>O histórico guarda 30 dias; a página recebe no máximo isto (o mais novo primeiro).</summary>
     public const int TetoDoHistorico = 30;
+
+    /// <summary>"Marcar problema" com o diagnóstico Desligado: o padrão é não enviar, e sem nada para mandar só existe o Fechar.</summary>
+    public static DialogoWeb PerguntaDaMarcacaoDesligada(string texto, bool temItens)
+    {
+        var botoes = new List<BotaoDoDialogo> { new("nao", temItens ? "Não enviar" : "Fechar") };
+        if (temItens) botoes.Add(new("enviar", "Enviar só isto"));
+        return new DialogoWeb("Problema marcado", texto, botoes, Padrao: "nao");
+    }
 }
 
 internal sealed partial class Ponte

@@ -1,51 +1,67 @@
-import { CATEGORIAS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis,interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, soAbreNoApp, temSoLeitura, valorParaEnviar } from "./config-modelo";
+import { CATEGORIAS, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis, comPendentes, emGrupos, interruptorLigado, motivoDoBloqueio, opcoesDaCategoria, previaDoSelo, semUsoAqui, valorParaEnviar } from "./config-modelo";
 import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
-import type { CategoriaDeConfig, Motor, RespostaConfig } from "./contrato";
+import type { ChaveEditavel, EstadoDosAjustes, Motor, RespostaConfig, ValorDeConfig } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
 import { criarTelaDeDiagnostico } from "./diag-tela";
+import type { EstadoDaMinhaConta } from "./perfil-conta-modelo";
 import type { ArmazemDoPerfil } from "./perfil-estado";
 import { criarTelaDePerfil } from "./perfil-tela";
 import { ErroDaPonte } from "./ponte";
+import { marcaDaTela, rodapeComMumu } from "./telas/base";
 
 const TITULO = "Configurações";
 const PADRAO: IdDaCategoria = "aparencia";
-
-type OpcaoInterruptor = OpcaoDeConfig & { readonly controle: { readonly tipo: "interruptor" } };
-const ehInterruptor = (o: OpcaoDeConfig): o is OpcaoInterruptor => o.controle.tipo === "interruptor";
 
 export function frase(erro: unknown): string {
   return erro instanceof ErroDaPonte ? erro.frase : "Não consegui falar com o app. Saia e volte para esta tela; se continuar, reabra o Streemu.";
 }
 
-/**
- * Desenha as Configurações por categoria (047, seção 4). A página só mostra e pede: o app é quem grava (`config.definir`, pelo mesmo código da tela dele) e avisa de volta (`config.mudou`), e é por esse aviso
- * e pela resposta que a tela se desenha de novo. Faixas: o combo no topo (S), a coluna de categorias de 220 (M) e os cartões até 800 (L) são só CSS (`config.css`, `@container`); os dois seletores existem sempre.
- * Nenhum texto do app vira HTML (`el` usa `textContent`).
- * @param versaoApp a versão que o app disse no `app.iniciar` (a opção "Versão instalada" de Sistema).
- */
+/** Um cartão de opção: o nó fica o mesmo entre os desenhos (foco, rolagem e arraste não se perdem). */
+interface Cartao {
+  readonly no: HTMLElement;
+  atualizar(r: RespostaConfig): void;
+}
+
+interface Controlado {
+  readonly no: HTMLElement;
+  /** Devolve a linha de estado do próprio controle, se ele tem uma (o Firewall). */
+  atualizar(r: RespostaConfig, desabilitado: boolean): string | undefined;
+}
+
 /** Acima disto o tempo da troca de aba não vai ao app (a janela esteve escondida e a pintura só veio ao voltar). */
 const LIMITE_MS_CATEGORIA = 10_000;
 
-/** `armazemDoPerfil`: quem já tem o armazém da F7 (a casca com a barra lateral) o passa, e as duas telas leem de uma fonte só; sem ele (o app de hoje) a categoria Perfil cria o seu. */
+/**
+ * Desenha as Configurações por categoria (047, seção 4). A página só mostra e pede: o app é quem grava (`config.definir`, pelo mesmo código da tela dele) e avisa de volta (`config.mudou`), e é por esse aviso
+ * e pela resposta que a tela se atualiza. Faixas: o combo no topo (S), a coluna de categorias (M) e as seções lado a lado (larga) são só CSS (`config.css`, `@container`); os dois seletores existem sempre.
+ * Nenhum texto do app vira HTML (`el` usa `textContent`).
+ * @param versaoApp a versão que o app disse no `app.iniciar` (a opção "Versão instalada" de Sistema).
+ * @param armazemDoPerfil quem já tem o armazém da F7 (a casca com a barra lateral) o passa, e as duas telas leem de uma fonte só; sem ele (o app de hoje) a categoria Perfil cria o seu.
+ */
 export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versaoApp: string, armazemDoPerfil?: ArmazemDoPerfil): Promise<void> {
   let atual: RespostaConfig | null = null;
   let selecionada: IdDaCategoria = PADRAO;
-  let ocupado = false;
   let reiniciando = false; // spec 053: a interface nova mudou e o app está fechando; a opção diz isso até a janela sumir
-  // Leituras cruzadas: cada leitura leva um número ao sair; se um estado mais novo (aviso do app ou resposta do alternar) já foi aplicado, a leitura velha que volta depois não desenha por cima.
+  // Leituras cruzadas: cada leitura leva um número ao sair; se um estado mais novo (aviso do app ou resposta de uma troca) já foi aplicado, a leitura velha que volta depois não desenha por cima.
   let saidas = 0;
   let aplicada = 0;
+  // Trocas na ordem dos cliques; a resposta velha de uma chave com outra troca a caminho não volta a tela para trás.
+  let fila: Promise<void> = Promise.resolve();
+  const aCaminho = new Map<ChaveEditavel, number>();
+  let desenhado = "";
 
   const erro = com(el("p", "erro-texto config-erro"), { role: "alert" });
   const painel = el("section", "config-painel");
   const combo = com(el("select", "campo config-combo"), { "aria-label": "Categoria das configurações" });
   const nav = com(el("nav", "config-categorias"), { "aria-label": "Categorias das configurações" });
   const botoesDaNav = new Map<IdDaCategoria, HTMLButtonElement>();
+  const cartoes = new Map<string, Cartao>();
   const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
-  const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil, armazemDoPerfil === undefined ? {} : { armazem: armazemDoPerfil }); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
+  const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil, { conta: motor.modulo<EstadoDaMinhaConta>("minhaconta"), ...(armazemDoPerfil === undefined ? {} : { armazem: armazemDoPerfil }) }); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
+  const ajustes = motor.modulo<EstadoDosAjustes>("ajustes"); // Firewall e selo de exemplo
 
-  for (const c of categoriasVisiveis(motor.podeAbrirNoApp())) {
+  for (const c of categoriasVisiveis(motor.temApp())) {
     const opcao = el("option", "", c.rotulo);
     opcao.value = c.id;
     combo.append(opcao);
@@ -57,19 +73,26 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   combo.addEventListener("change", () => escolher(combo.value as IdDaCategoria));
 
   raiz.replaceChildren(
-    el("header", "pagina-cabecalho", undefined, [el("h1", "pagina-titulo", TITULO)]),
+    el("header", "pagina-cabecalho", undefined, [marcaDaTela("ajustes", [el("h1", "pg-titulo pagina-titulo", TITULO)])]),
     el("div", "config-corpo", undefined, [combo, nav, el("div", "config-lado", undefined, [erro, painel])]),
   );
 
   function escolher(id: IdDaCategoria): void {
     const inicio = performance.now();
     const mudou = id !== selecionada;
-    if (mudou) perfil?.fecharCartao();
+    if (mudou) { perfil?.fecharCartao(); diagnostico.sair(); }
     selecionada = id;
     erro.textContent = "";
     desenhar();
-    if (mudou) informarCategoria(inicio);
-    if (mudou && id === "diagnostico") void diagnostico.recarregar(); // o app só avisa mudança do Diagnóstico com a aba à vista
+    if (mudou) { informarCategoria(inicio); aoEntrarNaCategoria(); }
+  }
+
+  /** O app só avisa o que mudou com a categoria à vista: ao entrar, a página pergunta. */
+  function aoEntrarNaCategoria(): void {
+    if (selecionada === "diagnostico") void diagnostico.recarregar();
+    if (selecionada !== "sistema" || !motor.temApp()) return;
+    ajustes.obter().catch(() => { /* o cartão fica com "Conferindo" */ });
+    ajustes.acao("conferirFirewall").catch(() => { /* idem */ });
   }
 
   /**
@@ -94,133 +117,246 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       botao.classList.toggle("selecionada", id === selecionada);
     }
     combo.value = selecionada;
-    const categoria = categoriaPorId(selecionada) ?? CATEGORIAS[0]!;
-    const opcaoComFoco = (document.activeElement as HTMLElement | null)?.dataset["opcao"]; // o desenho refaz os controles: o foco volta para o mesmo
-    painel.replaceChildren(...conteudoDoPainel(categoria));
-    painel.setAttribute("aria-labelledby", "config-titulo-categoria");
-    if (opcaoComFoco) painel.querySelector<HTMLElement>(`[data-opcao="${opcaoComFoco}"]`)?.focus();
+    desenharPainel(categoriaPorId(selecionada) ?? CATEGORIAS[0]!);
   }
 
-  function conteudoDoPainel(categoria: CategoriaDaTela): Node[] {
+  /** O painel só é remontado quando muda o conjunto de cartões; no resto, cada um se atualiza no lugar. */
+  function desenharPainel(categoria: CategoriaDaTela): void {
+    const r = atual;
+    const lista = r === null || categoria.telaPropria !== undefined ? [] : opcoesDaCategoria(categoria, r).filter((o) => !semUsoAqui(o, motor));
+    const assinatura = r === null ? "lendo" : `${categoria.id}:${lista.map((o) => o.id).join(",")}`;
+    if (assinatura !== desenhado) {
+      desenhado = assinatura;
+      const comFoco = (document.activeElement as HTMLElement | null)?.dataset["opcao"];
+      painel.replaceChildren(...montarPainel(categoria, r, lista));
+      painel.setAttribute("aria-labelledby", "config-titulo-categoria");
+      if (comFoco) painel.querySelector<HTMLElement>(`[data-opcao="${comFoco}"]`)?.focus();
+    }
+    if (r === null) return;
+    if (categoria.telaPropria === "diagnostico") diagnostico.mostrar();
+    else if (categoria.telaPropria === "perfil") perfil?.mostrar();
+    else for (const o of lista) cartoes.get(o.id)!.atualizar(r);
+  }
+
+  function montarPainel(categoria: CategoriaDaTela, r: RespostaConfig | null, lista: readonly OpcaoDeConfig[]): Node[] {
     const titulo = el("h2", "t-secao config-titulo", categoria.rotulo);
     titulo.id = "config-titulo-categoria";
-    const filhos: Node[] = [titulo];
-    if (atual === null) { filhos.push(el("p", "t-apoio", "Lendo as configurações do app...")); return filhos; }
-    const r = atual;
-    if (categoria.telaPropria === "diagnostico") {
-      filhos.push(diagnostico.elemento);
-      diagnostico.mostrar();
-      return filhos;
+    if (r === null) return [titulo, el("p", "t-apoio", "Lendo as configurações do app...")];
+    if (categoria.telaPropria === "diagnostico") return [titulo, diagnostico.elemento];
+    if (categoria.telaPropria === "perfil") {
+      // Encaixe do Perfil: nome, avatar e conta (fatia A2) entram na própria tela de Perfil (perfil-tela.ts).
+      if (perfil !== null) return [titulo, perfil.elemento];
+      return [titulo, el("div", "config-frase", undefined, [el("span", "", categoria.aindaNaoChegou ?? "")])];
     }
-    if (categoria.telaPropria === "perfil" && perfil !== null) { // F7: o cartão, o fichário e os amigos; o resto do Perfil (nome, avatar, conta) segue na tela do app
-      filhos.push(perfil.elemento, faixaDeFrase("Para mudar o nome, o avatar e a conta, use a tela do app.", categoria.abrirNoApp));
-      perfil.mostrar();
-      return filhos;
-    }
-    if (categoria.aindaNaoChegou) {
-      filhos.push(faixaDeFrase(categoria.aindaNaoChegou, categoria.abrirNoApp));
-      return filhos;
-    }
-    if (temSoLeitura(categoria, r)) filhos.push(faixaDeFrase(FRASE_SO_LEITURA, categoria.abrirNoApp));
-    for (const o of opcoesDaCategoria(categoria, r)) if (!soAbreNoApp(o, motor)) filhos.push(cartao(o, r));
-    return filhos;
+    const grupos = emGrupos(lista).map((g, i) => {
+      const nos = g.opcoes.map((o) => cartaoDe(o).no);
+      if (g.titulo === undefined) return el("section", "config-grupo", undefined, nos);
+      const h = el("h3", "t-secao config-grupo-titulo", g.titulo);
+      h.id = `config-grupo-${categoria.id}-${i}`;
+      return com(el("section", "config-grupo", undefined, [h, ...nos]), { "aria-labelledby": h.id });
+    });
+    return [titulo, el("div", "config-grupos", undefined, grupos), rodapeComMumu()]; // ela só se desenha se sobrarem 200 px (categoria curta)
   }
 
-  /** A frase curta da categoria e, quando o motor sabe, o botão que abre a tela do app nela. */
-  function faixaDeFrase(texto: string, categoria: CategoriaDeConfig): HTMLElement {
-    const filhos: Node[] = [el("span", "", texto)];
-    if (motor.podeAbrirNoApp()) {
-      const botao = com(el("button", "botao", "Abrir no app"), { type: "button" });
-      botao.addEventListener("click", () => void pedir(() => motor.configAbrirNoApp(categoria)));
-      filhos.push(botao);
-    }
-    return el("div", "config-frase", undefined, filhos);
+  function cartaoDe(o: OpcaoDeConfig): Cartao {
+    let cartao = cartoes.get(o.id);
+    if (cartao === undefined) cartoes.set(o.id, (cartao = criarCartao(o)));
+    return cartao;
   }
 
-  function cartao(o: OpcaoDeConfig, r: RespostaConfig): HTMLElement {
+  function criarCartao(o: OpcaoDeConfig): Cartao {
     const idRotulo = `config-${o.id}-rotulo`;
     const idDica = `config-${o.id}-dica`;
     const rotulo = el("span", "config-rotulo", o.rotulo);
     rotulo.id = idRotulo;
-    const filhos: Node[] = [rotulo, controleDe(o, r, idRotulo, o.dica ? idDica : undefined)];
-    const estado = estadoDaOpcao(o, r);
-    if (estado) filhos.push(com(el("span", "config-estado t-apoio", estado), { role: "status" })); // o que bloqueia ou o que está acontecendo fica à vista, não só no tooltip
+    const estado = com(el("span", "config-estado t-apoio"), { role: "status" }); // o que bloqueia ou o que está acontecendo fica à vista, não só no tooltip
+    estado.hidden = true;
+    const controle = criarControle(o, idRotulo, o.dica ? idDica : undefined);
+    const no = el("div", `config-cartao config-cartao-${o.controle.tipo}`, undefined, [rotulo, controle.no, estado]);
     if (o.dica) {
       const dica = el("span", "somente-leitor", o.dica); // o tooltip é do mouse; o leitor de tela lê a dica por aqui
       dica.id = idDica;
-      filhos.push(dica);
+      no.append(dica);
+      no.title = o.dica;
     }
-    const c = el("div", "config-cartao", undefined, filhos);
-    if (o.dica) c.title = o.dica;
-    return c;
+    return {
+      no,
+      atualizar(r) {
+        const motivo = motivoDoBloqueio(o, r);
+        const desabilitado = motivo !== undefined || (o.reinicia === true && reiniciando) || (o.ativaSe !== undefined && !o.ativaSe(r));
+        const erroDaTroca = o.reinicia ? r.valores.interfaceNovaErro : undefined;
+        const texto = controle.atualizar(r, desabilitado)
+          ?? (o.reinicia && reiniciando ? TEXTO_REINICIANDO : motivo ?? (typeof erroDaTroca === "string" ? erroDaTroca : undefined));
+        estado.hidden = texto === undefined;
+        if (estado.textContent !== (texto ?? "")) estado.textContent = texto ?? "";
+      },
+    };
   }
 
-  function controleDe(o: OpcaoDeConfig, r: RespostaConfig, idRotulo: string, idDica: string | undefined): HTMLElement {
+  function criarControle(o: OpcaoDeConfig, idRotulo: string, idDica: string | undefined): Controlado {
     const c = o.controle;
-    if (c.tipo === "versao") return el("span", "config-valor mono", versaoApp);
-    if (c.tipo === "valor") return el("span", "config-valor", rotuloDoCanal(r.valores[c.chave]));
-    if (c.tipo === "botao") {
-      const b = com(el("button", "botao", c.rotulo), { type: "button", "data-opcao": o.id, "aria-labelledby": idRotulo });
-      if (idDica) b.setAttribute("aria-describedby", idDica);
-      if ("abrirNoApp" in c.acao && !motor.podeAbrirNoApp()) b.disabled = true;
-      else if ("procurarAtualizacao" in c.acao) {
-        b.addEventListener("click", () => {
-          if (b.disabled) return;
-          b.disabled = true;
-          b.textContent = "Procurando...";
-          void pedir(() => motor.procurarAtualizacao()).finally(() => { b.disabled = false; b.textContent = c.rotulo; });
-        });
-      } else {
-        const acao = c.acao;
-        b.addEventListener("click", () => void pedir(() => ("tela" in acao ? motor.abrirTela(acao.tela) : motor.configAbrirNoApp(acao.abrirNoApp))));
-      }
-      return b;
+    const descrito: Record<string, string> = idDica === undefined ? {} : { "aria-describedby": idDica };
+    if (c.tipo === "versao") return { no: el("span", "config-valor mono", versaoApp), atualizar: () => undefined };
+    if (c.tipo === "interruptor") {
+      const b = com(el("button", "interruptor"), { type: "button", role: "switch", "aria-checked": "false", "aria-labelledby": idRotulo, "data-opcao": o.id, ...descrito });
+      b.addEventListener("click", () => definir(o, c.chave, valorParaEnviar({ ...o, controle: c }, b.getAttribute("aria-checked") !== "true")));
+      return {
+        no: b,
+        atualizar(r, desabilitado) {
+          b.setAttribute("aria-checked", String(interruptorLigado({ ...o, controle: c }, r)));
+          b.disabled = desabilitado;
+          return undefined;
+        },
+      };
     }
-    const ligado = ehInterruptor(o) && interruptorLigado(o, r);
-    const b = com(el("button", "interruptor"), { type: "button", role: "switch", "aria-checked": String(ligado), "aria-labelledby": idRotulo, "data-opcao": o.id });
-    if (idDica) b.setAttribute("aria-describedby", idDica);
-    if (!opcaoEditavel(o) || motivoDoBloqueio(o, r) !== undefined || (o.reinicia && reiniciando)) b.disabled = true; // só leitura até a fatia que a liberar (a frase da categoria diz onde mudar), ou bloqueada agora (spec 053)
-    else if (ehInterruptor(o)) b.addEventListener("click", () => void alternar(o, b.getAttribute("aria-checked") !== "true"));
-    return b;
+    if (c.tipo === "escolha" && c.lista) {
+      const select = com(el("select", "campo config-lista"), { "aria-labelledby": idRotulo, "data-opcao": o.id, ...descrito });
+      for (const e of c.opcoes) {
+        const item = el("option", "", e.rotulo);
+        item.value = e.valor;
+        select.append(item);
+      }
+      select.addEventListener("change", () => definir(o, c.chave, select.value));
+      return {
+        no: select,
+        atualizar(r, desabilitado) {
+          const v = String(r.valores[c.chave] ?? "");
+          if (select.value !== v) select.value = v;
+          select.disabled = desabilitado;
+          return undefined;
+        },
+      };
+    }
+    if (c.tipo === "escolha") {
+      const grupo = com(el("div", "config-segmentos"), { role: "radiogroup", "aria-labelledby": idRotulo, ...descrito });
+      const radios = c.opcoes.map((e) => {
+        const radio = com(el("input", ""), { type: "radio", name: `config-${o.id}`, value: e.valor, "data-opcao": `${o.id}-${e.valor}` });
+        radio.addEventListener("change", () => definir(o, c.chave, e.valor));
+        grupo.append(el("label", "config-segmento", undefined, [radio, el("span", "", e.rotulo)]));
+        return radio;
+      });
+      return {
+        no: grupo,
+        atualizar(r, desabilitado) {
+          for (const radio of radios) { radio.checked = radio.value === r.valores[c.chave]; radio.disabled = desabilitado; }
+          return undefined;
+        },
+      };
+    }
+    if (c.tipo === "faixa") {
+      const entrada = com(el("input", "config-faixa"), { type: "range", min: String(c.min), max: String(c.max), step: String(c.passo), "aria-labelledby": idRotulo, "data-opcao": o.id, ...descrito });
+      const numero = el("output", "config-valor mono");
+      let arrastando = false;
+      const encher = (): void => { entrada.style.setProperty("--cheio", `${((Number(entrada.value) - c.min) / (c.max - c.min || 1)) * 100}%`); };
+      entrada.addEventListener("input", () => {
+        arrastando = true;
+        encher();
+        numero.textContent = `${entrada.value}%`;
+        if (atual !== null) cartoes.get("selo-previa")?.atualizar({ ...atual, valores: { ...atual.valores, [c.chave]: Number(entrada.value) } }); // a prévia acompanha o arraste
+      });
+      entrada.addEventListener("change", () => { arrastando = false; definir(o, c.chave, Number(entrada.value)); });
+      return {
+        no: el("div", "config-faixa-grupo", undefined, [entrada, numero]),
+        atualizar(r, desabilitado) {
+          entrada.disabled = desabilitado;
+          if (arrastando) return undefined;
+          entrada.value = String(r.valores[c.chave] ?? c.max);
+          encher();
+          numero.textContent = `${entrada.value}%`;
+          return undefined;
+        },
+      };
+    }
+    if (c.tipo === "previaSelo") return criarPrevia();
+    if (c.tipo === "firewall") {
+      const b = com(el("button", "botao", "Liberar agora"), { type: "button", "data-opcao": o.id, ...descrito });
+      b.addEventListener("click", () => {
+        b.disabled = true;
+        void pedir(() => ajustes.acao("firewall", {}, { prazoMs: 6 * 60_000 }));
+      });
+      return {
+        no: b,
+        atualizar() {
+          const f = ajustes.estado?.firewall;
+          const texto = f?.estado === "liberado" ? "Abrir o Firewall" : "Liberar agora";
+          if (b.textContent !== texto) b.textContent = texto;
+          b.disabled = f === undefined || f.estado === "verificando" || f.ocupado;
+          return f?.frase ?? "Conferindo o Firewall do Windows...";
+        },
+      };
+    }
+    const b = com(el("button", "botao", c.rotulo), { type: "button", "data-opcao": o.id, "aria-labelledby": idRotulo, ...descrito });
+    const acao = c.acao;
+    b.addEventListener("click", () => {
+      if ("tela" in acao) void pedir(() => motor.abrirTela(acao.tela));
+      else if ("verSelo" in acao) void pedir(() => ajustes.acao("verSelo"));
+      else {
+        b.disabled = true;
+        b.textContent = "Procurando...";
+        void pedir(() => motor.procurarAtualizacao()).finally(() => { b.disabled = false; b.textContent = c.rotulo; });
+      }
+    });
+    return { no: b, atualizar: () => undefined };
   }
 
-  /** A linha de estado da opção (spec 053): o motivo do bloqueio, o reinício a caminho ou o erro da última troca. */
-  function estadoDaOpcao(o: OpcaoDeConfig, r: RespostaConfig): string | undefined {
-    if (!o.reinicia) return undefined;
-    if (reiniciando) return TEXTO_REINICIANDO;
-    const erroDaTroca = r.valores.interfaceNovaErro;
-    return motivoDoBloqueio(o, r) ?? (typeof erroDaTroca === "string" ? erroDaTroca : undefined);
+  /** A maquete do selo: uma tela pequena com o selo no canto, no estilo, tamanho e opacidade escolhidos (`Ui/LiveBadge.cs`). */
+  function criarPrevia(): Controlado {
+    const selo = el("span", "selo", undefined, [el("span", "selo-ponto"), el("span", "selo-texto", "AO VIVO"), el("span", "selo-detalhe", "3 assistindo · 12:34")]);
+    const fotos = el("span", "selo-fotos", undefined, ["B", "C", "R"].map((l) => el("span", "selo-foto", l))); // exemplo, como no selo real
+    const marca = el("div", "selo-marca", undefined, [selo, fotos]);
+    const desligado = el("span", "selo-desligado t-apoio", "Sinal desligado");
+    const no = com(el("div", "selo-previa", undefined, [marca, desligado]), { role: "img" });
+    return {
+      no,
+      atualizar(r) {
+        const p = previaDoSelo(r);
+        no.setAttribute("aria-label", p.ligado ? "Prévia do sinal de ao vivo sobre a tela" : "Prévia: sinal desligado");
+        marca.hidden = !p.ligado;
+        desligado.hidden = p.ligado;
+        marca.className = `selo-marca selo-${p.canto}${p.centro ? " selo-no-centro" : ""}`;
+        selo.className = `selo selo-${p.estilo} selo-${p.tamanho}${p.piscar ? " selo-piscando" : ""}`;
+        marca.style.opacity = String(p.opacidade);
+        fotos.hidden = !p.fotos;
+        return undefined;
+      },
+    };
   }
 
-  /** Pede ao app uma ação (abrir uma tela) e mostra a frase dele se ele recusar. */
-  async function pedir(acao: () => Promise<void>): Promise<void> {
+  /** Pede ao app uma ação (abrir uma tela, o Firewall) e mostra a frase dele se ele recusar. */
+  async function pedir(acao: () => Promise<unknown>): Promise<void> {
     erro.textContent = "";
     try { await acao(); }
-    catch (e) { erro.textContent = frase(e); }
+    catch (e) { erro.textContent = frase(e); desenhar(); }
   }
 
-  async function alternar(o: OpcaoInterruptor, ligadoNovo: boolean): Promise<void> {
-    if (ocupado || atual === null) return; // um pedido por vez: o app responde em milissegundos e o clique duplo não deve inverter duas vezes
-    ocupado = true;
+  /** A tela muda no clique; o app grava e responde o valor que ficou (recusou: volta ao que ele tem, com a frase). A opção que reinicia o app só muda depois do aceite. */
+  function definir(o: OpcaoDeConfig, chave: ChaveEditavel, valor: ValorDeConfig): void {
+    if (atual === null) return;
     erro.textContent = "";
-    try {
-      const chave = o.controle.chave;
-      if (chave !== "dicasDeUso" && chave !== "animacoesLeves" && chave !== "avisosDesligados" && chave !== "interfaceNova") return; // a tela só chama com as editáveis; o tipo exige a conferência
-      const ficou = await motor.configDefinir(chave, valorParaEnviar(o, ligadoNovo));
-      aplicada = ++saidas; // a resposta do app é um estado novo: leitura que saiu antes dela não pode vencê-la
-      atual = { ...atual, valores: { ...atual.valores, [chave]: ficou, ...(o.reinicia ? { interfaceNovaErro: undefined } : {}) } };
-      if (o.reinicia) reiniciando = true;
-    } catch (e) {
-      erro.textContent = `Não deu para mudar essa opção. ${frase(e)}`;
-      const minha = ++saidas;
+    const aplicar = (v: ValorDeConfig): void => {
+      if (atual !== null) atual = { ...atual, valores: { ...atual.valores, [chave]: v, ...(o.reinicia ? { interfaceNovaErro: undefined } : {}) } };
+      aplicada = ++saidas; // um estado mais novo: leitura que saiu antes não pode vencê-lo
+    };
+    if (!o.reinicia) { aplicar(valor); desenhar(); }
+    aCaminho.set(chave, (aCaminho.get(chave) ?? 0) + 1);
+    fila = fila.then(async () => {
       try {
-        const lida = await motor.configObter();
-        if (minha >= aplicada) { aplicada = minha; atual = lida; }
-      } catch { /* fica o que já estava na tela */ }
-    } finally {
-      ocupado = false;
+        const ficou = await motor.configDefinir(chave, valor);
+        const restam = (aCaminho.get(chave) ?? 1) - 1;
+        aCaminho.set(chave, restam);
+        if (o.reinicia) reiniciando = true;
+        if (restam === 0) aplicar(ficou);
+      } catch (e) {
+        aCaminho.set(chave, (aCaminho.get(chave) ?? 1) - 1);
+        erro.textContent = `Não deu para mudar essa opção. ${frase(e)}`;
+        const minha = ++saidas;
+        try {
+          const lida = await motor.configObter();
+          if (minha >= aplicada) { aplicada = minha; atual = comPendentes(lida, atual, aCaminho); }
+        } catch { /* fica o que já estava na tela */ }
+      }
       desenhar();
-    }
+    });
   }
 
   /** Lê de novo (a primeira vez e a cada volta à tela: o estado pode ter mudado pela tela do app sem aviso). Sem resposta, a frase do erro fica no alto e a tela segue com o que tinha. */
@@ -228,11 +364,11 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     const minha = ++saidas;
     try {
       const lida = await motor.configObter();
-      if (minha >= aplicada) { aplicada = minha; atual = lida; }
+      if (minha >= aplicada) { aplicada = minha; atual = comPendentes(lida, atual, aCaminho); }
       // F9: o app pode pedir uma aba (o sinal do diagnóstico abre direto no Diagnóstico); vem uma vez só, então vale mesmo se esta leitura perdeu a corrida
-      if (lida.irPara !== undefined && categoriaPorId(lida.irPara) !== undefined && lida.irPara !== selecionada) {
+      if (lida.irPara !== undefined && lida.irPara !== selecionada && categoriaPorId(lida.irPara) !== undefined) {
+        diagnostico.sair(); // o registro ao vivo não segue juntando linhas com a aba fora da vista
         selecionada = lida.irPara;
-        if (selecionada === "diagnostico") void diagnostico.recarregar();
       }
       erro.textContent = "";
     } catch (e) {
@@ -240,17 +376,19 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       if (atual === null) erro.textContent = `Não deu para ler as configurações do app. ${frase(e)}`;
     }
     desenhar();
+    aoEntrarNaCategoria();
   }
 
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.
-  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = r; if (r.valores.interfaceNovaErro !== undefined) reiniciando = false; desenhar(); }); // erro da troca: o app não vai reiniciar
+  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = comPendentes(r, atual, aCaminho); if (r.valores.interfaceNovaErro !== undefined) reiniciando = false; desenhar(); }); // erro da troca: o app não vai reiniciar
+  ajustes.aoMudar(() => desenhar());
+  motor.aoFecharTela(() => { perfil?.fecharCartao(); diagnostico.saiuDaTela(); });
   // Ao voltar às Configurações o app esqueceu a aba (saiu da tela): a página diz de novo qual está à vista, sem tempo.
   motor.aoAbrirTela((tela) => {
     perfil?.fecharCartao(); // o cartão do Perfil flutua sobre a página inteira: não pode ficar aberto ao trocar de tela
-    if (tela === "configuracoes") {
-      void recarregar().then(() => informarCategoria());
-      if (selecionada === "perfil") void perfil?.recarregar();
-    }
+    if (tela !== "configuracoes") { diagnostico.saiuDaTela(); return; }
+    void recarregar().then(() => informarCategoria());
+    if (selecionada === "perfil") void perfil?.recarregar();
   });
   desenhar(); // a moldura já aparece enquanto o app responde
   await recarregar();

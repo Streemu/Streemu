@@ -29,9 +29,9 @@ test("motor web: só as três opções locais valem; o resto vem bloqueado e a t
   assert.equal(await m.configDefinir("avisosDesligados", true), true);
   assert.equal((await m.configObter()).valores.avisosDesligados, true);
   assert.equal(avisos, 1);
-  assert.equal(m.podeAbrirNoApp(), false);
+  assert.equal(m.temApp(), false);
   assert.equal(m.podeProcurarAtualizacao(), false);
-  assert.equal(opcoesDaCategoria({ opcoes: [{ controle: { tipo: "valor", chave: "canalAtualizacao" } }] } as never, r).length, 0);
+  assert.equal(opcoesDaCategoria({ opcoes: [{ controle: { tipo: "escolha", chave: "canalAtualizacao" } }] } as never, r).length, 0);
 });
 
 test("motor web: toda chave das telas é local ou bloqueada (chave nova do app não vaza para o navegador)", async () => {
@@ -44,7 +44,7 @@ test("motor web: toda chave das telas é local ou bloqueada (chave nova do app n
 
 test("motor web: o Diagnóstico não existe no navegador", async () => {
   const m = criarMotorWeb({ armazem: armazemEmMemoria(), versoes: VERSOES });
-  assert.equal(categoriasVisiveis(m.podeAbrirNoApp()).some((c) => c.id === "diagnostico"), false);
+  assert.equal(categoriasVisiveis(m.temApp()).some((c) => c.id === "diagnostico"), false);
   assert.equal(categoriasVisiveis(true).length, CATEGORIAS.length);
   await assert.rejects(m.diagObter());
   await assert.rejects(m.configDefinir("soQuandoMarcarSerie", true));

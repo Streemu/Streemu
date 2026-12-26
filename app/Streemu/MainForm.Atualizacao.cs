@@ -1,6 +1,7 @@
 using Streemu.Net;
 using Streemu.Util;
 using UpdateState = Streemu.Ui.UpdateState;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -16,6 +17,8 @@ public sealed partial class MainForm
     UpdateInfo? _update;
     string? _updateNotifiedTree;
     bool _updating;
+    /// <summary>A faixa "Nova versão" está pedida: na faixa de sempre ou, com a interface nova, na casca (MainForm.AvisosWeb.cs).</summary>
+    bool _faixaDeAtualizacaoAberta;
     /// <summary>Quantas vezes a atualização automática falhou seguidas; passando de 3 ela para (a faixa com o botão continua) para não reabrir o app em ciclo.</summary>
     int _autoUpdateFailures;
     const int AutoUpdateGiveUpAfter = 3;
@@ -176,11 +179,7 @@ public sealed partial class MainForm
     async Task UpdateWhenIdleAsync(CancellationToken ct)
     {
         if (!AutoUpdateEnabled || _autoUpdateFailures >= AutoUpdateGiveUpAfter) return;
-        while (!Idle || _updating)
-        {
-            try { await Task.Delay(TimeSpan.FromSeconds(20), ct); } catch { return; }
-            if (!_updateBar.IsHandleCreated) return;
-        }
+        if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating, this, TimeSpan.FromSeconds(20), ct)) return;
         var cfg = RelayConfig.Load(_state);
         var fresh = cfg == null ? null : await Updater.CheckAsync(cfg, _state.CanalAtualizacao, ct);
         if (fresh == null) { Ui(() => ShowUpdate(null)); return; }
@@ -198,11 +197,7 @@ public sealed partial class MainForm
         {
             if (up.GaveUp) continue;
             if (await Task.Run(up.Pending, ct) is not { } pin) continue;
-            while (!Idle || _updating)
-            {
-                try { await Task.Delay(TimeSpan.FromSeconds(20), ct); } catch { return; }
-                if (!_updateBar.IsHandleCreated) return;
-            }
+            if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating, this, TimeSpan.FromSeconds(20), ct)) return;
             await up.RunAsync(cfg, pin, () => Idle && !_updating, OnUiAsync, ct);
         }
     }
@@ -217,6 +212,8 @@ public sealed partial class MainForm
     }
 
     bool _procurandoAtualizacao;
+    /// <summary>A pergunta "atualizar agora?" que estiver aberta: clicar de novo não empilha outra. A atualização automática não passa por ela.</summary>
+    readonly PerguntaDeAtualizacao _perguntaDeAtualizacao = new();
 
     /// <summary>Botão da barra lateral (pedido de 11/11): com versão nova, atualiza (como o "Atualizar agora" da faixa); sem, procura na hora.</summary>
     async Task AtualizarPelaBarraAsync()
@@ -245,6 +242,7 @@ public sealed partial class MainForm
         _side.SetUpdate(estado, detalhe);
         _flyout?.Panel.SetUpdate(estado, detalhe);
         SinalSilencio(); // o ponto do sino depende de haver versão nova
+        AvisarModulo(AvisosDaPonte.Nome);
     }
 
     void ShowUpdate(UpdateInfo? u)
@@ -252,9 +250,11 @@ public sealed partial class MainForm
         if (_updating) return;
         _update = u;
         SinalAtualizacao();
-        _updateBar.Visible = FaixaDeAtualizacaoVisivel; // some enquanto as notificações estão silenciadas
+        _faixaDeAtualizacaoAberta = FaixaDeAtualizacaoVisivel; // some enquanto as notificações estão silenciadas
+        AplicarFaixas();
+        AvisarModulo(AvisosDaPonte.Nome);
         if (u == null) return;
-        _updateText.Text = $"Nova versão do {UiBrand.Name} ({u.Versao} · {u.Quando}). " + (AutoUpdateEnabled ? "Atualiza sozinho quando você não estiver transmitindo nem assistindo. " : "") + "Passe o mouse para ver o que mudou.";
+        _updateText.Text = TextoDaFaixaDeAtualizacao(u) + " Passe o mouse para ver o que mudou.";
         _updateTip.SetToolTip(_updateText, "O que mudou:\n" + u.Notas);
         _updateTip.SetToolTip(_updateButton, $"Baixa, troca e reabre o {UiBrand.Name} (alguns segundos).");
         if (_updateNotifiedTree == u.Arvore) return;
@@ -264,6 +264,9 @@ public sealed partial class MainForm
             MostrarBalao(6000, $"Atualização do {UiBrand.Name}", $"Versão nova de {u.Quando}. Abra o {UiBrand.Name} e clique em \"Atualizar agora\".", ToolTipIcon.Info);
     }
 
+    /// <summary>O texto da faixa "Nova versão", o mesmo na faixa de sempre e na casca.</summary>
+    string TextoDaFaixaDeAtualizacao(UpdateInfo u) => $"Nova versão do {UiBrand.Name} ({u.Versao} · {u.Quando})." + (AutoUpdateEnabled ? " Atualiza sozinho quando você não estiver transmitindo nem assistindo." : "");
+
     // filme aberto, baixando ou servindo o arquivo também: a atualização reinicia o app e derrubaria o filme de todos
     bool Busy => _streamAbrindo || _streamTela is { IsDisposed: false }
         || _sender.Running || _links.Count > 0 || _filmeForm is { Ocupado: true } || _filmeEnvios.Count > 0;
@@ -271,18 +274,17 @@ public sealed partial class MainForm
     /// <summary>Botão "Procurar atualização": confere agora e diz o resultado, seja qual for.</summary>
     async Task CheckUpdateNowAsync()
     {
-        if (_updating || _procurandoAtualizacao) return;
+        if (_updating || _procurandoAtualizacao || _perguntaDeAtualizacao.Aberta) return;
         if (!Updater.Enabled)
         {
-            MessageBox.Show(this, $"Este {UiBrand.Name} foi compilado neste PC ({Updater.CurrentLabel}) e não se atualiza sozinho.\n\n" +
-                $"Para receber atualizações, use o {UiBrand.Name} do instalador ou do zip da release.", UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await AvisarEmCaixaAsync(UiBrand.Name, $"Este {UiBrand.Name} foi compilado neste PC ({Updater.CurrentLabel}) e não se atualiza sozinho.\n\n" +
+                $"Para receber atualizações, use o {UiBrand.Name} do instalador ou do zip da release.", MessageBoxIcon.Information);
             return;
         }
         var cfg = RelayConfig.Load(_state);
         if (cfg == null)
         {
-            MessageBox.Show(this, "Modo de teste sem servidor: não dá para procurar atualização (falta STREEMU_ATUALIZACAO_URL).",
-                UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            await AvisarEmCaixaAsync(UiBrand.Name, "Modo de teste sem servidor: não dá para procurar atualização (falta STREEMU_ATUALIZACAO_URL).", MessageBoxIcon.Warning);
             return;
         }
         _checkUpdate.Enabled = false;
@@ -293,8 +295,7 @@ public sealed partial class MainForm
         catch (Exception e)
         {
             Log.Info("Procurar atualização: " + e.Message);
-            MessageBox.Show(this, $"Não consegui procurar atualização: {e.Message}.\n\nConfira a internet e tente de novo daqui a pouco.",
-                UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            await AvisarEmCaixaAsync(UiBrand.Name, $"Não consegui procurar atualização: {e.Message}.\n\nConfira a internet e tente de novo daqui a pouco.", MessageBoxIcon.Warning);
             return;
         }
         finally
@@ -307,35 +308,49 @@ public sealed partial class MainForm
         if (u == null && Updater.ArvoreRecusadaNaConferencia is { } recusada)
         {
             Log.Info($"Procurar atualização: a versão {recusada[..Math.Min(7, recusada.Length)]} não abriu neste PC; não ofereço de novo antes de 24 h.");
-            MessageBox.Show(this, $"A versão nova não abriu neste PC e o {UiBrand.Name} voltou para a anterior. Tento de novo em 24 h ou quando sair uma correção.",
-                UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await AvisarEmCaixaAsync(UiBrand.Name, $"A versão nova não abriu neste PC e o {UiBrand.Name} voltou para a anterior. Tento de novo em 24 h ou quando sair uma correção.", MessageBoxIcon.Information);
             return;
         }
         if (u == null)
         {
             Log.Info($"Procurar atualização: já está na mais nova ({Updater.CurrentLabel}).");
-            MessageBox.Show(this, $"Você já está na versão mais nova ({Updater.CurrentLabel}).", UiBrand.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await AvisarEmCaixaAsync(UiBrand.Name, $"Você já está na versão mais nova ({Updater.CurrentLabel}).", MessageBoxIcon.Information);
             return;
         }
         string notas = string.Join("\n", u.Notas.Split('\n').Take(12));
-        string aviso = Busy ? "\n\nA transmissão e os players abertos param por alguns segundos." : "";
-        if (MessageBox.Show(this, $"Tem versão nova: {u.Versao} de {u.Quando}.\n\nO que mudou:\n{notas}\n\nAtualizar agora? O {UiBrand.Name} fecha e abre de novo sozinho.{aviso}",
-                $"Atualização do {UiBrand.Name}", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-            await UpdateNowAsync(alreadyConfirmed: true);
+        var fim = await _perguntaDeAtualizacao.ConfirmarAsync(() => Busy, comAviso => PerguntarEmCaixaAsync($"Atualização do {UiBrand.Name}",
+                $"Tem versão nova: {u.Versao} de {u.Quando}.\n\nO que mudou:\n{notas}\n\nAtualizar agora? O {UiBrand.Name} fecha e abre de novo sozinho." +
+                (comAviso ? "\n\nA transmissão e os players abertos param por alguns segundos." : ""), "Atualizar agora", "Depois", MessageBoxIcon.Question),
+            () => !_updating && _update?.Arvore == u.Arvore);
+        if (fim == FimDaPergunta.Atualizar) await UpdateNowAsync(alreadyConfirmed: true);
+        else if (fim == FimDaPergunta.OfertaMudou) await AvisarQueAOfertaMudouAsync();
+    }
+
+    /// <summary>A pessoa disse sim, mas a versão oferecida já é outra, sumiu ou já está sendo instalada: nada de silêncio.</summary>
+    async Task AvisarQueAOfertaMudouAsync()
+    {
+        if (_updating) { Notify("A atualização já começou."); return; }
+        await AvisarEmCaixaAsync(UiBrand.Name, "A versão oferecida mudou enquanto a pergunta estava aberta.\n\nClique em Procurar atualização para ver a de agora.", MessageBoxIcon.Information);
     }
 
     async Task UpdateNowAsync(bool alreadyConfirmed = false, bool automatic = false)
     {
         if (_update is not { } u || _updating) return;
-        if (!alreadyConfirmed && Busy && MessageBox.Show(this,
-                $"Atualizar fecha o {UiBrand.Name} por alguns segundos: a transmissão e os players abertos param. Continuar?",
-                UiBrand.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (!alreadyConfirmed && _perguntaDeAtualizacao.Aberta) return;
+        if (!alreadyConfirmed && Busy)
+        {
+            var fim = await _perguntaDeAtualizacao.ConfirmarAsync(() => Busy, _ => PerguntarEmCaixaAsync(UiBrand.Name,
+                    $"Atualizar fecha o {UiBrand.Name} por alguns segundos: a transmissão e os players abertos param. Continuar?", "Atualizar", "Agora não", MessageBoxIcon.Question),
+                () => !_updating && _update?.Arvore == u.Arvore); // a resposta demorou: a oferta pode ter mudado
+            if (fim == FimDaPergunta.OfertaMudou) await AvisarQueAOfertaMudouAsync();
+            if (fim != FimDaPergunta.Atualizar) return;
+        }
         _updating = true;
         _updateButton.Enabled = false;
         SinalAtualizacao();
         try
         {
-            var progress = new Progress<int>(p => _updateButton.Text = $"Baixando {p}%...");
+            var progress = new Progress<int>(p => { _updateButton.Text = $"Baixando {p}%..."; AvisarModulo(AvisosDaPonte.Nome); });
             string zip = await Updater.DownloadAsync(u, progress, _closing.Token);
             if (automatic && !Idle)
             {
@@ -346,6 +361,7 @@ public sealed partial class MainForm
                 return;
             }
             _updateButton.Text = "Instalando...";
+            AvisarModulo(AvisosDaPonte.Nome);
             bool hidden = !Visible || WindowState == FormWindowState.Minimized;
             await Task.Run(() => Updater.ApplyAndRestart(zip, u.Commit, u.Arvore, restart: true, hidden: hidden));
             _autoUpdateFailures = 0;

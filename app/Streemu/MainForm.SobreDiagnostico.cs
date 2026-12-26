@@ -50,6 +50,7 @@ public sealed partial class MainForm
 
     void MostrarSobreDiagnostico()
     {
+        if (CascaAVista || InterfaceSoWeb) { _ = AvisarEmCaixaAsync(TextoDiagnostico.TituloDoAviso, TextoDiagnostico.Completo.Replace("\r\n", "\n"), MessageBoxIcon.Information, "Fechar", global: false); return; }
         var f = new Form
         {
             Text = TextoDiagnostico.TituloDoAviso, FormBorderStyle = FormBorderStyle.Sizable, StartPosition = FormStartPosition.CenterParent,

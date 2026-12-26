@@ -1,0 +1,27 @@
+/* A casca com faixas: as faixas em cima, o corpo com as telas embaixo (o corpo é o container "raiz" das telas, para 100cqh e as faixas de largura continuarem valendo). */
+.com-faixas { display: flex; flex-direction: column; min-height: 0; }
+.casca-corpo { position: relative; flex: 1; min-height: 0; min-width: 0; container: raiz / size; }
+
+/* A central do sino: camada à direita, por cima da tela. */
+.central { position: absolute; inset: 0; z-index: 30; display: flex; justify-content: flex-end; }
+.central[hidden] { display: none; }
+.central-fundo { position: absolute; inset: 0; background: color-mix(in srgb, var(--backdrop) 62%, transparent); animation: central-entra .14s ease-out; }
+.central-painel { position: relative; width: min(400px, 100%); height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 24px; padding: 20px;
+  border-left: 1px solid var(--card-border); background: var(--surface-raised); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; animation: central-desliza .16s ease-out; }
+.central-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.central-titulo { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--tipo-section); }
+.central-secao { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.central-secao .t-secao { align-self: stretch; margin: 0; } /* o pesponto do título vai até a borda */
+.central-silencio, .central-vazio { margin: 0; color: var(--text-muted); }
+.central-rotulo { margin: 4px 0 0; font-size: var(--tipo-caption); color: var(--text-muted); }
+.central-prazos { display: flex; flex-wrap: wrap; gap: 8px; }
+.central-lista { width: 100%; margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.central-lista[hidden], .central-vazio[hidden], .central-secao .botao[hidden] { display: none; }
+.central-linha { display: flex; gap: 10px; padding: 10px 12px; border-radius: var(--raio-controle); }
+.central-linha.nova { background: var(--selection-soft); }
+.central-linha > svg { flex: none; margin-top: 1px; color: var(--accent-soft); }
+.central-linha-texto { min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.central-linha-texto small { font-size: var(--tipo-caption); color: var(--text-muted); }
+@keyframes central-entra { from { opacity: 0; } }
+@keyframes central-desliza { from { opacity: 0; transform: translateX(16px); } }
+@media (prefers-reduced-motion: reduce) { .central-fundo, .central-painel { animation: none; } }

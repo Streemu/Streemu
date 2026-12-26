@@ -1,0 +1,41 @@
+/* A entrada (sem conta): tela cheia, arte de um lado e ação do outro. Abaixo de 720 px, uma coluna com a arte pequena em cima. Cores só pelos tokens. */
+.entrada-pagina[hidden] { display: none; }
+.entrada { height: 100cqh; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: center; justify-items: center; gap: 16px; padding: 24px 16px; box-sizing: border-box; }
+.entrada-arte { width: 100%; display: grid; place-items: center; }
+.entrada-mumu { position: relative; isolation: isolate; width: min(150px, 40cqw); aspect-ratio: 312 / 366; background: url("/arte/entrada-mumu.png") center / contain no-repeat; }
+/* a mesma almofada pespontada dos vazios, embaixo da Mumu */
+.entrada-mumu::after { content: ""; position: absolute; z-index: -1; left: 2%; right: 2%; bottom: -4%; height: 17%; border: 1.5px dashed var(--costura); border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-muted) 45%, transparent), color-mix(in srgb, var(--accent-muted) 12%, transparent)); }
+.entrada-acao { width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.entrada-olho { margin: 0; color: var(--accent-soft); font-size: var(--tipo-caption); font-weight: 700; }
+.entrada-titulo { margin: 0; font-size: var(--tipo-page-title); line-height: 1.2; font-weight: 700; text-wrap: balance; }
+.entrada-frase { margin: 0; color: var(--text-muted); }
+.entrada-form { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.entrada-campo[hidden], .entrada-form > [hidden] { display: none; }
+.entrada-campo .rotulo { text-align: center; }
+.entrada-casas { display: flex; justify-content: center; gap: 8px; }
+.entrada-casas .entrada-casa { width: 48px; max-width: 14%; height: 56px; padding: 0; text-align: center; font-size: var(--tipo-page-title); font-variant-numeric: tabular-nums; }
+.entrada-dica { margin: 0; min-height: 1.4em; color: var(--text-muted); font-size: var(--tipo-caption); overflow-wrap: anywhere; }
+.entrada-dica.erro { color: var(--tela-erro-texto); }
+.entrada-botao { width: 100%; }
+.entrada-conta { margin: 0; color: var(--text-muted); }
+.entrada-link { min-height: 32px; padding: 0 4px; border: 0; border-radius: var(--ui-small-radius); background: none; color: var(--accent-soft); font: inherit; font-weight: 600; cursor: pointer; }
+.entrada-link:hover { text-decoration: underline; }
+.entrada-rodape { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; margin-top: 16px; color: var(--text-muted); font-size: var(--tipo-caption); }
+
+@container raiz (min-width: 720px) {
+  .entrada { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 100%; align-content: stretch; align-items: center; justify-items: stretch; gap: 0; padding: 0; }
+  .entrada-arte { height: 100%; background: radial-gradient(circle at 50% 55%, var(--selection-soft), transparent 70%); }
+  .entrada-mumu { width: min(320px, 70%, 62cqh); }
+  .entrada-acao { justify-self: center; padding: 24px 32px; box-sizing: content-box; max-width: 400px; width: calc(100% - 64px); }
+}
+/* telas largas: arte e texto juntos num grupo central, não um em cada ponta */
+@container raiz (min-width: 1800px) {
+  .entrada { grid-template-columns: repeat(2, minmax(0, 560px)); justify-content: center; column-gap: 48px; }
+  .entrada-arte { background: radial-gradient(closest-side at 50% 55%, var(--selection-soft), transparent); }
+  .entrada-mumu { width: min(420px, 62cqh); justify-self: end; }
+  .entrada-acao { justify-self: start; max-width: 460px; gap: 16px; }
+}
+@container raiz (min-width: 2560px) {
+  .entrada { grid-template-columns: repeat(2, minmax(0, 640px)); column-gap: 72px; }
+}

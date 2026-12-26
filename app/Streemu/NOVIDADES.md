@@ -10,10 +10,23 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Transmitir direto do Início:** com a janela larga, escolha o que mostrar, a qualidade e o som à direita das lives e comece a transmitir sem trocar de tela. Só na interface nova.
+- **Interface nova mais aconchegante:** telas com cantos macios e costura, roxo forte só no botão principal e Grupos, Configurações e Arquivos mais fáceis de ler. Embaixo do vídeo, o “Parar de assistir” fica sempre à vista. Só na interface nova.
+- **Assistir na interface nova:** as lives agora ficam dentro dela, com volume, disposição, tela cheia e janela pequena embaixo de cada vídeo. Só na interface nova.
+- **Configurações completas na interface nova:** sinal de ao vivo com prévia, Firewall, tema (inclusive Automático, que segue o Windows), escala, encoder, latência e o diagnóstico (log, ver e apagar envio) ficam na própria tela. Só na interface nova.
+- **Cinema na interface nova:** escolha a sessão, baixe, veja quem está na sala e mexa na fila com o filme no meio da tela. Só na interface nova. A opção do anfitrião agora se chama "Transmitir para quem não tem o arquivo".
+- **Arquivos na interface nova:** escolha o amigo, arraste os arquivos para a tela (ou use o botão) e acompanhe o progresso e o histórico sem sair dela. Só na interface nova.
+- **Grupos e menus na interface nova:** a tela Grupos, o menu do amigo (botão direito na barra), o apelido, o convite por link e a denúncia agora são da interface nova.
+- **Entrada e Perfil da interface nova mais firmes:** o app já abre na interface nova, inclusive depois de sair da conta; um código vencido volta ao começo e dá para pedir outro; o nome digitado não se perde; o avatar fica nítido (escolha a imagem de novo para atualizar).
+- **Perfil completo na interface nova:** nome, avatar, Discord e conta agora ficam em Configurações > Perfil, sem abrir a tela de antes. Só na interface nova.
+- **Sino sem sair da live:** na interface nova, o sino no palco e no Cinema abre o menu ali mesmo. Perguntas opcionais somem quando você volta para a live.
+- **Mumu, Apoiar e avisos na interface nova:** o cantinho da Mumu, o Apoiar, o sino e os avisos do topo agora abrem na própria interface nova, sem voltar para as telas antigas.
 - **Seu nome inteiro na barra lateral:** o nome ganhou a linha toda, com o nível e o XP embaixo, e a engrenagem foi para a fileira do sino. O nome dos amigos também tem mais espaço. Só na interface nova.
 - **Revelação leve na sua live:** durante a transmissão, a revelação da insígnia abre sem efeitos pesados e sem som, para não pesar na live. O fichário segue como você escolheu. Só na interface nova.
+- **Nada de janela antiga na interface nova:** perguntas e menus aparecem no visual novo até com o app no palco ou escondido. Problema marcado com o diagnóstico desligado espera você abrir o app, sem tirar o foco do jogo.
 - **XP também com quem ainda não usa a interface nova:** quem usa a interface nova agora ganha XP assistindo ou transmitindo para quem ainda não usa. O Streemu mostra um aviso único sobre a contagem do tempo de uso.
 - **Procurar atualização na interface nova:** o botão agora está em Configurações > Sistema e funciona nas Novidades. Ele confere na hora se há versão nova e avisa o resultado.
+- **Transmitir na interface nova:** escolha a tela ou o jogo pelas miniaturas, ajuste qualidade, som e convidados e acompanhe quem assiste, sem abrir janelas à parte. Só na interface nova.
 - **Insígnia dos amigos na barra:** a insígnia que cada amigo usa aparece à direita do nome, com a moldura do nível; passe o mouse para ver o nome e o nível. Só na interface nova.
 - **Revelação de insígnia mais bonita:** a espera é igual para toda raridade e a carta só mostra o que é ao virar, com um clarão junto do acorde. As raras e ultrarraras ganham mais luz e poeira. Clique para adiantar.
 - **Insígnia nova se revela no fichário:** a revelação de sempre aparece por cima do fichário e a carta virada voa para o bolso dela. Só na interface nova.
@@ -30,6 +43,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Aviso de rede na live:** quando a rede oscila e a imagem borra, aparece uma bolinha no canto do vídeo: amarela, vermelha ou verde quando volta ao normal. Clique para ler a frase.
 - **Quarto da Mumu:** o Cantinho da Mumu ganhou a ilustração dela no PC, com a gata dormindo, de fundo da tela.
 - **Continuar assistindo:** no menu da foto do amigo, escolha esperar 5, 10 ou 20 min (ou até ele voltar). Se ele fechar a live e abrir outra, você entra sozinho no último volume usado com ele.
+- **Início na interface nova:** amigos ao vivo em cartões com a imagem da live e quem assiste, convites de stream privada e a sua transmissão. Assista, abra todas juntas ou pare a sua ali mesmo. Só na interface nova.
 
 ### Melhorias
 - **Fichário para de vez ao sair dele:** na interface nova, o som ambiente e as animações do fichário param assim que você troca de tela, sem pesar no PC. Ao voltar, ele abre de novo na hora.
@@ -47,6 +61,8 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Janela no tamanho certo depois da tela cheia:** ela volta como estava e não aparece sozinha se a live acabar com o app minimizado. Minimizou em tela cheia? Abrindo pela bandeja, ela volta ocupando o monitor.
+- **Janelas no lugar em Transmitir:** com a tela aberta, os cartões não trocam mais de posição quando uma janela abre ou muda de título. Só na interface nova.
 - **Parar um envio de arquivo não fecha mais o Streemu:** parar um filme ou um envio enquanto o PC ainda lia o arquivo devagar (HD dormindo, pasta de rede) podia fechar o app, com a live junto. Isso não acontece mais.
 - **Voltar ao filme depois de o app fechar sozinho:** quem teve o app encerrado várias vezes durante o filme não é mais recusado com "já tem gente demais"; é só entrar de novo.
 - **Filme pela transmissão volta certo depois de uma queda:** se a sua internet cair por alguns segundos, o player reconecta sozinho e a imagem para pouco ou nada. Quedas longas ainda param a imagem.
@@ -58,6 +74,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Selo das insígnias ultrararas sem defeito:** o relevo acolchoado do selo do gato aparecia como um disco quadriculado no canto da carta, meio fora da moldura. Agora ele fica sobre o selo.
 - **Live que travava depois de um engasgo:** quando o PC de quem transmite engasgava, a imagem podia ficar quase parada para os amigos até o fim. Agora ela volta em poucos segundos.
 - **Fechar a live mais limpo:** em alguns PCs, ao encerrar uma live, o Streemu ainda mexia na barra do player já fechada e registrava um erro. Agora não mexe, e o sinal "ao vivo" espera o monitor responder.
+- **Tela cheia:** sair dela devolve a janela do mesmo tamanho (antes ela encolhia um pouco a cada vez), e o filme do Cinema não fica mais por cima da tela depois de Transmitir ou de uma live entrar.
 
 ## 0.6.0 — 2026-11-25
 !obrigatoria

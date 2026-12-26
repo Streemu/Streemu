@@ -42,7 +42,7 @@ public static class TextoDoPedido
         _ => $"{NomeSeguro.ParaMostrar(nomes[0])} e mais {nomes.Count - 1}",
     };
 
-    static string Tamanho(long bytes) => EnviarArquivoView.TextoDoTamanho(bytes);
+    static string Tamanho(long bytes) => EscolhaDeArquivos.TextoDoTamanho(bytes);
 
     static int MinutosAte(PedidoEmCurso p, DateTime desde, DateTime agora) =>
         Math.Max(1, (int)Math.Ceiling((PedidoEmCurso.Validade - (agora - desde)).TotalMinutes));
@@ -146,6 +146,8 @@ public static class TextoDoPedido
     };
 
     // ------------------------------------------------------------------ histórico
+
+    public static string AvisoDePedidoDeNovo(string apelido) => $"Pedido de novo a {apelido}. Quando ele mandar, chega sozinho.";
 
     public static DadosDaLinha LinhaDoHistorico(ItemHistorico i, DateTime agora)
     {

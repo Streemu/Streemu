@@ -106,12 +106,8 @@ internal sealed class AssistirTransmissao(AssistirTransmissao.Ligacoes ligar)
         _filmeForm?.RetomarPlayer();
     }
 
-    public void AlternarTelaCheiaCinema()
-    {
-        _ligar.AlternarTelaCheia();
-        if (_filmeForm != null) _filmeForm.EmTelaCheia = _fullscreenStage;
-        if (_streamTela != null) _streamTela.EmTelaCheia = _fullscreenStage;
-    }
+    /// <summary>A marca dos players sai do próprio ToggleFullscreen (MainForm.Janela.cs).</summary>
+    public void AlternarTelaCheiaCinema() => _ligar.AlternarTelaCheia();
 
     async Task AssistirStreamLigarAsync(JsonObject anuncio, bool teste)
     {
@@ -164,7 +160,7 @@ internal sealed class AssistirTransmissao(AssistirTransmissao.Ligacoes ligar)
                 // só a ligação desta janela: o SairSala() derrubava todas e deixava outra janela órfã (caso de 11/11)
                 if (_streamTela == tela) { _streamTela = null; _streamSid = null; }
                 _ligar.SairLigacao(link.SessionId);
-                if (!teste && !_ligar.Encerrado() && !_ligar.Descartando() && _fullscreenStage) AlternarTelaCheiaCinema();
+                if (!teste && !_ligar.Encerrado() && !_ligar.Descartando() && _fullscreenStage && tela.EmTelaCheia) AlternarTelaCheiaCinema(); // a tela cheia de uma live por cima não é deste player
             };
             _streamTela = tela; _streamSid = link.SessionId; _streamAnfitriao = link.PeerNick;
             if (teste) { tela.ModoTeste(); tela.Show(); }

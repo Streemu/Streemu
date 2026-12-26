@@ -2,7 +2,7 @@
 // A tela com DOM de verdade é conferida pelo --ponte-check do app (página real) e pelas fotos; aqui só o que roda em Node. Rodam com `npm test`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATEGORIAS, EDITAVEIS, FRASE_SO_LEITURA, TEXTO_REINICIANDO, categoriaPorId, ehEditavel, interruptorLigado, motivoDoBloqueio, opcaoEditavel, opcoesDaCategoria, rotuloDoCanal, soAbreNoApp, temSoLeitura, valorParaEnviar } from "../src/config-modelo";
+import { CATEGORIAS, EDITAVEIS, TEXTO_REINICIANDO, categoriaPorId, comPendentes, ehEditavel, emGrupos, interruptorLigado, motivoDoBloqueio, opcoesDaCategoria, previaDoSelo, semUsoAqui, valorParaEnviar } from "../src/config-modelo";
 import { CONVITE } from "../src/convite-interface-prova";
 import type { OpcaoDeConfig } from "../src/config-modelo";
 import type { RespostaConfig } from "../src/contrato";
@@ -50,9 +50,9 @@ test("as categorias são as sete da 047, na ordem, sem Conexão, e cada id de op
   assert.equal(categoriaPorId("conexao"), undefined);
 });
 
-test("Firewall e Novidades moram em Sistema; só o Perfil tem a frase e o botão para o app (o Diagnóstico chegou na F9, com tela própria)", () => {
+test("Firewall e Novidades moram em Sistema; o Perfil e o Diagnóstico têm tela própria", () => {
   const sistema = categoriaPorId("sistema")!;
-  assert.ok(sistema.opcoes.some((o) => o.id === "firewall"), "Firewall em Sistema");
+  assert.ok(sistema.opcoes.some((o) => o.id === "firewall" && o.controle.tipo === "firewall"), "Firewall em Sistema");
   assert.ok(sistema.opcoes.some((o) => o.id === "novidades" && o.controle.tipo === "botao" && "tela" in o.controle.acao && o.controle.acao.tela === "novidades"), "o botão das Novidades leva à tela Novidades");
   const perfil = categoriaPorId("perfil")!;
   assert.equal(perfil.opcoes.length, 0);
@@ -63,13 +63,11 @@ test("Firewall e Novidades moram em Sistema; só o Perfil tem a frase e o botão
   assert.equal(diag.telaPropria, "diagnostico");
 });
 
-test("só as três opções da F6b e o interruptor da série da live (F9) são editáveis; o resto é só leitura", () => {
-  assert.deepEqual([...EDITAVEIS].sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova", "soQuandoMarcarSerie"]);
-  const editaveis = CATEGORIAS.flatMap((c) => c.opcoes).filter(opcaoEditavel).map((o) => (o.controle.tipo === "interruptor" ? o.controle.chave : ""));
-  assert.deepEqual(editaveis.sort(), ["animacoesLeves", "avisosDesligados", "dicasDeUso", "interfaceNova"]);
+test("tudo das opções se muda pela página: as chaves dos controles são as editáveis (mais a da série da live, na tela do Diagnóstico)", () => {
+  const dasOpcoes = new Set(CATEGORIAS.flatMap((c) => c.opcoes).flatMap((o) => ("chave" in o.controle ? [o.controle.chave as string] : [])));
+  assert.deepEqual([...dasOpcoes, "soQuandoMarcarSerie"].sort(), [...EDITAVEIS].sort());
   assert.equal(ehEditavel("soQuandoMarcarSerie"), true);
-  assert.equal(ehEditavel("liveBadgeHidden"), false);
-  assert.equal(ehEditavel("canalAtualizacao"), false);
+  assert.equal(ehEditavel("interfaceNovaErro"), false);
 });
 
 test("a chave invertida mostra o contrário e manda o contrário (avisosDesligados)", () => {
@@ -112,17 +110,40 @@ test("Interface nova (beta) em Sistema: some sem o valor do app, aparece com con
     "a maquete do convite usa os textos da spec (os mesmos de ConviteInterfaceNova.cs)");
 });
 
-test("a frase de só leitura aparece nas categorias que têm opção só leitura e não em Aparência nem Avisos", () => {
-  const por = (id: string): boolean => temSoLeitura(categoriaPorId(id)!, RESPOSTA);
-  assert.deepEqual({ aparencia: por("aparencia"), live: por("live"), assistir: por("assistir"), avisos: por("avisos"), sistema: por("sistema") },
-    { aparencia: false, live: true, assistir: true, avisos: false, sistema: true });
-  assert.equal(FRASE_SO_LEITURA, "Mude pela tela do app por enquanto.");
+test("as opções saem agrupadas na ordem, e a opção que o app não manda some (encoder no motor web, monitor comum, sem a chave)", () => {
+  const live = categoriaPorId("live")!;
+  const completa: RespostaConfig = CONFIG_PADRAO;
+  assert.deepEqual(emGrupos(opcoesDaCategoria(live, completa)).map((g) => g.titulo), ["Sinal de ao vivo", "Sua live", "Desempenho"]);
+  const semMonitorLargo: RespostaConfig = { valores: { ...completa.valores, seloCentroNoUltrawide: undefined }, bloqueadas: {} };
+  assert.ok(opcoesDaCategoria(live, completa).some((o) => o.id === "selo-centro"));
+  assert.ok(!opcoesDaCategoria(live, semMonitorLargo).some((o) => o.id === "selo-centro"));
+  const sistema = categoriaPorId("sistema")!;
+  assert.deepEqual(emGrupos(opcoesDaCategoria(sistema, completa)).map((g) => g.titulo), ["Streemu", "Janela", "Rede e vídeo"]);
 });
 
-test("o canal de atualização aparece como a tela do app o escreve", () => {
-  assert.equal(rotuloDoCanal("stable"), "Stable");
-  assert.equal(rotuloDoCanal("nightly"), "Nightly");
-  assert.equal(rotuloDoCanal(undefined), "Nightly");
+test("encoder e latência ficam à vista e desabilitados ao vivo, com o motivo", () => {
+  const motivo = "Você está ao vivo. Pare a live para trocar: vale para a próxima.";
+  const aoVivo: RespostaConfig = { valores: CONFIG_PADRAO.valores, bloqueadas: { encoder: motivo, latencia: motivo } };
+  const ids = opcoesDaCategoria(categoriaPorId("sistema")!, aoVivo).map((o) => o.id);
+  assert.ok(ids.includes("encoder") && ids.includes("latencia"));
+  const encoder = categoriaPorId("sistema")!.opcoes.find((o) => o.id === "encoder")!;
+  assert.equal(motivoDoBloqueio(encoder, aoVivo), motivo);
+});
+
+test("com o sinal desligado, quem assiste e as fotos ficam desabilitados", () => {
+  const live = categoriaPorId("live")!;
+  const opcao = (id: string): OpcaoDeConfig => live.opcoes.find((o) => o.id === id)!;
+  const desligado: RespostaConfig = { valores: { ...CONFIG_PADRAO.valores, liveBadgeHidden: true }, bloqueadas: {} };
+  assert.equal(opcao("selo-espectadores").ativaSe!(CONFIG_PADRAO), true);
+  assert.equal(opcao("selo-espectadores").ativaSe!(desligado), false);
+  assert.equal(opcao("selo-fotos").ativaSe!({ valores: { ...CONFIG_PADRAO.valores, seloEspectadores: false }, bloqueadas: {} }), false);
+});
+
+test("a prévia do selo segue as escolhas e não aceita valor de fora da lista", () => {
+  const p = previaDoSelo({ valores: { seloEstilo: "pilula", seloTamanho: "grande", seloOpacidade: 50, seloPiscar: true, seloCanto: "baixoEsquerda", seloEspectadores: true, liveBadgeHidden: false }, bloqueadas: {} });
+  assert.deepEqual(p, { ligado: true, estilo: "pilula", tamanho: "grande", opacidade: 0.5, piscar: true, canto: "baixoEsquerda", fotos: true, centro: false });
+  const ruim = previaDoSelo({ valores: { seloEstilo: "x", seloOpacidade: 900, seloCanto: "meio" }, bloqueadas: {} });
+  assert.deepEqual([ruim.estilo, ruim.tamanho, ruim.opacidade, ruim.canto], ["bolinha", "medio", 1, "cimaDireita"]);
 });
 
 test("as opções não levam nota: o que precisa de explicação é dica e só aparece como tooltip", () => {
@@ -195,31 +216,26 @@ test("config.mudou, tela.aberta e as ações de abrir chegam e saem no envelope 
   t.chegou({ v: 1, tipo: "config.mudou", dados: RESPOSTA });
   assert.equal(mudancas.length, 1, "depois de cancelar não chega mais");
 
-  const aberta = motor.configAbrirNoApp("firewall");
-  assert.equal(t.enviadas[0]!["tipo"], "config.abrirNoApp");
-  assert.deepEqual(t.enviadas[0]!["dados"], { categoria: "firewall" });
-  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: {} });
-  await aberta;
   const tela = motor.abrirTela("novidades");
-  assert.equal(t.enviadas[1]!["tipo"], "tela.abrir");
-  assert.deepEqual(t.enviadas[1]!["dados"], { tela: "novidades" });
-  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: {} });
+  assert.equal(t.enviadas[0]!["tipo"], "tela.abrir");
+  assert.deepEqual(t.enviadas[0]!["dados"], { tela: "novidades" });
+  t.chegou({ v: 1, re: t.enviadas[0]!["id"], ok: true, dados: {} });
   await tela;
   // a troca de aba (e a abertura) vai como config.categoria { pagina, ms }
   const categoria = motor.configCategoria("avisos", 12);
-  assert.equal(t.enviadas[2]!["tipo"], "config.categoria");
-  assert.deepEqual(t.enviadas[2]!["dados"], { pagina: "avisos", ms: 12 });
-  t.chegou({ v: 1, re: t.enviadas[2]!["id"], ok: true, dados: {} });
+  assert.equal(t.enviadas[1]!["tipo"], "config.categoria");
+  assert.deepEqual(t.enviadas[1]!["dados"], { pagina: "avisos", ms: 12 });
+  t.chegou({ v: 1, re: t.enviadas[1]!["id"], ok: true, dados: {} });
   await categoria;
   const recusada = motor.configCategoria("live", 5);
-  t.chegou({ v: 1, re: t.enviadas[3]!["id"], ok: false, erro: { codigo: "requisicao_invalida", frase: "Reabra o Streemu." } });
+  t.chegou({ v: 1, re: t.enviadas[2]!["id"], ok: false, erro: { codigo: "requisicao_invalida", frase: "Reabra o Streemu." } });
   await assert.rejects(recusada, (e) => e instanceof ErroDaPonte && e.codigo === "requisicao_invalida");
   // a abertura (e a volta às Configurações) manda só a página, sem ms
   const semMs = motor.configCategoria("perfil");
-  assert.deepEqual(t.enviadas[4]!["dados"], { pagina: "perfil" });
-  t.chegou({ v: 1, re: t.enviadas[4]!["id"], ok: true, dados: {} });
+  assert.deepEqual(t.enviadas[3]!["dados"], { pagina: "perfil" });
+  t.chegou({ v: 1, re: t.enviadas[3]!["id"], ok: true, dados: {} });
   await semMs;
-  assert.equal(motor.podeAbrirNoApp(), true);
+  assert.equal(motor.temApp(), true);
   ponte.encerrar();
 });
 
@@ -280,12 +296,25 @@ test("o motor falso leva ao 'Ver novidades' como o app: abrirTela avisa quem esc
   await motor.configCategoria("sistema", 3); // no navegador de prova não há app: aceita sem efeito
 });
 
-test("a opção Atualização de Sistema some com o motor web e aparece com o da ponte e o falso", () => {
-  const opcao = categoriaPorId("sistema")!.opcoes.find((o) => o.id === "atualizacao")!;
+test("o que só o app faz some no motor web e aparece com o da ponte e o falso (atualização, Firewall, selo de exemplo)", () => {
+  const todas = CATEGORIAS.flatMap((c) => c.opcoes);
   const web = criarMotorWeb({ armazem: armazemEmMemoria(), versoes: [] });
-  assert.equal(soAbreNoApp(opcao, web), true);
   const ponte = criarPonte(transporteFalso());
-  assert.equal(soAbreNoApp(opcao, criarMotorPonte(ponte)), false);
-  assert.equal(soAbreNoApp(opcao, criarMotorFalso(null)), false);
+  for (const id of ["atualizacao", "firewall", "selo-ver"]) {
+    const opcao = todas.find((o) => o.id === id)!;
+    assert.equal(semUsoAqui(opcao, web), true, id);
+    assert.equal(semUsoAqui(opcao, criarMotorPonte(ponte)), false, id);
+    assert.equal(semUsoAqui(opcao, criarMotorFalso(null)), false, id);
+  }
+  assert.equal(semUsoAqui(todas.find((o) => o.id === "novidades")!, web), false);
   ponte.encerrar();
+});
+
+test("estado que chega com troca pendente mantém o valor otimista; sem pendência vale o do app", () => {
+  const estado = (valores: Record<string, unknown>) => ({ valores, bloqueadas: {} }) as unknown as RespostaConfig;
+  const tela = estado({ tema: "claro", escala: "110" });
+  const aviso = estado({ tema: "escuro", escala: "100" });
+  assert.deepEqual(comPendentes(aviso, tela, new Map([["tema", 1]])).valores, { tema: "claro", escala: "100" });
+  assert.deepEqual(comPendentes(aviso, tela, new Map([["tema", 0]])).valores, aviso.valores); // respondida ou falhada: vale a leitura
+  assert.equal(comPendentes(aviso, null, new Map([["tema", 1]])), aviso);
 });

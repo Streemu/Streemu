@@ -15,6 +15,8 @@ public sealed class AvatarStore
     public const int ThumbnailMaxBytes = 24 * 1024;
     // meu.gif só existe em quem escolheu um GIF pequeno nas primeiras horas dos avatares; ainda é lido, mas nunca mais gravado
     const string StillName = "meu.png", StripName = "meu.tira", LegacyGifName = "meu.gif";
+    // a cópia maior para o Perfil leva o hash da imagem no nome: uma versão antiga do app que troque o avatar não a deixa valendo para a imagem errada
+    static string LargeName(string hash) => $"meu-grande-{hash}.png";
 
     readonly string? _directory;
 
@@ -44,8 +46,9 @@ public sealed class AvatarStore
             load.Image.Dispose();
             return AvatarLoad.Fail($"A miniatura ficou com {AvatarFormatDetector.FormatSize(payload.Length)}; o máximo é {AvatarFormatDetector.FormatSize(ThumbnailMaxBytes)}. Escolha outra imagem.");
         }
+        var large = load.Image.Grande;
         Apply(load.Image, payload, format);
-        string? saveProblem = Save(payload, format);
+        string? saveProblem = Save(payload, format, large);
         return saveProblem == null ? load : load with { Notice = string.Join(" ", new[] { load.Notice, saveProblem }.Where(n => n != null)) };
     }
 
@@ -60,6 +63,7 @@ public sealed class AvatarStore
             byte[] bytes = File.ReadAllBytes(path);
             var load = format == AvatarFormat.Strip ? AvatarFilmstrip.Decode(bytes) : AvatarDecoder.Load(bytes, AvatarOrigin.LocalFile);
             if (load.Image == null) { Log.Info($"O avatar guardado não abriu ({load.Error}); ignorado."); continue; }
+            load.Image.Grande = LoadLarge(AvatarMessage.HashOf(bytes)); // o guardado é a miniatura de 64 px: a maior vem da cópia ao lado, se houver
             Apply(load.Image, bytes, format);
             // "aparecer" é o que conta para o prazo de 90 dias do avatar guardado (Manutencao.LimparAvatares): quem abre o app com ele não o perde
             try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromDays(1)) File.SetLastWriteTimeUtc(path, DateTime.UtcNow); } catch { }
@@ -72,6 +76,26 @@ public sealed class AvatarStore
         Apply(null, null, AvatarFormat.Unknown);
         if (_directory == null) return;
         foreach (var name in new[] { StillName, StripName, LegacyGifName }) TryDelete(Path.Combine(_directory, name));
+        DeleteLarge();
+    }
+
+    byte[]? LoadLarge(string hash)
+    {
+        try
+        {
+            string path = Path.Combine(_directory!, LargeName(hash));
+            if (!File.Exists(path)) return null;
+            var bytes = File.ReadAllBytes(path);
+            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromDays(1)) File.SetLastWriteTimeUtc(path, DateTime.UtcNow); // o mesmo prazo de 90 dias do avatar
+            return bytes;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    void DeleteLarge()
+    {
+        try { if (Directory.Exists(_directory)) foreach (var path in Directory.GetFiles(_directory!, "meu-grande-*.png")) TryDelete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Info("Não consegui apagar a cópia maior do avatar: " + e.Message); }
     }
 
     /// <summary>Animado: a tira de quadros (qualquer GIF cabe). Parado: miniatura PNG. Descarta os quadrados usados para montar a tira.</summary>
@@ -99,7 +123,7 @@ public sealed class AvatarStore
     }
 
     /// <summary>Guarda a cópia para a próxima abertura. Devolve o motivo se não conseguiu (o avatar continua valendo nesta sessão).</summary>
-    string? Save(byte[] payload, AvatarFormat format)
+    string? Save(byte[] payload, AvatarFormat format, byte[]? large)
     {
         if (_directory == null) return null;
         try
@@ -108,6 +132,8 @@ public sealed class AvatarStore
             string name = format == AvatarFormat.Strip ? StripName : StillName;
             File.WriteAllBytes(Path.Combine(_directory, name), payload);
             foreach (var other in new[] { StillName, StripName, LegacyGifName }.Where(n => n != name)) TryDelete(Path.Combine(_directory, other));
+            DeleteLarge();
+            if (large != null) File.WriteAllBytes(Path.Combine(_directory, LargeName(AvatarMessage.HashOf(payload))), large);
             return null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

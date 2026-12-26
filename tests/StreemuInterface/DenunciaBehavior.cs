@@ -36,10 +36,15 @@ static class DenunciaBehavior
     static DenunciaForm Open(string nick, Func<byte[]?>? capture)
     {
         var form = new DenunciaForm(nick, capture) { StartPosition = FormStartPosition.Manual, Location = new Point(-32000, -32000) };
+        var naFrente = GetForegroundWindow();
         form.Show();
         Application.DoEvents();
+        if (naFrente != IntPtr.Zero && GetForegroundWindow() == form.Handle) SetForegroundWindow(naFrente); // a janela do app ativa ao abrir: devolve o foco a quem está usando o PC
         return form;
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr janela);
 
     static void Dialog()
     {
@@ -120,6 +125,25 @@ static class DenunciaBehavior
         Check(Free(_ => host, player, RootHosted), "o hospedeiro do player (mesma raiz) tinha que valer");
         Check(!Free(_ => other, player, RootHosted), "outra janela na frente do hospedeiro não pode valer");
         Check(!DenunciaCaptura.VideoLivre(IntPtr.Zero, video, _ => player, Root) && !DenunciaCaptura.VideoLivre(player, new Rectangle(0, 0, 8, 8), _ => player, Root), "sem janela ou com vídeo minúsculo não vale");
+        // janela própria que deixa o mouse passar (palco da casca): o ponto cai na peça daquela live (ou filha), e só vale com o player acima da dona
+        IntPtr peca = 300, filhaDaPeca = 301;
+        bool acima = true;
+        var seguida = DenunciaCaptura.PecaSobASeguida(peca, () => acima, (pai, h) => pai == peca && h == filhaDaPeca);
+        bool Seguida(IntPtr sob) => DenunciaCaptura.VideoLivre(player, video, _ => sob, Root, seguida);
+        Check(Seguida(peca) && Seguida(filhaDaPeca), "a peça daquela live sob os pontos tinha que valer");
+        Check(!Seguida(host) && !Seguida(other), "outra janela do app ou outro programa sobre o vídeo não pode valer");
+        acima = false;
+        Check(!Seguida(peca), "com o player abaixo da dona a tela mostra o app: não pode valer");
+        Check(!DenunciaCaptura.VideoLivre(player, video, _ => IntPtr.Zero, Root, DenunciaCaptura.PecaSobASeguida(IntPtr.Zero, () => true, (_, _) => true)), "sem peça não pode valer");
+        // Janelinha: a miniatura de outra live num canto, noutra proporção, fica fora dos 5 pontos e mesmo assim sairia na cópia da tela
+        var grande = new Rectangle(0, 0, 1600, 900);
+        var miniatura = new Rectangle(1340, 700, 240, 180); // 4:3 sobre um vídeo 16:9
+        Check(DenunciaCaptura.VideoLivre(player, grande, _ => player, Root), "os 5 pontos não deviam enxergar a miniatura (é o caso que a regra cobre)");
+        Check(DenunciaCaptura.CobertoPorPecaAcima(grande, [("g", grande), ("m", miniatura)], "g"), "miniatura de outra live sobre o vídeo tinha que recusar");
+        Check(!DenunciaCaptura.CobertoPorPecaAcima(miniatura, [("g", grande), ("m", miniatura)], "m"), "a peça de baixo não cobre a miniatura denunciada");
+        Check(!DenunciaCaptura.CobertoPorPecaAcima(grande, [("g", grande), ("m", new Rectangle(1700, 700, 240, 180))], "g"), "peça que não cruza o vídeo não recusa");
+        Check(!DenunciaCaptura.CobertoPorPecaAcima(grande, [("g", grande)], "g"), "a própria peça não conta");
+        Check(DenunciaCaptura.CobertoPorPecaAcima(grande, [("m", miniatura)], "g") && DenunciaCaptura.CobertoPorPecaAcima(grande, [], "g"), "sem a live denunciada na lista a cópia da tela tinha que ser recusada");
         // os cinco pontos pedidos: o centro e quatro internos, todos dentro do vídeo
         var seen = new List<Point>();
         DenunciaCaptura.VideoLivre(player, video, p => { seen.Add(p); return player; }, Root);

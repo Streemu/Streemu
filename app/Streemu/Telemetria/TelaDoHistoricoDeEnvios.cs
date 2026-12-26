@@ -151,7 +151,10 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     }
 
     /// <summary>"Ver o que foi": o que o pacote levou, sem abrir o conteúdo (ele está nos arquivos da sessão, na pasta local, por 7 dias).</summary>
-    void MostrarEnvio(EntradaEnvio e)
+    void MostrarEnvio(EntradaEnvio e) => MostrarJanelaDeTexto("O que foi enviado", TextoDoEnvio(e), ("Abrir a pasta local", AbrirPastaDiagnostico));
+
+    /// <summary>O texto de "Ver o que foi", o mesmo na janela e na casca web.</summary>
+    public static string TextoDoEnvio(EntradaEnvio e)
     {
         string quando = DateTime.TryParse(e.Quando, null, System.Globalization.DateTimeStyles.RoundtripKind, out var q) ? q.ToLocalTime().ToString("dd/MM/yyyy HH:mm") : e.Quando;
         var t = new StringBuilder();
@@ -164,11 +167,14 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         t.AppendLine("O conteúdo exato está nos arquivos da sessão, na pasta local do diagnóstico, até completarem 7 dias.");
         t.AppendLine();
         t.AppendLine("Apagar tira este envio do servidor; os outros envios e o resto do diagnóstico não mudam.");
-        MostrarJanelaDeTexto("O que foi enviado", t.ToString(), ("Abrir a pasta local", AbrirPastaDiagnostico));
+        return t.ToString();
     }
 
     /// <summary>"Ver o que é enviado": o que sobe no próximo envio e o que fica só no PC, nos três estados.</summary>
-    public void MostrarPrevia()
+    public void MostrarPrevia() => MostrarJanelaDeTexto("O que é enviado", TextoDaPrevia("em Ajustes > Diagnóstico"), ("Abrir a pasta local", AbrirPastaDiagnostico));
+
+    /// <summary>O texto de "Ver o que é enviado". Só lê (tamanhos de arquivo e a lista de envios): pode rodar fora da thread da tela.</summary>
+    public string TextoDaPrevia(string ondeFicaALista)
     {
         var t = new StringBuilder();
         var modo = _ligar.Tele()?.Modo ?? Envio.ModoDosAjustes(_ligar.Estado);
@@ -194,10 +200,10 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         }
         t.AppendLine();
         var enviados = HistoricoEnvios.Listar();
-        t.AppendLine($"JÁ ENVIADO (série da live, 30 dias): {enviados.Count} envio(s). A lista está em Ajustes > Diagnóstico, com \"Ver o que foi\" e \"Apagar\".");
+        t.AppendLine($"JÁ ENVIADO (série da live, 30 dias): {enviados.Count} envio(s). A lista está {ondeFicaALista}, com \"Ver o que foi\" e \"Apagar\".");
         t.AppendLine();
         t.AppendLine("Só a camada essencial sobe sempre: contagem de uso e de falhas graves, sem guardar quem foi, e os minutos de uso da sua conta.");
-        MostrarJanelaDeTexto("O que é enviado", t.ToString(), ("Abrir a pasta local", AbrirPastaDiagnostico));
+        return t.ToString();
     }
 
     // ---------------------------------------------------------------- marcação com o diagnóstico Desligado (spec 018, seção 6)
@@ -226,19 +232,7 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     {
         if (_ligar.Tele() == null || _ligar.Gravador() == null || _ligar.Encerrado()) return;
         _janelaMarcacao?.Close(); // marcou de novo sem responder: vale a janela mais nova, com os tamanhos de agora
-        var tele = _ligar.Tele()!; var gravador = _ligar.Gravador()!;
-        var itens = tele.TamanhosDoEnvioUnico(gravador.ArquivosDaMarcacaoDesligada());
-        var t = new StringBuilder();
-        t.AppendLine($"Você marcou um problema às {quando:HH:mm:ss}. O diagnóstico está desligado: nada saiu do seu PC.");
-        t.AppendLine();
-        if (itens.Count == 0) t.AppendLine("Não há nada novo para enviar desta abertura.");
-        else
-        {
-            t.AppendLine("Se quiser mandar só este problema, vai isto:");
-            foreach (var (arquivo, bytes) in itens) t.AppendLine($"- {NomeDoArquivoParaAPessoa(arquivo)}: {Tamanho(bytes)}");
-            t.AppendLine();
-            t.AppendLine("Sem o seu nome nem o dos amigos que o Streemu conhece (trocados por pessoa-N). Sobe uma vez e o diagnóstico continua desligado.");
-        }
+        if (TextoDaMarcacaoDesligada(quando) is not { } marcacao) return;
         int largura = UiScale.Dp(_ligar.Dono, 420);
         var f = new JanelaSemFoco
         {
@@ -247,9 +241,9 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
             BackColor = Theme.Surface, ForeColor = Theme.Text,
         };
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
-        var texto = new Label { Text = t.ToString().TrimEnd(), AutoSize = true, MaximumSize = new Size(largura, 0) };
+        var texto = new Label { Text = marcacao.Texto, AutoSize = true, MaximumSize = new Size(largura, 0) };
         var estado = new Label { Text = "", AutoSize = true, MaximumSize = new Size(largura, 0), Margin = new Padding(3, 8, 3, 0), ForeColor = SystemColors.GrayText };
-        var enviar = new Button { Text = "Enviar só isto", Dock = DockStyle.Fill, Enabled = itens.Count > 0 };
+        var enviar = new Button { Text = "Enviar só isto", Dock = DockStyle.Fill, Enabled = marcacao.TemItens };
         var naoEnviar = new Button { Text = "Não enviar", Dock = DockStyle.Fill };
         Theme.StyleButton(enviar, false); Theme.StyleButton(naoEnviar, false);
         var botoes = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, Width = largura, Height = UiScale.Dp(_ligar.Dono, 36), Margin = new Padding(3, 10, 3, 0) };
@@ -263,12 +257,9 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         {
             enviar.Enabled = false; naoEnviar.Enabled = false;
             estado.Text = "Enviando...";
-            // no Desligado o app não ensinava os nomes (a sala, o apelido, o Discord) ao troca-nomes: ensina agora, com a mesma regra do anônimo (só fica pronto depois de a sala trazer os amigos ou de 60 s)
-            _ligar.EnsinarAmigosAosPseudonimos(true);
-            _ligar.EnsinarNomesAoAnonimizador(true);
-            Task.Run(() => gravador.EnviarMarcacaoDesligada()).ContinueWith(r => _ligar.Ui(() =>
+            EnviarSoEsteAsync().ContinueWith(r => _ligar.Ui(() =>
             {
-                var (ok, mensagem) = r.IsFaulted ? (false, "Não consegui enviar (" + r.Exception?.GetBaseException().Message + "). Nada saiu do PC; tente de novo mais tarde.") : r.Result;
+                var (ok, mensagem) = r.Result;
                 if (f.IsDisposed) { if (ok) { AtualizarHistorico(marcarVistos: false); _ligar.Notify(mensagem); } return; }
                 estado.Text = mensagem;
                 naoEnviar.Enabled = true;
@@ -279,6 +270,40 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         f.FormClosed += (_, _) => { if (ReferenceEquals(_janelaMarcacao, f)) _janelaMarcacao = null; f.Dispose(); };
         _janelaMarcacao = f;
         f.Show(); // sem dono: o app pode estar na bandeja, e a janela não tem que puxar a principal
+    }
+
+    /// <summary>O que a marcação com o diagnóstico Desligado diz e se há algo para mandar; nulo sem serviço de envio nesta abertura.</summary>
+    public (string Texto, bool TemItens)? TextoDaMarcacaoDesligada(DateTime quando)
+    {
+        if (_ligar.Tele() is not { } tele || _ligar.Gravador() is not { } gravador) return null;
+        var itens = tele.TamanhosDoEnvioUnico(gravador.ArquivosDaMarcacaoDesligada());
+        var t = new StringBuilder();
+        t.AppendLine($"Você marcou um problema às {quando:HH:mm:ss}. O diagnóstico está desligado: nada saiu do seu PC.");
+        t.AppendLine();
+        if (itens.Count == 0) t.AppendLine("Não há nada novo para enviar desta abertura.");
+        else
+        {
+            t.AppendLine("Se quiser mandar só este problema, vai isto:");
+            foreach (var (arquivo, bytes) in itens) t.AppendLine($"- {NomeDoArquivoParaAPessoa(arquivo)}: {Tamanho(bytes)}");
+            t.AppendLine();
+            t.AppendLine("Sem o seu nome nem o dos amigos que o Streemu conhece (trocados por pessoa-N). Sobe uma vez e o diagnóstico continua desligado.");
+        }
+        return (t.ToString().TrimEnd(), itens.Count > 0);
+    }
+
+    /// <summary>"Enviar só isto". Chamar na thread da tela; o envio roda fora dela e nunca lança (a falha vem na mensagem).</summary>
+    public async Task<(bool Ok, string Mensagem)> EnviarSoEsteAsync(bool paraAPagina = false)
+    {
+        if (_ligar.Gravador() is not { } gravador) return (false, "O diagnóstico não ligou nesta abertura: nada saiu do PC.");
+        // no Desligado o app não ensinava os nomes (a sala, o apelido, o Discord) ao troca-nomes: ensina agora, com a mesma regra do anônimo (só fica pronto depois de a sala trazer os amigos ou de 60 s)
+        _ligar.EnsinarAmigosAosPseudonimos(true);
+        _ligar.EnsinarNomesAoAnonimizador(true);
+        try { return await Task.Run(() => gravador.EnviarMarcacaoDesligada(paraAPagina)); }
+        catch (Exception e)
+        {
+            Log.Info("[telemetria] o envio desta marcação falhou: " + Higiene.Limpar(e.GetBaseException().Message));
+            return (false, FraseDeFalha.AoPrepararOEnvio(e.GetBaseException().Message, paraAPagina));
+        }
     }
 
     static void AbrirPastaDiagnostico()
@@ -318,22 +343,40 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
         box.SelectionStart = 0; box.SelectionLength = 0;
     }
 
+    public const string SemEnvioParaApagar = "O diagnóstico não está ligado nesta abertura: não consigo falar com o servidor para apagar. Abra o Streemu de novo e tente outra vez.";
+    public const string PerguntaDeApagar = "Apagar este envio do servidor? Só este; os outros e o resto do diagnóstico não mudam. Não dá para desfazer.";
+    public const string PerguntaDaSerie = "Quer que a série da live só suba quando você mesmo marcar um problema? O diagnóstico continua ligado; muda só quando a série sobe. Dá para trocar depois em Ajustes > Diagnóstico.";
+
+    /// <summary>Há serviço de envio nesta abertura para pedir o apagamento.</summary>
+    public bool PodeApagar => _ligar.Tele() != null;
+
     /// <summary>"Apagar": pede ao servidor para apagar só este pacote; na primeira vez, depois de apagar, a pergunta única.</summary>
-    void ApagarEnvio(EntradaEnvio e)
+    async void ApagarEnvio(EntradaEnvio e)
     {
-        if (_ligar.Tele() == null) { _ligar.Notify("O diagnóstico não está ligado nesta abertura: não consigo falar com o servidor para apagar. Abra o Streemu de novo e tente outra vez."); return; }
-        var r = MessageBox.Show(_ligar.Dono, "Apagar este envio do servidor? Só este; os outros e o resto do diagnóstico não mudam. Não dá para desfazer.", "Apagar envio", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (!PodeApagar) { _ligar.Notify(SemEnvioParaApagar); return; }
+        var r = MessageBox.Show(_ligar.Dono, PerguntaDeApagar, "Apagar envio", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (r != DialogResult.Yes) return;
-        var envio = _ligar.Tele()!;
-        Task.Run(() => envio.ApagarPacote(e.Pacote, e.Modo)).ContinueWith(t => _ligar.Ui(() =>
+        var (ok, mensagem) = await ApagarNoServidorAsync(e);
+        if (_ligar.Encerrado()) return;
+        _ligar.Notify(mensagem);
+        if (ok) PerguntarDepoisDoPrimeiroApagar();
+    }
+
+    /// <summary>Apaga o pacote no servidor (fora da thread da tela) e, se deu certo, tira da lista. Chamar na thread da tela; a falha vem na mensagem.</summary>
+    public async Task<(bool Ok, string Mensagem)> ApagarNoServidorAsync(EntradaEnvio e, bool paraAPagina = false)
+    {
+        if (_ligar.Tele() is not { } envio) return (false, SemEnvioParaApagar);
+        bool ok; string mensagem;
+        try { (ok, mensagem) = await Task.Run(() => envio.ApagarPacote(e.Pacote, e.Modo, paraAPagina)); }
+        catch (Exception x)
         {
-            var (ok, mensagem) = t.IsFaulted ? (false, "Não consegui apagar: " + t.Exception?.GetBaseException().Message) : t.Result;
-            if (!ok) { _ligar.Notify(mensagem); return; }
-            HistoricoEnvios.Remover(e.Pacote);
-            AtualizarHistorico(marcarVistos: false);
-            _ligar.Notify("Envio apagado do servidor.");
-            PerguntarDepoisDoPrimeiroApagar();
-        }));
+            Log.Info("[telemetria] apagar o envio falhou: " + Higiene.Limpar(x.GetBaseException().Message));
+            return (false, FraseDeFalha.AoApagar(x.GetBaseException().Message, paraAPagina));
+        }
+        if (!ok) return (false, mensagem);
+        HistoricoEnvios.Remover(e.Pacote);
+        AtualizarHistorico(marcarVistos: false);
+        return (true, "Envio apagado do servidor.");
     }
 
     /// <summary>
@@ -342,12 +385,44 @@ public sealed class TelaDoHistoricoDeEnvios(TelaDoHistoricoDeEnvios.Ligacoes lig
     /// </summary>
     void PerguntarDepoisDoPrimeiroApagar()
     {
-        if (_ligar.Estado.TelemetriaPerguntouApagar) return;
-        _ligar.Estado.TelemetriaPerguntouApagar = true;
-        var r = MessageBox.Show(_ligar.Dono, "Quer que a série da live só suba quando você mesmo marcar um problema? O diagnóstico continua ligado; muda só quando a série sobe. Dá para trocar depois em Ajustes > Diagnóstico.",
-            "Série da live", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        if (r == DialogResult.Yes) { _ligar.Estado.TelemetriaSoQuandoMarcar = true; _histMudando = true; _teleSoMarcar.Checked = true; _histMudando = false; }
-        if (!_ligar.Automated()) _ligar.Estado.Save();
-        if (r == DialogResult.Yes) _ligar.AoMudarOInterruptor?.Invoke();
+        if (!TomarPerguntaDaSerie()) return;
+        var r = MessageBox.Show(_ligar.Dono, PerguntaDaSerie, "Série da live", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (r == DialogResult.Yes) AplicarSoQuandoMarcar(true);
     }
+
+    /// <summary>Verdadeiro uma vez só (grava que já perguntou): quem recebe faz a <see cref="PerguntaDaSerie"/>.</summary>
+    public bool TomarPerguntaDaSerie()
+    {
+        if (_ligar.Estado.TelemetriaPerguntouApagar) return false;
+        _ligar.Estado.TelemetriaPerguntouApagar = true;
+        if (!_ligar.Automated()) _ligar.Estado.Save();
+        return true;
+    }
+}
+
+/// <summary>
+/// As frases de falha do envio e do apagar. A janela do WinForms mostra o detalhe do erro, como sempre; a página web (<c>paraAPagina</c>) só recebe frase da casa: a mensagem de uma exceção pode levar
+/// caminho (com o nome do usuário do Windows), endereço ou token. Quem chama põe o detalhe no log.
+/// </summary>
+public static class FraseDeFalha
+{
+    public static string AoPrepararOEnvio(string detalhe, bool paraAPagina) => paraAPagina
+        ? "Não consegui preparar o envio. Feche o Streemu pela bandeja (Sair), abra e marque o problema de novo. Nada saiu do PC."
+        : "Não consegui enviar (" + detalhe + "). Nada saiu do PC; tente de novo mais tarde.";
+
+    public static string NoEnvio(string? detalhe, bool paraAPagina) =>
+        (paraAPagina ? "Não consegui enviar: o servidor não confirmou. Confira a internet." : $"Não consegui enviar ({(detalhe ?? "o servidor não respondeu").TrimEnd('.', ' ')}).")
+        + " Pode ter subido só uma parte: o que subiu aparece em Ajustes > Diagnóstico, onde dá para apagar. Tente de novo mais tarde.";
+
+    public static string AoFalarNoEnvio(string detalhe, bool paraAPagina) =>
+        (paraAPagina ? "Não consegui falar com o servidor. Confira a internet." : "Não consegui falar com o servidor (" + detalhe + ").")
+        + " Pode ter subido só uma parte; veja em Ajustes > Diagnóstico. Tente de novo mais tarde.";
+
+    public static string AoFalarParaApagar(string detalhe, bool paraAPagina) =>
+        (paraAPagina ? "Não consegui falar com o servidor. Confira a internet." : "Não consegui falar com o servidor (" + detalhe + ").")
+        + " Tente de novo mais tarde; o pacote continua no servidor.";
+
+    public static string AoApagar(string detalhe, bool paraAPagina) => paraAPagina
+        ? "Não consegui apagar. Tente de novo mais tarde; o pacote continua no servidor."
+        : "Não consegui apagar: " + detalhe;
 }

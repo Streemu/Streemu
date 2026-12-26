@@ -7,58 +7,24 @@ using Streemu.Util;
 namespace Streemu;
 
 /// <summary>
-/// A tela de Configurações da casca web (spec 048, F6; <c>Ui/Web/Ponte.Config.cs</c>): de onde a ponte lê os valores, por onde grava as três opções que a web já edita (<c>dicasDeUso</c>, <c>animacoesLeves</c>,
-/// <c>avisosDesligados</c>) e como a página pede a tela de sempre. Cada gravação passa pelo MESMO método da tela WinForms (<c>AplicarDicasDeUso</c> em MainForm.DicasDeUso.cs, <c>AplicarAnimacoesLeves</c> em
-/// MainForm.Revelacao.cs e <c>AplicarAvisosDesligados</c> em MainForm.Avisos.cs): o estado, o efeito colateral e o aviso <c>config.mudou</c> são os mesmos nas duas interfaces. O resto das opções aparece só
-/// leitura na página até a fatia que o liberar (Live, Assistir, Sistema com rede e registro, Diagnóstico).
+/// A tela de Configurações da casca web (spec 048, F6; <c>Ui/Web/Ponte.Config.cs</c>): de onde a ponte lê os valores e por onde a página os grava. Cada gravação passa pelo MESMO caminho da tela WinForms (o método
+/// próprio, ou o controle de lá, cujo evento faz o resto): o estado salvo, o efeito na hora (selo, escala, canal) e o aviso <c>config.mudou</c> são os mesmos nas duas interfaces.
 /// </summary>
 public sealed partial class MainForm
 {
-    /// <summary>
-    /// A pessoa pediu a tela WinForms de Configurações (<c>config.abrirNoApp</c>), ou entrou pelo Perfil, que a web ainda não tem: a casca fica escondida até sair das Configurações
-    /// (<c>SincronizarCascaWeb</c> zera ao sair). Sem a chave da interface web nada disso muda: a tela de sempre é a única.
-    /// </summary>
-    bool _ajustesNoWinFormsValor;
+    /// <summary>O pedido do fichário (MainForm.FicharioWeb.cs) é uma forma de mostrar as Configurações: engrenagem, aba ou sair delas o desfaz antes de abrir a tela.</summary>
+    void ZerarPedidoDoFichario() { _ficharioNaWeb = false; _ficharioDeQuem = null; }
 
-    /// <summary>
-    /// Atribuir (a qualquer valor) também zera o pedido do fichário web (<c>MainForm.FicharioWeb.cs</c>): ele é uma forma de mostrar as Configurações, e engrenagem, aba, "tela de sempre" ou sair das Configurações
-    /// (o <c>SincronizarCascaWeb</c> zera ao sair) já atribuem aqui antes de abrir a tela, então nenhum deles precisa saber do fichário.
-    /// </summary>
-    bool _ajustesNoWinForms
-    {
-        get => _ajustesNoWinFormsValor;
-        set { _ajustesNoWinFormsValor = value; _ficharioNaWeb = false; _ficharioDeQuem = null; }
-    }
-
-    /// <summary>Só o Perfil ainda tem a frase "chega na próxima fatia" na web (F7): quem chega por ele vai direto à tela de sempre, que tem tudo. O Diagnóstico chegou à web na F9 (MainForm.DiagnosticoWeb.cs).</summary>
-    static bool SecaoSoDoWinForms(string section) => section is "Perfil";
-
-    /// <summary>A aba da web que o app pede à página ao abrir as Configurações por um atalho (o sinal do diagnóstico), uma vez: a página a lê no <c>config.obter</c> (<c>irPara</c>). Nulo = a página fica onde estava.</summary>
+    /// <summary>A aba da web que o app pede à página ao abrir as Configurações por um atalho (o sinal do diagnóstico): a página a lê no <c>config.obter</c> (<c>irPara</c>) até confirmar com <c>config.categoria</c>. Nulo = a página fica onde estava.</summary>
     string? _categoriaPedidaNaWeb;
 
-    string? TomarCategoriaPedidaNaWeb()
-    {
-        var aba = _categoriaPedidaNaWeb;
-        _categoriaPedidaNaWeb = null;
-        return aba;
-    }
+    /// <summary>Ler não gasta o pedido: a resposta pode não chegar (prazo da página, suspensão, recarga), e gasto na leitura ele se perdia. Quem o dá por atendido é o <see cref="CategoriaDaWeb"/>.</summary>
+    string? CategoriaPedidaNaWeb() => _categoriaPedidaNaWeb;
 
-    /// <summary>A seção da tela WinForms que tem aba própria na web e que um atalho do app (não a engrenagem) abre direto nela. Hoje só o Diagnóstico.</summary>
-    static string? AbaDaWebDaSecao(string section) => section == "Diagnóstico" ? "diagnostico" : null;
+    /// <summary>A seção da tela WinForms que tem aba própria na web e que um atalho do app (não a engrenagem) abre direto nela: o Perfil (avatar da barra) e o Diagnóstico (sinal da barra).</summary>
+    static string? AbaDaWebDaSecao(string section) => section switch { "Perfil" => "perfil", "Diagnóstico" => "diagnostico", _ => null };
 
-    /// <summary>A categoria da web (047, seção 4) no nome da página que a tela WinForms de hoje tem. Live ainda mora em Aparência e o Firewall, em Conexão.</summary>
-    static string NomeDaCategoriaNoWinForms(string categoria) => categoria switch
-    {
-        "perfil" => "Perfil",
-        "aparencia" or "live" => "Aparência",
-        "assistir" => "Assistir",
-        "avisos" => "Notificações",
-        "firewall" => "Conexão",
-        "diagnostico" => "Diagnóstico",
-        _ => "Sistema",
-    };
-
-    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirAjustesNoApp, AbrirTelaDaCasca, CategoriaDaWeb, TomarCategoriaPedidaNaWeb, ProcurarAtualizacaoDaCascaWeb);
+    FonteDeConfig FonteDeConfigDaCasca() => new(ValoresDeConfig, BloqueadasDeConfig, DefinirConfigDaCasca, AbrirTelaDaCasca, CategoriaDaWeb, CategoriaPedidaNaWeb, ProcurarAtualizacaoDaCascaWeb);
 
     /// <summary>
     /// A página pediu "Procurar atualização" (<c>atualizacao.procurar</c>): o mesmo <see cref="CheckUpdateNowAsync"/> do botão do WinForms (MainForm.Atualizacao.cs), com os mesmos avisos. Adiado para
@@ -91,6 +57,8 @@ public sealed partial class MainForm
     /// </summary>
     void CategoriaDaWeb(string aba, int? ms)
     {
+        // a página mostra a aba pedida, ou a pessoa escolheu outra (só a troca de aba manda o tempo): o pedido acabou
+        if (ms != null || aba == _categoriaPedidaNaWeb) _categoriaPedidaNaWeb = null;
         try
         {
             string pagina = UiSinais.NomeDaPaginaWeb(aba);
@@ -108,6 +76,7 @@ public sealed partial class MainForm
     {
         var v = ValoresDeConfigBase();
         var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: a opção só existe com WebView2 e conta convidada ou que aceitou (MainForm.ConviteInterface.cs)
+        if (TemMonitorLargo()) v["seloCentroNoUltrawide"] = _badgeCenterOnWide.Checked;
         if (ConviteInterfaceNova.OpcaoVisivel(conta, AmbienteWeb.Disponivel()))
         {
             v["interfaceNova"] = ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
@@ -130,7 +99,25 @@ public sealed partial class MainForm
         ["canalAtualizacao"] = Updater.NormalizarCanal(_state.CanalAtualizacao), // "nightly" ou "stable", como a tela WinForms lê
         ["iniciarComWindows"] = _startWithWindows.Checked,
         ["soQuandoMarcarSerie"] = _state.TelemetriaSoQuandoMarcar, // F9: o interruptor "Só enviar a série da live quando eu marcar" (Diagnóstico)
+        // o selo "AO VIVO" (MainForm.MinhaLive.cs): os controles de lá são a fonte, e a posição neles é a da lista fechada
+        ["seloEstilo"] = Escolha("seloEstilo", _badgeStyle.Selected),
+        ["seloTamanho"] = Escolha("seloTamanho", _badgeSize.Selected),
+        ["seloOpacidade"] = _badgeOpacity.Value,
+        ["seloPiscar"] = _badgeBlink.Checked,
+        ["seloCanto"] = Escolha("seloCanto", _badgeCorner.SelectedIndex),
+        ["seloEspectadores"] = _badgeViewersOn.Checked,
+        ["seloModoFotos"] = Escolha("seloModoFotos", _badgeViewersMode.Selected),
+        ["encoder"] = Escolha("encoder", _encoder.SelectedIndex),
+        ["latencia"] = Escolha("latencia", _latency.SelectedIndex),
+        ["escala"] = ConfigDaPonte.Opcoes["escala"].MinBy(e => Math.Abs(int.Parse(e) - UiScale.User * 100))!,
+        ["tema"] = _state.TemaAutomatico ? "automatico" : Theme.IsLight ? "claro" : "escuro",
     };
+
+    static string Escolha(string chave, int posicao) => ConfigDaPonte.Opcoes[chave][Math.Clamp(posicao, 0, ConfigDaPonte.Opcoes[chave].Count - 1)];
+    static int Posicao(string chave, object valor) => ConfigDaPonte.Opcoes[chave].ToList().IndexOf((string)valor);
+
+    /// <summary>"Em monitor largo, perto do centro" só existe com um monitor largo ligado (a tela WinForms esconde a linha).</summary>
+    static bool TemMonitorLargo() => Screen.AllScreens.Any(s => LiveViewersLayout.IsWide(s.Bounds));
 
     /// <summary>"Animações leves" só existe para quem a chave por conta das insígnias liberou (a tela WinForms esconde o cartão); a página também não o mostra.</summary>
     IReadOnlyDictionary<string, string> BloqueadasDeConfig()
@@ -138,22 +125,51 @@ public sealed partial class MainForm
         var b = new Dictionary<string, string>();
         if (!Insignias07.Ligado) b["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias.";
         if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) != null) b["interfaceNova"] = ConviteInterfaceNova.Bloqueada; // spec 053, 4.6: a página mostra a opção desabilitada com o motivo
+        if (!_encoder.Enabled) b["encoder"] = b["latencia"] = "Você está ao vivo. Pare a live para trocar: vale para a próxima."; // a tela WinForms desabilita os dois campos (SetTransmitInputs)
+        if (Automated) b["iniciarComWindows"] = "Indisponível nesta instância de teste."; // não tem caminho ligado no teste (MainForm.Inicio.cs): não mexe no Windows de verdade
         return b;
     }
 
-    /// <summary>Grava uma das opções editáveis (a ponte já validou chave e tipo) pelo mesmo método da tela WinForms e devolve o valor que ficou.</summary>
-    bool DefinirConfigDaCasca(string chave, bool valor)
+    /// <summary>
+    /// Grava uma das opções editáveis (a ponte já validou chave, tipo e lista) e devolve o valor que ficou. Onde a tela WinForms guarda a escolha num controle, muda o controle: o evento dele grava e aplica,
+    /// como num clique. Escala, tema e interface nova mexem na janela inteira: saem depois da resposta.
+    /// </summary>
+    object DefinirConfigDaCasca(string chave, object valor)
     {
         switch (chave)
         {
-            case "dicasDeUso": AplicarDicasDeUso(valor); return _state.DicasDeUso;
-            case "animacoesLeves": AplicarAnimacoesLeves(valor); return _state.AnimacoesLeves;
-            case "avisosDesligados": AplicarAvisosDesligados(valor); return _state.AvisosDesligados;
-            case "soQuandoMarcarSerie": return TelaDeEnvios.AplicarSoQuandoMarcar(valor); // MainForm.HistoricoDiagnostico.cs: o mesmo caminho do interruptor do WinForms (que também avisa a página)
+            case "dicasDeUso": AplicarDicasDeUso((bool)valor); return _state.DicasDeUso;
+            case "animacoesLeves": AplicarAnimacoesLeves((bool)valor); return _state.AnimacoesLeves;
+            case "avisosDesligados": AplicarAvisosDesligados((bool)valor); return _state.AvisosDesligados;
+            case "soQuandoMarcarSerie": return TelaDeEnvios.AplicarSoQuandoMarcar((bool)valor); // MainForm.HistoricoDiagnostico.cs: o mesmo caminho do interruptor do WinForms (que também avisa a página)
+            case "liveBadgeHidden": _badgeOn.Checked = !(bool)valor; return _state.LiveBadgeHidden;
+            case "openMyLiveOnStart": _openMyLive.Checked = (bool)valor; return _state.OpenMyLiveOnStart;
+            case "somNaLiveDesligado": _somNaLiveOn.Checked = !(bool)valor; return _state.SomNaLiveDesligado;
+            case "ofertaFpsSobreOJogoDesligada": _ofertaNoJogoOn.Checked = !(bool)valor; return _state.OfertaFpsSobreOJogoDesligada;
+            case "fpsSegueCapturaDesligado": MudarFpsSegueCaptura(!(bool)valor, "aparencia"); return _state.FpsSegueCapturaDesligado; // MainForm.FpsDaLive.cs: vale na live em curso
+            case "decodificarNaPlaca": _hwDecode.Checked = (bool)valor; return _hwDecode.Checked;
+            case "iniciarComWindows": _startWithWindows.Checked = (bool)valor; return _startWithWindows.Checked; // MainForm.Inicio.cs: a falha avisa e desfaz a marca
+            case "seloEstilo": _badgeStyle.Selected = Posicao(chave, valor); return valor;
+            case "seloTamanho": _badgeSize.Selected = Posicao(chave, valor); return valor;
+            case "seloOpacidade": MudarOpacidadeDoSelo((int)valor); return _badgeOpacity.Value;
+            case "seloPiscar": _badgeBlink.Checked = (bool)valor; return _badgeBlink.Checked;
+            case "seloCanto": _badgeCorner.SelectedIndex = Posicao(chave, valor); return valor;
+            case "seloEspectadores": _badgeViewersOn.Checked = (bool)valor; return _badgeViewersOn.Checked;
+            case "seloModoFotos": _badgeViewersMode.Selected = Posicao(chave, valor); return valor;
+            case "seloCentroNoUltrawide": _badgeCenterOnWide.Checked = (bool)valor; return _badgeCenterOnWide.Checked;
+            case "canalAtualizacao": _canalAtualizacao.SelectedIndex = Posicao(chave, valor); return valor; // MainForm.Atualizacao.cs: grava e procura no canal novo
+            case "encoder": _encoder.SelectedIndex = Posicao(chave, valor); return valor; // lidos ao entrar ao vivo; não são guardados
+            case "latencia": _latency.SelectedIndex = Posicao(chave, valor); return valor;
+            case "escala":
+                BeginInvoke(() => { if (!IsDisposed) { ApplyUserScale(int.Parse((string)valor) / 100.0, save: true); NotificarConfigWeb(); } });
+                return valor;
+            case "tema":
+                BeginInvoke(() => { if (!IsDisposed) { DefinirTema((string)valor); NotificarConfigWeb(); } }); // MainForm.Tema.cs
+                return valor;
             case "interfaceNova": // spec 053: grava na conta e reinicia; fora da chamada da ponte (o reinício fecha a WebView2 que pediu). Erro volta por config.mudou (interfaceNovaErro)
                 BeginInvoke(async () =>
                 {
-                    try { if (!IsDisposed) await MudarInterfaceNova(valor); }
+                    try { if (!IsDisposed) await MudarInterfaceNova((bool)valor); }
                     catch (Exception e) { Log.Info($"Interface nova: a troca pela casca falhou ({e.GetType().Name})."); }
                 });
                 return valor;
@@ -161,20 +177,7 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>A página pediu a tela WinForms na categoria dada. Adiado para depois da resposta: trocar de tela esconde o navegador que acabou de pedir.</summary>
-    void AbrirAjustesNoApp(string categoria)
-    {
-        if (!IsHandleCreated || _telaNaCasca == null || _pedidoDeTelaPendente) return; // página fora da vista, ou já há um pedido esperando a vez: descarta (uma página em laço não pode empilhar ApplyView durante uma live)
-        _pedidoDeTelaPendente = true;
-        BeginInvoke(() =>
-        {
-            _pedidoDeTelaPendente = false;
-            if (IsDisposed) return;
-            ShowSettingsAt(NomeDaCategoriaNoWinForms(categoria), noWinForms: true);
-        });
-    }
-
-    /// <summary>A página pediu outra tela da casca (Novidades e Apoiar, os botões de Sistema; o Apoiar ainda é a tela WinForms). Adiado, como acima, e com o mesmo descarte: sem tela da casca à vista ou com um pedido de tela pendente, o pedido é ignorado.</summary>
+    /// <summary>A página pediu outra tela da casca (Novidades e Apoiar, os botões de Sistema; o Apoiar é a tela da casca, MainForm.ApoiarWeb.cs). Adiado, como acima, e com o mesmo descarte: sem tela da casca à vista ou com um pedido de tela pendente, o pedido é ignorado.</summary>
     void AbrirTelaDaCasca(string tela)
     {
         if (!IsHandleCreated || tela is not ("novidades" or "apoiar") || _telaNaCasca == null || _pedidoDeTelaPendente) return;
@@ -182,7 +185,92 @@ public sealed partial class MainForm
         BeginInvoke(() => { _pedidoDeTelaPendente = false; if (IsDisposed) return; if (tela == "apoiar") MostrarApoiar(); else MostrarNovidades(); });
     }
 
-    /// <summary>Há um <c>config.abrirNoApp</c>, <c>tela.abrir</c> ou <c>diag.acao</c> já na fila da janela (o pedido que chega com um pendente, ou com a página fora da vista, é descartado; não há contagem por tempo).</summary>
+    // ---- o módulo "ajustes" (Configurações): o que é ação, não valor. O Firewall e o selo de exemplo.
+
+    bool _firewallOcupado;
+
+    ModuloDaPonte ModuloDeAjustesDaCasca() => new ModuloDaPonte("ajustes", () => AjustesDaPonte.Estado(_fw, _firewallOcupado))
+        .Acao("verSelo", _ => { VerOSeloDaCasca(); return null; })
+        .AcaoAsync("conferirFirewall", async (_, _) => { await ConferirFirewallAsync(); return null; })
+        .AcaoAsync("firewall", async (_, _) => { await FirewallPelaPaginaAsync(); return null; }, TimeSpan.FromMinutes(5)); // a pessoa lê a pergunta e ainda responde ao administrador do Windows
+
+    /// <summary>"Ver como fica": o mesmo exemplo de 5 s do botão do WinForms, no selo de verdade.</summary>
+    void VerOSeloDaCasca()
+    {
+        if (_badge == null) throw new RecusaDaPonte(Ponte.Motivo.Falhou, "O sinal de exemplo não aparece nesta instância de teste.");
+        _badge.ShowSample();
+    }
+
+    async Task ConferirFirewallAsync()
+    {
+        var lido = await Task.Run(FirewallCheck.Inspect);
+        if (IsDisposed) return;
+        if (_fw?.Summary != lido.Summary) Log.Info("Firewall: " + lido.Summary);
+        _fw = lido;
+        AvisarModulo("ajustes");
+    }
+
+    /// <summary>O botão do Firewall pela casca: as mesmas perguntas do <c>OnFirewallButton</c>, na página, e o estado conferido de novo depois de cada resposta.</summary>
+    async Task FirewallPelaPaginaAsync()
+    {
+        if (_firewallOcupado) throw new RecusaDaPonte(Ponte.Motivo.Falhou, "O Firewall já está sendo conferido. Espere terminar.");
+        _firewallOcupado = true;
+        AvisarModulo("ajustes");
+        try
+        {
+            await ConferirFirewallAsync();
+            if (IsDisposed) return;
+            if (_fw!.AllowedNow && !_fw.BlockingNow)
+            {
+                if (await Dialogos.PerguntarAsync(new DialogoWeb("Firewall do Windows", "Está liberado: os amigos conseguem chegar até você.\n\nAbrir as configurações do Firewall mesmo assim?",
+                        [new BotaoDoDialogo("abrir", "Abrir o Firewall", TipoDeBotao.Primario), new BotaoDoDialogo("fechar", "Fechar")])) == "abrir" && !IsDisposed)
+                    FirewallCheck.OpenAllowedAppsSettings();
+                return;
+            }
+            var escolha = await Dialogos.PerguntarAsync(new DialogoWeb("Firewall do Windows", $"Liberar o {UiBrand.Name} no Firewall agora? O Windows vai pedir permissão de administrador uma vez.",
+                [new BotaoDoDialogo("liberar", "Liberar agora", TipoDeBotao.Primario), new BotaoDoDialogo("manual", "Fazer à mão"), new BotaoDoDialogo("cancelar", "Cancelar")]));
+            if (IsDisposed) return;
+            if (escolha == "manual") { await AbrirFirewallAMaoNaPaginaAsync(); return; }
+            if (escolha != "liberar") return;
+            await ConferirFirewallAsync(); // a pergunta pode ter ficado aberta: outro caminho (o aviso do próprio Windows) já pode ter liberado
+            if (IsDisposed) return;
+            if (_fw!.AllowedNow && !_fw.BlockingNow) { Dialogos.Avisar("O Firewall já está liberado: os amigos conseguem chegar até você.", TipoDeAviso.Sucesso); return; }
+            await LiberarPelaPaginaAsync();
+        }
+        finally
+        {
+            _firewallOcupado = false;
+            if (!IsDisposed) AvisarModulo("ajustes");
+        }
+    }
+
+    async Task LiberarPelaPaginaAsync()
+    {
+        var motivo = await LiberarNoFirewallAsync(); // MainForm.Firewall.cs: deu certo, avisa sozinho
+        if (IsDisposed || motivo == null) return;
+        if (await Dialogos.PerguntarAsync(new DialogoWeb("Firewall do Windows", PerguntaDeLiberarAMao(FirewallCheck.MotivoParaAPagina(motivo)),
+                [new BotaoDoDialogo("abrir", "Abrir o Firewall", TipoDeBotao.Primario), new BotaoDoDialogo("fechar", "Fechar")])) == "abrir" && !IsDisposed)
+            await AbrirFirewallAMaoNaPaginaAsync();
+    }
+
+    async Task AbrirFirewallAMaoNaPaginaAsync()
+    {
+        if (await Dialogos.PerguntarAsync(new DialogoWeb("Firewall do Windows", ComoLiberarAMao,
+                [new BotaoDoDialogo("abrir", "Abrir o Firewall", TipoDeBotao.Primario), new BotaoDoDialogo("cancelar", "Cancelar")])) == "abrir" && !IsDisposed)
+            FirewallCheck.OpenAllowedAppsSettings();
+    }
+
+    /// <summary>A pergunta da abertura (bloqueio confirmado depois de 30 s), com a casca à vista.</summary>
+    async Task PerguntarFirewallNaAberturaAsync()
+    {
+        try
+        {
+            await AjustesDaPonte.PerguntarNaAberturaAsync(Dialogos, LiberarPelaPaginaAsync, ShowFirewallBlocked, () => IsDisposed || _closing.IsCancellationRequested);
+        }
+        catch (Exception e) { Log.Info($"Firewall: a pergunta na interface web falhou ({e.GetType().Name})."); }
+    }
+
+    /// <summary>Há um <c>tela.abrir</c> ou <c>diag.acao</c> já na fila da janela (o pedido que chega com um pendente, ou com a página fora da vista, é descartado; não há contagem por tempo).</summary>
     bool _pedidoDeTelaPendente;
 
     /// <summary>O estado das opções mudou (pela página, pela tela WinForms ou por outra parte do app): a página acompanha. Sem casca de pé e com a página ainda carregando não manda nada (ela lê ao abrir).</summary>
@@ -192,9 +280,8 @@ public sealed partial class MainForm
     }
 
     /// <summary>
-    /// As opções que o <c>config.obter</c> devolve e que NÃO passam por um método próprio nosso (as de Live, Assistir e Sistema) mudam nos interruptores do WinForms, em código de LIVE que não tocamos.
-    /// Aqui só se escuta o mesmo interruptor, depois do código de lá (chamado no fim do BuildShell), e se avisa a página: o aviso vai por <c>BeginInvoke</c>, para o estado já estar gravado quando ela ler
-    /// (o canal da atualização grava depois do evento do combo). Não lê nem grava nada do app.
+    /// As opções que moram num controle do WinForms podem mudar fora da página (o app mexe neles). Aqui se escuta o mesmo controle, depois do código de lá (chamado no fim do BuildShell), e se avisa a página:
+    /// o aviso vai por <c>BeginInvoke</c>, para o estado já estar gravado quando ela ler (o canal da atualização grava depois do evento do combo). Não lê nem grava nada do app.
     /// </summary>
     void LigarAvisosDeConfigWeb()
     {
@@ -206,5 +293,21 @@ public sealed partial class MainForm
         _hwDecode.CheckedChanged += (_, _) => Avisar();
         _startWithWindows.CheckedChanged += (_, _) => Avisar();
         _canalAtualizacao.SelectedIndexChanged += (_, _) => Avisar();
+        _badgeBlink.CheckedChanged += (_, _) => Avisar();
+        _badgeViewersOn.CheckedChanged += (_, _) => Avisar();
+        _badgeCenterOnWide.CheckedChanged += (_, _) => Avisar();
+        _badgeStyle.SelectedChanged += _ => Avisar();
+        _badgeSize.SelectedChanged += _ => Avisar();
+        _badgeViewersMode.SelectedChanged += _ => Avisar();
+        _badgeOpacity.ValueChanged += _ => Avisar();
+        _badgeCorner.SelectedIndexChanged += (_, _) => Avisar();
+        _encoder.SelectedIndexChanged += (_, _) => Avisar();
+        _latency.SelectedIndexChanged += (_, _) => Avisar();
+        _encoder.EnabledChanged += (_, _) => Avisar(); // começou ou parou a live: os dois campos bloqueiam ou liberam
+        Action aoMudarEscala = Avisar; // eventos estáticos: saem junto com a janela
+        Action aoMudarTema = Avisar;
+        UiScale.Changed += aoMudarEscala;
+        Theme.Changed += aoMudarTema;
+        Disposed += (_, _) => { UiScale.Changed -= aoMudarEscala; Theme.Changed -= aoMudarTema; };
     }
 }

@@ -57,13 +57,16 @@ internal sealed class ServidorDeRecursos
         return new Resposta(404, null, "", "");
     }
 
+    /// <summary>A arte do app não muda enquanto o exe é o mesmo e a mesma imagem reaparece a cada redesenho: pode ficar no cache (prazo curto, para a versão nova não mostrar a arte velha). O resto, nunca.</summary>
+    internal static string CacheDe(string caminho) => caminho.StartsWith("arte/", StringComparison.Ordinal) ? "max-age=3600" : "no-store";
+
     /// <summary>Responde ao <c>WebResourceRequested</c>: a página e as camadas da memória do exe; o resto, 404.</summary>
     public void Atender(CoreWebView2 web, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var r = Decidir(e.Request.Method, e.Request.Uri);
         e.Response = r.Corpo == null
             ? web.Environment.CreateWebResourceResponse(null, 404, "Not Found", "Cache-Control: no-store")
-            : web.Environment.CreateWebResourceResponse(new MemoryStream(r.Corpo), 200, "OK", $"Content-Type: {r.Tipo}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            : web.Environment.CreateWebResourceResponse(new MemoryStream(r.Corpo), 200, "OK", $"Content-Type: {r.Tipo}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: {CacheDe(r.Caminho)}\r\nX-Content-Type-Options: nosniff");
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ import type { AcaoDoAtelie, AtelieDoPerfil, EscolhaDoPerfil, MotorDePerfil, Pess
 import { ErroDaPonte } from "./ponte";
 import { PADRAO, valorConhecido, type EstiloDoNome } from "./enfeites-catalogo";
 import { visualConhecido } from "./fichario-visual-modelo";
+import { aplicarRetalho } from "./retalho";
 
 export interface EstadoDoPerfil {
   readonly proprio: RespostaPerfilProprio | null;
@@ -102,6 +103,7 @@ export function criarArmazemDoPerfil(motor: MotorDePerfil): ArmazemDoPerfil {
   const mudar = (parte: Partial<EstadoDoPerfil>): void => {
     if (encerrado) return;
     atual = { ...atual, ...parte };
+    if (parte.proprio !== undefined) aplicarRetalho(atual.proprio?.visual);
     for (const aoMudar of [...ouvintes]) { try { aoMudar(); } catch { /* um ouvinte com defeito não cala os outros */ } }
   };
 

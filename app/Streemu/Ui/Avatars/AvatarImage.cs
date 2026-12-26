@@ -19,6 +19,9 @@ public sealed class AvatarImage : IDisposable
         _endsAtMs = Accumulate(frames.Length > 1 ? delaysMs : Array.Empty<int>());
     }
 
+    /// <summary>PNG redondo do primeiro quadro em até <see cref="AvatarLimits.PerfilSide"/> px, só quando a origem passa de <see cref="AvatarLimits.RenderSize"/> (nunca ampliado); nulo = vale o quadro.</summary>
+    public byte[]? Grande { get; set; }
+
     public int FrameCount => _frames.Length;
     /// <summary>Tempo de cada quadro em ms (vazio se parado).</summary>
     public IReadOnlyList<int> DelaysMs => _endsAtMs.Select((end, i) => end - (i == 0 ? 0 : _endsAtMs[i - 1])).ToArray();

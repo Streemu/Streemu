@@ -1,13 +1,14 @@
 using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
 
 /// <summary>
 /// Vários grupos na janela principal (plano 019, etapa 8): a tela "Grupos" das Configurações (criar, entrar por código ou link, sair, renomear, trocar convite,
-/// remover), o seletor de grupo da barra lateral e o link <c>streemu://grupo/&lt;código&gt;</c>. A lógica fica aqui e a tela em <c>Ui/GruposView.cs</c>:
+/// remover), o seletor de grupo da barra lateral e o link <c>streemu://grupo/&lt;código&gt;</c>. A lógica fica aqui; a tela de sempre é <c>Ui/GruposView.cs</c> e a da interface nova é <c>web/src/telas/grupos.ts</c> (<c>MainForm.GruposWeb.cs</c>):
 /// quem restilizar a tela não precisa mexer neste arquivo. As salas em si são de <c>MainForm.Conta.cs</c> (<c>SincronizarSalas</c>).
 /// </summary>
 public sealed partial class MainForm
@@ -33,10 +34,10 @@ public sealed partial class MainForm
         v.PedirCriar += nome => _ = ExecutarGrupoAsync(() => CriarGrupoUiAsync(nome));
         v.PedirEntrar += texto => _ = ExecutarGrupoAsync(() => EntrarGrupoUiAsync(texto));
         v.PedirCopiarConvite += id => _ = ExecutarGrupoAsync(() => CopiarConviteUiAsync(id));
-        v.PedirSair += id => { if (ConfirmarGrupo(GruposView.ConfirmaSair, "Sair do grupo")) _ = ExecutarGrupoAsync(() => SairGrupoUiAsync(id)); };
-        v.PedirRenomear += id => { if (NomeDoGrupo(id) is { } atual && DialogoTexto.Pedir(this, "Renomear o grupo", "Novo nome do grupo (até 40 letras):", atual) is { } novo) _ = ExecutarGrupoAsync(() => RenomearGrupoUiAsync(id, novo)); };
-        v.PedirTrocarConvite += id => { if (ConfirmarGrupo("O convite antigo deixa de valer agora. Quem ainda não entrou precisa do novo. Trocar?", "Trocar o convite")) _ = ExecutarGrupoAsync(() => TrocarConviteUiAsync(id)); };
-        v.PedirRemover += (id, conta, apelido) => { if (ConfirmarGrupo($"Remover {(apelido.Length > 0 ? apelido : "esta pessoa")} do grupo? Ela é avisada e só volta com um convite novo.", "Remover do grupo")) _ = ExecutarGrupoAsync(() => RemoverMembroUiAsync(id, conta)); };
+        v.PedirSair += id => { if (ConfirmarGrupo(GruposView.ConfirmaSair, TextosDosGrupos.TituloSair)) _ = ExecutarGrupoAsync(() => SairGrupoUiAsync(id)); };
+        v.PedirRenomear += id => { if (NomeDoGrupo(id) is { } atual && DialogoTexto.Pedir(this, TextosDosGrupos.TituloRenomear, TextosDosGrupos.RotuloNovoNome, atual) is { } novo) _ = ExecutarGrupoAsync(() => RenomearGrupoUiAsync(id, novo)); };
+        v.PedirTrocarConvite += id => { if (ConfirmarGrupo(TextosDosGrupos.ConfirmaTrocar, TextosDosGrupos.TituloTrocar)) _ = ExecutarGrupoAsync(() => TrocarConviteUiAsync(id)); };
+        v.PedirRemover += (id, conta, apelido) => { if (ConfirmarGrupo(TextosDosGrupos.ConfirmaRemover(apelido), TextosDosGrupos.TituloRemover)) _ = ExecutarGrupoAsync(() => RemoverMembroUiAsync(id, conta)); };
         // a tela nasce aqui, depois do Theme.Apply da janela (como a do Cinema e a do Enviar arquivo): o GruposView se pinta sozinho ao nascer
         _gruposTela = new GruposTela(v);
         _gruposHost.BackColor = Theme.Surface;
@@ -75,6 +76,7 @@ public sealed partial class MainForm
         var agora = DateTime.Now;
         foreach (var velho in _gruposInfo.Keys.Where(k => gs.All(g => g.Id != k)).ToList()) _gruposInfo.Remove(velho);
         _gruposLista.Mostrar(LinhasDeGrupos());
+        AvisarModulo(GruposDaPonte.Modulo);
         if (!_gruposCarregando && _conta.TemConta && gs.Any(g => !_gruposInfo.TryGetValue(g.Id, out var d) || agora - d.Em > TimeSpan.FromMinutes(1)))
             _ = CarregarInfosAsync();
     }
@@ -83,6 +85,7 @@ public sealed partial class MainForm
     {
         var conta = _conta; if (conta == null) return;
         _gruposCarregando = true;
+        AvisarModulo(GruposDaPonte.Modulo);
         try
         {
             foreach (var g in conta.Grupos.ToList())
@@ -94,7 +97,7 @@ public sealed partial class MainForm
             }
         }
         finally { _gruposCarregando = false; }
-        Ui(() => { if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(LinhasDeGrupos()); });
+        Ui(() => { if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(LinhasDeGrupos()); AvisarModulo(GruposDaPonte.Modulo); });
     }
 
     /// <summary>As linhas da tela: o que o servidor de grupos disse, com a insígnia e a cor de cada membro trocadas pelas que a sala difunde agora (spec 042).</summary>
@@ -116,19 +119,31 @@ public sealed partial class MainForm
     /// </summary>
     void AtualizarVisualDosGrupos()
     {
+        AvisarModulo(GruposDaPonte.Modulo); // a tela web (só sai com ela à vista, e só se mudou)
         if (!_gruposView || _gruposLista == null || _conta == null || _gruposInfo.Count == 0) return;
         _gruposLista.MostrarSeMudou(LinhasDeGrupos());
     }
 
     async Task ExecutarGrupoAsync(Func<Task> f)
     {
-        if (_gruposLista == null) return;
-        _gruposLista.Travar(true);
+        _gruposOcupado = true;
+        _gruposLista?.Travar(true);
+        AvisarModulo(GruposDaPonte.Modulo);
         try { await f(); }
-        finally { if (!IsDisposed) _gruposLista.Travar(false); }
+        finally
+        {
+            _gruposOcupado = false;
+            if (!IsDisposed) { _gruposLista?.Travar(false); AvisarModulo(GruposDaPonte.Modulo); }
+        }
     }
 
-    void AvisoGrupos(string texto, bool erro = false) { _gruposLista?.Aviso(texto, erro); if (erro) Log.Info("Grupos: " + texto); }
+    void AvisoGrupos(string texto, bool erro = false)
+    {
+        _gruposLista?.Aviso(texto, erro);
+        _gruposAviso = new(texto, erro, (_gruposAviso?.Seq ?? 0) + 1); // a tela web (MainForm.GruposWeb.cs)
+        AvisarModulo(GruposDaPonte.Modulo);
+        if (erro) Log.Info("Grupos: " + texto);
+    }
 
     static void CopiarParaAreaDeTransferencia(string texto) { try { Clipboard.SetText(texto); } catch (Exception e) { Log.Info("Grupos: não consegui copiar (" + e.GetType().Name + ")."); } }
 
@@ -243,16 +258,17 @@ public sealed partial class MainForm
 
     void MostrarMenuGrupos(Rectangle itemNaTela)
     {
-        if (_salaUnida is not { Quantidade: > 1 } unida) return;
-        var menu = new ContextMenuStrip();
-        TrayVisuals.Style(menu);
+        if (_salaUnida is not { Quantidade: > 1 }) return;
+        AbrirMenuDoApp("grupos", null, ModeloDoMenuGrupos, itemNaTela, LadoDoMenu.Abaixo);
+    }
+
+    /// <summary>O seletor de grupo, nas duas interfaces: "Todos os grupos" e um por grupo, marcado o escolhido.</summary>
+    IReadOnlyList<ItemDeMenu> ModeloDoMenuGrupos()
+    {
+        if (_salaUnida is not { } unida) return [];
         void Escolher(string? id) { _filtroGrupo = id; AtualizarFiltroGrupos(); RefreshSide(); }
-        menu.Items.Add(new ToolStripMenuItem("Todos os grupos", null, (_, _) => Escolher(null)) { Checked = _filtroGrupo == null });
-        foreach (var (id, nome) in unida.Grupos)
-            menu.Items.Add(new ToolStripMenuItem(nome.Length > 0 ? nome : "(sem nome)", null, (_, _) => Escolher(id)) { Checked = _filtroGrupo == id });
-        menu.Closed += (_, _) => menu.BeginInvoke(menu.Dispose);
-        SegurarBarraFlutuante(menu); // a barra flutuante não abre por cima do menu
-        menu.Show(new Point(itemNaTela.Left, itemNaTela.Bottom));
+        return [new("todos", "Todos os grupos", () => Escolher(null), Marcado: _filtroGrupo == null),
+            .. unida.Grupos.Select(g => new ItemDeMenu("g:" + g.Id, g.Nome.Length > 0 ? g.Nome : "(sem nome)", () => Escolher(g.Id), Marcado: _filtroGrupo == g.Id))];
     }
 
     // ------------------------------------------------------------------ link streemu://grupo/<código>
@@ -278,12 +294,17 @@ public sealed partial class MainForm
         if (codigo == null || _conta is not { TemConta: true }) return;
         _convitePendente = null;
         ShowMain();
-        var resposta = MessageBox.Show(this,
-            "Você recebeu um convite para entrar num grupo do " + UiBrand.Name + ".\n\nEntrando, as pessoas do grupo passam a ver quando você está online e ao vivo, e você vê as delas. Só aceite se você conhece quem mandou.\n\nEntrar no grupo?",
-            "Convite para um grupo", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
-        if (resposta != DialogResult.Yes) { Notify("Você não entrou no grupo. O convite continua valendo para quem o recebeu."); return; }
+        const string Titulo = "Convite para um grupo";
+        string texto = "Você recebeu um convite para entrar num grupo do " + UiBrand.Name + ".\n\nEntrando, as pessoas do grupo passam a ver quando você está online e ao vivo, e você vê as delas. Só aceite se você conhece quem mandou.\n\nEntrar no grupo?";
+        bool aceitou;
+        if (MenuNaPagina) // interface nova: a pergunta é da página (na casca, ou na janela de página se o palco está à vista); o foco começa em "Agora não"
+            aceitou = await PerguntarNoAppAsync(new DialogoWeb(Titulo, texto, [new("nao", "Agora não"), new("entrar", "Entrar no grupo", TipoDeBotao.Primario)], FocoNoSeguro: true) { Global = true }) == "entrar";
+        else
+            aceitou = MessageBox.Show(this, texto, Titulo, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        if (IsDisposed || _conta is not { TemConta: true }) return; // a conta pode ter saído enquanto a pergunta esperava
+        if (!aceitou) { AvisarNoApp("Você não entrou no grupo. O convite continua valendo para quem o recebeu.", TipoDeAviso.Info); return; }
         var (ok, frase) = await EntrarPorConviteAsync(codigo);
-        Notify(frase);
+        AvisarNoApp(frase, ok ? TipoDeAviso.Sucesso : TipoDeAviso.Erro);
         AvisoGrupos(frase, !ok);
     }
 

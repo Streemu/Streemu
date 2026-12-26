@@ -1,9 +1,11 @@
+using Streemu.Telemetria;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
 
 /// <summary>
-/// Firewall do Windows: conferência na abertura, botão "Firewall do Windows..." e o "Liberar agora" (UAC).
+/// Firewall do Windows: conferência na abertura, botão "Firewall do Windows..." e o "Liberar agora" (UAC). A casca web (spec 048) usa as mesmas peças e pergunta na própria página (MainForm.ConfigWeb.cs).
 /// Fica fora do MainForm.cs para dar menos conflito (ver AGENTS.md).
 /// </summary>
 public sealed partial class MainForm
@@ -32,7 +34,8 @@ public sealed partial class MainForm
             if (Visible && WindowState != FormWindowState.Minimized && !_firewallAsked)
             {
                 _firewallAsked = true;
-                if (MessageBox.Show(this,
+                if (CascaAVista || InterfaceSoWeb) _ = PerguntarFirewallNaAberturaAsync(); // MainForm.ConfigWeb.cs
+                else if (MessageBox.Show(this,
                         $"O Firewall do Windows está bloqueando o {UiBrand.Name} nesta rede, e os amigos podem não conseguir chegar até você.\n\n" +
                         "Liberar agora? O Windows vai pedir permissão de administrador uma vez.",
                         "Firewall do Windows", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
@@ -43,8 +46,8 @@ public sealed partial class MainForm
 
     void ShowFirewallBlocked()
     {
-        string texto = $"O Firewall do Windows está BLOQUEANDO o {UiBrand.Name} nesta rede (o aviso do Windows foi cancelado ou fechado). " +
-                       "Abra Configurações > Conexão, clique em \"Firewall do Windows...\" e em \"Sim\" para liberar, senão o amigo pode não chegar até você.";
+        string onde = ChaveInterfaceWeb.Ligada ? "Abra Configurações > Sistema e clique em \"Liberar agora\" no Firewall" : "Abra Configurações > Conexão, clique em \"Firewall do Windows...\" e em \"Sim\" para liberar";
+        string texto = $"O Firewall do Windows está BLOQUEANDO o {UiBrand.Name} nesta rede (o aviso do Windows foi cancelado ou fechado). {onde}, senão o amigo pode não chegar até você.";
         Log.Info(texto);
         Notify(texto);
     }
@@ -52,6 +55,7 @@ public sealed partial class MainForm
     /// <summary>Botão "Firewall do Windows...".</summary>
     void OnFirewallButton()
     {
+        if (CascaAVista || InterfaceSoWeb) { _ = FirewallPelaPaginaDoBotaoAsync(); return; }
         _fw = FirewallCheck.Inspect();
         Log.Info("Firewall: " + _fw.Summary);
         if (_fw.AllowedNow && !_fw.BlockingNow)
@@ -66,34 +70,48 @@ public sealed partial class MainForm
             "Sim = liberar sozinho.  Não = abrir as configurações do Firewall para fazer à mão.",
             "Firewall do Windows", MessageBoxButtons.YesNoCancel, _fw.BlockingNow ? MessageBoxIcon.Warning : MessageBoxIcon.Question);
         if (answer == DialogResult.Yes) _ = AllowFirewallAsync();
-        else if (answer == DialogResult.No) OpenFirewallSettingsByHand();
+        else if (answer == DialogResult.No) _ = OpenFirewallSettingsByHandAsync();
+    }
+
+    async Task FirewallPelaPaginaDoBotaoAsync()
+    {
+        try { await FirewallPelaPaginaAsync(); } // MainForm.ConfigWeb.cs
+        catch (Exception e) { Log.Info($"Firewall: a conferência pela página falhou ({e.GetType().Name})."); }
     }
 
     async Task AllowFirewallAsync()
     {
+        if (await LiberarNoFirewallAsync() is not { } motivo) return;
+        if (CascaAVista || InterfaceSoWeb) motivo = FirewallCheck.MotivoParaAPagina(motivo);
+        if (await PerguntarEmCaixaAsync("Firewall do Windows", PerguntaDeLiberarAMao(motivo), "Abrir o Firewall", "Fechar", MessageBoxIcon.Warning))
+            await OpenFirewallSettingsByHandAsync();
+    }
+
+    /// <summary>Libera com administrador (UAC) e confere de novo. Deu certo: avisa e devolve nulo; senão, o motivo.</summary>
+    async Task<string?> LiberarNoFirewallAsync()
+    {
         string error = "";
         bool ok = await Task.Run(() => FirewallCheck.AllowThisApp(out error));
-        _fw = FirewallCheck.Inspect();
+        _fw = await Task.Run(FirewallCheck.Inspect);
         Log.Info("Firewall: " + _fw.Summary);
         if (ok && !_fw.BlockingNow)
         {
             Notify("Firewall do Windows liberado: os amigos conseguem chegar até você.");
-            return;
+            return null;
         }
-        Log.Info("Firewall: não liberou (" + (ok ? "ainda há regra de bloqueio" : error) + ").");
-        if (MessageBox.Show(this,
-                $"Não consegui liberar sozinho: {(ok ? "ainda há uma regra de bloqueio (talvez de outro programa de segurança)" : error)}.\n\n" +
-                "Abrir as configurações do Firewall para liberar à mão?",
-                "Firewall do Windows", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
-            OpenFirewallSettingsByHand();
+        Log.Info("Firewall: não liberou (" + (ok ? "ainda há regra de bloqueio" : Higiene.SemCaminhos(error)) + ").");
+        return ok ? FirewallCheck.AindaBloqueado : error;
     }
 
-    void OpenFirewallSettingsByHand()
+    static string PerguntaDeLiberarAMao(string motivo) => $"Não consegui liberar sozinho: {motivo}.\n\nAbrir as configurações do Firewall para liberar à mão?";
+
+    static string ComoLiberarAMao => $"Na janela que vai abrir, clique em \"Alterar configurações\", ache o {UiBrand.Name}" +
+        "(ou \"Permitir outro aplicativo\" e escolha o Streemu.exe) e marque Privada e Pública.";
+
+    async Task OpenFirewallSettingsByHandAsync()
     {
-        MessageBox.Show(this,
-            $"Na janela que vai abrir, clique em \"Alterar configurações\", ache o {UiBrand.Name}" +
-            "(ou \"Permitir outro aplicativo\" e escolha o Streemu.exe) e marque Privada e Pública.",
-            "Firewall do Windows", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (CascaAVista || InterfaceSoWeb) { await AbrirFirewallAMaoNaPaginaAsync(); return; } // MainForm.ConfigWeb.cs
+        MessageBox.Show(this, ComoLiberarAMao, "Firewall do Windows", MessageBoxButtons.OK, MessageBoxIcon.Information);
         FirewallCheck.OpenAllowedAppsSettings();
     }
 }

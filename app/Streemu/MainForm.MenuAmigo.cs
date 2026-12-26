@@ -1,4 +1,5 @@
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -16,51 +17,54 @@ public sealed partial class MainForm
 
     void MostrarMenuAmigo(SideFriend amigo, Rectangle fotoNaTela)
     {
-        var menu = new ContextMenuStrip();
-        _menuAmigo = menu;
-        TrayVisuals.Style(menu);
-        menu.Items.Add(new ToolStripLabel(CabecalhoDoAmigo(amigo)) { ForeColor = Theme.TextMuted });
-        foreach (var item in ItensDoMenuAmigo(amigo)) menu.Items.Add(item);
-        menu.Closed += (_, _) => menu.BeginInvoke(menu.Dispose);
-        SegurarBarraFlutuante(menu); // MainForm.Janela.cs: a barra flutuante não abre por cima do menu
-        menu.Show(new Point(fotoNaTela.Right + 4, fotoNaTela.Top));
+        string id = amigo.Id;
+        // remontado na escolha (menu da página): pelo estado de agora, não o de quando abriu
+        var menu = AbrirMenuDoApp("amigo:" + id, CabecalhoDoAmigo(amigo), () => ModeloDoMenuAmigo(AmigoDaBarra(id) ?? amigo), fotoNaTela, LadoDoMenu.Direita);
+        if (menu != null) _menuAmigo = menu;
     }
 
-    IEnumerable<ToolStripItem> ItensDoMenuAmigo(SideFriend amigo)
+    /// <summary>Os itens como o menu de sempre os mostra (também o roteiro de teste da privada os usa).</summary>
+    IEnumerable<ToolStripItem> ItensDoMenuAmigo(SideFriend amigo) => ItensNativos(ModeloDoMenuAmigo(amigo));
+
+    /// <summary>O que o menu do amigo tem, nas duas interfaces. Novas ações entram aqui.</summary>
+    IReadOnlyList<ItemDeMenu> ModeloDoMenuAmigo(SideFriend amigo)
     {
+        var itens = new List<ItemDeMenu>();
         if (amigo.Offline) // está com o app fechado: não dá para assistir, enviar nem convidar (plano 019, etapa 7)
         {
-            foreach (var item in ItensDeAcompanhar(amigo)) yield return item;
-            foreach (var item in ItensDeApelido(amigo)) yield return item;
-            yield return new ToolStripSeparator();
-            yield return ItemSilenciar(amigo);
-            yield break;
+            itens.AddRange(ItensDeAcompanhar(amigo));
+            itens.AddRange(ItensDeApelido(amigo));
+            itens.Add(ItemDeMenu.Divisoria);
+            itens.Add(ItemSilenciar(amigo));
+            return itens;
         }
-        if (amigo.Live) yield return ItemAssistir(amigo);
-        if (ArquivosLigado) yield return new ToolStripMenuItem("Enviar arquivo", null, (_, _) => BeginInvoke(() => MostrarArquivos(amigo.Id))); // spec 020, D9
-        yield return ItemConvidar(amigo);
-        foreach (var item in ItensDeAcompanhar(amigo)) yield return item; // spec 038
-        yield return new ToolStripSeparator();
-        foreach (var item in ItensDeApelido(amigo)) yield return item;
-        yield return ItemSilenciar(amigo);
+        if (amigo.Live) itens.Add(ItemAssistir(amigo));
+        if (ArquivosLigado) itens.Add(new("arquivo", "Enviar arquivo", () => BeginInvoke(() => MostrarArquivos(amigo.Id)))); // spec 020, D9
+        itens.Add(ItemConvidar(amigo));
+        itens.AddRange(ItensDeAcompanhar(amigo)); // spec 038
+        itens.Add(ItemDeMenu.Divisoria);
+        itens.AddRange(ItensDeApelido(amigo));
+        itens.Add(ItemSilenciar(amigo));
+        return itens;
     }
 
-    ToolStripItem ItemAssistir(SideFriend amigo)
+    ItemDeMenu ItemAssistir(SideFriend amigo)
     {
         bool assistindo = _links.Values.Any(l => !l.IAmSender && l.PeerId == amigo.Id);
-        return new ToolStripMenuItem(assistindo ? "Fechar a live" : "Assistir", null, (_, _) => ToggleWatchFriend(amigo.Id));
+        // ids diferentes: um "Assistir" escolhido depois de a live já estar aberta não pode fechá-la
+        return new(assistindo ? "fechar" : "assistir", assistindo ? "Fechar a live" : "Assistir", () => ToggleWatchFriend(amigo.Id));
     }
 
     /// <summary>Convidar: o texto e o que acontece dependem da minha live (nenhuma, privada ou pública).</summary>
-    ToolStripItem ItemConvidar(SideFriend amigo)
+    ItemDeMenu ItemConvidar(SideFriend amigo)
     {
         if (!(_sender.Running || _fakeLive)) // _fakeLive: a live de mentira dos testes automáticos
-            return new ToolStripMenuItem("Convidar para uma transmissão privada", null, (_, _) => BeginInvoke(() => OpenGoLive(changing: false, convidarId: amigo.Id)));
+            return new("convidarPrivada", "Convidar para uma transmissão privada", () => BeginInvoke(() => OpenGoLive(changing: false, convidarId: amigo.Id)));
         if (!Privada.Ligada)
-            return new ToolStripMenuItem("Convidar (sua live é pública: ele já pode assistir)") { Enabled = false };
+            return new("publica", "Convidar (sua live é pública: ele já pode assistir)", Desligado: true);
         if (Privada.EstaNaLista(amigo.Id))
-            return new ToolStripMenuItem("Já convidado para a sua transmissão") { Enabled = false };
-        return new ToolStripMenuItem("Convidar para a sua transmissão privada", null, (_, _) => _ = ConvidarDoMenuAsync(amigo));
+            return new("convidado", "Já convidado para a sua transmissão", Desligado: true);
+        return new("convidar", "Convidar para a sua transmissão privada", () => _ = ConvidarDoMenuAsync(amigo));
     }
 
     async Task ConvidarDoMenuAsync(SideFriend amigo)
@@ -69,10 +73,10 @@ public sealed partial class MainForm
         Notify(motivo ?? $"Convite enviado para {amigo.Nick}.");
     }
 
-    ToolStripItem ItemSilenciar(SideFriend amigo)
+    ItemDeMenu ItemSilenciar(SideFriend amigo)
     {
         bool mudo = AmigosMudos.Contem(amigo.Id);
-        return new ToolStripMenuItem(mudo ? $"Reativar avisos de {amigo.Nick}" : $"Silenciar avisos de {amigo.Nick}", null, (_, _) =>
+        return new(mudo ? "reativar" : "silenciar", mudo ? $"Reativar avisos de {amigo.Nick}" : $"Silenciar avisos de {amigo.Nick}", () =>
         {
             bool agoraMudo = AmigosMudos.Alternar(amigo.Id);
             Notify(agoraMudo ? $"Avisos de {amigo.Nick} silenciados. Convites dele continuam chegando." : $"Avisos de {amigo.Nick} reativados.");

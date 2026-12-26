@@ -840,7 +840,7 @@ public sealed class Envio : IDisposable
     /// eventos para o índice nem perfil). Cada arquivo leva o pacote que <see cref="SessaoLocal.Pacotear"/> deu, então o "Apagar" funciona como nos outros envios.
     /// O modo salvo não muda e o laço normal continua parado. Bloqueia (fala com o servidor); nunca lança: devolve a frase para a tela, com o próximo passo.
     /// </summary>
-    public (bool Ok, string Mensagem) EnviarSoIsto(IReadOnlyCollection<string> nomes)
+    public (bool Ok, string Mensagem) EnviarSoIsto(IReadOnlyCollection<string> nomes, bool paraAPagina = false)
     {
         int falhasAntes = _falhas; string? erroAntes = UltimoErro;
         bool tomou = false;
@@ -862,14 +862,18 @@ public sealed class Envio : IDisposable
                 var p = Montar(cifrar: true, soIsto: nomes);
                 if (p.Pecas.Count == 0) break;
                 if (!Mandar(p, ate - DateTime.UtcNow, gravador: true, anonimoAgora: true))
-                    return (false, $"Não consegui enviar ({(UltimoErro ?? "o servidor não respondeu").TrimEnd('.', ' ')}). Pode ter subido só uma parte: o que subiu aparece em Ajustes > Diagnóstico, onde dá para apagar. Tente de novo mais tarde.");
+                    return (false, FraseDeFalha.NoEnvio(UltimoErro, paraAPagina)); // o detalhe já foi ao log (Falhou)
                 if (p.Pecas.All(x => x.S.Cursor(x.Nome) == x.Fim) && !p.TemMais) break;
             }
             long enviados = BytesEnviados - bytes0;
             Log.Info($"[telemetria] com o diagnóstico desligado, a pessoa confirmou o envio só desta marcação ({enviados} bytes, anônimo).");
             return (true, enviados == 0 ? "Não havia nada novo para enviar." : "Enviado, sem o seu nome nem o dos amigos. Em Ajustes > Diagnóstico dá para ver o que foi e apagar do servidor.");
         }
-        catch (Exception e) { return (false, "Não consegui falar com o servidor (" + e.GetBaseException().Message + "). Pode ter subido só uma parte; veja em Ajustes > Diagnóstico. Tente de novo mais tarde."); }
+        catch (Exception e)
+        {
+            Log.Info("[telemetria] o envio desta marcação falhou: " + Higiene.Limpar(e.GetBaseException().Message));
+            return (false, FraseDeFalha.AoFalarNoEnvio(e.GetBaseException().Message, paraAPagina));
+        }
         finally
         {
             if (tomou) Monitor.Exit(_rodada);
@@ -918,7 +922,7 @@ public sealed class Envio : IDisposable
     /// anônimo com a chave local e o bilhete (ou o token). O servidor responde em etapas (<c>completo: false</c>) e o pedido se repete até acabar. Devolve a
     /// frase que a tela mostra, com o próximo passo se falhar. Bloqueia: chamar fora da thread da tela.
     /// </summary>
-    public (bool Ok, string Mensagem) ApagarPacote(string pacote, string modoDoPacote)
+    public (bool Ok, string Mensagem) ApagarPacote(string pacote, string modoDoPacote, bool paraAPagina = false)
     {
         try
         {
@@ -943,7 +947,11 @@ public sealed class Envio : IDisposable
             }
             return (false, "O servidor apagou só uma parte. Aperte Apagar de novo para terminar.");
         }
-        catch (Exception e) { return (false, "Não consegui falar com o servidor (" + e.GetBaseException().Message + "). Tente de novo mais tarde; o pacote continua no servidor."); }
+        catch (Exception e)
+        {
+            Log.Info("[telemetria] apagar o envio falhou: " + Higiene.Limpar(e.GetBaseException().Message));
+            return (false, FraseDeFalha.AoFalarParaApagar(e.GetBaseException().Message, paraAPagina));
+        }
     }
 
     public void Dispose() { _parar = true; _acordar.Set(); _http.Dispose(); }

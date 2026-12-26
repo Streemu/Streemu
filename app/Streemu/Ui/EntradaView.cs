@@ -9,7 +9,6 @@ namespace Streemu.Ui;
 /// </summary>
 public sealed class EntradaView : Panel
 {
-    const string DicaNavegador = "O navegador abriu: entre ou crie a conta por lá e digite aqui o código de 6 dígitos.";
     readonly CampoDeCodigo _campo = new();
     readonly BotaoEntrar _entrar = new();
     readonly LinkLabel _site = new() { Text = "Criar no site", AutoSize = true, Padding = Padding.Empty, Margin = Padding.Empty };
@@ -61,8 +60,8 @@ public sealed class EntradaView : Panel
     {
         string digitos = new(_campo.Valor.Where(char.IsDigit).ToArray()); // aceita colar com espaço ou hífen ("405 618")
         if (digitos.Length == 0) { PedirEntrada?.Invoke(); return; }
-        if (digitos.Length != 6) { MostrarErro("O código tem 6 dígitos. Confira o que a página mostrou e digite de novo."); return; }
-        if (!_aguardandoCodigo) { MostrarErro("Primeiro pegue o código: apague o campo e toque em Entrar no Streemu para abrir o navegador."); return; }
+        if (digitos.Length != 6) { MostrarErro(Web.ModeloDaEntrada.ErroDoTamanho); return; } // os textos são os da entrada da casca (Ui/Web/ContaDaPonte.cs)
+        if (!_aguardandoCodigo) { MostrarErro(Web.ModeloDaEntrada.ErroSemPedido); return; }
         Dica("", false);
         CodigoConfirmado?.Invoke(digitos);
     }
@@ -74,7 +73,7 @@ public sealed class EntradaView : Panel
         _campo.Visible = n == 2; // o campo só aparece depois do primeiro clique em Entrar
         // escondida (ou ainda sem tamanho), só marca: o OnVisibleChanged refaz quando ela aparecer
         if (Visible && ClientSize.Width > 0 && ClientSize.Height > 0) Recalcular(); else _desatualizada = true;
-        if (n == 2) { Dica(DicaNavegador, false); _campo.Focar(); return; }
+        if (n == 2) { Dica(Web.ModeloDaEntrada.DicaNavegador, false); _campo.Focar(); return; }
         _campo.Limpar();
         _endereco.Visible = false;
         Dica("", false);

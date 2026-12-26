@@ -1,0 +1,14 @@
+/* Faixas do topo da casca (faixas.ts): versão nova e diagnóstico, acima da tela. */
+.faixas { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 0; }
+.faixas[hidden], .faixa-app[hidden] { display: none; }
+.faixa-app { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); }
+.faixa-app > svg { flex: none; color: var(--accent-soft); }
+.faixa-nova { border-color: var(--card-selected-border); background: var(--card-selected); }
+.faixa-texto { flex: 1 1 260px; min-width: 0; max-width: 90ch; margin: 0; overflow-wrap: anywhere; }
+.faixa-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.faixa-par { min-width: 110px; }
+.faixa-link { border: 0; background: none; color: var(--accent-soft); text-decoration: underline; }
+.faixa-mudou { flex-basis: 100%; }
+.faixa-mudou[hidden] { display: none; }
+.faixa-mudou summary { width: max-content; min-height: 32px; display: flex; align-items: center; cursor: pointer; color: var(--text-muted); }
+.faixa-notas { max-width: 90ch; max-height: 30cqh; margin: 4px 0 0; overflow-y: auto; white-space: pre-line; color: var(--text-muted); }

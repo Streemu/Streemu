@@ -2,6 +2,7 @@ using Streemu.Arquivos;
 using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Util;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -83,7 +84,7 @@ public sealed partial class MainForm
     void AtualizarAvisoDoUso()
     {
         _avisoUsoPendente ??= !Automated && !_state.UsoAvisoVisto;
-        if (_avisoUsoPendente != true || _avisoDiagnosticoPendente || _faixaDiagnostico.Visible) return;
+        if (_avisoUsoPendente != true || _avisoDiagnosticoPendente || _faixaDiagnosticoAberta) return;
         if (!Visible || WindowState == FormWindowState.Minimized || !PodeMostrarFaixaDiagnostico) return;
         _avisoUsoPendente = false;
         MostrarFaixaDoUso();
@@ -96,9 +97,10 @@ public sealed partial class MainForm
         _faixaDiagnosticoDica.SetToolTip(_faixaDiagnosticoTexto, TextoDiagnostico.AvisoDoUso);
         _faixaDiagnosticoDesligar.Visible = false; // o uso por conta não tem interruptor (D39)
         _faixaDiagnosticoSaibaMais.Visible = false; // a página "Sobre o diagnóstico" é de outro assunto; o link da política cobre este
-        _faixaDiagnostico.Visible = true;
+        _faixaDiagnosticoAberta = true;
+        AplicarFaixas(); // MainForm.AvisosWeb.cs
         CorrigirOrdemDoEncaixe();
-        AjustarAlturaMinima();
+        AvisarModulo(AvisosDaPonte.Nome);
     }
 
     void MarcarAvisoDoUsoVisto()

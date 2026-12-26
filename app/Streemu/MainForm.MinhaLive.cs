@@ -59,7 +59,7 @@ public sealed partial class MainForm
         _badgeViewersOn.Enabled = _badgeOn.Checked;
         _badgeStyle.SelectedChanged += _ => SaveBadgeLook();
         _badgeSize.SelectedChanged += _ => SaveBadgeLook();
-        _badgeOpacity.ValueChanged += _ => { _badgeOpacityText.Text = $"{_badgeOpacity.Value}%"; SaveBadgeLook(); };
+        _badgeOpacity.ValueChanged += _ => MudarOpacidadeDoSelo(_badgeOpacity.Value);
         _badgeBlink.CheckedChanged += (_, _) => SaveBadgeLook();
         _badgeCorner.SelectedIndexChanged += (_, _) => SaveBadgeLook();
         _badgeTest.Click += (_, _) => _badge?.ShowSample();
@@ -80,6 +80,14 @@ public sealed partial class MainForm
 
     BadgeLook BadgeLookFromState() => new(BadgeStyles.FromSaved(_state.LiveBadgeStyle), _state.LiveBadgeSize, _state.LiveBadgeOpacity, _state.LiveBadgeBlink,
         (BadgeCorner)Math.Clamp(_state.LiveBadgeCorner, 0, 3), !_state.LiveBadgeViewersHidden, (ViewersMode)Math.Clamp(_state.LiveBadgeViewersMode, 0, 1), _state.LiveBadgeCenterOnWide);
+
+    /// <summary>A opacidade nova, do controle deslizante ou da casca web (que atribui o valor: o controle só avisa quando a pessoa arrasta).</summary>
+    void MudarOpacidadeDoSelo(int opacidade)
+    {
+        _badgeOpacity.Value = opacidade;
+        _badgeOpacityText.Text = $"{_badgeOpacity.Value}%";
+        SaveBadgeLook();
+    }
 
     /// <summary>Guarda a escolha do usuário e já aplica no selo (se ele está à vista, muda na hora; o botão "Ver como fica" mostra um exemplo).</summary>
     void SaveBadgeLook()
@@ -141,8 +149,11 @@ public sealed partial class MainForm
     /// <summary>A live começou ou acabou: abre a prévia sozinha se o usuário pediu (e fecha ao acabar).</summary>
     void OnLiveChanged(bool wentLive, bool ended)
     {
+        AvisarModulo(ModuloTransmitir);
         if (ended) { _myLive?.Stop(); return; }
         if (!wentLive) return;
+        _convidadosDaQueCaiu = null; // há live nova no ar: o que sobrou da anterior não vale mais
+        if (!_preparationBusy) _rascunhoWeb = null; // live começada por outro caminho (bandeja): a próxima nasce pública, como na tela WinForms (UpdateLive)
         string? test = Environment.GetEnvironmentVariable("STREEMU_TEST_MINHA_LIVE");
         if (!_openMyLive.Checked && test is not ("1" or "alternar")) return;
         _ = Task.Delay(1500).ContinueWith(_ => Ui(() => { if (_myLive == null && _sender.Running) ToggleMyLive(); })); // espera o encoder soltar os primeiros quadros
@@ -159,8 +170,15 @@ public sealed partial class MainForm
         if (!_sender.Running) return;
         int quantos = WatchingCount;
         string quem = quantos == 1 ? " 1 pessoa está assistindo." : $" {quantos} pessoas estão assistindo.";
-        bool confirmou = quantos == 0 || Automated || MessageBox.Show(this, "Encerrar a sua transmissão?" + quem, UiBrand.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
-        if (!confirmou) return;
+        string pergunta = "Encerrar a sua transmissão?" + quem;
+        // MainForm.TransmitirWeb.cs: a pergunta é da página (casca ou janela de página). O MessageBox fica para quando o motor web não serve
+        if (quantos > 0 && !Automated && (CascaAVista || InterfaceSoWeb)) { _ = PerguntarEEncerrarAsync(origem, pergunta); return; }
+        bool confirmou = quantos == 0 || Automated || MessageBox.Show(this, pergunta, UiBrand.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        if (confirmou) PararMinhaLive(origem);
+    }
+
+    void PararMinhaLive(string origem)
+    {
         Log.Info($"Live encerrada por: {origem}.");
         _sender.Stop();
     }
@@ -240,10 +258,15 @@ public sealed partial class MainForm
         v.VulkanWorked += VulkanFuncionou;
         v.Exited += () => Ui(() => { if (ReferenceEquals(_myLive, v)) _myLive = null; RefreshSide(); });
         _myLive = v;
-        var stage = _playerStage ??= new PlayerStage(this);
-        stage.Add(v, () => $"Você · {_liveGame} · sua live (prévia)", MyAvatarImage);
+        var stage = PalcoParaNovaLive();
+        if (!stage.Add(v, () => $"Você · {_liveGame} · sua live (prévia)", MyAvatarImage))
+        {
+            _myLive = null;
+            Notify($"Já são {PlayerStage.MaxStreams} streams na janela. Feche uma para ver a sua live.");
+            return;
+        }
         v.StartLocal(sink => _sender.AttachPreview(sink), $"{UiBrand.Name} — minha live");
-        PlayerOverlay.ShowFor(v, () => LiveQuality, () => Array.Empty<RosterEntry>(), new AppStateMiniStore(_state, !Automated), text => Ui(() => Notify(text)), stage);
+        LigarControlesDaPrevia(stage, v); // MainForm.PalcoWeb.cs
         Log.Info("Prévia da própria live aberta (lê o vídeo já codificado; sem nova conexão).");
         RefreshSide();
     }

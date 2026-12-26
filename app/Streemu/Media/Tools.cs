@@ -103,7 +103,7 @@ public static class Tools
     }
 
     /// <param name="binaryStdout">true: o stdout fica para quem chamou ler como bytes (ex.: mpegts da captura).</param>
-    public static Process Start(string exe, IEnumerable<string> args, string tag, bool redirectStdin, Action<string>? onStderr = null, bool hideWindow = true, bool binaryStdout = false, Action<string>? onStdout = null)
+    public static Process Start(string exe, IEnumerable<string> args, string tag, bool redirectStdin, Action<string>? onStderr = null, bool hideWindow = true, bool binaryStdout = false, Action<string>? onStdout = null, IReadOnlyList<(string Nome, string Valor)>? ambiente = null)
     {
         // só o caminho completo que o Binarios deu: um nome solto faria o Windows procurar o exe no PATH
         if (!Path.IsPathFullyQualified(exe)) throw new BinarioIndisponivelException($"caminho de programa sem a pasta ({Path.GetFileName(exe)}): o Streemu só roda o que vem com ele");
@@ -116,6 +116,7 @@ public static class Tools
             RedirectStandardInput = redirectStdin,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
+        foreach (var (nome, valor) in ambiente ?? []) psi.Environment[nome] = valor;
         // com vários espectadores há uma senha por túnel: esconde qualquer passphrase=..., não só a última
         string shown = System.Text.RegularExpressions.Regex.Replace(ArgsParaLog(psi.ArgumentList), "passphrase=[^&\"\\s]+", "passphrase=***");
         Log.Info($"[{tag}] {Path.GetFileName(exe)} {(string.IsNullOrEmpty(PassphraseHint) ? shown : shown.Replace(PassphraseHint, "***"))}");

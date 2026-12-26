@@ -24,7 +24,7 @@ public sealed partial class MainForm
         _previaDoNome = new PreviaDoNome(() => _nick.Text, VisualProprio);
         _nick.TextChanged += (_, _) => _previaDoNome.Atualizar(); // a prévia mostra o que a pessoa está digitando
         var menuVisual = CriarMenuDeVisual(); // MainForm.Visual.cs
-        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _previaDoNome, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, DiscordJoinOption(), menuVisual)));
+        _settingsPage.AddCategory("Perfil", _paginaPerfil = SettingsSection("Perfil", PerfilLayout.Montar(_nick, _previaDoNome, _myAvatarBadge!, _chooseAvatar, _removeAvatar, _useDiscordAvatar, _participarSemNavegador = DiscordJoinOption(), menuVisual)));
         avatarLigado.Dispose(); // já sem filhos: os controles foram para o cartão
         _settingsPage.AddCategory("Aparência", PaginaAparencia());
         _settingsPage.AddCategory("Assistir", PaginaAssistir());
@@ -41,11 +41,11 @@ public sealed partial class MainForm
         return _settingsPage;
     }
 
-    /// <param name="noWinForms">A casca web pediu a tela WinForms (<c>config.abrirNoApp</c>, MainForm.ConfigWeb.cs). O Perfil vai sempre à de sempre enquanto a web só tem a frase de que ele chega na fatia F7; o Diagnóstico (sinal da barra) abre a web na aba dele.</param>
-    void ShowSettingsAt(string section, bool noWinForms = false)
+    /// <summary>Abre as Configurações numa seção. Com a casca, o Perfil (avatar da barra) e o Diagnóstico (sinal da barra) abrem a web na aba deles.</summary>
+    void ShowSettingsAt(string section)
     {
-        _ajustesNoWinForms = noWinForms || SecaoSoDoWinForms(section);
-        _categoriaPedidaNaWeb = _ajustesNoWinForms ? null : AbaDaWebDaSecao(section); // a página lê no config.obter (irPara)
+        ZerarPedidoDoFichario();
+        _categoriaPedidaNaWeb = AbaDaWebDaSecao(section); // a página lê no config.obter (irPara)
         bool jaNaWeb = _telaNaCasca == "configuracoes"; // com as Configurações já à vista na casca não há "entrada": a página precisa de um aviso para ler o pedido
         _telaAdiada = true; // a vista e a categoria mudam juntas: sai um "tela" só, com a seção certa (MainForm.Telemetria.cs)
         try

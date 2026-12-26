@@ -1,11 +1,15 @@
 // A categoria Perfil das Configurações (spec 048, F7; spec 042/043/044): o cartão grande da própria pessoa, a lista de amigos da sala e o fichário grande. Clicar em mim ou num amigo abre o cartão flutuante
 // (cartao-perfil.ts) ao lado do que foi clicado. A página só mostra e pede: o app grava (`conta.visual.escolher`) e avisa de volta (`perfil.mudou`). Nenhum texto do app vira HTML (`el` usa `textContent`).
+// Antes do cartão vêm nome e avatar, e depois da lista o Discord e a conta (perfil-conta.ts, módulo `minhaconta`).
 
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { MotorDePerfil, PessoaDoPerfil } from "./contrato";
 import { com, el } from "./dom";
 import { criarTelaDoFichario, type TelaDoFichario } from "./fichario-tela";
+import type { Modulo } from "./modulo";
 import { cartaoDeNivel } from "./nivel-xp";
+import { criarContaDoPerfil } from "./perfil-conta";
+import type { EstadoDaMinhaConta } from "./perfil-conta-modelo";
 import { criarArmazemDoPerfil, type ArmazemDoPerfil } from "./perfil-estado";
 import { amigosEmOrdem, cliqueNoCartao, contagemDeInsignias, frasePorcentoDoNivel, insigniaEmUso, nivelDaConta, rotuloDoNivel, temNivelDaConta } from "./perfil-modelo";
 import { avatarComMoldura } from "./perfil-pecas";
@@ -30,11 +34,18 @@ type Vista = { readonly tipo: "perfil" } | { readonly tipo: "fichario"; readonly
 /** O armazém que já existe (uma fonte só da lista, a da barra lateral da casca). O fichário grande é a tela própria (`fichario-tela.ts`), embutida aqui quando se abre pelas Configurações. */
 export interface OpcoesDaTelaDePerfil {
   readonly armazem?: ArmazemDoPerfil;
+  /** Nome, avatar e conta; sem ele a categoria mostra só o cartão e os amigos. */
+  readonly conta?: Modulo<EstadoDaMinhaConta>;
 }
 
 export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePerfil = {}): TelaDePerfil {
   const armazem = opcoes.armazem ?? criarArmazemDoPerfil(motor);
   const raiz = el("div", "perfil-tela");
+  // o que se redesenha fica no miolo: nome e conta são montados uma vez, senão um aviso tiraria o foco do campo
+  const miolo = el("div", "perfil-miolo");
+  const conta = opcoes.conta === undefined ? null : criarContaDoPerfil(opcoes.conta);
+  const partes: readonly HTMLElement[] = conta === null ? [miolo] : [conta.topo, miolo, conta.rodape];
+  raiz.append(...partes);
   let vista: Vista = { tipo: "perfil" };
   let cartao: CartaoAberto | null = null;
   let leu = false;
@@ -71,6 +82,7 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
   function voltar(): void {
     soltarFichario();
     vista = { tipo: "perfil" };
+    raiz.replaceChildren(...partes);
     desenhar();
   }
 
@@ -146,8 +158,9 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
     const estado = armazem.estado();
     const filhos: Node[] = [cartaoGrande(), listaDeAmigos()];
     if (estado.erro !== "") filhos.unshift(com(el("p", "erro-texto", estado.erro), { role: "alert" }));
-    raiz.replaceChildren(...filhos);
-    if (dentro && foco !== undefined) raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus();
+    miolo.replaceChildren(...filhos);
+    conta?.definirCor(estado.proprio?.eu.cor ?? null);
+    if (dentro && foco !== undefined) miolo.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus();
     religarAncora();
   }
 
@@ -162,9 +175,10 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
 
   return {
     elemento: raiz,
-    mostrar() { if (!armazem.estado().leu) void recarregar(); },
-    recarregar,
+    mostrar() { conta?.mostrar(); if (!armazem.estado().leu) void recarregar(); },
+    recarregar() { conta?.mostrar(); return recarregar(); },
     fecharCartao,
-    desmontar() { fecharCartao(); soltarMudar(); soltarFichario(); },    armazem,
+    desmontar() { fecharCartao(); soltarMudar(); soltarFichario(); conta?.desmontar(); },
+       armazem,
   };
 }

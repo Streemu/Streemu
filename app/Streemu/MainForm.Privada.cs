@@ -41,6 +41,7 @@ public sealed partial class MainForm
     {
         _comecarPrivada = false;
         _convidarAoComecar.Clear();
+        LembrarPrivadaDaTroca(); // MainForm.TransmitirWeb.cs: antes de a lista de convidados morrer
         if (Privada.Ligada && _room != null)
             foreach (var c in Privada.Convidados) _ = _room.SendTo(c.Id, Privada.MensagemRemocao());
         Privada.Encerrar();
@@ -96,6 +97,7 @@ public sealed partial class MainForm
     void AbrirConvidados()
     {
         if (!Privada.Ligada) return;
+        if (TransmitirNaWeb && AbrirConvidadosNaWeb()) return; // MainForm.TransmitirWeb.cs: a lista mora em "Sua transmissão"; a casca ainda subindo já conta; caída, a janela de sempre
         if (_convidadosForm is { IsDisposed: false }) { _convidadosForm.Activate(); return; }
         _convidadosForm = new ConvidadosForm(ListarPessoasParaConvite, ConvidarAsync, RemoverConvidado, SalaPrivada.Limite);
         _convidadosForm.Show(this);

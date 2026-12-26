@@ -48,6 +48,16 @@ public sealed class PlayerAudio
 
     public void ToggleMuted() => SetMuted(!Muted);
 
+    float _fator = 1;
+    /// <summary>Atenuação momentânea sobre o volume escolhido (<c>O som segue o foco</c> do palco): vale só nesta sessão, não muda <see cref="Percent"/> nem é salva.</summary>
+    public void Atenuar(float fator)
+    {
+        fator = Math.Clamp(fator, 0, 1);
+        if (fator == _fator) return;
+        _fator = fator;
+        _ = Task.Run(ApplyToSession); // a enumeração das sessões não cabe na thread da tela
+    }
+
     /// <summary>Chamar a cada vez que o ffplay abre (inclusive na volta para a CPU, que abre outro processo).</summary>
     public void AttachWhenReady()
     {
@@ -114,7 +124,7 @@ public sealed class PlayerAudio
                         {
                             var session = sessions[i];
                             if (session.GetProcessID != pid) continue;
-                            session.SimpleAudioVolume.Volume = Percent / 100f;
+                            session.SimpleAudioVolume.Volume = Percent / 100f * _fator;
                             session.SimpleAudioVolume.Mute = Muted;
                             found = true;
                         }

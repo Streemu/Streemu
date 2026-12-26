@@ -51,6 +51,7 @@ public sealed partial class MainForm
         _myAvatarBadge!.Image = MyAvatarImage();
         _removeAvatar.Enabled = _myAvatar!.HasAvatar;
         AnnounceAvatar(); // qualquer mudança do meu avatar (imagem, Discord, caixa) chega aos amigos
+        AvisarMinhaConta(); // MainForm.ContaWeb.cs: o Perfil da casca
     }
 
     /// <summary>A imagem que me representa agora (a mesma ordem do envio aos amigos).</summary>
@@ -89,26 +90,38 @@ public sealed partial class MainForm
 
     void ChooseAvatarFile()
     {
+        if (PedirArquivoDoAvatar() is { } caminho) ApplyAvatarFile(caminho, interactive: true);
+    }
+
+    /// <summary>O diálogo de arquivo do Windows; nulo = a pessoa desistiu. O caminho não sai do app.</summary>
+    string? PedirArquivoDoAvatar()
+    {
         using var dialog = new OpenFileDialog
         {
             Title = "Escolher meu avatar", CheckFileExists = true,
             Filter = $"Imagens ({AvatarLimits.AcceptedFormats})|*.jpg;*.jpeg;*.png;*.gif;*.bmp|Todos os arquivos|*.*",
         };
-        if (dialog.ShowDialog(this) == DialogResult.OK) ApplyAvatarFile(dialog.FileName, interactive: true);
+        return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     }
 
     /// <summary>Usa o arquivo como avatar. O nome do arquivo só aparece na mensagem para o usuário: nunca no log (spec 005, AV7).</summary>
     void ApplyAvatarFile(string path, bool interactive)
     {
-        var result = _myAvatar!.Choose(path);
+        var result = AplicarAvatar(path);
         if (result.Error != null)
         {
-            Log.Info("O avatar escolhido foi recusado.");
             if (interactive) MessageBox.Show(this, result.Error + "\n\nEscolha outra imagem.", "Meu avatar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        Log.Info($"Avatar escolhido ({_myAvatar.PayloadFormat}, {AvatarFormatDetector.FormatSize(_myAvatar.Payload!.Length)} para os amigos).");
         if (result.Notice != null) Notify(result.Notice);
+    }
+
+    AvatarLoad AplicarAvatar(string path)
+    {
+        var result = _myAvatar!.Choose(path);
+        if (result.Error != null) Log.Info("O avatar escolhido foi recusado.");
+        else Log.Info($"Avatar escolhido ({_myAvatar.PayloadFormat}, {AvatarFormatDetector.FormatSize(_myAvatar.Payload!.Length)} para os amigos).");
+        return result;
     }
 
     /// <summary>STREEMU_TEST_AVATAR=&lt;arquivo&gt;: aplica o avatar na abertura, sem diálogo (para testes automáticos e capturas).</summary>

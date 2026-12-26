@@ -5,6 +5,7 @@ using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Util;
 using DiagState = Streemu.Ui.DiagState;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -78,7 +79,7 @@ public sealed partial class MainForm
         _teleMarcar.Click += (_, _) => MarcarProblema(pedirNota: true);
         _side.ProblemClicked += () => MarcarProblema(pedirNota: true);
         _side.DiagClicked += () => ShowSettingsAt("Diagnóstico"); // o detalhe do sinal está lá
-        _teleTimer.Tick += (_, _) => { _vigia?.Batimento(); TickTelemetria(); TalvezMostrarAvisoDiagnostico(); TalvezMostrarConvitePesquisa(); TalvezConvidarInterfaceNova(); }; // o batimento prova que a interface está respondendo
+        _teleTimer.Tick += (_, _) => { _vigia?.Batimento(); TickTelemetria(); TalvezMostrarAvisoDiagnostico(); TalvezMostrarConvitePesquisa(); TalvezConvidarInterfaceNova(); TalvezPerguntarMarcacaoPendente(); }; // o batimento prova que a interface está respondendo
         _teleTimer.Start(); // roda mesmo sem envio: o indicador precisa dizer por que não está enviando
 
         string? url = Environment.GetEnvironmentVariable("STREEMU_TELEMETRIA_URL");
@@ -276,8 +277,7 @@ public sealed partial class MainForm
         TickDiagnosticoWeb(); // MainForm.DiagnosticoWeb.cs: com o Diagnóstico à vista na casca web o _settingsHost está escondido e o retorno abaixo passaria direto
         if (!_settingsHost.Visible) return;
         _diagnosisSummary.SetStatus(estado, s.Titulo, s.Estado == EstadoEnvio.Ok ? "Envio confirmado pelo servidor" : s.Detalhe);
-        string sufixo = _tele != null ? $" (PC {_tele.PcParaLog}, sessão {_teleSessao?.Id})" : "";
-        _teleStatus.Text = $"{(s.Estado == EstadoEnvio.Ok ? "✓" : s.Estado == EstadoEnvio.Falha ? "✕" : "○")} {s.Titulo}: {s.Detalhe}{sufixo}";
+        _teleStatus.Text = TextoDoStatusDoDiagnostico();
         _teleStatus.ForeColor = s.Estado == EstadoEnvio.Falha ? Theme.Error : s.Estado == EstadoEnvio.Ok ? Theme.Ok : SystemColors.GrayText;
         TickHistoricoEnvios();
     }
@@ -411,15 +411,36 @@ public sealed partial class MainForm
         {
             // nada sobe sozinho: a pessoa vê o que iria e decide (botão, atalho ou bandeja, é a mesma janela). Sem som, sem tomar o foco do jogo
             Log.Info($"Problema marcado às {agora:HH:mm:ss} com o diagnóstico desligado: a marcação fica só neste PC, a não ser que a pessoa confirme o envio.");
-            PerguntarEnvioDesligado(agora);
+            if (InterfaceSoWeb) PerguntarOuGuardarMarcacao(agora); // MainForm.DiagnosticoWeb.cs: nunca toma o foco do jogo
+            else if (pedirNota && CascaAVista) _ = PerguntarEnvioDesligadoNaPaginaAsync(agora); // MainForm.DiagnosticoWeb.cs: pela casca, a pergunta é na própria página
+            else PerguntarEnvioDesligado(agora);
         }
-        else if (_tele.Modo == ModoEnvio.Anonimo) Notify($"Problema marcado às {agora:HH:mm:ss}. O diagnóstico está anônimo: a marcação sobe sem o seu nome e sem a sua nota.");
-        else if (!pedirNota || !Visible) Notify($"Problema marcado às {agora:HH:mm:ss}. Os logs já estão subindo; pode contar para a IA o que aconteceu.{quem}");
+        else if (_tele.Modo == ModoEnvio.Anonimo) ConfirmarMarcacao($"Problema marcado às {agora:HH:mm:ss}. O diagnóstico está anônimo: a marcação sobe sem o seu nome e sem a sua nota.");
+        else if (!pedirNota || !Visible || !RegraDaInterface.OpcionalPodeAbrir(InterfaceSoWeb, CascaAVista)) ConfirmarMarcacao($"Problema marcado às {agora:HH:mm:ss}. Os logs já estão subindo; pode contar para a IA o que aconteceu.{quem}");
         else
         {
             Log.Info($"Problema marcado às {agora:HH:mm:ss}.{quem}");
-            PedirNota(agora, eid);
+            if (CascaAVista) _ = PedirNotaNaPaginaAsync(agora, eid); // MainForm.DiagnosticoWeb.cs
+            else PedirNota(agora, eid);
         }
+    }
+
+    /// <summary>A descrição que a pessoa escreveu sobre o problema marcado (vazia não grava nada).</summary>
+    void GravarNotaDoProblema(string marca, string nota)
+    {
+        if (nota.Trim() is not { Length: > 0 } texto || _teleSessao == null) return;
+        _teleSessao.Evento("marcacao_nota", new JsonObject { ["marca"] = marca, ["texto"] = texto.Length > 500 ? texto[..500] : texto });
+        _tele?.Agora();
+        // o texto é livre e a pessoa pode escrever qualquer coisa (nome, jogo, desabafo): o log só diz que houve nota e o tamanho; o texto vai no evento "marcacao_nota" (spec 018, D25)
+        Log.Info($"Nota do problema ({marca}): {texto.Length} caracteres.");
+    }
+
+    /// <summary>A linha "Detalhes técnicos" do diagnóstico, com o id do PC e da sessão: a mesma nas duas interfaces.</summary>
+    string TextoDoStatusDoDiagnostico()
+    {
+        var s = SituacaoDoDiagnostico();
+        string sufixo = _tele != null ? $" (PC {_tele.PcParaLog}, sessão {_teleSessao?.Id})" : "";
+        return $"{(s.Estado == EstadoEnvio.Ok ? "✓" : s.Estado == EstadoEnvio.Falha ? "✕" : "○")} {s.Titulo}: {s.Detalhe}{sufixo}";
     }
 
     /// <summary>Caixinha opcional para descrever o problema. Não é modal e some sozinha em 60 s.</summary>
@@ -442,13 +463,7 @@ public sealed partial class MainForm
         f.AcceptButton = enviar;
         enviar.Click += (_, _) =>
         {
-            if (box.Text.Trim() is { Length: > 0 } texto && _teleSessao != null)
-            {
-                _teleSessao.Evento("marcacao_nota", new JsonObject { ["marca"] = marca, ["texto"] = texto.Length > 500 ? texto[..500] : texto });
-                _tele?.Agora();
-                // o texto é livre e a pessoa pode escrever qualquer coisa (nome, jogo, desabafo): o log só diz que houve nota e o tamanho; o texto vai no evento "marcacao_nota" (spec 018, D25)
-                Log.Info($"Nota do problema ({marca}): {texto.Length} caracteres.");
-            }
+            GravarNotaDoProblema(marca, box.Text);
             f.Close();
         };
         var fecha = new System.Windows.Forms.Timer { Interval = 60_000 };
@@ -513,6 +528,7 @@ public sealed partial class MainForm
         if (comecou)
         {
             var evento = new JsonObject { ["transmissao"] = _streamId, ["papel"] = "transmite", ["ligacao"] = "propria", ["jogo"] = _liveGame };
+            evento["interface"] = CaminhoMidia.Interface(InterfaceSoWeb); // para separar a interface nova da de sempre em cada live
             if (Privada.Ligada) evento["privada"] = true; // o painel mostra a live como as outras, com a marca "Live privada" (decisão de 2026-11-26)
             _teleSessao.Evento("live", evento);
             ResumoLive.Host.Iniciar();
@@ -577,6 +593,7 @@ public sealed partial class MainForm
             if (_salaDeConta) evento["outro_conta"] = amigo; // o Worker anula o que não tem a forma de uma conta (RE_CONTA)
             evento["outro_apelido"] = amigo;
             if (LigacaoPrivada(link)) evento["privada"] = true;
+            if (link.IAmSender) evento["interface"] = CaminhoMidia.Interface(InterfaceSoWeb); // quem assiste diz a sua nos eventos midia_* (o palco daquela live)
             _teleSessao.Evento("live", evento);
             return;
         }

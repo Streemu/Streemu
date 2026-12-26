@@ -14,10 +14,9 @@ namespace Streemu.Filme;
 /// (<see cref="Sessao.ComecarDaFilaAsync"/>): todos pausam em 0, avisam que carregaram (até 5 s) e o anfitrião toca com a hora marcada.
 /// </para>
 /// </summary>
-public sealed partial class FilmeTela
+public sealed partial class CinemaMotor
 {
     readonly Fila _fila = new();
-    readonly Ui.FilaFilmeView _filaView = new() { Dock = DockStyle.Right, Width = 300, Visible = false };
     readonly System.Windows.Forms.Timer _difusao = new() { Interval = 1000 };
     bool _filaAberta, _trocando;
     (int Indice, string Motivo)? _trocaPendente;
@@ -46,17 +45,16 @@ public sealed partial class FilmeTela
     public IReadOnlyList<string> NomesNaSessao => Sessao is { } s ? PessoasDaSessao(s).Select(p => p.Nome).ToList() : [];
     public int FilaIndice => _fila.Atual;
 
-    void InitFila()
-    {
-        _filaView.Tocar += i => { if (Sessao is { Anfitriao: true }) _ = TrocarArquivoAsync(i, "item"); };
-        _filaView.Remover += i => { if (Sessao is { Anfitriao: true } && _fila.Remover(i)) FilaMudou(); };
-        _filaView.Mover += (de, para) => { if (Sessao is { Anfitriao: true } && _fila.Mover(de, para)) FilaMudou(); };
-        _filaView.Anterior += () => _ = AnteriorAsync();
-        _filaView.Proximo += () => _ = ProximoAsync();
-        _filaView.Adicionar += AdicionarPeloDialogo;
-        _filaView.Fechar += () => AlternarFila(false);
-        _difusao.Tick += (_, _) => Difundir();
-    }
+    void InitFila() => _difusao.Tick += (_, _) => Difundir();
+
+    /// <summary>A fila como a vista a mostra: os itens, o que toca, se posso mexer e de quem é; <c>Aberta</c> diz se o painel está aberto.</summary>
+    public (IReadOnlyList<string> Itens, int Atual, bool Minha, string Dono, bool Aberta) FilaNaTela => Sessao is { } s
+        ? s.Anfitriao ? (_fila.Nomes, _fila.Atual, true, _lig.MeuNome, _filaAberta && !_catalogo) : (_filaDoAnfitriao, _filaDoAnfitriaoAtual, false, s.NomeAnfitriao, _filaAberta && !_catalogo)
+        : ([], -1, false, "", false);
+
+    public void TocarDaFila(int indice) { if (Sessao is { Anfitriao: true }) _ = TrocarArquivoAsync(indice, "item"); }
+    public void RemoverDaFila(int indice) { if (Sessao is { Anfitriao: true } && _fila.Remover(indice)) FilaMudou(); }
+    public void MoverNaFila(int de, int para) { if (Sessao is { Anfitriao: true } && _fila.Mover(de, para)) FilaMudou(); }
 
     // ------------------------------------------------------------------ montar a fila (anfitrião)
 
@@ -70,11 +68,11 @@ public sealed partial class FilmeTela
         if (n > 0) FilaMudou();
     }
 
-    void AdicionarPeloDialogo()
+    public void AdicionarPeloDialogo()
     {
         if (Sessao is not { Anfitriao: true }) return;
         using var dlg = new OpenFileDialog { Title = "Acrescentar à fila", Filter = FiltroVideos, Multiselect = true };
-        if (dlg.ShowDialog(FindForm()) == DialogResult.OK) AdicionarNaFila(dlg.FileNames);
+        if (dlg.ShowDialog(Dono()) == DialogResult.OK) AdicionarNaFila(dlg.FileNames);
     }
 
     void FilaMudou()
@@ -83,23 +81,13 @@ public sealed partial class FilmeTela
         Difundir();
     }
 
-    void AlternarFila(bool? abrir = null)
+    public void AlternarFila(bool? abrir = null)
     {
         if (Sessao == null) return;
         bool quer = abrir ?? !_filaAberta;
         if (quer && Sessao is { Anfitriao: false } && _filaDoAnfitriao.Length == 0) { Avisar("Não há fila nesta sessão."); return; }
         _filaAberta = quer;
         Atualizar();
-    }
-
-    /// <summary>O painel da fila: encolhe o vídeo só enquanto está aberto (quem assiste a pediu). Chamado no fim do Atualizar.</summary>
-    void AtualizarFila(Sessao? s)
-    {
-        bool mostrar = _filaAberta && s != null && !_catalogo;
-        if (s is { Anfitriao: true }) _filaView.Mostrar(_fila.Nomes, _fila.Atual, true, _lig.MeuNome);
-        else if (s != null) _filaView.Mostrar(_filaDoAnfitriao, _filaDoAnfitriaoAtual, false, s.NomeAnfitriao);
-        if (mostrar) _filaView.Width = UiScale.Dp(this, 300);
-        if (_filaView.Visible != mostrar) _filaView.Visible = mostrar;
     }
 
     /// <summary>O que o Lua desenha: ⏮ e ⏭ (só do anfitrião, quando há mais de um item) e o botão Fila.</summary>

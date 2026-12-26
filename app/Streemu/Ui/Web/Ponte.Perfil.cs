@@ -79,7 +79,7 @@ internal sealed partial class Ponte
     internal FonteDePerfil? Perfil { get; init; }
 
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,47}\z")] private static partial Regex IdDeInsignia();
-    [GeneratedRegex(@"\Ac-[a-z0-9]{12}\z")] private static partial Regex IdDeConta();
+    [GeneratedRegex(@"\Ac-[a-z0-9]{12}\z")] internal static partial Regex IdDeConta();
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,63}\z")] private static partial Regex ArquivoDeCamada();
 
     /// <summary>Até quantas pessoas e insígnias a página recebe numa resposta (o grupo é de amigos; o teto só protege o teto de mensagem).</summary>
@@ -507,7 +507,11 @@ internal sealed partial class Ponte
     async Task EntregarDoAtelieAsync(string id, Task<ResultadoDoAtelie> tarefa, Action<string> responder)
     {
         try { responder(RespostaDoAtelie(id, await tarefa)); }
-        catch (Exception e) when (e is not OutOfMemoryException) { _log($"Interface web: a resposta do Ateliê não saiu ({e.GetType().Name})."); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Telemetria.ErroWeb.DaPonte(Superficie, "atelie.acao", "falhou", e.GetType().Name);
+            _log($"Interface web: a resposta do Ateliê não saiu ({e.GetType().Name}).");
+        }
     }
 
     readonly Dictionary<string, string> _idsOpacos = new(StringComparer.Ordinal);

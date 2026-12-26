@@ -1,4 +1,7 @@
-import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, MotorDaBarra, RespostaConfig, RespostaDiagnostico, RespostaNovidades, VersaoNovidades } from "./contrato";
+import { criarModulos } from "./modulo";
+import { criarCanalFalso } from "./modulos-falsos/canal";
+import { MODULOS_FALSOS } from "./modulos-falsos/registro";
+import type { AcaoDoDiagnostico, ChaveEditavel, ModoDeTema, ModoDoDiagnostico, Motor, MotorDaBarra, RespostaConfig, RespostaDiagnostico, RespostaNovidades, ValorDeConfig, VersaoNovidades } from "./contrato";
 import gerado from "./novidades.gerado.json";
 import { criarPerfilFalso } from "./perfil-falso";
 
@@ -11,7 +14,8 @@ export const CONFIG_PADRAO: RespostaConfig = {
   valores: {
     dicasDeUso: true, animacoesLeves: false, avisosDesligados: false,
     liveBadgeHidden: false, openMyLiveOnStart: false, somNaLiveDesligado: false, ofertaFpsSobreOJogoDesligada: false, fpsSegueCapturaDesligado: false,
-    decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false, soQuandoMarcarSerie: false,
+    seloEstilo: "bolinha", seloTamanho: "medio", seloOpacidade: 75, seloPiscar: false, seloCanto: "cimaDireita", seloEspectadores: true, seloModoFotos: "sempre", seloCentroNoUltrawide: false,
+    decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false, soQuandoMarcarSerie: false, encoder: "auto", latencia: "auto", escala: "100", tema: "escuro",
   },
   bloqueadas: {},
 };
@@ -39,10 +43,14 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
   let diag = diagInicial;
   const ouvintes = new Set<(modo: ModoDeTema) => void>();
   const ouvintesConfig = new Set<(r: RespostaConfig) => void>();
-  const ouvintesTela = new Set<(tela: string) => void>();
+  const ouvintesTela = new Set<(tela: string, id?: string) => void>();
   const ouvintesDiag = new Set<(r: RespostaDiagnostico) => void>();
   const avisarDiag = (): void => { for (const aoMudar of [...ouvintesDiag]) aoMudar(diag); };
   return {
+    modulo: criarModulos(criarCanalFalso(MODULOS_FALSOS)),
+    async irParaTela(tela, id): Promise<void> {
+      for (const aoAbrir of [...ouvintesTela]) aoAbrir(tela, id);
+    },
     perfil: criarPerfilFalso(), // F7: dados fictícios ricos (perfil-falso.ts)
     ...(barra === undefined ? {} : { barra }), // F8b: a barra de mentira (barra-falsa.ts), só quando a página de prova a pede
     async novidadesObter(): Promise<RespostaNovidades> {
@@ -57,18 +65,18 @@ export function criarMotorFalso(modoVistas: string | null, temaInicial: ModoDeTe
     async configObter(): Promise<RespostaConfig> {
       return config;
     },
-    async configDefinir(chave: ChaveEditavel, valor: boolean): Promise<boolean> {
+    async configDefinir<V extends ValorDeConfig>(chave: ChaveEditavel, valor: V): Promise<V> {
       config = { ...config, valores: { ...config.valores, [chave]: valor } };
       for (const aoMudar of [...ouvintesConfig]) aoMudar(config);
-      if (chave === "soQuandoMarcarSerie") { diag = { ...diag, soQuandoMarcar: valor }; avisarDiag(); } // o app tem uma fonte só: a opção e o Diagnóstico andam juntos
+      if (chave === "soQuandoMarcarSerie") { diag = { ...diag, soQuandoMarcar: valor === true }; avisarDiag(); } // o app tem uma fonte só: a opção e o Diagnóstico andam juntos
+      if (chave === "tema" && valor !== "automatico") this.definirTema(valor === "claro" ? "claro" : "escuro"); // o app troca o tema da página por `app.tema`
       return valor;
     },
     aoMudarConfig(aoMudar): () => void {
       ouvintesConfig.add(aoMudar);
       return () => { ouvintesConfig.delete(aoMudar); };
     },
-    podeAbrirNoApp: () => true, // a página de prova mostra o botão como o do app; clicar não abre nada
-    async configAbrirNoApp(): Promise<void> {},
+    temApp: () => true, // a página de prova mostra o que o app mostra
     async configCategoria(): Promise<void> {},
     async abrirTela(tela): Promise<void> {
       for (const aoAbrir of [...ouvintesTela]) aoAbrir(tela); // no navegador de prova o botão "Novidades" leva à tela, como no app

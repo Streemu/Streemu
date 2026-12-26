@@ -3,12 +3,17 @@ import { montarCasca } from "./casca-web";
 import type { ModoDeTema, Motor, RespostaConfig, VersaoNovidades } from "./contrato";
 import { armazemDoNavegador } from "./armazem-web";
 import { criarBarraFalsa } from "./barra-falsa";
+import { ligarDialogosDoApp } from "./dialogo";
+import { ligarRelatorDeErros, relatar } from "./erros";
 import { montarBarraNoApp } from "./barra-app";
+import { montarJanelaDePagina } from "./menu-janela";
+import { montarControlesDoPalco } from "./telas/palco-controles";
 import { CONFIG_PADRAO, criarMotorFalso } from "./motor-falso";
 import { criarMotorWeb } from "./motor-web";
 import gerado from "./novidades.gerado.json";
 import { iniciarMotorPonte } from "./motor-ponte";
 import { criarPonte, transporteWebview2 } from "./ponte";
+import { retalhoNaPrimeiraTela } from "./retalho";
 import { mostrarFalha, montarTelasDaCasca } from "./telas-casca";
 import { montarVitrine } from "./vitrine";
 
@@ -47,7 +52,12 @@ type Seguir = (motor: Motor, versaoApp: string, tela: string | null, telaId: str
  * qualquer tela tenta o início de novo (o `app.iniciar` devolve a tela de agora); sem isso o aviso ficaria até reabrir o app.
  */
 async function iniciarNoApp(raiz: HTMLElement, seguir: Seguir): Promise<void> {
-  const ponte = criarPonte(transporteWebview2());
+  const ponte = criarPonte(transporteWebview2(), {
+    aoFalharOuvinte: (e) => relatar(e, "ouvinte"),
+    aoFalharPedido: (e) => relatar(e, "promessa"),
+  });
+  ligarRelatorDeErros(ponte); // primeiro de tudo: um erro já no início é o que mais interessa
+  ligarDialogosDoApp(ponte); // antes do app.iniciar: uma pergunta feita logo na entrada não se perde
   let falhou = false;
   let tentando = false;
   const tentar = async (): Promise<void> => {
@@ -59,6 +69,7 @@ async function iniciarNoApp(raiz: HTMLElement, seguir: Seguir): Promise<void> {
       await seguir(motor, versaoApp, tela, telaId);
     } catch (e) {
       falhou = true;
+      relatar(e, "tela");
       mostrarFalha(raiz, "esta tela", e);
     } finally { tentando = false; }
   };
@@ -80,6 +91,24 @@ async function iniciar(): Promise<void> {
       document.documentElement.dataset["tema"] = motor.tema();
       motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
       await montarBarraNoApp(raiz, motor);
+    });
+    return;
+  }
+  if (noApp && document.documentElement.dataset["tela"] === "menu") {
+    // A janela de página (menus, pergunta por cima do palco e a caixa de denúncia; RecursosWeb.PaginaDoMenu).
+    await iniciarNoApp(raiz, async (motor) => {
+      document.documentElement.dataset["tema"] = motor.tema();
+      motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+      await montarJanelaDePagina(raiz, motor);
+    });
+    return;
+  }
+  if (noApp && document.documentElement.dataset["tela"] === "palco-controles") {
+    // A faixa de controles da tela cheia e da janela pequena do palco, na janela de página por cima do vídeo.
+    await iniciarNoApp(raiz, async (motor) => {
+      document.documentElement.dataset["tema"] = motor.tema();
+      motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+      await montarControlesDoPalco(raiz, motor, papelDaFaixa());
     });
     return;
   }
@@ -124,11 +153,17 @@ function motorWebPedido(): boolean {
   return document.documentElement.dataset["motor"] === "web" || new URLSearchParams(location.search).get("motor") === "web";
 }
 
+/** Em qual janela a faixa do palco está: o app marca `data-papel` no HTML (na prova, `?papel=`). */
+function papelDaFaixa(): "cheia" | "pequena" {
+  return (document.documentElement.dataset["papel"] ?? new URLSearchParams(location.search).get("papel")) === "pequena" ? "pequena" : "cheia";
+}
+
 async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, tela: string, telaId: string | null = null): Promise<void> {
   const raizDoc = document.documentElement;
   raizDoc.dataset["tema"] = motor.tema();
   motor.aoMudarTema((modo) => { raizDoc.dataset["tema"] = modo; });
   if (tela === "vitrine") { montarVitrine(raiz, motor); return; }
+  if (tela === "palco-controles" && !dentroDoApp()) { await montarControlesDoPalco(raiz, motor, papelDaFaixa()); return; } // a faixa solta, na prova
 
   // F8a: a casca com a barra lateral (só no navegador/motor falso: dentro do app a barra ainda não aparece, vem na F8b).
   if (tela === "casca" && !dentroDoApp()) { await montarCasca(raiz, motor, versaoApp); return; }
@@ -136,10 +171,13 @@ async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, te
   // (a de teste da casca) deixa tudo como está.
   raiz.replaceChildren();
   const telas = montarTelasDaCasca(raiz, motor, versaoApp);
-  motor.aoAbrirTela((nome, id) => { void telas.abrir(nome, id); });
+  const retalho = motor.perfil === undefined ? undefined : retalhoNaPrimeiraTela(motor.perfil); // a cor da capa no cabeçalho: uma leitura, depois do desenho e fora do palco
+  motor.aoAbrirTela((nome, id) => { retalho?.(nome); void telas.abrir(nome, id); });
   motor.aoFecharTela(() => telas.saiuDeVista()); // o app foi para uma tela WinForms: o fichário desmonta (som, laços, imagens) em vez de ficar vivo escondido
   if (!dentroDoApp()) (window as unknown as { __abrirTela?: (nome: string, id?: string) => Promise<boolean> }).__abrirTela = (nome, id) => telas.abrir(nome, id); // gancho só das provas no navegador (conferir-fichario.mjs: trocar de fichário no meio da corrida do zíper)
-  await telas.abrir(tela === "configuracoes" || tela === "fichario" ? tela : "novidades", telaId ?? undefined);
+  const abriu = await telas.abrir(tela, telaId ?? undefined);
+  if (!abriu) await telas.abrir("novidades"); // nome que a página não conhece (ou a de teste da casca)
+  retalho?.(abriu ? tela : "novidades");
 }
 
 void iniciar();

@@ -3,6 +3,7 @@ import { frase } from "./config-tela";
 import { el, idDaVersao } from "./dom";
 import { cartaoDaVersao } from "./novidades-leitura";
 import { marcarEscolhida, montarIndice, montarPilulas } from "./novidades-navegacao";
+import { marcaDaTela } from "./telas/base";
 
 const TITULO = "Novidades";
 const APOIO = "O que mudou em cada versão do Streemu. Tudo aqui já está no seu app.";
@@ -85,10 +86,10 @@ function montarCorpo(r: RespostaNovidades, raiz: HTMLElement, procurar: Procurar
 }
 
 function desenhar(raiz: HTMLElement, resposta: RespostaNovidades, procurar: Procurar): void {
-  const cabecalho = el("header", "pagina-cabecalho", undefined, [
-    el("h1", "pagina-titulo", TITULO),
-    el("p", "pagina-apoio", APOIO),
-  ]);
+  const cabecalho = el("header", "pagina-cabecalho", undefined, [marcaDaTela("novidades", [
+    el("h1", "pg-titulo pagina-titulo", TITULO),
+    el("p", "pg-apoio", APOIO),
+  ])]);
   raiz.replaceChildren(cabecalho, montarCorpo(resposta, raiz, procurar));
   marcarEscolhida(raiz, resposta.versoes[0]?.rotulo ?? "");
 }

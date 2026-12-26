@@ -9,7 +9,7 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// A ponte entre a página da casca e o app (spec 048, seção 5; docs/CONTRATO-INTERFACE.md, seções 1, 2 e 4): recebe o comando da página, valida e devolve a resposta; monta os eventos.
 /// Regra pura (sem WebView2): quem liga ao navegador é a <see cref="CascaWeb"/>, que entrega aqui o que o <c>WebMessageReceived</c> trouxe e posta o que sair daqui.
-/// <para>Lista fechada (a <c>config.categoria</c>, só telemetria, está em <c>Ponte.Config.cs</c>): o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>config.abrirNoApp</c>, <c>tela.abrir</c> e <c>atualizacao.procurar</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
+/// <para>Lista fechada (a <c>config.categoria</c>, só telemetria, está em <c>Ponte.Config.cs</c>): o comando <c>app.iniciar</c> e o evento <c>app.tema</c> (F3) e, desde a F5, <c>novidades.obter</c>, <c>novidades.vistas</c> (veja <c>Ponte.Novidades.cs</c>; só valem com a fonte da tela ligada) e o evento <c>novidades.aberta</c>, e, desde a F6, <c>config.obter</c>, <c>config.definir</c>, <c>tela.abrir</c> e <c>atualizacao.procurar</c> (veja <c>Ponte.Config.cs</c>; só valem com a fonte das Configurações ligada) e os eventos <c>config.mudou</c> e <c>tela.aberta</c>. Qualquer outro <c>tipo</c> vira <c>comando_desconhecido</c>.</para>
 /// <para>O que se descarta (sem resposta, só contado e registrado no log com o motivo, nunca o conteúdo): origem errada, mensagem de mais de 1 MiB, JSON inválido, mensagem sem <c>id</c> de texto.
 /// O que tem <c>id</c> e está errado recebe um erro com <c>frase</c> (versão maior, tipo fora da lista, campo inválido). Tudo o que sai passa por <see cref="TemDadoSensivel"/>: IP inteiro,
 /// <c>sa1.</c>/<c>st1.</c>, Bearer e JWT nunca vão à página (a página é conteúdo web: o contrato, seção 2, regra 3).</para>
@@ -41,6 +41,10 @@ internal sealed partial class Ponte
         // das Configurações (F6; CONTRATO 3.8)
         public const string ChaveDesconhecida = "chave_desconhecida";
         public const string ValorInvalido = "valor_invalido";
+        // das ações dos módulos (Ponte.Modulos.cs)
+        public const string Falhou = "falhou";
+        public const string Demorou = "demorou";
+        public const string ForaDaTela = "fora_da_tela";
     }
 
     /// <summary>As capacidades da primeira versão do contrato (seção 4). No app todas valem; no navegador a 045 devolve falso com o motivo em <c>bloqueadas</c>.</summary>
@@ -53,12 +57,15 @@ internal sealed partial class Ponte
     static readonly HashSet<string> Comandos = new(StringComparer.Ordinal)
     {
         "app.iniciar", "novidades.obter", "novidades.vistas",
-        "config.obter", "config.definir", "config.abrirNoApp", "config.categoria", "tela.abrir", "atualizacao.procurar", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
+        "config.obter", "config.definir", "config.categoria", "tela.abrir", "atualizacao.procurar", // F6 (Ponte.Config.cs): só valem com a fonte das Configurações ligada
         "diag.obter", "diag.definirModo", "diag.acao", // F9 (Ponte.Diagnostico.cs): só valem com a fonte do Diagnóstico ligada
         "conta.visual.obter", "conta.visual.escolher", "conta.destaque.definir", "fichario.visual.definir", "sala.membros", "perfil.fichario", "perfil.molduras", "fichario.ordem", "insignia.carta", "conta.insignia.vista", "fichario.dicas.vistas", "atelie.acao", // F7, F7b, T2 e o Ateliê (spec 057) (Ponte.Perfil.cs): só valem com a fonte do Perfil ligada
         "barra.obter", "barra.ir", "barra.recolher", "barra.hover", "barra.pronta", "sala.assistir", "sala.convidar", "arquivo.enviar", // F8b (Ponte.Barra.cs): só valem com a fonte da barra ligada (a segunda WebView2)
+        "app.erroDaPagina", // erro de JavaScript que a página relata (telemetria erro_web; Ponte.Modulos.cs)
+        "tela.ir", "dialogo.responder", "dialogo.aberto", // Ponte.Modulos.cs; os comandos dos módulos das telas não entram aqui: são os registrados
     };
-    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoTelaFechada, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou };
+    static readonly HashSet<string> Eventos = new(StringComparer.Ordinal) { "app.tema", EventoNovidadesAberta, EventoConfigMudou, EventoTelaAberta, EventoTelaFechada, EventoDiagMudou, EventoPerfilMudou, EventoBarraMudou,
+        DialogosDaCasca.EventoAbrir, DialogosDaCasca.EventoFechar, DialogosDaCasca.EventoAviso };
 
     /// <summary>
     /// A pessoa voltou à tela Novidades com a página já de pé (F5): a página pergunta <c>novidades.obter</c> de novo para refletir o que foi marcado ao sair. Existe porque o <c>visibilityState</c> da
@@ -82,6 +89,11 @@ internal sealed partial class Ponte
     readonly FonteDeNovidades? _novidades;
     readonly FonteDeConfig? _config;
     readonly ConcurrentDictionary<string, int> _contadores = new(StringComparer.Ordinal);
+
+    /// <summary>De qual navegador é esta ponte, para o <c>erro_web</c>: <c>casca</c>, <c>barra</c> ou <c>janela</c> (menus e faixa do palco).</summary>
+    public string Superficie { get; init; } = "casca";
+    /// <summary>O <c>app.iniciar</c> foi atendido (a casca mede a abertura por aqui).</summary>
+    public Action? Iniciada { get; set; }
 
     /// <param name="origem">A origem da página da casca (<c>https://interface.streemu.invalid</c>).</param>
     /// <param name="paginaDaCascaEntregue">
@@ -119,6 +131,7 @@ internal sealed partial class Ponte
     /// <param name="json">O que a página postou, como JSON (<c>e.WebMessageAsJson</c>).</param>
     public string? Receber(string origem, string json)
     {
+        _emTratamento = null;
         try
         {
             if (!OrigemValida(origem)) return Descartar(Motivo.OrigemErrada);
@@ -126,10 +139,16 @@ internal sealed partial class Ponte
             JsonDocument doc;
             try { doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 16 }); }
             catch (JsonException) { return Descartar(Motivo.JsonInvalido); }
-            using (doc) return Tratar(doc.RootElement);
+            using (doc)
+            {
+                var resposta = Tratar(doc.RootElement);
+                _emTratamento = null; // o que chegar depois (ação assíncrona) não é deste comando
+                return resposta;
+            }
         }
         catch (Exception e)
         {
+            if (_emTratamento is { } pedido) Telemetria.ErroWeb.DaPonte(Superficie, pedido, "falhou", e.GetType().Name); // um comando fixo lançou: a tela fica sem resposta
             _log($"Interface web: a ponte tropeçou numa mensagem ({e.GetType().Name}); descartada.");
             return null;
         }
@@ -152,25 +171,32 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da tela veio sem o tipo. Reabra o Streemu; se continuar, avise o grupo.");
         if (versao > VersaoDoContrato)
             return Recusar(id, Motivo.VersaoNaoSuportada, "A tela é de uma versão mais nova que o app. Atualize o Streemu e abra de novo.");
+        JsonElement dados = default;
+        bool temDados = raiz.TryGetProperty("dados", out dados);
+        if (AcharAcaoDeModulo(tipo, out var modulo, out var acao))
+            return temDados && dados.ValueKind != JsonValueKind.Object
+                ? Recusar(id, Motivo.RequisicaoInvalida, "Os dados do pedido da tela vieram fora do formato. Reabra o Streemu; se continuar, avise o grupo.", acao: tipo)
+                : TratarModulo(id, tipo, modulo, acao, dados);
         if (!Comandos.Contains(tipo) || (tipo.StartsWith("novidades.", StringComparison.Ordinal) && _novidades == null)
+            || (tipo == "tela.ir" && IrParaTela == null) || (tipo == "dialogo.responder" && ResponderDialogo == null) || (tipo == "dialogo.aberto" && DialogoAberto == null)
             || ((tipo.StartsWith("config.", StringComparison.Ordinal) || tipo == "tela.abrir") && _config == null)
             || (tipo == "atualizacao.procurar" && _config?.ProcurarAtualizacao == null)
             || (tipo.StartsWith("diag.", StringComparison.Ordinal) && Diagnostico == null)
             || (ComandoDaBarra(tipo) && Barra == null)
             || (!ComandoDaBarra(tipo) && (tipo.StartsWith("conta.", StringComparison.Ordinal) || tipo.StartsWith("sala.", StringComparison.Ordinal) || tipo.StartsWith("perfil.", StringComparison.Ordinal) || tipo.StartsWith("fichario.", StringComparison.Ordinal) || tipo.StartsWith("insignia.", StringComparison.Ordinal) || tipo.StartsWith("atelie.", StringComparison.Ordinal)) && Perfil == null))
             return Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo.");
-        JsonElement dados = default;
-        if (raiz.TryGetProperty("dados", out dados) && dados.ValueKind != JsonValueKind.Object)
+        if (temDados && dados.ValueKind != JsonValueKind.Object)
             return Recusar(id, Motivo.RequisicaoInvalida, "Os dados do pedido da tela vieram fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
 
+        _emTratamento = tipo; // a partir daqui o tipo é um da lista fechada
         return tipo switch
         {
+            "app.erroDaPagina" => ErroDaPagina(id, dados),
             "app.iniciar" => Iniciar(id, dados),
             "novidades.obter" => NovidadesObter(id),
             "novidades.vistas" => NovidadesVistas(id, dados),
             "config.obter" => ConfigObter(id),
             "config.definir" => ConfigDefinir(id, dados),
-            "config.abrirNoApp" => ConfigAbrirNoApp(id, dados),
             "config.categoria" => ConfigCategoria(id, dados),
             "tela.abrir" => TelaAbrir(id, dados),
             "atualizacao.procurar" => AtualizacaoProcurar(id),
@@ -195,11 +221,27 @@ internal sealed partial class Ponte
             "barra.hover" => BarraHover(id, dados),
             "barra.pronta" => BarraPronta(id),
             "sala.assistir" or "sala.convidar" or "arquivo.enviar" => BarraSobrePessoa(id, tipo, dados),
+            "tela.ir" => TelaIr(id, dados),
+            "dialogo.responder" => DialogoResponder(id, dados),
+            "dialogo.aberto" => DialogoAbriu(id, dados),
             _ => Recusar(id, Motivo.ComandoDesconhecido, "O app não conhece esse pedido da tela. Atualize o Streemu; se continuar, avise o grupo."), // a lista fechada e o switch andam juntos
         };
     }
 
     // ------------------------------------------------------------------ comandos
+
+    string? _emTratamento; // o comando conhecido que está sendo atendido (thread da tela)
+
+    /// <summary>A página relata um erro dela. Nada do texto é confiado: o que não passa na regra vira "outro" ou não vai (<see cref="Telemetria.ErroWeb"/>).</summary>
+    string ErroDaPagina(string id, JsonElement dados)
+    {
+        if (dados.ValueKind != JsonValueKind.Object)
+            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido da tela veio incompleto. Reabra o Streemu; se continuar, avise o grupo.");
+        Telemetria.ErroWeb.DaPagina(Superficie, Texto(dados, "tipo"), Texto(dados, "onde"), Texto(dados, "contexto"));
+        return Ok(id, new JsonObject());
+
+        static string? Texto(JsonElement o, string nome) => o.TryGetProperty(nome, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
 
     string Iniciar(string id, JsonElement dados)
     {
@@ -224,6 +266,7 @@ internal sealed partial class Ponte
         if (Perfil?.DicasVistas is { } dicasVistas) saida["dicasVistas"] = new JsonArray(dicasVistas().Select(d => (JsonNode?)JsonValue.Create(d)).ToArray()); // as dicas da primeira vez já vistas neste PC (a página não tem localStorage)
         if (TelaIdAtual?.Invoke() is { } telaId && IdDeConta().IsMatch(telaId)) saida["telaId"] = telaId; // F7b: de quem é o fichário à vista (ausente = a própria)
         if (TelaAtual?.Invoke() is { Length: > 0 } tela) saida["tela"] = tela; // F6: a tela da casca à vista (a página pode abrir depois do aviso; o evento tela.aberta cobre as trocas)
+        Iniciada?.Invoke();
         return Ok(id, saida);
     }
 
@@ -238,24 +281,33 @@ internal sealed partial class Ponte
     /// </summary>
     public string? Evento(string tipo, JsonObject dados)
     {
-        if (!Eventos.Contains(tipo)) { Contar(Motivo.EventoDesconhecido); return null; }
+        if (!Eventos.Contains(tipo) && !EhEventoDeModulo(tipo)) { Contar(Motivo.EventoDesconhecido); return null; }
         string json = new JsonObject { ["v"] = VersaoDoContrato, ["tipo"] = tipo, ["dados"] = dados }.ToJsonString();
-        if (TemDadoSensivel(json)) { Contar(Motivo.DadoRecusado); return null; }
+        if (TemDadoSensivel(json))
+        {
+            Contar(Motivo.DadoRecusado);
+            Telemetria.ErroWeb.DaPonte(Superficie, tipo, Motivo.DadoRecusado);
+            return null;
+        }
         return json;
     }
 
-    string Ok(string re, JsonNode dados)
+    string Ok(string re, JsonNode dados, string? acao = null)
     {
         string json = new JsonObject { ["v"] = VersaoDoContrato, ["re"] = re, ["ok"] = true, ["dados"] = dados }.ToJsonString();
         // o filtro da saída: a resposta que levaria IP inteiro ou token é trocada por um erro (e nunca sai)
         return TemDadoSensivel(json)
-            ? Recusar(re, Motivo.DadoRecusado, "O app não enviou a resposta porque ela levava um dado que não pode sair do PC (endereço ou chave). Reabra o Streemu; se continuar, avise o grupo.")
+            ? Recusar(re, Motivo.DadoRecusado, "O app não enviou a resposta porque ela levava um dado que não pode sair do PC (endereço ou chave). Reabra o Streemu; se continuar, avise o grupo.", acao: acao)
             : json;
     }
 
-    string Recusar(string re, string codigo, string frase, bool contar = true)
+    /// <param name="defeito">Falso quando a recusa é uma regra do módulo (<see cref="RecusaDaPonte"/> sem <see cref="RecusaDaPonte.DefeitoDeContrato"/>). Com <paramref name="contar"/> falso (recusa normal de uso) também não vai à telemetria.</param>
+    string Recusar(string re, string codigo, string frase, bool contar = true, bool defeito = true, string? acao = null)
     {
         if (contar) Contar(codigo);
+        // defeito de contrato entre a página e o app: a página não relata estes códigos, então é o app quem conta
+        if (contar && defeito && codigo is Motivo.ComandoDesconhecido or Motivo.RequisicaoInvalida or Motivo.DadoRecusado)
+            Telemetria.ErroWeb.DaPonte(Superficie, acao ?? _emTratamento ?? "outra", codigo);
         return new JsonObject
         {
             ["v"] = VersaoDoContrato, ["re"] = re, ["ok"] = false,

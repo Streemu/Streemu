@@ -103,6 +103,7 @@ public sealed partial class MainForm
         casca.PaginaPronta += () =>
         {
             if (_barraWeb != casca) return;
+            IniciarPrazoDaBarra();
             casca.AtualizarEscala();
             // a página nasce de novo (também depois da queda do renderizador, que a recarrega): sem cartão e sem estado enviado. O que o app lembrava de "barra aberta por cima" ou "cartão aberto" ficaria com o host largo
             bool estavaLarga = _barraPorHover || _barraComCartao;
@@ -111,6 +112,7 @@ public sealed partial class MainForm
             if (estavaLarga) PosicionarBarraWeb();
             AtualizarBarraWeb();
         };
+        casca.PaginaVaiRecarregar += () => { if (_barraWeb == casca) EsperarBarraRecarregada(); };
         // queda do navegador ou duas do renderizador: a barra de sempre volta e fica até reabrir o app; o motivo já foi ao log e à telemetria
         casca.CaiuParaWinForms += _ => Ui(() => { if (_barraWeb == casca) { _barraDesistiu = true; DescartarBarraWeb(); } });
         _barraIniciando = true;
@@ -132,6 +134,7 @@ public sealed partial class MainForm
         _barraWeb = null;
         bool estava = _barraPronta;
         _barraPronta = false;
+        _barraPrazo = null;
         _barraPorHover = _barraComCartao = false;
         _barraAssinatura = "";
         _barraHost.Visible = false;
@@ -141,7 +144,59 @@ public sealed partial class MainForm
         if (IsDisposed) return;
         Controls.Remove(_barraHost);
         _side.ContentHidden = false; // a barra de sempre volta a se desenhar
-        if (estava && IsHandleCreated) { AjustarAlturaMinima(); BeginInvoke(() => { if (!IsDisposed) { _side.Invalidate(); PerformLayout(); _playerStage?.Relayout(); } }); }
+        if (!IsHandleCreated) return;
+        // sem depender de "estava": depois de uma queda do renderizador (EsperarBarraRecarregada) a barra já não está pronta, mas a janela segue com a altura mínima da web
+        AjustarAlturaMinima();
+        if (estava) RedesenharABarraDeSempre();
+    }
+
+    // ------------------------------------------------------------------ prazo do barra.pronta
+
+    static int _prazoDaBarraProntaMs = 10_000; // os testes encurtam
+    PrazoDaBarraPronta? _barraPrazo; // nulo = não contando
+
+    void IniciarPrazoDaBarra() => (_barraPrazo = new PrazoDaBarraPronta(_prazoDaBarraProntaMs)).Iniciar(Environment.TickCount64);
+
+    /// <summary>
+    /// Chamado pelo tique de 80 ms. Página que carrega e nunca manda <c>barra.pronta</c> deixava a barra web de pé para sempre, e com a interface só web a flutuante de reserva não abria.
+    /// A regra de quando desistir é a <see cref="PrazoDaBarraPronta"/>.
+    /// </summary>
+    void ContarPrazoDaBarra()
+    {
+        if (_barraPronta || _barraPrazo is not { } prazo || _barraWeb is not { EmPe: true } casca) return;
+        if (prazo.Tique(Environment.TickCount64, JanelaAVista && !casca.Suspensa)) _ = ConferirBarraSemProntaAsync(casca, prazo);
+    }
+
+    async Task ConferirBarraSemProntaAsync(CascaWeb casca, PrazoDaBarraPronta prazo)
+    {
+        var resultado = SondagemDaBarra.Ruim; // sem resposta do script conta como uma conferência ruim
+        try
+        {
+            if (await casca.ExecutarAsync("document.visibilityState").WaitAsync(TimeSpan.FromSeconds(2)) != "\"visible\"") resultado = SondagemDaBarra.Escondida;
+        }
+        catch (Exception e) { Log.Info($"Interface web: a barra não respondeu à conferência ({e.GetType().Name})."); }
+        if (IsDisposed || _barraWeb != casca || _barraPrazo != prazo || _barraPronta || !prazo.Conferiu(resultado)) return;
+        casca.DesistirSemPronta(); // o mesmo caminho das outras quedas da barra: log, telemetria e a barra de sempre (CaiuParaWinForms)
+    }
+
+    /// <summary>
+    /// O renderizador caiu e a página vai ser recarregada: até o <c>barra.pronta</c> novo a barra de sempre volta a aparecer (a web ficaria em branco), e o prazo vale de novo.
+    /// </summary>
+    void EsperarBarraRecarregada()
+    {
+        IniciarPrazoDaBarra(); // também antes de a primeira pronta chegar, e se a navegação nunca terminar
+        if (!_barraPronta) return;
+        _barraPronta = false;
+        _barraPorHover = _barraComCartao = false;
+        _barraAssinatura = "";
+        PosicionarBarraWeb(); // o navegador sai da vista e a régua volta a se desenhar
+        RedesenharABarraDeSempre(); // sem subir a altura mínima: a página volta em instantes, e a janela baixa cresceria para sempre
+    }
+
+    void RedesenharABarraDeSempre()
+    {
+        if (!IsHandleCreated) return;
+        BeginInvoke(() => { if (!IsDisposed) { _side.Invalidate(); PerformLayout(); _playerStage?.Relayout(); } });
     }
 
     /// <summary>A barra web está à vista? Janela visível e não minimizada: senão, a política de suspensão conta 5 s e suspende o navegador (minimizado ou na bandeja). Com a barra sempre à vista, não suspende de outro jeito.</summary>
@@ -266,6 +321,10 @@ public sealed partial class MainForm
 
     // ------------------------------------------------------------------ hover (o app vê o mouse, como o TickFlyout)
 
+    /// <summary>De onde o app lê o mouse sobre o trilho. Só os testes trocam: a janela deles fica fora da tela, e o mouse de quem está no PC não se mexe.</summary>
+    static Func<Point> _posicaoDoMouse = () => Cursor.Position;
+    static Func<MainForm, Point, bool> _nossaJanelaSob = (form, ponto) => form.IsOurWindowAt(ponto);
+
     /// <summary>
     /// A cada tique de 80 ms (no lugar do <see cref="TickFlyout"/> com a barra web de pé): o mouse sobre o trilho por 180 ms abre a barra por cima, tirar o mouse fecha, com as mesmas travas da flutuante (<see cref="FlutuantePermitida"/>).
     /// Com o cartão aberto a barra fica até a página devolver o espaço. Nas Configurações a barra abre ENCAIXADA pelo mouse, como sempre (<see cref="TickBarraNasConfiguracoes"/>).
@@ -293,12 +352,12 @@ public sealed partial class MainForm
             TickBarraNasConfiguracoes();
             return;
         }
-        var cursor = Cursor.Position;
+        var cursor = _posicaoDoMouse();
         bool canShow = FlutuantePermitida();
         var trilho = canShow ? _side.RectangleToScreen(_side.ClientRectangle) : Rectangle.Empty;
         bool aberta = _barraPorHover;
         bool sobreAAberta = aberta && _barraHost.RectangleToScreen(_barraHost.ClientRectangle).Contains(cursor);
-        bool sobreOTrilho = !trilho.IsEmpty && trilho.Contains(cursor) && IsOurWindowAt(cursor);
+        bool sobreOTrilho = !trilho.IsEmpty && trilho.Contains(cursor) && _nossaJanelaSob(this, cursor);
         if (_esperaSairDoTrilho) { if (sobreOTrilho) sobreOTrilho = false; else _esperaSairDoTrilho = false; }
         if (sobreOTrilho || (sobreAAberta && (canShow || _barraComCartao)))
         {
@@ -418,6 +477,7 @@ public sealed partial class MainForm
     {
         if (_barraPronta || _barraWeb is not { EmPe: true }) return;
         _barraPronta = true;
+        PrepararJanelaDePagina(); // MainForm.MenusWeb.cs: os menus da barra abrem na hora
         // a barra de sempre (a encaixada e a flutuante deslizando ou aberta por cima) sai de cena: nada dela fica por baixo ou por cima do navegador
         EncerrarAnimacaoDaBarra();
         _hoverSince = DateTime.MinValue;
@@ -522,15 +582,15 @@ public sealed partial class MainForm
                 case "configuracoes":
                     HideFlyout();
                     if (p.Categoria == "perfil") ShowSettingsAt("Perfil");
-                    else { _ajustesNoWinForms = false; ShowSettings(); } // a engrenagem sempre abre a web (MainForm.ConfigWeb.cs)
+                    else { ZerarPedidoDoFichario(); ShowSettings(); }
                     break;
                 case "encerrarLive": HideFlyout(); EncerrarLive("barra lateral"); break;
                 case "minhaLive": HideFlyout(); ToggleMyLive(); break; // MainForm.MinhaLive.cs
                 case "atualizar": HideFlyout(); _ = AtualizarPelaBarraAsync(); break; // MainForm.Atualizacao.cs
                 case "marcarProblema": HideFlyout(); MarcarProblema(pedirNota: true); break; // MainForm.Telemetria.cs
-                case "avisos": MostrarMenuAvisos(RetanguloDaBarraNaTela(p)); break;
+                case "avisos": if (!AbrirCentralDeAvisos()) MostrarMenuAvisos(RetanguloDaBarraNaTela(p)); break;
                 case "filtroGrupo": HideFlyout(); MostrarMenuGrupos(RetanguloDaBarraNaTela(p)); break; // MainForm.Grupos.cs
-                case "menuAmigo": MostrarMenuAmigoDaBarra(p.Id); break;
+                case "menuAmigo": MostrarMenuAmigoDaBarra(p); break;
                 case "fichario": HideFlyout(); AbrirFicharioNaCasca(p.Id); break; // MainForm.FicharioWeb.cs
             }
         }
@@ -544,6 +604,7 @@ public sealed partial class MainForm
     void MostrarMenuAvisos(Rectangle itemNaTela)
     {
         HideFlyoutNow();
+        if (InterfaceSoWeb) { MostrarMenuAvisosDoApp(itemNaTela); return; }
         var menu = new ContextMenuStrip();
         TrayVisuals.Style(menu);
         menu.Items.Add(_side.AtividadeNovaNaBarra ? "Atividade recente do grupo (novidade)" : "Atividade recente do grupo", null, (_, _) => BeginInvoke(() => MostrarAtividades(itemNaTela)));
@@ -564,6 +625,24 @@ public sealed partial class MainForm
         menu.Show(new Point(itemNaTela.Right, itemNaTela.Top));
     }
 
+    /// <summary>O mesmo menu na interface só web (MainForm.MenusWeb.cs): pedido de novo no sino fecha. Abrir conta como ver a atividade.</summary>
+    void MostrarMenuAvisosDoApp(Rectangle itemNaTela)
+    {
+        bool novidade = _side.AtividadeNovaNaBarra;
+        IReadOnlyList<(string, string, string?)> Atividades()
+        {
+            var (linhas, grupos) = LinhasDeAtividade(); // grupos só vem com mais de um grupo
+            return linhas.Select((l, i) => (l.Texto, l.Quando, grupos?[i])).ToList();
+        }
+        AbrirMenuDoApp("avisos", null, () => AvisosDaPonte.MenuDoSino(
+            Atividades(), FrasesDeAtividade.Vazio, novidade, ModoSilencio.Ativo, ModoSilencio.Ligar,
+            Silencio.Prazos.Select(p => (p.Texto, (Action)(() => ModoSilencio.Silenciar(p.Duracao)))).ToList(),
+            Theme.IsLight, () => BeginInvoke(() => ToggleTheme(Rectangle.Empty))), itemNaTela, LadoDoMenu.Direita);
+        MarcarAtividadesVistas(); // MainForm.Atividades.cs
+        _ultimaAtividade = "";
+        AtualizarAtividades();
+    }
+
     /// <summary>A pessoa como a barra de sempre a descreve (a mesma linha de <see cref="RefreshSide"/>), para reaproveitar o menu do amigo sem duplicar regra. Nulo = ela não está na sala.</summary>
     SideFriend? AmigoDaBarra(string id)
     {
@@ -574,13 +653,23 @@ public sealed partial class MainForm
             : null;
     }
 
-    /// <summary>O menu da foto de sempre (Assistir, Convidar, Enviar arquivo, apelido, silenciar), usado quando a barra não pode abrir por cima para o cartão (vídeo na tela).</summary>
-    void MostrarMenuAmigoDaBarra(string? id)
+    /// <summary>
+    /// O menu da foto (Assistir, Convidar, Enviar arquivo, apelido, silenciar): pelo botão direito ou a tecla de menu na linha do amigo, e quando a barra não pode abrir por cima para o cartão (vídeo na tela).
+    /// Com o retângulo da linha ele abre ao lado dela (ao lado da barra, sem passar da régua); sem ele, no mouse.
+    /// </summary>
+    void MostrarMenuAmigoDaBarra(PedidoDeIr p)
     {
-        if (id == null || AmigoDaBarra(id) is not { } amigo) return;
+        if (p.Id == null || AmigoDaBarra(p.Id) is not { } amigo) return;
+        Rectangle ancora;
+        if (p.X != null)
+        {
+            var linha = RetanguloDaBarraNaTela(p);
+            int borda = _barraHost.PointToScreen(Point.Empty).X + _side.Width; // a barra fecha ao abrir o menu: ele nasce ao lado dela
+            ancora = Rectangle.FromLTRB(Math.Min(linha.Left, borda - 1), linha.Top, Math.Min(linha.Right, borda), linha.Bottom);
+        }
+        else ancora = new Rectangle(Cursor.Position.X, Cursor.Position.Y, 1, 1);
         HideFlyoutNow();
-        var ponto = Cursor.Position;
-        MostrarMenuAmigo(amigo, new Rectangle(ponto.X, ponto.Y, 1, 1));
+        MostrarMenuAmigo(amigo, ancora);
     }
 
     const string FraseForaDaSala = "Essa pessoa não está na sala agora. Espere ela entrar e tente de novo.";

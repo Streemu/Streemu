@@ -17,7 +17,7 @@ static class Program
         Application.ThreadException += (_, e) => { Log.Info("ERRO (UI): " + e.Exception); Telemetria.UiSinais.ErroUi(e.Exception); }; // só tipo e 1o quadro da pilha vão para a telemetria; nunca lança
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Info("ERRO (fatal): " + e.ExceptionObject);
         // tarefa que falhou sem ninguém observar: só tipo no log e na telemetria; marcar como observada evita qualquer efeito além disso. Nunca janela nem crash.
-        // log: tipo e classe.método do 1o quadro, sem mensagem; no máximo 20 linhas por sessão
+        // log: tipo, classe.método do 1o quadro e a pilha só com nomes de método (sem mensagem, arquivo nem caminho); no máximo 20 linhas por sessão
         int linhasTarefa = 0;
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
@@ -30,7 +30,9 @@ static class Program
                 if (n == 21) { Log.Info("ERRO (tarefa): mais erros de tarefa omitidos."); return; }
                 var alvo = interna ?? e.Exception;
                 var (classe, metodo) = alvo == null ? ("", "") : Telemetria.UiSinais.PrimeiroQuadro(alvo);
-                Log.Info($"ERRO (tarefa): {alvo?.GetType().Name}" + (classe.Length + metodo.Length > 0 ? $" em {classe}.{metodo}" : ""));
+                var pilha = alvo == null ? "" : string.Join(" < ", (new System.Diagnostics.StackTrace(alvo, false).GetFrames() ?? [])
+                    .Select(q => q.GetMethod()).Where(m => m != null && m.DeclaringType?.Name != "ThrowHelper").Take(12).Select(m => $"{m!.DeclaringType?.FullName}.{m.Name}"));
+                Log.Info($"ERRO (tarefa): {alvo?.GetType().Name}" + (classe.Length + metodo.Length > 0 ? $" em {classe}.{metodo}" : "") + (pilha.Length > 0 ? $" | pilha: {pilha}" : ""));
             }
             catch { }
         };

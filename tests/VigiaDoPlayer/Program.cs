@@ -268,6 +268,34 @@ Caso("falha da ressincronizacao (pipe do mpv fora do ar): reabre na hora", () =>
     return r.Acao == AcaoDaVigia.Reabrir && !r.Deteccao ? null : "veio " + r.Acao;
 });
 
+Caso("drop da abertura: depois da graca, os ~14 s sem avanco que a graca nova cobre nao viram acao e a ressincronizacao segue disponivel", () =>
+{
+    var s = new Sim(0) { Fps = 90 };
+    s.V.PlayerAberto(0);
+    s.Roda(30, x => 30);   // a graca de 15 s do PlayerAberto ja acabou: sem a graca nova, a parada abaixo travaria a vigia
+    s.V.DescarteDaAbertura(s.Ms);   // o que o Viewer faz logo antes de mandar o drop-buffers
+    s.ZeraContador();
+    s.Roda(44, x => 0, avancando: false);
+    s.Roda(70, x => 30);
+    if (s.Eventos.Count != 0 || s.V.Estado != EstadoDaVigia.Normal) return "agiu ou detectou: " + s.Resumo;
+    s.Roda(130, x => 81);   // travamento de verdade depois: a primeira acao ainda e a ressincronizacao (o limite nao foi gasto)
+    return s.Eventos.Count > 0 && s.Eventos[0].D.Acao == AcaoDaVigia.Ressincronizar ? null : "veio: " + s.Resumo;
+});
+
+Caso("drop da abertura: com a vigia em episodio nao renova a graca nem atrasa a reabertura", () =>
+{
+    var s = new Sim(0) { Fps = 90 };
+    s.V.PlayerAberto(0);
+    for (int seg = 1; seg <= 60 && s.Ressincs == 0; seg++) s.Roda(seg, x => 81);
+    if (s.Ressincs != 1) return "nao ressincronizou: " + s.Resumo;
+    s.Roda((s.RessincEm + 4_000) / 1000.0, x => 81);
+    s.V.DescarteDaAbertura(s.Ms);   // um player que abre no meio do episodio nao pode adiar a recuperacao
+    s.Roda((s.RessincEm + 40_000) / 1000.0, x => 81);
+    var r = s.Eventos.FirstOrDefault(e => e.D.Acao == AcaoDaVigia.Reabrir);
+    if (r.D.Acao != AcaoDaVigia.Reabrir) return "nao reabriu: " + s.Resumo;
+    return r.Ms - s.RessincEm <= 14_000 && s.Ressincs == 1 ? null : $"reabriu {(r.Ms - s.RessincEm) / 1000} s depois: " + s.Resumo;
+});
+
 Caso("sem avanco: o relogio do player parado por 10 s com o vídeo ja visto trava, mesmo sem FPS", () =>
 {
     var s = new Sim(0) { Fps = 0 };

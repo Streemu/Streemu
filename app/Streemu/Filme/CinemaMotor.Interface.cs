@@ -6,7 +6,7 @@ namespace Streemu.Filme;
 /// O que o player desenhado no mpv (streemu-osc.lua) mostra durante o filme com o arquivo: título, papel, a linha de estado e quem está
 /// na sessão, como nos mockups "Cinema Participante" e "Cinema Anfitrião" (2026-11-15). Separado do FilmeTela.cs, que já é grande.
 /// </summary>
-public sealed partial class FilmeTela
+public sealed partial class CinemaMotor
 {
     void MandarInterface(Sessao s, Mpv mpv)
     {
@@ -17,18 +17,20 @@ public sealed partial class FilmeTela
         var tela = new MpvUi.EstadoTela(s.Posicao, null, s.Tocando, s.PodeControlar, s.Nome, linha, estado, tom, EmTelaCheia, PessoasDaSessao(s));
         var anfitriao = new JsonObject
         {
-            ["anfitriao"] = s.Anfitriao, ["aguardando"] = s.Aguardando, ["todos"] = _todos.Checked, ["transmitir"] = _transmitir.Checked,
-            ["esperar"] = _esperar.Checked,
-            // a mesma regra do _esperar.Visible (o Visible de uma caixa dentro da barra escondida é sempre falso)
-            ["esperarVisivel"] = s is { Anfitriao: true, Tocando: false } && s.UltimaEsperaPuloMs < 0 && s.ComecouCom == null,
+            ["anfitriao"] = s.Anfitriao, ["aguardando"] = s.Aguardando, ["todos"] = TodosMarcado, ["transmitir"] = TransmitirLigado,
+            ["esperar"] = EsperarMarcado,
+            ["esperarVisivel"] = MostraEsperar(s),
             ["fila"] = FilaParaInterface(s),
         };
         MpvUi.Mandar(mpv, tela, anfitriao);
         MpvUi.LigarMouse(_tela.Handle);
     }
 
+    /// <summary>"Esperar todos" só faz sentido antes de o filme começar.</summary>
+    public static bool MostraEsperar(Sessao s) => s is { Anfitriao: true, Tocando: false } && s.UltimaEsperaPuloMs < 0 && s.ComecouCom == null;
+
     /// <summary>A terceira linha: quem o anfitrião ainda espera, ou quem controla o filme.</summary>
-    (string Texto, string Tom) EstadoDaSessao(Sessao s)
+    public (string Texto, string Tom) EstadoDaSessao(Sessao s)
     {
         if (!s.Anfitriao)
         {
@@ -47,7 +49,7 @@ public sealed partial class FilmeTela
     /// </summary>
     bool AlguemEntrou(Sessao s) => s.Amigos.Count > 0 || (s.FluxoIds?.Invoke() ?? []).Any(id => id != MeuId);
 
-    List<MpvUi.Pessoa> PessoasDaSessao(Sessao s)
+    public List<MpvUi.Pessoa> PessoasDaSessao(Sessao s)
     {
         if (s.Anfitriao)
         {

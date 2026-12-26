@@ -49,7 +49,7 @@ public interface IStageHost
 /// Com o início aberto os vídeos ficam estacionados fora da tela (continuam tocando). Na janela pequena o vídeo sai do palco e volta depois.
 /// Uso: <c>stage = new PlayerStage(host); stage.Add(viewer, () =&gt; "Amigo · Jogo");</c> (thread da tela).
 /// </summary>
-public sealed class PlayerStage : IDisposable
+public sealed class PlayerStage : IPalcoDeLives
 {
     /// <summary>Primeira entrega do multistream: até 4 streams ao mesmo tempo (a conta serve para mais; o limite é de carga e de teste).</summary>
     public const int MaxStreams = 4;
@@ -64,8 +64,6 @@ public sealed class PlayerStage : IDisposable
     readonly Dictionary<Viewer, IntPtr> _owned = new();
     readonly HashSet<Viewer> _small = new();
     readonly Dictionary<Viewer, DateTime> _addedAt = new();
-    /// <summary>Sem o primeiro quadro depois disto, a frase de espera vira o motivo provável e o que fazer (a prévia sai em 1 a 2 s; a conexão com um amigo pode levar mais).</summary>
-    static readonly TimeSpan LoadingGrace = TimeSpan.FromSeconds(20);
     readonly SynchronizationContext _ui = SynchronizationContext.Current ?? new SynchronizationContext();
     readonly System.Windows.Forms.Timer _tick = new() { Interval = 250 };
     readonly StageEscape _escape;
@@ -112,9 +110,9 @@ public sealed class PlayerStage : IDisposable
     public Rectangle? TargetOf(Viewer viewer) => _targets.TryGetValue(viewer, out var r) ? r : null;
 
     /// <summary>Acrescenta a peça. <paramref name="caption"/> dá a legenda sobre o vídeo ("Amigo · Jogo · ao vivo há 12 min").</summary>
-    public void Add(Viewer viewer, Func<string?>? caption = null, Func<Streemu.Ui.Avatars.AvatarImage?>? avatar = null, Func<Streemu.Net.VisualPublico?>? visual = null)
+    public bool Add(Viewer viewer, Func<string?>? caption = null, Func<Streemu.Ui.Avatars.AvatarImage?>? avatar = null, Func<Streemu.Net.VisualPublico?>? visual = null)
     {
-        if (_tiles.Contains(viewer)) return;
+        if (_tiles.Contains(viewer)) return true;
         if (caption != null) _captions[viewer] = caption;
         if (avatar != null) _avatars[viewer] = avatar;
         if (visual != null) _visuais[viewer] = visual;
@@ -124,6 +122,7 @@ public sealed class PlayerStage : IDisposable
         viewer.Exited += () => _ui.Post(_ => Remove(viewer), null);
         _host.StreamsChanged(_tiles.Count);
         Relayout();
+        return true;
     }
 
     public void Remove(Viewer viewer)
@@ -303,17 +302,12 @@ public sealed class PlayerStage : IDisposable
     StageLoading LoadingFor(Viewer viewer, Rectangle video)
     {
         // reabertura que o próprio app fez (conserto pedido, vigia): "a imagem não chegou, feche e abra" seria enganoso, a pessoa não precisa fazer nada; o prazo é o da própria reabertura
-        bool late = DateTime.UtcNow - _addedAt.GetValueOrDefault(viewer, DateTime.UtcNow) > LoadingGrace && !viewer.ReabrindoPeloApp;
+        bool late = DateTime.UtcNow - _addedAt.GetValueOrDefault(viewer, DateTime.UtcNow) > EsperaDaImagem.Prazo && !viewer.ReabrindoPeloApp;
         // a legenda ("Amigo · Jogo · ao vivo há 12 min") começa pelo nome
         string who = (_captions.GetValueOrDefault(viewer)?.Invoke() ?? "").Split(" · ")[0].Trim();
         // esperando o mpv (Direct3D 11) ficar pronto depois de o Vulkan falhar na placa: sem janela nem botão, só a frase no lugar do vídeo
-        if (viewer.IsPreparingDirect3D) return new StageLoading(video, "Ajustando o player para a sua placa de vídeo...", false);
-        string text = viewer.IsPreview
-            ? (late ? "A prévia não chegou. A live pode ter pausado ou o encoder travou: feche a prévia e abra de novo." : "Abrindo sua prévia...")
-            : who.Length == 0
-                ? (late ? "A imagem não chegou. A live pode ter pausado ou a conexão caiu: feche e abra de novo." : "Abrindo a live...")
-                : (late ? $"A imagem de {who} não chegou. A live pode ter pausado ou a conexão caiu: feche e abra de novo." : $"Abrindo a live de {who}...");
-        return new StageLoading(video, text, late);
+        if (viewer.IsPreparingDirect3D) return new StageLoading(video, EsperaDaImagem.Direct3D, false);
+        return new StageLoading(video, EsperaDaImagem.Frase(who, viewer.IsPreview, late), late);
     }
 
     // ------------------------------------------------------------------ trocar de lugar arrastando a legenda

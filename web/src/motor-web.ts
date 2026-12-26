@@ -1,18 +1,20 @@
 // O Motor do navegador (plano 045, T12; CONTRATO 3.5 e 3.8, coluna "Web"). O mesmo código de tela do app, falando com o `localStorage` em vez da ponte.
 // O que só existe no app do PC (live, canal de atualização, Iniciar com o Windows...) vem em `bloqueadas`, e a tela o esconde (config-modelo.ts: opcoesDaCategoria).
 
+import { CANAL_SEM_MODULOS, criarModulos } from "./modulo";
 import type { Armazem } from "./armazem-web";
-import type { ChaveDeConfig, ChaveEditavel, ModoDeTema, Motor, RespostaConfig, RespostaNovidades, VersaoNovidades } from "./contrato";
+import type { ChaveDeConfig, ChaveEditavel, ModoDeTema, Motor, RespostaConfig, RespostaNovidades, ValorDeConfig, VersaoNovidades } from "./contrato";
 
-/** Editável na página do app, mas é o interruptor da série da live do PC: o navegador não envia série. */
-type ChaveLocal = Exclude<ChaveEditavel, "soQuandoMarcarSerie" | "interfaceNova">; // a interface nova é do app do PC: sem o valor, a opção nem aparece (spec 053)
+/** O que o navegador também guarda; o resto é do app do PC. */
+type ChaveLocal = Extract<ChaveEditavel, "dicasDeUso" | "animacoesLeves" | "avisosDesligados">;
 
 /** As únicas chaves de configuração que o navegador guarda (CONTRATO 3.8, coluna "Navegador"). */
 const CHAVES_LOCAIS: readonly ChaveLocal[] = ["dicasDeUso", "animacoesLeves", "avisosDesligados"];
 const PADRAO_LOCAL: Readonly<Record<ChaveLocal, boolean>> = { dicasDeUso: true, animacoesLeves: false, avisosDesligados: false };
 const SO_NO_APP: readonly ChaveDeConfig[] = [
   "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
-  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova",
+  "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide",
+  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "encoder", "latencia", "escala", "tema", "soQuandoMarcarSerie", "interfaceNova", // o tema do navegador é o dele (motor.definirTema)
 ];
 const MOTIVO_SO_NO_APP = "Só no app do PC";
 const ehLocal = (chave: ChaveEditavel): chave is ChaveLocal => (CHAVES_LOCAIS as readonly string[]).includes(chave);
@@ -49,7 +51,7 @@ function ultimaLancada(versoes: readonly VersaoNovidades[]): string {
 }
 
 function configLocal(armazem: Armazem): RespostaConfig {
-  const valores: Partial<Record<ChaveDeConfig, boolean | string>> = {};
+  const valores: Partial<Record<ChaveDeConfig, ValorDeConfig>> = {};
   for (const c of CHAVES_LOCAIS) valores[c] = armazem.ler(PREFIXO_CONFIG + c) === null ? PADRAO_LOCAL[c] : armazem.ler(PREFIXO_CONFIG + c) === "1";
   const bloqueadas: Partial<Record<ChaveDeConfig, string>> = {};
   for (const c of SO_NO_APP) bloqueadas[c] = MOTIVO_SO_NO_APP;
@@ -73,6 +75,8 @@ export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
   const configs = new Set<(r: RespostaConfig) => void>();
   const telas = new Set<(tela: string) => void>();
   return {
+    modulo: criarModulos(CANAL_SEM_MODULOS),
+    async irParaTela(tela): Promise<void> { notificar(telas, tela); },
     async novidadesObter(): Promise<RespostaNovidades> {
       return { versaoInstalada: ultimaLancada(versoes), versoes, vistas: lerLista(armazem, CHAVE_VISTAS) };
     },
@@ -84,7 +88,7 @@ export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
     async procurarAtualizacao(): Promise<void> { throw new Error("No navegador não há app para atualizar: a página já é a versão do site."); },
     aoAbrirNovidades: () => () => {},     // não há "voltar à tela com a página de pé": quem navega é a própria página
     async configObter(): Promise<RespostaConfig> { return configLocal(armazem); },
-    async configDefinir(chave: ChaveEditavel, valor: boolean): Promise<boolean> {
+    async configDefinir<V extends ValorDeConfig>(chave: ChaveEditavel, valor: V): Promise<V> {
       if (!ehLocal(chave)) throw new Error(`Chave "${chave}" só muda no app do PC; o navegador aceita ${CHAVES_LOCAIS.join(", ")}.`);
       armazem.gravar(PREFIXO_CONFIG + chave, valor ? "1" : "0");
       notificar(configs, configLocal(armazem));
@@ -92,8 +96,7 @@ export function criarMotorWeb({ armazem, versoes }: FontesDoMotorWeb): Motor {
     },
     aoMudarConfig: (aoMudar) => ouvinte(configs, aoMudar),
     async configCategoria(): Promise<void> {}, // telemetria da troca de aba é do app (config.categoria); no navegador a política de telemetria ainda está aberta (spec 018)
-    podeAbrirNoApp: () => false, // não existe a tela WinForms de Configurações
-    async configAbrirNoApp(): Promise<void> {},
+    temApp: () => false, // não existe a tela WinForms de Configurações
     diagObter: () => recusarDiagnostico("diag.obter"),
     diagDefinirModo: (modo) => recusarDiagnostico(`diag.definirModo ${modo}`),
     diagAcao: (acao) => recusarDiagnostico(`diag.acao ${acao}`),

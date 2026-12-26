@@ -23,6 +23,8 @@ public sealed partial class MainForm
     /// <summary>Laço dos comandos (só no sandbox). Roda na thread da tela, como qualquer clique, e nunca derruba o app.</summary>
     async Task SandboxComandosAsync()
     {
+        if (Environment.GetEnvironmentVariable("STREEMU_TEST_SANDBOX_FORA") == "1") SandboxForaDaTela(); // pc <nome> -ForaDaTela
+        SandboxDevolverFoco(); // MainForm.SandboxPalco.cs
         string pasta = TestDir!, arqCmd = Path.Combine(pasta, "comando.json"), arqResp = Path.Combine(pasta, "comando-resposta.json");
         while (!IsDisposed)
         {
@@ -45,6 +47,27 @@ public sealed partial class MainForm
             }
             catch (Exception e) { Log.Info("Sandbox: comando falhou: " + e.Message); }
         }
+    }
+
+    /// <summary>
+    /// Janela normal (o palco só existe com ela "à vista"), em coordenadas à esquerda de todos os monitores e sem tomar o foco: o palco e os players vão junto.
+    /// </summary>
+    void SandboxForaDaTela()
+    {
+        var p = new Util.Native.WINDOWPLACEMENT { length = System.Runtime.InteropServices.Marshal.SizeOf<Util.Native.WINDOWPLACEMENT>() };
+        if (!Util.Native.GetWindowPlacement(Handle, ref p)) { Log.Info("Sandbox: nao li a posicao da janela."); return; }
+        var v = SystemInformation.VirtualScreen;
+        int x = v.Left - 1500, y = Math.Max(v.Top, 0) + 40;
+        p.showCmd = 4; // SW_SHOWNOACTIVATE
+        // o Windows puxa de volta para um monitor o retângulo "normal" que ficar inteiro fora dele: restaura transparente e só então move (SetWindowPos não puxa)
+        double opacidade = Opacity;
+        Opacity = 0;
+        Util.Native.SetWindowPlacement(Handle, ref p);
+        Util.Native.SetWindowPos(Handle, IntPtr.Zero, x, y, 1400, 860, 0x0004 | 0x0010); // SWP_NOZORDER | SWP_NOACTIVATE
+        // numa tela com escala alta (4K a 300%) o tamanho mínimo faz a janela passar dos 1400 px e entrar no monitor: afasta pelo tamanho que ela ficou
+        if (Bounds.Right > v.Left) { x = v.Left - Bounds.Width - 100; Util.Native.SetWindowPos(Handle, IntPtr.Zero, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010); } // SWP_NOSIZE
+        Opacity = opacidade;
+        Log.Info($"Sandbox: janela fora da tela em {x},{y}, {Bounds.Width}x{Bounds.Height} (nunca ativada).");
     }
 
     void SandboxAmostrar()
@@ -80,6 +103,13 @@ public sealed partial class MainForm
             case "live-iniciar": return await SandboxLiveIniciarAsync(arg); // MainForm.SandboxLive.cs
             case "live-parar": return await SandboxLivePararAsync();
             case "live-estado": return SandboxEstadoLive();
+            case "fechar": // `sandbox.ps1 parar|fechar`: a mesma saida do "Sair" da bandeja, depois de responder
+                BeginInvoke(ExitApp);
+                return new JsonObject { ["fechando"] = true };
+            case "palco": return await SandboxPalcoAsync(arg); // MainForm.SandboxPalco.cs
+            case "assistir-live": return await SandboxAssistirLiveAsync(arg);
+            case "assistir-estado": return SandboxEstadoAssistir();
+            case "assistir-parar": return await SandboxPararAssistirAsync(arg);
             case "rede-estado": return SandboxEstadoRede(); // o que o `sandbox.ps1 rede <nome> lenta|normal|estado` junta com o estado do TURN local
             case "abrir": // anfitrião: abre o arquivo como no botão do Cinema; a abertura liga a transmissão sozinha
             {

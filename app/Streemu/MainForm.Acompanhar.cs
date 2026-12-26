@@ -2,6 +2,7 @@ using Streemu.Acompanhar;
 using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -60,20 +61,19 @@ public sealed partial class MainForm
     }
 
     /// <summary>"Continuar assistindo" no menu da foto: escolhe o prazo da espera ou desmarca. "Parar de esperar" só aparece com espera em andamento.</summary>
-    IEnumerable<ToolStripItem> ItensDeAcompanhar(SideFriend amigo)
+    IEnumerable<ItemDeMenu> ItensDeAcompanhar(SideFriend amigo)
     {
-        var raiz = new ToolStripMenuItem("Continuar assistindo");
         bool marcado = _state.AmigosAcompanhados.TryGetValue(amigo.Id, out int minutosDele);
-        raiz.DropDownItems.Add(OpcaoDeAcompanhar(amigo, "Não acompanhar", null, !marcado));
+        var opcoes = new List<ItemDeMenu> { OpcaoDeAcompanhar(amigo, "Não acompanhar", null, !marcado) };
         foreach (var (texto, minutos) in new[] { ("5 minutos", 5), ("10 minutos", 10), ("20 minutos", 20), ("Até o amigo voltar", 0) })
-            raiz.DropDownItems.Add(OpcaoDeAcompanhar(amigo, texto, minutos, marcado && minutosDele == minutos));
-        yield return raiz;
+            opcoes.Add(OpcaoDeAcompanhar(amigo, texto, minutos, marcado && minutosDele == minutos));
+        yield return new("acompanhar", "Continuar assistindo", Filhos: opcoes);
         if (Acompanhando.EsperaDe(amigo.Id) != null)
-            yield return new ToolStripMenuItem("Parar de esperar", null, (_, _) => { Acompanhando.Parar(amigo.Id); Notify($"Parei de esperar {amigo.Nick}."); });
+            yield return new("parar", "Parar de esperar", () => { Acompanhando.Parar(amigo.Id); Notify($"Parei de esperar {amigo.Nick}."); });
     }
 
-    ToolStripMenuItem OpcaoDeAcompanhar(SideFriend amigo, string texto, int? minutos, bool marcada) =>
-        new(texto, null, (_, _) => DefinirAcompanhar(amigo, minutos)) { Checked = marcada };
+    ItemDeMenu OpcaoDeAcompanhar(SideFriend amigo, string texto, int? minutos, bool marcada) =>
+        new("acompanhar." + (minutos?.ToString() ?? "nao"), texto, () => DefinirAcompanhar(amigo, minutos), Marcado: marcada);
 
     /// <summary><paramref name="minutos"/> nulo desmarca; 0 espera até o amigo voltar (spec 038).</summary>
     void DefinirAcompanhar(SideFriend amigo, int? minutos)

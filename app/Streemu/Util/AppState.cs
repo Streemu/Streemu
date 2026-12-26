@@ -50,6 +50,8 @@ public sealed class AppState
     public double InterfaceScaleFor(int dpi) => InterfaceScaleByDpi.TryGetValue(dpi, out var scale) ? scale : 1;
     /// <summary>Tema claro escolhido no botão da barra lateral; o padrão é o escuro.</summary>
     public bool TemaClaro { get; set; }
+    /// <summary>O tema segue o "modo do aplicativo" do Windows (só se escolhe nas Configurações da interface web); o botão da barra volta ao manual.</summary>
+    public bool TemaAutomatico { get; set; }
     /// <summary>Selo "AO VIVO" sobre a tela de quem transmite: escondido pelo usuário (padrão: aparece), canto (0 = cima/esquerda, 1 = cima/direita, 2 e 3 = embaixo) e abrir a própria live ao começar.</summary>
     public bool LiveBadgeHidden { get; set; }
     public int LiveBadgeCorner { get; set; }
@@ -86,6 +88,8 @@ public sealed class AppState
     public Media.VulkanBloqueio? VulkanBloqueio { get; set; }
     /// <summary>Falhas SEGUIDAS da casca web neste PC (spec 053, 4.5; <c>Ui/Web/FalhasDaCasca.cs</c>): com 3 o PC volta para a WinForms mesmo com a conta aceita. Cada sessão com fallback da casca soma 1 (sem contar a falta do runtime); zera quando uma sessão abre bem e termina sem queda nem fallback, ou quando a pessoa religa a interface nova. Só um número, sem motivo nem texto de erro.</summary>
     public int CascaFalhasSeguidas { get; set; }
+    /// <summary>A última resposta confirmada do servidor sobre a interface nova nesta conta (<c>ChaveInterfaceWeb</c>): o PC já abre nela antes de ler a conta, sem conta ou sem rede.</summary>
+    public bool InterfaceWebLembrada { get; set; }
     /// <summary>Id desta instalação na sala do grupo (não expira: é como os amigos acham você).</summary>
     public string? InstallId { get; set; }
     /// <summary>Última escolha da janela Transmitir: altura (0 = Fonte), FPS, modo de áudio e o processo da janela.</summary>

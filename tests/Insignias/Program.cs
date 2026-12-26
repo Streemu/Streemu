@@ -342,6 +342,13 @@ Caso("insignia-recurso-recusa-caminho-ruim", () =>
 });
 CasosDaWeb.Registrar(Caso); // Ui/Web/ (spec 048, F1): ambiente único, servidor de recursos e política de suspensão
 CasosDaPonte.Registrar(Caso); // Ui/Web/Ponte.cs (spec 048, F3): a ponte da página com o app e o pacote da interface web embutido no exe
+CasosDoInicio.Registrar(Caso); // Ui/Web/InicioDaPonte.cs: o módulo da Início (estado e ações)
+CasosDosArquivos.Registrar(Caso); // Ui/Web/ArquivosDaPonte.cs (spec 048, fatia E): a tela Arquivos na casca
+CasosDoTransmitirWeb.Registrar(Caso); // Ui/Web/TransmitirDaPonte.cs: o JSON, o rascunho e as fontes da tela Transmitir
+CasosDeGruposEMenus.Registrar(Caso); // Ui/Web/GruposDaPonte.cs e MenuDaPonte.cs (spec 048)
+CasosDoCinema.Registrar(Caso); // Ui/Web/CinemaDaPonte.cs e Filme/CinemaMotor.cs (spec 048)
+CasosDoPalco.Registrar(Caso); // Ui/Web/PalcoDaPonte.cs: o palco das lives (CONTRATO 3.22)
+CasosDoIsolamento.Registrar(Caso); // interface só web: regras puras e a trava de janela WinForms nova (spec 048)
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();

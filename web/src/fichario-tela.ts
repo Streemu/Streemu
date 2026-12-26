@@ -20,7 +20,7 @@ import { montarLivro3d, PERSPECTIVA_DO_ABERTO, type Livro3d } from "./fichario-l
 import { arteDoVerso, patinha } from "./fichario-capa";
 import { aplicarBolso, bolsoDoAcabamento, progressoDoAcabamento } from "./enfeites-bolso";
 import type { AtelieDoPerfil } from "./enfeites-catalogo";
-import { atalhoDe, avisoDoAtelie, DICA_DA_NOVIDADE, type CenaDoAtalho } from "./fichario-botoes-modelo";
+import { atalhoDe, auraParada, avisoDoAtelie, cobertoPeloApp, DICA_DA_NOVIDADE, type CenaDoAtalho } from "./fichario-botoes-modelo";
 import { atelieDoArmazem, dadosDoArmazem, type Atelie } from "./atelie-tela";
 import { abrirGuiaDoAtelie, armazemDoGuia, exemploDeInsignia, fecharGuiaDoAtelie, guiaAberto, guiaFoiVisto } from "./atelie-guia";
 import { embrulhosDoArmazem, type EmbrulhosAbertos } from "./embrulho-tela";
@@ -357,7 +357,8 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   /** A aura e o selo "Novo" do botão do Ateliê, até a primeira abertura. */
   function pintarNovidade(b: HTMLElement | null = conteudo.querySelector<HTMLElement>(".fich-atelie")): void {
     if (b === null) return;
-    const aviso = avisoDoAtelie(guiaMostrado || guiaFoiVisto(vistoDoGuia), leve() || armazem.modoDoApp().transmitindo);
+    const modo = armazem.modoDoApp(); // transmitindo ou assistindo (foco), a aura infinita não gasta CPU
+    const aviso = avisoDoAtelie(guiaMostrado || guiaFoiVisto(vistoDoGuia), auraParada(leve(), modo));
     b.classList.toggle("novo", aviso !== "nenhum");
     b.classList.toggle("parada", aviso === "parada");
     const selo = b.querySelector(".bt-selo");
@@ -1181,7 +1182,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     const cena = cenaDoAtalho();
     if (cena === null || fechamento !== null) return null;
     const campo = e.target instanceof Element && e.target.closest("input, select, textarea, [contenteditable]") !== null;
-    return atalhoDe(cena, e, { campo, coberta: atelie !== null || embrulhos !== null || overlay !== null || guiaAberto() });
+    return atalhoDe(cena, e, { campo, coberta: atelie !== null || embrulhos !== null || overlay !== null || guiaAberto() || cobertoPeloApp(document) });
   }
   const atalhos = (e: KeyboardEvent): void => {
     const a = atalhoDaTecla(e);
@@ -1194,7 +1195,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   window.addEventListener("keydown", atalhos, true); // antes do "qualquer tecla abre": a letra do atalho não abre o fichário
   /** Qualquer tecla (menos Tab, modificadores e Esc, que sai da tela) abre o fichário fechado. */
   const teclaAbreOFechado = (e: KeyboardEvent): void => {
-    if (atelie !== null || embrulhos !== null) return; // o teclado é da camada de cima
+    if (atelie !== null || embrulhos !== null || cobertoPeloApp(document)) return; // o teclado é da camada de cima
     if (!fechado || e.repeat || raiz.getClientRects().length === 0 || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return; // a tecla segurada não repete e não pula a corrida do zíper
     if (e.target instanceof Element && e.target.closest("button, a, [role='button'], input, select, textarea, [contenteditable]") !== null) return; // o Voltar, o som e o Abrir fazem o que são (Enter e Espaço no Abrir clicam nele)
     if (["Tab", "Shift", "Control", "Alt", "Meta", "Escape", "CapsLock"].includes(e.key)) return;

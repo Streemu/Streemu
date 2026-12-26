@@ -1,0 +1,79 @@
+/* Tela Arquivos (arquivos.ts). Uma coluna até 1180 px; dali em diante o envio à esquerda e o andamento à direita. Cores só pelos tokens de telas.css. */
+.arq-colunas { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--pg-vao, 24px); }
+/* o display das classes venceria o atributo hidden */
+.arq-tela [hidden], .arq-pedidos[hidden], .arq-pedidos [hidden] { display: none !important; }
+.arq-envio, .arq-acompanhar { min-width: 0; display: flex; flex-direction: column; gap: var(--pg-vao, 24px); }
+
+.arq-titulo { margin: 0; font-weight: 600; font-size: var(--tipo-action); overflow-wrap: anywhere; }
+.arq-apoio { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+
+.arq-envio .pg-vazio { min-height: 160px; border: 1.5px dashed var(--costura); }
+.arq-busca { max-width: none; }
+.arq-amigos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr)); gap: 4px; max-height: 212px; overflow-y: auto; padding: 2px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.arq-amigo { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border: 1px solid transparent; border-radius: var(--raio-m); background: none; text-align: left; cursor: pointer; }
+.arq-amigo:hover { background: var(--selection-soft); }
+.arq-amigo:active { transform: translateY(1px); }
+.arq-amigo[aria-checked="true"] { background: var(--card-selected); border-color: var(--card-selected-border); }
+.arq-amigo .nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arq-foto { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.arq-insignia { margin-left: auto; flex: none; }
+
+.arq-soltar { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 20px 16px; border: 1.5px dashed var(--costura); border-radius: var(--raio-g); text-align: center; }
+/* o realce ao arrastar por cima é só opacidade e um leve crescimento */
+.arq-soltar::before { content: ""; position: absolute; inset: -1.5px; border: 1.5px solid var(--accent); border-radius: var(--raio-g); background: var(--selection-soft); opacity: 0; pointer-events: none; transition: opacity .15s ease-out, transform .15s ease-out; transform: scale(.98); }
+.arq-soltar.sobre::before { opacity: 1; transform: scale(1); }
+.arq-soltar > * { position: relative; }
+.arq-gato { width: 88px; height: 88px; object-fit: contain; }
+.arq-soltar-frase { margin: 0; font-weight: 600; }
+
+.arq-escolhidos, .arq-lista, .arq-pedidos, .arq-nomes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.arq-nome { display: flex; align-items: center; gap: 12px; min-height: 40px; }
+.arq-nome-texto { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.arq-tirar { display: grid; place-items: center; width: 34px; padding: 0; flex: none; }
+.arq-aviso { margin: 0; }
+
+/* fica à vista no pé da área quando a coluna é comprida (janela baixa) */
+.arq-rodape { position: sticky; bottom: calc(-1 * var(--pg-margem, 16px)); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0 var(--pg-margem, 16px); background: var(--surface); }
+.arq-rodape-texto { flex: 1; min-width: 180px; }
+
+.arq-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px; border: 1px solid var(--card-border); border-radius: var(--raio-m); background: var(--surface-raised); box-shadow: var(--sombra-cartao); }
+.arq-linha-texto { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+.arq-linha-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.arq-linha-acoes:empty { display: none; }
+.arq-selo { background: transparent; border: 1px solid var(--card-border); color: var(--text-muted); }
+.arq-selo[data-tom="ok"] { color: var(--ok); }
+.arq-selo[data-tom="atencao"] { color: var(--warn); border-color: var(--warn-border); }
+.arq-acompanhar .segmentos { align-self: flex-start; }
+.arq-barra { height: 6px; overflow: hidden; border-radius: 3px; background: var(--neutral); }
+.arq-barra-cheia { height: 100%; background: var(--accent-soft); transform: scaleX(0); transform-origin: left; transition: transform .2s linear; }
+
+.arq-pasta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
+.arq-cartao { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--card-selected-border); border-radius: var(--raio-g); background: var(--surface-raised); box-shadow: var(--sombra-cartao); }
+.arq-cartao.alerta { border-color: var(--warn-border); }
+.arq-cartao-topo { display: flex; align-items: center; gap: 12px; }
+
+/* no histórico só a primeira ação (a principal) tem corpo de botão: as demais são só o texto, para a lista ficar calma */
+.arq-historico .botao:not(.primario):not(:first-child) { padding: 0 10px; background: transparent; color: var(--text-muted); }
+.arq-historico .botao:not(.primario):not(:first-child):hover { background: var(--selection-soft); color: var(--text); }
+
+@container raiz (min-width: 1180px) {
+  .arq-colunas { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+}
+/* o cabeçalho e as colunas dividem a mesma largura máxima (--pg-largura do andaime, base.css), senão o título se solta do conteúdo */
+@container raiz (min-width: 1800px) {
+  .arq-pagina { --pg-largura: 1760px; }
+  .arq-colunas { grid-template-columns: minmax(0, 620px) minmax(0, 1fr); }
+  .arq-pedidos { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+}
+@container raiz (min-width: 2560px) {
+  .arq-pagina { --pg-largura: 2200px; }
+  .arq-historico .arq-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(560px, 1fr)); align-items: start; }
+}
+/* janela baixa: sem o gato, para o botão de escolher e o de enviar caberem */
+@media (max-height: 700px) { .arq-gato { display: none; } .arq-soltar { padding: 12px 16px; } }
+@media (prefers-reduced-motion: reduce) {
+  .arq-soltar::before, .arq-barra-cheia { transition: none; }
+  .arq-soltar::before { transform: none; }
+  .arq-amigo:active { transform: none; }
+}

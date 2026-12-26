@@ -1,0 +1,95 @@
+/* O Cinema (telas/cinema.ts). Na sessão o vídeo é o protagonista: o "buraco" é coberto pelo painel nativo do app, então nada pode ficar por cima dele. Cores só pelos tokens (telas.css). */
+.cn-raiz { position: relative; height: 100cqh; display: flex; flex-direction: column; }
+.cn-raiz[hidden], .cn-raiz [hidden] { display: none !important; }
+.cn-raiz > .pg { flex: 1; min-height: 0; height: auto; }
+.cn-raiz > .pg-esqueleto { margin: 24px; }
+.cn-soltando { outline: 2px dashed var(--accent); outline-offset: -6px; }
+.cn-aviso { margin: 0; color: var(--text); }
+.cn-aviso:empty, .cn-recusa:empty, .cn-linha:empty { display: none; }
+.cn-recusa { flex: none; margin: 0; padding: 8px 16px; color: var(--tela-erro-texto); }
+.cn-suave { margin: 0; color: var(--text-muted); }
+
+.cn-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 16px; }
+.cn-capa-caixa { position: relative; }
+.cn-cartao .cn-capa { width: 100%; aspect-ratio: 16 / 10; }
+/* sem filme aberto, a Mumu fica no meio da altura livre, como na Início e no palco */
+.cn-lista:has(.pg-vazio:not([hidden])) .pg-area { display: flex; flex-direction: column; }
+.cn-lista:has(.pg-vazio:not([hidden])) .pg-colunas { flex: 1 0 auto; align-items: stretch; grid-template-rows: minmax(min-content, 1fr); }
+.cn-lista .pg-vazio { flex: 1 0 auto; border: 0; }
+.cn-grade:empty { display: none; }
+.cn-selo { position: absolute; top: 8px; left: 8px; }
+.cn-capa { display: grid; place-items: center; overflow: hidden; border-radius: var(--raio-m); background: linear-gradient(150deg, color-mix(in srgb, var(--accent-muted) 55%, var(--surface-input)), var(--surface-input) 75%); color: var(--text); }
+.cn-capa img { width: 100%; height: 100%; object-fit: cover; }
+/* o ingresso: dois meios-círculos no picote (a 72%), recortados por máscara, e o pesponto por dentro. Parado */
+.cn-ingresso { position: relative; display: flex; align-items: center; width: min(68%, 260px); aspect-ratio: 2 / 1; border-radius: var(--raio-m); background: var(--card-selected);
+  -webkit-mask-image: radial-gradient(circle 9px at 72% 0, transparent 97%, #000), radial-gradient(circle 9px at 72% 100%, transparent 97%, #000); -webkit-mask-composite: source-in;
+  mask-image: radial-gradient(circle 9px at 72% 0, transparent 97%, #000), radial-gradient(circle 9px at 72% 100%, transparent 97%, #000); mask-composite: intersect; }
+.cn-ingresso::before { content: ""; position: absolute; inset: 6px; border: 1.5px dashed var(--costura); border-radius: var(--raio-p); }
+.cn-ingresso::after { content: ""; position: absolute; top: 14px; bottom: 14px; left: 72%; border-left: 2px dashed var(--accent-soft); }
+.cn-ingresso .icone { width: 36px; height: 36px; margin-left: calc(36% - 18px); }
+.cn-nome { margin: 0; font-size: var(--tipo-card-title); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-dono { margin: 0; color: var(--text-muted); }
+.cn-rodape-cartao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.cn-avatares { display: flex; flex-wrap: wrap; gap: 4px; }
+.cn-avatar { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--accent-muted); color: var(--accent-text); font-weight: 700; }
+.cn-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.cn-mumu img { width: 180px; height: 180px; object-fit: contain; }
+.cn-mumu .so-claro, :root[data-tema="claro"] .cn-mumu .so-escuro { display: none; }
+:root[data-tema="claro"] .cn-mumu .so-claro { display: inline; }
+
+/* o título e as colunas dividem a mesma largura máxima (--pg-largura do andaime, base.css) */
+.cn-raiz > .pg:has(.cn-entrada-colunas) { --pg-largura: 1100px; }
+.cn-entrada-colunas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; width: 100%; }
+.cn-capa-grande .cn-capa { width: 100%; aspect-ratio: 16 / 9; }
+.cn-opcoes { display: flex; flex-direction: column; gap: 8px; }
+.cn-opcao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px; border: 1px solid var(--card-border); border-radius: 12px; }
+.cn-opcao-texto { flex: 1; min-width: min(220px, 100%); }
+.cn-opcao-titulo { margin: 0; font-size: var(--tipo-action); }
+.cn-progresso { width: 100%; height: 8px; accent-color: var(--accent); }
+
+.cn-sessao { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 16px; }
+.cn-barra { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.cn-titulos { min-width: 0; }
+.cn-titulo { margin: 0; font-size: var(--tipo-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
+.cn-buraco { flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: 60%; border-radius: 4px; background: var(--video-margin); }
+.cn-painel { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; }
+.cn-linha { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.cn-bloco { display: flex; flex-direction: column; gap: 8px; }
+.cn-bloco h2 { margin: 0; }
+.cn-bloco > .botao { align-self: flex-start; }
+.cn-controles, .cn-fila-botoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.cn-escolha { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.cn-caixa { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+.cn-pessoas, .cn-fila { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.cn-pessoa { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cn-pessoa-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-estado { color: var(--text-muted); font-size: var(--tipo-caption); }
+.cn-estado.ok { color: var(--tela-ok); }
+.cn-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; }
+.cn-item.minha { cursor: grab; }
+.cn-item.atual { background: var(--card-selected); border-color: var(--card-selected-border); }
+.cn-item-nome { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.cn-item-acoes { display: none; gap: 4px; }
+.cn-item.minha .cn-item-acoes { display: flex; }
+.cn-mini { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: var(--neutral); color: var(--neutral-text); cursor: pointer; }
+.cn-mini:hover { background: var(--neutral-hover); }
+.cn-mini .icone { width: 16px; height: 16px; }
+.cn-mini.cima .icone { transform: rotate(180deg); }
+
+@container raiz (min-width: 1920px) { .cn-grade { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 20px; } }
+@container raiz (min-width: 760px) { .cn-entrada-colunas { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } }
+@container raiz (min-width: 1180px) {
+  .cn-corpo { flex-direction: row; justify-content: center; }
+  .cn-buraco { flex: 1; width: auto; min-width: 0; height: 100%; max-height: none; aspect-ratio: auto; }
+  .cn-painel { flex: none; width: 320px; }
+}
+/* ultrawide: o vídeo cresce até a altura toda e o painel fica colado nele, sem vão */
+@container raiz (min-width: 1800px) {
+  .cn-buraco { flex: 0 1 auto; aspect-ratio: 16 / 9; }
+  .cn-painel { width: 400px; }
+  /* o cabeçalho acompanha a largura do vídeo (16:9 na altura que sobra) com o painel; 80px: respiros e o próprio cabeçalho */
+  .cn-barra { width: 100%; max-width: calc((100cqh - 80px) * 16 / 9 + 412px); margin-inline: auto; }
+  .cn-sessao:has(.cn-painel[hidden]) .cn-barra { max-width: calc((100cqh - 80px) * 16 / 9); }
+}

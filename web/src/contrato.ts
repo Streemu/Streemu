@@ -3,6 +3,7 @@
 // (WebView2) e o motor web.
 
 import type { AcaoDoAtelie, AtelieDoPerfil, EstiloDoNome } from "./enfeites-catalogo";
+import type { Modulo } from "./modulo";
 
 export type { AcaoDoAtelie, AtelieDoPerfil, EstiloDoNome };
 
@@ -30,30 +31,30 @@ export interface RespostaNovidades {
 
 // ---- Configurações (F6; docs/CONTRATO-INTERFACE.md, 3.8). PROPOSTA ao dono do Motor (spec 045 D7): lista fechada de chaves, nenhuma do AppState fora dela.
 
-/** As chaves que `config.obter` devolve. Booleanas, menos `canalAtualizacao` ("nightly" ou "stable"). */
+/** As chaves que `config.obter` devolve: ligado/desligado, uma opção de uma lista (texto) ou um número (`seloOpacidade`). */
 export type ChaveDeConfig =
   | "dicasDeUso" | "animacoesLeves" | "avisosDesligados"
   | "liveBadgeHidden" | "openMyLiveOnStart" | "somNaLiveDesligado" | "ofertaFpsSobreOJogoDesligada" | "fpsSegueCapturaDesligado"
-  | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows"
+  | "seloEstilo" | "seloTamanho" | "seloOpacidade" | "seloPiscar" | "seloCanto" | "seloEspectadores" | "seloModoFotos" | "seloCentroNoUltrawide" // o selo "AO VIVO"; a última só existe com monitor largo
+  | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows" | "encoder" | "latencia" | "escala" | "tema"
   | "soQuandoMarcarSerie"
   | "interfaceNova" | "interfaceNovaErro"; // spec 053: a opção "Interface nova (beta)" (ausente = sem convite ou sem WebView2) e o texto da troca que não aconteceu
 
-/** As que a página já edita (F6b, e o interruptor da série da live do Diagnóstico na F9). O resto é só leitura até a fatia que o liberar. */
-export type ChaveEditavel = "dicasDeUso" | "animacoesLeves" | "avisosDesligados" | "soQuandoMarcarSerie" | "interfaceNova";
+/** As que a página muda (`config.definir`): todas, menos o texto de erro da interface nova. */
+export type ChaveEditavel = Exclude<ChaveDeConfig, "interfaceNovaErro">;
+export type ValorDeConfig = boolean | string | number;
 
-/** As categorias da 047, seção 4 (o `firewall` é o botão de Sistema, que na tela WinForms mora na página Conexão). */
-export type CategoriaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "firewall" | "diagnostico";
-/** As sete abas das Configurações (a `CategoriaDeConfig` sem o `firewall`, que é o botão de Sistema). */
-export type AbaDeConfig = Exclude<CategoriaDeConfig, "firewall">;
+/** As sete abas das Configurações. */
+export type AbaDeConfig = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "diagnostico";
 
 /** As telas que o app deixa a página abrir (`tela.abrir`). */
 export type NomeDeTela = "novidades" | "apoiar";
 
 export interface RespostaConfig {
-  readonly valores: Readonly<Partial<Record<ChaveDeConfig, boolean | string>>>;
+  readonly valores: Readonly<Partial<Record<ChaveDeConfig, ValorDeConfig>>>;
   /** Chave que não vale para esta conta agora, com o motivo (ex.: `animacoesLeves` sem a liberação das insígnias). */
   readonly bloqueadas: Readonly<Partial<Record<ChaveDeConfig, string>>>;
-  /** F9: a aba que o app quer à vista (o sinal do diagnóstico na barra abre direto no Diagnóstico). Vem só no `config.obter`, uma vez; nunca no `config.mudou`. */
+  /** F9: a aba que o app quer à vista (o sinal do diagnóstico na barra abre direto no Diagnóstico). Vem só no `config.obter`, até a página confirmar com `config.categoria`; nunca no `config.mudou`. */
   readonly irPara?: AbaDeConfig;
 }
 
@@ -65,8 +66,24 @@ export type ModoDoDiagnostico = "ligado" | "anonimo" | "desligado";
 export type EstadoDoDiagnostico = "preparando" | "ok" | "erro" | "desligado";
 /** Por que a série da live subiu; o que o app não reconhece vira `outro`. */
 export type MotivoDoEnvio = "marcou" | "falhaGrave" | "problemaNaLive" | "pedidoDeAmigo" | "outro";
-/** Os botões do Diagnóstico que abrem janela ou agem no PC. */
-export type AcaoDoDiagnostico = "marcar" | "verEnviado" | "sobre" | "copiarRelatorio" | "abrirPastaLogs";
+/** Os botões do Diagnóstico que agem no PC (`diag.acao`). Ver envios, sobre e detalhes são do módulo `detalhes`. */
+export type AcaoDoDiagnostico = "marcar" | "copiarRelatorio" | "abrirPastaLogs";
+
+/** O estado do módulo `ajustes` (Configurações): o Firewall do Windows. */
+export interface EstadoDosAjustes {
+  readonly firewall: { readonly estado: "verificando" | "bloqueado" | "liberado" | "semRegra" | "desconhecido"; readonly frase: string; readonly ocupado: boolean };
+}
+
+/** O estado do módulo `detalhes` (Diagnóstico): nulo com os "Detalhes técnicos" fechados. */
+export interface EstadoDosDetalhes {
+  readonly registro: { readonly tecnico: string; readonly linhas: readonly string[] } | null;
+}
+
+/** Um texto que o app mostrava em janela (o que sobe, um envio, o sobre). */
+export interface TextoDoApp {
+  readonly titulo: string;
+  readonly texto: string;
+}
 
 export interface EnvioDoHistorico {
   /** Opaco: serve só para distinguir um envio de outro. */
@@ -166,7 +183,7 @@ export interface MotorDaBarra {
   barraObter(): Promise<EstadoDaBarra>;
   /** Chama `aoMudar` com o estado novo quando algo da barra muda (só quando muda de fato). */
   aoMudarBarra(aoMudar: (e: EstadoDaBarra) => void): () => void;
-  /** Vai para o destino; `retangulo` vale para `avisos` e `filtroGrupo` (menus nativos), `id` para `menuAmigo` e `fichario` (a pessoa; ausente = a própria), `categoria` para `configuracoes`. */
+  /** Vai para o destino; `retangulo` vale para `avisos` e `filtroGrupo` (menus) e, opcional, para `menuAmigo` (a linha do amigo), `id` para `menuAmigo` e `fichario` (a pessoa; ausente = a própria), `categoria` para `configuracoes`. */
   barraIr(destino: DestinoDoApp, extra?: { readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil" }): Promise<void>;
   barraRecolher(recolhida: boolean): Promise<void>;
   /**
@@ -384,7 +401,36 @@ export interface MotorDePerfil {
 export type ModoDeTema = "escuro" | "claro" | "auto";
 
 /** Fronteira única entre a tela e o resto do produto. */
+/** As telas do app (`tela.ir`, `tela.aberta`); os mesmos nomes de `Ui/Web/RotasDaCasca.cs`. */
+export type Rota = "inicio" | "transmitir" | "palco" | "cinema" | "arquivos" | "grupos" | "mumu" | "apoiar" | "novidades" | "configuracoes" | "fichario";
+
+export type TipoDeAviso = "info" | "sucesso" | "atencao" | "erro";
+
+export interface BotaoDoDialogo {
+  readonly id: string;
+  readonly rotulo: string;
+  readonly tipo?: "primario" | "neutro" | "perigo";
+}
+
+export interface PedidoDeDialogo {
+  readonly titulo: string;
+  readonly texto: string;
+  /** De 1 a 3, na ordem em que aparecem. */
+  readonly botoes: readonly BotaoDoDialogo[];
+  /** O botão do Enter (e o que confirma o campo). Ausente = o primeiro primário ou de perigo. */
+  readonly padrao?: string;
+  /** O foco começa num botão que não é o principal (um Enter por engano não aceita), como já acontece com o principal de perigo. */
+  readonly focoNoSeguro?: boolean;
+  readonly campo?: { readonly maximo: number; readonly valor?: string; readonly rotulo?: string };
+  /** Segundos até a pergunta se fechar sozinha, só com o campo vazio. Ausente = fica até a resposta. */
+  readonly expiraSemTexto?: number;
+}
+
 export interface Motor {
+  /** O armazém de um módulo do app (`modulo.ts`): o mesmo a cada chamada. */
+  modulo<T>(nome: string): Modulo<T>;
+  /** Vai a uma tela do app (`tela.ir`). `id`: a pessoa ou o item que a tela mostra, quando ela o aceita. */
+  irParaTela(tela: Rota, id?: string): Promise<void>;
   /** F7 (PROPOSTA): o Perfil (cartão, fichário, molduras). Ausente no motor do navegador; sem ele a categoria Perfil mostra só a frase de que o Perfil ainda não está nesta tela. */
   readonly perfil?: MotorDePerfil;
   /** F8b (PROPOSTA): a barra lateral no app. Ausente no motor do navegador. */
@@ -400,13 +446,11 @@ export interface Motor {
   /** PROPOSTA (F6). Os valores das opções e as que estão bloqueadas nesta conta. */
   configObter(): Promise<RespostaConfig>;
   /** PROPOSTA (F6b). Grava uma opção editável pelo mesmo código da tela do app e devolve o valor que ficou. Rejeita com `ErroDaPonte` (`chave_desconhecida`, `valor_invalido`) se o app recusar. */
-  configDefinir(chave: ChaveEditavel, valor: boolean): Promise<boolean>;
+  configDefinir<V extends ValorDeConfig>(chave: ChaveEditavel, valor: V): Promise<V>;
   /** PROPOSTA (F6a). Chama `aoMudar` quando o estado das opções muda (pela página ou por fora dela); devolve a função que cancela. */
   aoMudarConfig(aoMudar: (r: RespostaConfig) => void): () => void;
-  /** PROPOSTA (F6a). O motor sabe abrir uma categoria na tela do app? Só o motor da ponte (o navegador não tem "tela do app"): senão a página não mostra o botão. */
-  podeAbrirNoApp(): boolean;
-  /** PROPOSTA (F6a). Abre a categoria na tela WinForms de Configurações. */
-  configAbrirNoApp(categoria: CategoriaDeConfig): Promise<void>;
+  /** Há o app do PC por trás? Sem ele (navegador) somem o Diagnóstico e o que só o PC faz (Firewall, selo de exemplo). */
+  temApp(): boolean;
   /** PROPOSTA (plano 048). Avisa o app da aba que a página mostrou e, só na troca de aba, do tempo que levou (`ms`, clique até a pintura), para a telemetria. Quem chama ignora a falha: não pode quebrar a página. */
   configCategoria(pagina: AbaDeConfig, ms?: number): Promise<void>;
   /** PROPOSTA (F6a). Leva a pessoa a outra tela da casca. */

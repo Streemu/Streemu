@@ -58,11 +58,18 @@ internal static partial class RecursosWeb
     /// </summary>
     public static string PaginaDaBarra(string? tema = null) => Marcar(PaginaInicial(), tema, "barra");
 
+    /// <summary>A página da janela de página (menus, pergunta por cima do palco e caixa de denúncia): o mesmo pacote, com o raiz marcado <c>data-tela="menu"</c> (<c>menu-janela.ts</c>).</summary>
+    public static string PaginaDoMenu(string? tema = null) => Marcar(PaginaInicial(), tema, "menu");
+
+    /// <summary>A faixa de controles solta do palco, na janela por cima do vídeo (<c>palco-controles.ts</c>). <paramref name="papel"/> é <c>cheia</c> ou <c>pequena</c>.</summary>
+    public static string PaginaDosControles(string papel, string? tema = null) =>
+        Marcar(PaginaInicial(), tema, "palco-controles").Replace("data-tela=\"palco-controles\"", $"data-tela=\"palco-controles\" data-papel=\"{(papel == "cheia" ? "cheia" : "pequena")}\"", StringComparison.Ordinal);
+
     static string Marcar(string html, string? tema, string? tela)
     {
         int i = html.IndexOf("<html", StringComparison.Ordinal);
         if (i < 0) return html;
-        string marcas = " data-casca=\"app\"" + (tela == "barra" ? " data-tela=\"barra\"" : "") + (tema is "claro" or "escuro" ? $" data-tema=\"{tema}\"" : "");
+        string marcas = " data-casca=\"app\"" + (tela is "barra" or "menu" or "palco-controles" ? $" data-tela=\"{tela}\"" : "") + (tema is "claro" or "escuro" ? $" data-tema=\"{tema}\"" : "");
         return html.Insert(i + "<html".Length, marcas);
     }
 }

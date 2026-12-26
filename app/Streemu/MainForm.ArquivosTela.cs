@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Streemu.Arquivos;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -52,16 +53,17 @@ public partial class MainForm
     void MostrarArquivos(string? amigoId = null)
     {
         if (!ArquivosLigado) return;
-        var tela = TelaDeArquivos();
+        // com a casca no comando a tela WinForms nem nasce (se ela cair, o redesenho a cria)
+        var tela = ChaveInterfaceWeb.Ligada && CascaWeb.Sessao.PodeAbrir ? _arquivosTela : TelaDeArquivos();
         HideFlyout();
         if (_preparationBusy) return;
         _preparationView = _stageView = _settingsView = _filmeView = false;
         _arquivosView = true;
         _gruposView = _novidadesView = _mumuView = _apoiarView = _ficharioView = false;
-        if (amigoId != null) { tela.AbrirAba(0); tela.EscolherAmigo(amigoId); }
+        if (amigoId != null) { tela?.AbrirAba(0); tela?.EscolherAmigo(amigoId); ArquivosWeb.EscolherAmigo(amigoId); }
         _arquivosSujo = true;
+        ApplyView(); // antes do redesenho: só depois dele se sabe se a casca cobre a tela
         AtualizarTelaArquivos();
-        ApplyView();
     }
 
     // ------------------------------------------------------------------ redesenho
@@ -71,11 +73,13 @@ public partial class MainForm
     void AtualizarTelaArquivos()
     {
         bool amigos = ++_arquivosTicks % 4 == 0; // a lista de amigos muda devagar: 1 vez por segundo basta
+        if (_arquivosView && !_cascaCobre && _arquivosTela == null) { TelaDeArquivos(); _arquivosSujo = true; } // a casca caiu ou não cobre a vista
         if (!_arquivosSujo && !amigos) return;
         _arquivosSujo = false;
+        AvisarArquivosNaWeb(amigos); // MainForm.ArquivosWeb.cs: no máximo 4 vezes por segundo, como esta tela
         var agora = DateTime.Now;
         var pedidos = PedidosArquivo.OrderBy(p => p.Criado).ToList();
-        if (_arquivosTela is { } tela) // os cards do Início e a barra valem mesmo antes de a tela existir
+        if (!_cascaCobre && _arquivosTela is { } tela) // os cards do Início e a barra valem mesmo antes de a tela existir
         {
             tela.MostrarAmigos((_room?.Friends ?? []).OrderBy(f => NomeNaTela(f)).Select(f => new AmigoParaArquivo(f.Id, NomeNaTela(f), TextoDoPedido.Cor(f.Id), f.Visual)).ToList());
             tela.MostrarAndamento(pedidos.Select(p => new PedidoNaTela(p.Pedido, TextoDoPedido.Linha(p, agora))).ToList());
@@ -146,6 +150,19 @@ public partial class MainForm
     async Task AcaoNoPedidoAsync(string pedido, string codigo)
     {
         string? erro = null;
+        if (codigo is TextoDoPedido.Abrir or TextoDoPedido.Pasta)
+        {
+            if (_pedidosArquivo.TryGetValue(pedido, out var p) && p.Caminhos.Values.FirstOrDefault() is string c) AbrirOuMostrar(c, codigo == TextoDoPedido.Pasta);
+        }
+        else erro = await FazerNoPedidoAsync(pedido, codigo);
+        if (erro != null) { _arquivosTela?.Avisar(erro); Notify(erro); }
+        _arquivosSujo = true;
+    }
+
+    /// <summary>Os botões de um pedido que não abrem nada (aceitar, recusar, cancelar, mandar, relay), para as duas telas. Devolve o motivo se não deu.</summary>
+    async Task<string?> FazerNoPedidoAsync(string pedido, string codigo)
+    {
+        string? erro = null;
         switch (codigo)
         {
             case TextoDoPedido.Aceitar: erro = await AceitarPedidoArquivoAsync(pedido); break;
@@ -153,12 +170,9 @@ public partial class MainForm
             case TextoDoPedido.Recusar: RecusarPedidoArquivo(pedido); break;
             case TextoDoPedido.Cancelar: CancelarPedidoArquivo(pedido); break;
             case TextoDoPedido.RelaySim or TextoDoPedido.RelayNao: ResponderRelayArquivo(pedido, codigo == TextoDoPedido.RelaySim); break;
-            case TextoDoPedido.Abrir or TextoDoPedido.Pasta:
-                if (_pedidosArquivo.TryGetValue(pedido, out var p) && p.Caminhos.Values.FirstOrDefault() is string c) AbrirOuMostrar(c, codigo == TextoDoPedido.Pasta);
-                break;
         }
-        if (erro != null) { _arquivosTela?.Avisar(erro); Notify(erro); }
         _arquivosSujo = true;
+        return erro;
     }
 
     void AcaoNoHistorico(bool recebido, int indice, string codigo)
@@ -173,7 +187,7 @@ public partial class MainForm
     async Task PedirDeNovoDaTelaAsync(ItemHistorico item)
     {
         if (await PedirArquivoDeNovoAsync(item) is string erro) Notify(erro);
-        else Notify($"Pedido de novo a {item.Apelido}. Quando ele mandar, chega sozinho.");
+        else Notify(TextoDoPedido.AvisoDePedidoDeNovo(item.Apelido));
     }
 
     /// <summary>Abrir o arquivo (o Windows pergunta pelo SmartScreen se for um programa: ele tem a marca da internet) ou mostrá-lo na pasta.</summary>
@@ -190,12 +204,19 @@ public partial class MainForm
             if (r == DialogResult.Cancel) return;
             if (r == DialogResult.Yes) naPasta = true;
         }
+        if (AbrirNoWindows(caminho, naPasta) is string erro) Notify(erro);
+    }
+
+    /// <summary>Abre o arquivo, ou o mostra na pasta, sem perguntar nada (quem chama já decidiu). Devolve o motivo se o Windows não abriu.</summary>
+    static string? AbrirNoWindows(string caminho, bool naPasta)
+    {
         try
         {
             if (naPasta) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{caminho}\"") { UseShellExecute = true });
             else Process.Start(new ProcessStartInfo(caminho) { UseShellExecute = true });
+            return null;
         }
-        catch (System.ComponentModel.Win32Exception e) { Notify($"O Windows não abriu o arquivo ({e.Message})."); }
+        catch (System.ComponentModel.Win32Exception e) { return ArquivosDaPonte.FalhaAoAbrir(e); }
     }
 
     void TrocarPastaDeRecebidos()

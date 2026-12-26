@@ -1,0 +1,145 @@
+/* A Início. Cores só pelos tokens (telas.css); faixas pela largura do #raiz, como o base.css. A grade tem teto de 5 colunas (2164 px = 5 cartões de 420 px e 4 vãos). */
+/* a largura máxima é a do andaime (base.css), igual à das outras telas, para o título cair no mesmo eixo no ultrawide */
+.ini { --ini-cartao: 360px; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 24px; align-items: start; }
+.ini-avisos { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.ini-avisos:not(:has(> :not([hidden]))) { display: none; }
+.ini-principal { display: contents; }
+.ini-painel:empty { display: none; }
+.ini-aviso { max-width: 70ch; margin: 0; color: var(--text-muted); }
+.ini-aviso.atencao { color: var(--text); border-left: 3px solid var(--tela-selo-fundo); padding-left: 10px; }
+.ini-sala { align-items: flex-start; }
+.ini-sala[hidden] { display: none; }
+.ini-sala-frase { max-width: 70ch; margin: 0; text-wrap: balance; }
+.ini-sala-apoio { max-width: 70ch; margin: 0; color: var(--text-muted); }
+
+/* a coluna dos convites e da minha live: no alto da tela estreita, à direita na larga */
+.ini-lado { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ini-lado > :is(:empty, [hidden]) { display: none; }
+.ini-lado:not(:has(> :not(:empty, [hidden]))) { display: none; }
+.ini-convites, .ini-pedidos, .ini-minha { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ini-convite { border-color: var(--card-selected-border); }
+.ini-convite-titulo { margin: 0; font-size: var(--tipo-action); line-height: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.ini-convite-apoio { margin: 0; color: var(--text-muted); }
+.ini-minha-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+/* na tela estreita os blocos são baixos (texto à esquerda, botões à direita), para os cartões não saírem da primeira dobra */
+.ini-bloco { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.ini-bloco-textos { display: flex; flex-direction: column; gap: 4px; min-width: min(240px, 100%); }
+.ini-bloco .ini-acoes { margin-top: 0; }
+
+.ini-palco { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ini-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--ini-cartao), 100%), 1fr)); gap: 16px; max-width: 2164px; }
+.ini-grade[hidden] { display: none; }
+/* com duas ou três, cada cartão cresce até o teto em vez de sobrar uma coluna vazia */
+.ini-grade[data-n="2"], .ini-grade[data-n="3"] { grid-template-columns: repeat(auto-fit, minmax(min(var(--ini-cartao), 100%), 1fr)); }
+.ini-grade[data-n="2"] { max-width: 1136px; }
+.ini-grade[data-n="3"] { max-width: 1712px; }
+.ini-resto:empty { display: none; }
+.ini-so { margin: 0; color: var(--text-muted); text-wrap: balance; }
+
+/* a miniatura fica dentro do cartão, com o canto interno macio */
+.ini-cartao { padding: 6px; gap: 0; }
+/* a live que já estou vendo: fundo de seleção e anel, além do selo */
+.ini-cartao.vendo { background: var(--card-selected); border-color: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft), var(--sombra-cartao); }
+/* no fundo selecionado o botão neutro quase sumia: ganha um fio (3:1 contra o cartão) */
+.ini-cartao.vendo .botao:not(.primario):not(.perigo) { box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.ini-tela { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; border-radius: var(--raio-m); background: var(--surface-input); color: var(--text-muted); cursor: pointer; }
+/* vinheta parada no rodapé, só sobre a miniatura */
+.ini-tela:has(.ini-imagem:not([hidden]))::after { content: ""; position: absolute; inset: 45% 0 0; background: linear-gradient(transparent, rgba(16, 6, 28, .6)); pointer-events: none; }
+/* sem miniatura: um pano pespontado com o ícone no meio */
+.ini-sem-imagem { position: absolute; inset: 0; display: grid; place-items: center; background: repeating-linear-gradient(45deg, transparent 0 13px, color-mix(in srgb, var(--costura) 20%, transparent) 13px 14px); }
+.ini-sem-imagem::after { content: ""; position: absolute; inset: 8px; border: 1.5px dashed var(--costura); border-radius: var(--raio-p); }
+.ini-sem-imagem .icone { box-sizing: content-box; padding: 14px; border-radius: 50%; background: var(--surface-raised); box-shadow: var(--sombra-cartao); }
+.ini-imagem { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ini-imagem[hidden] { display: none; }
+.ini-ao-vivo { position: absolute; z-index: 1; top: 8px; left: 8px; }
+.ini-tempo { position: absolute; z-index: 1; right: 8px; bottom: 8px; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: rgba(16, 6, 28, .74); color: #fff; }
+.ini-vendo { position: absolute; z-index: 1; top: 8px; right: 8px; gap: 4px; }
+.ini-vendo .icone { width: 14px; height: 14px; }
+.ini-vendo[hidden] { display: none; }
+.ini-info { display: flex; flex-direction: column; gap: 10px; padding: 12px 10px 10px; min-width: 0; }
+.ini-quem { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ini-textos { min-width: 0; }
+.ini-nome { margin: 0; font-size: var(--tipo-action); line-height: 22px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ini-detalhe { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
+.ini-contagem { margin: 0; color: var(--text-muted); font-size: 13px; }
+.ini-pessoas { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.ini-rostos { display: flex; }
+.ini-rostos:empty { display: none; }
+.ini-rostos > * + * { margin-left: -8px; }
+.ini-retrato { display: grid; place-items: center; flex: none; border-radius: 50%; object-fit: cover; background: var(--accent-muted); color: var(--accent-text); font-weight: 700; }
+.ini-retrato.grande { width: 40px; height: 40px; }
+.ini-retrato.pequeno { width: 28px; height: 28px; font-size: 12px; border: 2px solid var(--surface-raised); }
+.ini-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+
+/* uma live só: o cartão vira um destaque largo, em vez de uma miniatura perdida */
+/* o vazio fica no meio do espaço que sobra da tela, com a Mumu grande (menor em janela baixa) */
+.ini-pg:has(.ini-mumu) .pg-area { display: flex; flex-direction: column; }
+.ini-pg:has(.ini-mumu) .pg-colunas { flex: 1 0 auto; align-items: stretch; grid-template-rows: minmax(min-content, 1fr); }
+.ini:not(.com-painel):has(.ini-mumu) { flex: 1 0 auto; display: flex; flex-direction: column; align-items: stretch; }
+.ini-palco:has(.ini-mumu), .ini-resto:has(.ini-mumu), .ini-resto:has(.ini-mumu) .pg-vazio { display: flex; flex-direction: column; flex: 1 0 auto; }
+.ini-resto .pg-vazio:has(.ini-mumu) { border: 0; justify-content: center; }
+.ini-resto .ini-mumu img { width: clamp(150px, 30cqh, 300px); max-width: none; height: auto; aspect-ratio: 1; }
+.ini-mumu .so-claro, :root[data-tema="claro"] .ini-mumu .so-escuro { display: none; }
+:root[data-tema="claro"] .ini-mumu .so-claro { display: inline; }
+
+@container raiz (min-width: 720px) {
+  .ini-cartao { max-width: 560px; }
+  .ini-grade.uma .ini-nome { font-size: var(--tipo-title); line-height: 30px; }
+  .ini-grade.uma { grid-template-columns: minmax(0, 960px); }
+  .ini-grade.uma .ini-cartao { max-width: none; flex-direction: row; align-items: stretch; }
+  .ini-grade.uma .ini-tela { flex: 0 1 560px; min-width: 0; align-self: center; }
+  .ini-grade.uma .ini-info { flex: 1 1 260px; justify-content: center; padding: 20px 24px; }
+  .ini-grade.uma .ini-acoes { margin-top: 0; }
+}
+@container raiz (min-width: 1180px) {
+  .ini:not(.com-painel) { grid-template-columns: minmax(0, 1fr) 320px; grid-auto-flow: row dense; } /* dense: o palco (depois do lado no HTML e no teclado) sobe para a mesma linha */
+  .ini:not(.com-painel):not(:has(.ini-lado > :not(:empty, [hidden]))) { grid-template-columns: minmax(0, 1fr); }
+  .ini-lado { grid-column: 2; }
+  .ini-palco { grid-column: 1; }
+  .ini-bloco { flex-direction: column; align-items: stretch; } /* na coluna do lado, empilhado */
+  .ini-grade.uma { grid-template-columns: minmax(0, 1100px); }
+  /* vazio com convite ou a minha live: a coluna do lado continua ao lado */
+  .ini:not(.com-painel):has(.ini-mumu):has(.ini-lado > :not(:empty, [hidden])) { display: grid; grid-template-rows: auto 1fr; }
+  .ini:not(.com-painel):has(.ini-mumu):has(.ini-lado > :not(:empty, [hidden])) > .ini-principal > .ini-lado { grid-row: 2; }
+  .ini:not(.com-painel):has(.ini-mumu):has(.ini-lado > :not(:empty, [hidden])) > .ini-principal > .ini-palco { grid-row: 2; align-self: stretch; }
+}
+/* com a coluna do lado, duas ou três lives crescem até encostar nela */
+@container raiz (min-width: 1180px) {
+  .ini-grade[data-n="2"], .ini-grade[data-n="3"] { max-width: none; }
+  .ini-grade[data-n="2"] .ini-cartao, .ini-grade[data-n="3"] .ini-cartao { max-width: none; }
+}
+/* na coluna do lado o pedido de arquivo tem a largura dos outros blocos (arquivos.css abre colunas de 420 px nas telas largas) */
+.ini-pedidos .arq-pedidos { grid-template-columns: minmax(0, 1fr); }
+@container raiz (min-width: 1800px) { .ini:not(.com-painel) { grid-template-columns: minmax(0, 1fr) 360px; } .ini:not(.com-painel) .ini-lado { max-width: 360px; } }
+/* ultrawide: poucos cartões crescem em vez de deixar um vão até a coluna do lado */
+@container raiz (min-width: 2560px) {
+  .ini { --ini-cartao: 440px; }
+  .ini-cartao { max-width: 760px; }
+  .ini-grade.uma { grid-template-columns: minmax(0, 1400px); }
+  .ini-grade.uma .ini-cartao { max-width: none; }
+  .ini-grade.uma .ini-tela { flex-basis: 860px; }
+}
+
+/* a preparação da transmissão à direita (mostraPainel: área a partir de 1000 px, sem a própria live). Fica presa no topo, no máximo da altura da área: o botão nunca sai da vista */
+.ini-pg.com-painel .pg-area { container: ini-area / size; }
+.ini.com-painel { grid-template-columns: minmax(0, 1fr) clamp(340px, 33cqw, 440px); }
+.ini.com-painel > .ini-principal { display: flex; flex-direction: column; gap: 16px; min-width: 0; container: ini-principal / inline-size; }
+.ini.com-painel > .ini-painel { position: sticky; top: 0; display: flex; flex-direction: column; min-width: 0; max-height: 100cqh; }
+.ini.com-painel:has(.ini-mumu) { flex: 1 0 auto; grid-template-rows: minmax(min-content, 1fr); }
+.ini.com-painel:has(.ini-mumu) > .ini-principal { align-self: stretch; }
+/* na coluna principal os blocos voltam a ser baixos (texto à esquerda, botões à direita) */
+.ini.com-painel .ini-lado .ini-bloco { flex-direction: row; align-items: center; }
+/* uma live só com a coluna principal estreita: o cartão volta a ser em pé */
+@container ini-principal (max-width: 759.98px) {
+  .ini.com-painel .ini-grade.uma { grid-template-columns: minmax(0, 560px); }
+  .ini.com-painel .ini-grade.uma .ini-cartao { flex-direction: column; max-width: 560px; }
+  .ini.com-painel .ini-grade.uma .ini-tela { flex: none; align-self: stretch; }
+  .ini.com-painel .ini-grade.uma .ini-info { flex: none; padding: 12px 10px 10px; }
+}
+
+/* o `.botao:hover` do estilo.css vem depois do componentes.css e apagava o vermelho do botão de parar */
+.ini-pg .botao.perigo:hover { background: var(--error); filter: brightness(1.12); }
+/* parado por `aria-disabled`, que não tira o foco */
+.ini-pg .botao[aria-disabled="true"] { opacity: .5; cursor: default; }
+.ini-pg .botao[aria-disabled="true"]:active { transform: none; }
+.pg[data-leve="1"] .botao:active:not(:disabled) { transform: none; }

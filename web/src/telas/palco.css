@@ -1,0 +1,112 @@
+/* O palco das lives (telas/palco.ts). O vídeo é uma janela nativa por cima da página: NADA pode ficar sobre ele. A barra fica embaixo de cada peça e o topo, fora do palco. Cores só pelos tokens.
+   A única animação é opacidade curta (a faixa da tela cheia). */
+.pl-raiz { height: 100cqh; display: flex; flex-direction: column; gap: 8px; padding: 8px; box-sizing: border-box; background: var(--surface); }
+.pl-raiz.cheia { padding: 0; gap: 0; background: var(--video-margin); }
+.pl-raiz[hidden], .pl-raiz [hidden], .pl-faixa [hidden], .pl-faixa[hidden] { display: none !important; }
+.pl-raiz > .pg-esqueleto { margin: 16px; }
+
+.pl-topo { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 40px; }
+.pl-presets { flex-wrap: wrap; }
+.pl-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pl-chip { min-height: 32px; padding: 0 12px; border: 1px solid var(--card-border); border-radius: 999px; background: var(--surface-raised); color: var(--text); cursor: pointer; font: inherit; }
+.pl-chip:hover { border-color: var(--card-selected-border); }
+.pl-som { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-left: auto; cursor: pointer; }
+/* aviso e recusa dividem a linha do topo: uma linha nova mudaria a altura do palco e mexeria nos vídeos */
+.pl-aviso, .pl-recusa { flex: 1 1 0; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pl-aviso { color: var(--text-muted); }
+.pl-recusa { color: var(--tela-erro-texto); }
+.pl-aviso:empty, .pl-recusa:empty { display: none; }
+
+.pl-palco { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pl-palco > .pg-vazio { position: absolute; inset: 0; min-height: 0; border: 0; } /* sem moldura: só a Mumu na almofada */
+.pl-mumu img { width: 180px; height: 180px; object-fit: contain; }
+.pl-mumu .so-claro, .pl-mumu-pequena.so-claro, :root[data-tema="claro"] .pl-mumu .so-escuro, :root[data-tema="claro"] .pl-mumu-pequena.so-escuro { display: none; }
+:root[data-tema="claro"] .pl-mumu .so-claro, :root[data-tema="claro"] .pl-mumu-pequena.so-claro { display: inline; }
+
+.pl-peca { position: absolute; display: flex; flex-direction: column; min-width: 0; }
+/* a borda é discreta: só o anel de foco do teclado, por fora do vídeo */
+.pl-peca:focus-visible { outline-offset: 1px; }
+.pl-peca.marcada .pl-barra { background: var(--selection-soft); border-radius: 8px; }
+.pl-video { container: lugar / size; flex: none; min-height: 0; overflow: hidden; background: var(--video-margin); color: var(--stage-text); border-radius: 4px; }
+.pl-lugar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; text-align: center; overflow: hidden; }
+.pl-mumu-pequena { width: min(96px, 30%); max-height: 40%; object-fit: contain; }
+.pl-frase-grande { max-width: 46ch; margin: 0; overflow-wrap: anywhere; }
+.pl-botoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.pl-botoes:empty { display: none; }
+.pl-curta { display: none; }
+/* peça pequena: frase curta e só o botão principal, sem Mumu */
+@container lugar (max-height: 190px) or (max-width: 260px) {
+  .pl-lugar { gap: 4px; padding: 4px; }
+  .pl-mumu-pequena.so-escuro, .pl-mumu-pequena.so-claro, .pl-longa, .pl-botoes > :not(:first-child) { display: none !important; }
+  .pl-curta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .pl-frase-grande { font-size: var(--tipo-caption); }
+  .pl-botoes .botao { min-height: 32px; padding: 0 8px; font-size: var(--tipo-caption); }
+}
+
+/* A barra: 40 px, alvos de 32. A largura dela decide o que aparece (container query). */
+.pl-barra { flex: none; container: barra / inline-size; display: flex; align-items: center; gap: 4px; height: 40px; min-width: 0; padding: 0 4px; box-sizing: border-box; color: var(--text); }
+/* grupos: som | nome, jogo e qualidade | quem assiste | ações | fechar. Só fios de 1 px, sem mudar a altura */
+.pl-barra { background: var(--surface-raised); border-radius: 0 0 var(--raio-p) var(--raio-p); }
+.pl-info, .pl-quem, .pl-parar { position: relative; }
+.pl-info { padding-left: 10px; }
+.pl-info::before, .pl-quem::before, .pl-parar::before { content: ""; position: absolute; top: 50%; left: 0; width: 1px; height: 18px; transform: translateY(-50%); background: var(--separator); }
+.pl-vol[hidden] + .pl-info { padding-left: 0; }
+.pl-vol[hidden] + .pl-info::before { content: none; }
+.pl-quem { margin-left: 4px; padding-left: 8px; }
+.pl-parar { margin-left: 8px; }
+.pl-parar::before { left: -6px; }
+.pl-btn { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 32px; height: 32px; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+.pl-btn:hover { background: var(--selection-soft); }
+.pl-btn[aria-pressed="true"] { background: var(--accent-muted); color: var(--accent-text); }
+.pl-btn .icone { width: 18px; height: 18px; }
+.pl-barra.muda .pl-mudo { color: var(--tela-erro-texto); }
+.pl-vol { flex: none; width: 84px; height: 32px; margin: 0; accent-color: var(--accent); }
+.pl-barra.muda .pl-vol { opacity: .5; }
+/* uma linha só: o que não cabe inteiro passa para a segunda, que não aparece (a qualidade some antes de cortar o nome); o jogo (base de 2,5em, para não virar só reticências) fica com a sobra */
+.pl-info { flex: 1; min-width: 0; margin-left: 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; height: 20px; line-height: 20px; white-space: nowrap; overflow: hidden; }
+.pl-nome { flex: 0 1 auto; max-width: 100%; font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pl-jogo, .pl-tempo, .pl-anunciada { color: var(--text-muted); font-size: var(--tipo-caption); overflow: hidden; text-overflow: ellipsis; }
+.pl-jogo { flex: 1 1 2.5em; max-width: max-content; min-width: 0; }
+.pl-tempo, .pl-anunciada { flex: none; }
+.pl-frase { display: none; flex: 1; min-width: 0; font-size: var(--tipo-caption); overflow: hidden; text-overflow: ellipsis; }
+.pl-info.com-frase > :not(.pl-frase) { display: none; }
+.pl-info.com-frase .pl-frase { display: block; }
+.pl-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.pl-qual[data-nivel="alerta"] .pl-ponto { background: var(--warn); }
+.pl-qual[data-nivel="ruim"] .pl-ponto { background: var(--error); }
+.pl-nivel { font-size: var(--tipo-caption); }
+.pl-quem { display: inline-flex; flex: none; align-items: center; min-width: 32px; height: 32px; padding: 0 4px; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; font: inherit; }
+.pl-avatar { display: grid; place-items: center; width: 24px; height: 24px; overflow: hidden; border: 1px solid var(--surface); border-radius: 50%; background: var(--accent-muted); color: var(--accent-text); font-size: 11px; font-weight: 700; }
+.pl-avatar + .pl-avatar { margin-left: -6px; }
+.pl-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.pl-resto { margin-left: 2px; color: var(--text-muted); font-size: var(--tipo-caption); }
+.pl-extra { display: flex; flex: none; gap: 2px; }
+.pl-mais { display: none; }
+
+/* 700 e não 720: a faixa solta é uma janela de 720 px e o contêiner dela, sem os respiros, tem 704 */
+@container barra (max-width: 700px) { .pl-jogo, .pl-tempo, .pl-anunciada { display: none; } }
+@container barra (max-width: 620px) { .pl-nivel { display: none; } .pl-quem .pl-avatar + .pl-avatar { display: none; } }
+/* estreita: os botões vão para o "Mais" (que troca o conteúdo da própria linha); o volume e a qualidade só saem quando nem eles cabem */
+@container barra (max-width: 500px) {
+  .pl-extra { display: none; }
+  .pl-mais { display: inline-flex; }
+  .aberta > .pl-info, .aberta > .pl-vol, .aberta > .pl-qual, .aberta > .pl-quem { display: none; }
+  .pl-parar { margin-left: 4px; }
+  .pl-parar::before { left: -4px; }
+  /* aberta, o espaço vai para as ações: a tela cheia sai (volta ao fechar o "Mais") e o volume encurta; fechar continua à vista */
+  .aberta > .pl-cheia { display: none; }
+  .aberta > .pl-vol { width: 56px; }
+  .aberta > .pl-extra { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+}
+@container barra (max-width: 340px) {
+  .pl-vol, .pl-qual, .pl-quem { display: none; }
+  .aberta > .pl-vol { display: block; flex: 0 1 64px; width: 64px; min-width: 40px; }
+}
+@container barra (max-width: 260px) { .pl-cheia { display: none; } }
+
+/* A faixa solta (tela cheia e janela pequena): a janela tem a forma da barra (o app a arredonda pelo DWM), então a página a preenche inteira, sem margem, borda nem canto. Some só por opacidade. */
+.pl-solta { display: flex; background: var(--surface-raised); }
+.pl-faixa { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 4px; box-sizing: border-box; transition: opacity .15s; }
+.pl-faixa.sumida { opacity: 0; }
+.pl-sem-cursor, .pl-sem-cursor * { cursor: none !important; }
+@media (prefers-reduced-motion: reduce) { .pl-faixa { transition: none; } }

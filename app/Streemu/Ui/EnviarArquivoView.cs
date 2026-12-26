@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using Streemu.Arquivos;
 using Streemu.Util;
 
 namespace Streemu.Ui;
@@ -16,7 +17,7 @@ public sealed record PedidoNaTela(string Pedido, DadosDaLinha Dados);
 /// </summary>
 public sealed class EnviarArquivoView : UserControl
 {
-    const int MaxLargura = 880, MaxArquivos = 20;
+    const int MaxLargura = 880;
     readonly Label _titulo = new() { Text = "Enviar arquivo", AutoSize = true };
     readonly Segmented _abas = new("Enviar", "Histórico");
     readonly Panel _pagina = new() { AutoScroll = true };
@@ -31,7 +32,7 @@ public sealed class EnviarArquivoView : UserControl
     readonly PastaDeRecebidos _pasta = new();
     readonly Button _trocarPasta = new() { Text = "Alterar pasta", AutoSize = true, AccessibleName = "Alterar a pasta de recebidos" };
     readonly List<LinhaDeArquivo> _escolhidos = new(), _andamento = new();
-    readonly List<string> _caminhos = new();
+    readonly EscolhaDeArquivos _escolha = new(); // as regras da escolha, as mesmas da tela web (Arquivos/EscolhaDeArquivos.cs)
     readonly Font _fonteTitulo = UiTypography.TitleFont();
     IReadOnlyList<AmigoParaArquivo> _listaAmigos = [];
     IReadOnlyList<PedidoNaTela> _pedidos = [];
@@ -72,7 +73,7 @@ public sealed class EnviarArquivoView : UserControl
         _abas.SelectedChanged += _ => { _pagina.Visible = _abas.Selected == 0; Historico.Visible = _abas.Selected == 1; Arrumar(); };
         _soltar.Escolher.Click += (_, _) => EscolherPeloDialogo();
         _seletor.Escolheu += id => { _amigo = id; MontarAmigos(); AtualizarEnvio(); };
-        _enviar.Click += (_, _) => { if (_amigo != null && _caminhos.Count > 0) EnviarPedido?.Invoke(_amigo, _caminhos.ToList()); };
+        _enviar.Click += (_, _) => { if (_amigo != null && _escolha.Itens.Count > 0) EnviarPedido?.Invoke(_amigo, _escolha.Itens.Select(i => i.Caminho).ToList()); };
         _trocarPasta.Click += (_, _) => TrocarPasta?.Invoke();
         foreach (Control alvo in new Control[] { this, _soltar, _pagina })
         {
@@ -107,15 +108,13 @@ public sealed class EnviarArquivoView : UserControl
 
     public void AdicionarArquivos(IEnumerable<string> caminhos)
     {
-        var pastas = caminhos.Where(Directory.Exists).ToList();
-        foreach (var c in caminhos.Where(File.Exists).Where(c => !_caminhos.Contains(c, StringComparer.OrdinalIgnoreCase)))
-            if (_caminhos.Count < MaxArquivos) _caminhos.Add(c);
-        Avisar(pastas.Count > 0 ? "Pastas inteiras ainda não vão: compacte a pasta (.zip) e mande o arquivo." : null);
+        var feito = _escolha.Adicionar(EscolhaDeArquivos.Olhar(caminhos));
+        Avisar(feito.Pastas > 0 || feito.Ilegiveis > 0 ? feito.Aviso : null); // repetido e excedente a tela já mostra
         MontarEscolhidos(); AtualizarEnvio();
     }
 
     /// <summary>A oferta saiu: a lista volta vazia para o próximo envio.</summary>
-    public void LimparEscolhidos() { _caminhos.Clear(); MontarEscolhidos(); AtualizarEnvio(); }
+    public void LimparEscolhidos() { _escolha.Limpar(); MontarEscolhidos(); AtualizarEnvio(); }
 
     /// <summary>Motivo de algo não ter saído (amigo saiu, arquivo vazio...); nulo esconde.</summary>
     public void Avisar(string? texto) { _aviso.Text = texto ?? ""; _aviso.Visible = texto != null; Arrumar(); }
@@ -130,34 +129,19 @@ public sealed class EnviarArquivoView : UserControl
 
     void MontarEscolhidos()
     {
-        AjustarLinhas(_escolhidos, _caminhos.Count, i => _caminhos.RemoveAt(i), (linha, i) => linha.Mostrar(new DadosDaLinha(null, 0,
-            Path.GetFileName(_caminhos[i]), TextoDoTamanho(TamanhoDe(_caminhos[i])), null, TomDoSelo.Nenhum, null, [new AcaoDaLinha("Tirar", false, "tirar")])));
+        AjustarLinhas(_escolhidos, _escolha.Itens.Count, i => _escolha.Tirar(_escolha.Itens[i].Id), (linha, i) => linha.Mostrar(new DadosDaLinha(null, 0,
+            _escolha.Itens[i].Nome, EscolhaDeArquivos.TextoDoTamanho(_escolha.Itens[i].Tamanho), null, TomDoSelo.Nenhum, null, [new AcaoDaLinha("Tirar", false, "tirar")])));
         Arrumar();
     }
 
     void AtualizarEnvio()
     {
-        _enviar.Enabled = _listaAmigos.Any(a => a.Id == _amigo) && _caminhos.Count > 0;
+        bool temAmigo = _listaAmigos.Any(a => a.Id == _amigo);
+        _enviar.Enabled = temAmigo && _escolha.Itens.Count > 0;
         Theme.StyleButton(_enviar, _enviar.Enabled);
-        _total.Text = _caminhos.Count > 0
-            ? $"{_caminhos.Count} arquivo{(_caminhos.Count > 1 ? "s" : "")} · {TextoDoTamanho(_caminhos.Sum(TamanhoDe))}"
-            : "";
-        string? falta = MotivoDeNaoEnviar();
-        if (falta != null) _total.Text = _total.Text.Length > 0 ? $"{_total.Text} · {falta}" : falta;
+        _total.Text = _escolha.Rodape(!temAmigo);
         _total.Visible = _total.Text.Length > 0;
         Arrumar();
-    }
-
-    /// <summary>
-    /// O que falta para o botão apagado funcionar; nulo quando já dá para enviar. Antes ele ficava cinza sem dizer por quê (achado de 2026-11-24).
-    /// Ex.: sem amigo e sem arquivo, "Escolha um amigo e os arquivos".
-    /// </summary>
-    string? MotivoDeNaoEnviar()
-    {
-        bool semAmigo = !_listaAmigos.Any(a => a.Id == _amigo), semArquivo = _caminhos.Count == 0;
-        if (semAmigo && semArquivo) return "Escolha um amigo e os arquivos";
-        if (semAmigo) return "Escolha para quem enviar";
-        return semArquivo ? "Escolha os arquivos" : null;
     }
 
     public void MostrarAndamento(IReadOnlyList<PedidoNaTela> pedidos)
@@ -182,11 +166,6 @@ public sealed class EnviarArquivoView : UserControl
         }
         for (int i = 0; i < quantas; i++) preencher(linhas[i], i);
     }
-
-    static long TamanhoDe(string caminho) { try { return new FileInfo(caminho).Length; } catch (IOException) { return 0; } }
-
-    /// <summary>MB e GB decimais, como o resto do app. Ex.: <c>TextoDoTamanho(1_200_000_000)</c> → "1,2 GB".</summary>
-    public static string TextoDoTamanho(long bytes) => bytes >= 1_000_000_000 ? $"{bytes / 1e9:N1} GB" : bytes >= 1_000_000 ? $"{bytes / 1e6:N1} MB" : $"{Math.Max(1, bytes / 1000)} KB";
 
     bool _arrumando;
 

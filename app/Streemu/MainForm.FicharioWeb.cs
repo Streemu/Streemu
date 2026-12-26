@@ -25,7 +25,7 @@ public sealed partial class MainForm
 
     /// <summary>
     /// A barra pediu o fichário (<paramref name="id"/>: a pessoa; nulo = a própria). Sem a interface web (chave desligada, pacote ausente ou casca caída), abre o Perfil de sempre. Com o fichário já à vista, só avisa a página do id novo.
-    /// Qualquer pedido das Configurações depois (engrenagem, aba) zera o pedido: veja o setter de <c>_ajustesNoWinForms</c>.
+    /// Qualquer pedido das Configurações depois (engrenagem, aba) zera o pedido: veja <c>ZerarPedidoDoFichario</c>.
     /// </summary>
     void AbrirFicharioNaCasca(string? id)
     {
@@ -33,7 +33,7 @@ public sealed partial class MainForm
         if (!CascaPodeAbrirFichario) { ShowSettingsAt("Perfil"); return; }
         string? meu = _conta?.ContaId;
         bool jaNoFichario = _telaNaCasca == "fichario";
-        _ajustesNoWinForms = false; // zera um pedido de "a tela de sempre" (e o do fichário anterior); o pedido novo vem em seguida
+        ZerarPedidoDoFichario(); // o do fichário anterior; o pedido novo vem em seguida
         _categoriaPedidaNaWeb = null;
         _ficharioNaWeb = true;
         _ficharioDeQuem = id != null && id != meu ? id : null;

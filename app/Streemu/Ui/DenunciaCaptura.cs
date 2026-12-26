@@ -25,8 +25,9 @@ public static class DenunciaCaptura
     /// cima; a janela da denúncia já está fechada) e espera o redesenho. Depois tenta o <c>PrintWindow</c> da área do vídeo; se vier toda preta (o ffplay em Vulkan ou D3D costuma
     /// devolver preto), copia da tela os limites do vídeo, mas só se os pontos do vídeo mostram mesmo o player (<see cref="VideoLivre"/>): outra janela na frente vira "sem imagem".
     /// Preto nos dois caminhos = sem imagem (nulo).
+    /// <paramref name="cobertoPorOutra"/> (só na cópia da tela) recusa quando outra live está desenhada sobre o vídeo, mesmo fora dos 5 pontos.
     /// </summary>
-    public static byte[]? Capturar(IntPtr janela, Rectangle video, Action esconder)
+    public static byte[]? Capturar(IntPtr janela, Rectangle video, Action esconder, Func<IntPtr, bool>? filha = null, Func<bool>? cobertoPorOutra = null)
     {
         try
         {
@@ -35,7 +36,8 @@ public static class DenunciaCaptura
             using (var impressa = Imprimir(janela))
                 if (impressa != null && !Escura(impressa)) return ParaJpeg(impressa);
             if (video.Width < 16 || video.Height < 16) return null;
-            if (!VideoLivre(janela, video, p => WindowFromPoint(p), h => GetAncestor(h, GaRoot))) return null;
+            if (cobertoPorOutra?.Invoke() == true) return null;
+            if (!VideoLivre(janela, video, p => WindowFromPoint(p), h => GetAncestor(h, GaRoot), filha)) return null;
             using var tela = DaTela(video);
             return tela != null && !Escura(tela) ? ParaJpeg(tela) : null;
         }
@@ -47,7 +49,7 @@ public static class DenunciaCaptura
     /// quatro pontos internos (a um quarto das bordas): em todos, a janela visível tem que ser o player, uma filha dele ou ter a mesma raiz (a janela de streams que o hospeda).
     /// <paramref name="noPonto"/> e <paramref name="raiz"/> são o <c>WindowFromPoint</c> e o <c>GetAncestor(GA_ROOT)</c> (trocados por falsos nos testes).
     /// </summary>
-    public static bool VideoLivre(IntPtr janela, Rectangle video, Func<Point, IntPtr> noPonto, Func<IntPtr, IntPtr> raiz)
+    public static bool VideoLivre(IntPtr janela, Rectangle video, Func<Point, IntPtr> noPonto, Func<IntPtr, IntPtr> raiz, Func<IntPtr, bool>? filha = null)
     {
         if (janela == IntPtr.Zero || video.Width < 16 || video.Height < 16) return false;
         var raizDoPlayer = raiz(janela);
@@ -64,11 +66,34 @@ public static class DenunciaCaptura
         {
             var visivel = noPonto(ponto);
             if (visivel == IntPtr.Zero) return false;
-            if (visivel == janela || raiz(visivel) == raizDoPlayer) continue;
+            // com "filha" (player hospedado numa peça) a mesma raiz não basta: seria qualquer canto do app
+            if (visivel == janela || (filha != null ? filha(visivel) : raiz(visivel) == raizDoPlayer)) continue;
             return false;
         }
         return true;
     }
+
+    /// <summary>
+    /// Alguma peça desenhada acima da <paramref name="id"/> cruza o <paramref name="video"/>? <paramref name="deBaixo"/> vai na ordem de desenho (a primeira é a de baixo). Os 5 pontos do
+    /// <see cref="VideoLivre"/> não enxergam uma miniatura pequena num canto. A <paramref name="id"/> fora da lista também vale como coberta: sem saber onde ela está, a cópia da tela é recusada.
+    /// </summary>
+    public static bool CobertoPorPecaAcima(Rectangle video, IReadOnlyList<(string Id, Rectangle Onde)> deBaixo, string id)
+    {
+        bool acima = false;
+        foreach (var peca in deBaixo)
+        {
+            if (acima && peca.Id != id && peca.Onde.IntersectsWith(video)) return true;
+            acima |= peca.Id == id;
+        }
+        return !acima;
+    }
+
+    /// <summary>
+    /// O <c>filha</c> do <see cref="VideoLivre"/> quando o player é uma janela própria que deixa o mouse atravessar (palco da casca web): o <c>WindowFromPoint</c> nunca a devolve, e sim o que está
+    /// embaixo. Vale a peça daquela live (ou filha dela) e só com o player acima da dona; outra janela do app ou outro programa por cima do ponto continua valendo "coberto".
+    /// </summary>
+    public static Func<IntPtr, bool> PecaSobASeguida(IntPtr peca, Func<bool> playerAcimaDaDona, Func<IntPtr, IntPtr, bool> filhaDe) =>
+        h => peca != IntPtr.Zero && (h == peca || filhaDe(peca, h)) && playerAcimaDaDona();
 
     /// <summary>A área do vídeo da janela pelo <c>PrintWindow</c> (só o cliente, sem moldura; com o conteúdo de janelas DirectX quando dá).</summary>
     public static Bitmap? Imprimir(IntPtr janela)

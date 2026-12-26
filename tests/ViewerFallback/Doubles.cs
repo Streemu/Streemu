@@ -27,6 +27,8 @@ namespace Streemu.Util
 
     static class Native
     {
+        /// <summary>HWNDs que o teste considera vivos (o Viewer confere a peça antes de usar o --wid).</summary>
+        public static bool IsWindow(IntPtr h) => h != IntPtr.Zero && h != new IntPtr(0xDEAD);
         public static void AddToKillOnCloseJob(Process p)
         {
             // Força o caso de campo: saída zero ANTES de Tools.Start devolver o processo e de o stderr ser lido.
@@ -42,6 +44,10 @@ namespace Streemu.Media
     public sealed class PlayerWindow
     {
         public PlayerWindow(Func<int?> pid) { }
+        /// <summary>A última peça que o Viewer pediu para hospedar (zero = janela própria).</summary>
+        public IntPtr Peca;
+        public void Hospedar(IntPtr peca) => Peca = peca;
+        public bool Hospedada => Peca != IntPtr.Zero;
         /// <summary>Onde a janela "está" para a vigia reabrir no mesmo lugar (nulo = sem janela).</summary>
         public static System.Drawing.Rectangle? Fake;
         /// <summary>O estado da janela "do outro processo" para a vigia: com handle, visível e fora da barra por padrão.</summary>

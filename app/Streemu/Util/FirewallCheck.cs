@@ -67,11 +67,24 @@ public static class FirewallCheck
     /// Firewall do Windows bloqueio vence permissão: só acrescentar "permite" não adiantava depois de um "Cancelar".
     /// Pede administrador (UAC) uma vez. O instalador roda o mesmo comando (instalador/streemu.iss).
     /// </summary>
+    const string SemExe = "não sei onde está o Streemu.exe", SemComando = "o Windows não abriu o comando", Demorou = "o comando do Firewall não terminou em 30 s",
+        Recusada = "a permissão de administrador foi recusada", CodigoDoNetsh = "o netsh devolveu o código ";
+    public const string AindaBloqueado = "ainda há uma regra de bloqueio (talvez de outro programa de segurança)";
+
+    /// <summary>
+    /// O motivo como pode ir à página: só as frases daqui. O resto é mensagem de exceção do Windows, que leva o caminho do cmd.exe ou da pasta de trabalho (com o nome do usuário);
+    /// esse detalhe fica no log.
+    /// </summary>
+    public static string MotivoParaAPagina(string motivo) =>
+        motivo is SemExe or SemComando or Demorou or Recusada or AindaBloqueado
+        || motivo.StartsWith(CodigoDoNetsh, StringComparison.Ordinal) && int.TryParse(motivo.AsSpan(CodigoDoNetsh.Length), out _)
+            ? motivo : "o Windows não deixou rodar o comando do Firewall (feche o antivírus que o bloqueia e tente de novo)";
+
     public static bool AllowThisApp(out string error)
     {
         error = "";
         string exe = Environment.ProcessPath ?? "";
-        if (exe == "" || exe.Contains('"')) { error = "não sei onde está o Streemu.exe"; return false; }
+        if (exe == "" || exe.Contains('"')) { error = SemExe; return false; }
         // /s: o cmd tira só as aspas de fora e mantém as do caminho (pasta com espaço)
         string args = $"/s /c \"netsh advfirewall firewall delete rule name=all program=\"{exe}\" & " +
                       $"netsh advfirewall firewall add rule name=\"streemu\" dir=in action=allow program=\"{exe}\" enable=yes profile=any\"";
@@ -81,15 +94,15 @@ public static class FirewallCheck
             {
                 UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
             });
-            if (p == null) { error = "o Windows não abriu o comando"; return false; }
-            if (!p.WaitForExit(30_000)) { error = "o comando do Firewall não terminou em 30 s"; return false; }
-            if (p.ExitCode != 0) { error = $"o netsh devolveu o código {p.ExitCode}"; return false; }
+            if (p == null) { error = SemComando; return false; }
+            if (!p.WaitForExit(30_000)) { error = Demorou; return false; }
+            if (p.ExitCode != 0) { error = CodigoDoNetsh + p.ExitCode; return false; }
             Log.Info("Firewall: Streemu.exe liberado (regras antigas apagadas, regra \"streemu\" de entrada criada).");
             return true;
         }
         catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223)
         {
-            error = "a permissão de administrador foi recusada";
+            error = Recusada;
             return false;
         }
         catch (Exception e)

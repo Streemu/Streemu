@@ -1,5 +1,8 @@
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Streemu.Media;
+using Streemu.Net;
 
 namespace Streemu;
 
@@ -17,18 +20,40 @@ public sealed partial class MainForm
         if (_sender.Running) return SandboxEstadoLive();
         await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 60);
         RefreshSources();
-        if (!string.IsNullOrWhiteSpace(trecho) && !SandboxEscolherFonte(trecho))
-            return new JsonObject { ["erro"] = $"nenhuma fonte com '{trecho}' no nome; esperado um trecho do nome de um monitor ou janela" };
+        bool sintetica = trecho?.StartsWith(SandboxTituloFonte, StringComparison.OrdinalIgnoreCase) == true;
+        if (!string.IsNullOrWhiteSpace(trecho) && !SandboxEscolherFonte(trecho, sintetica))
+            return new JsonObject
+            {
+                ["erro"] = sintetica
+                    ? $"a janela de teste '{trecho}' nao esta na lista de fontes (abra com: sandbox.ps1 fonte <pessoa> abrir, sem minimizar); nunca caio para o monitor"
+                    : $"nenhuma fonte com '{trecho}' no nome; esperado um trecho do nome de um monitor ou janela",
+            };
         _audio.SelectedIndex = (int)AudioMode.None;
         await ToggleTransmitAsync();
         if (!_sender.Running) return new JsonObject { ["erro"] = "a live nao ligou: " + _sendStatus.Text };
+        if (sintetica)
+        {
+            var ate = System.Diagnostics.Stopwatch.StartNew();
+            while (_sender.CaptureUsed == null && ate.Elapsed.TotalSeconds < 15) await Task.Delay(150);
+            if (_sender.CaptureUsed?.Name != "gfxcapture-janela")
+            {
+                string usada = _sender.CaptureUsed?.Name ?? "nenhuma";
+                await ToggleTransmitAsync();
+                return new JsonObject { ["erro"] = $"a captura da janela de teste virou '{usada}'; desliguei a live para nao capturar o monitor" };
+            }
+        }
         return SandboxEstadoLive();
     }
 
-    bool SandboxEscolherFonte(string trecho)
+    const string SandboxTituloFonte = "StreemuSintetica-";
+
+    bool SandboxEscolherFonte(string trecho, bool soJanela)
     {
         var itens = _source.Items.Cast<CaptureSource>().ToList();
-        int i = itens.FindIndex(s => s.ToString().Contains(trecho, StringComparison.OrdinalIgnoreCase));
+        // o trecho sintético casa o título inteiro da janela de teste ("...-ana " e não "...-anabela "), e nunca um monitor nem tela cheia
+        int i = itens.FindIndex(s => soJanela
+            ? s.IsWindow && !s.IsFullScreen && s.ToString().Contains(trecho + " (", StringComparison.OrdinalIgnoreCase)
+            : s.ToString().Contains(trecho, StringComparison.OrdinalIgnoreCase));
         if (i < 0) return false;
         _source.SelectedIndex = i;
         return true;
@@ -45,5 +70,114 @@ public sealed partial class MainForm
     {
         ["pessoa"] = TestRole, ["transmitindo"] = _sender.Running, ["sala"] = _room is { Connected: true },
         ["ligacoes_de_envio"] = SenderLinks, ["assistindo"] = WatchingCount,
+        ["captura"] = _sender.Running ? _sender.CaptureUsed?.Name : null, ["quadros_enviados"] = _sender.Running ? SandboxQuadrosEnviados() : null,
     };
+
+    /// <summary>Total de quadros que o encoder soltou desde o começo da live (contador da sessão do ffmpeg, lido por reflexão: só o sandbox usa).</summary>
+    long? SandboxQuadrosEnviados()
+    {
+        const System.Reflection.BindingFlags f = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        object? sessao = typeof(StreamSender).GetField("_session", f)?.GetValue(_sender);
+        return sessao?.GetType().GetField("_totalFrames", f)?.GetValue(sessao) as long?;
+    }
+
+    // ------------------------------------------------------------------ assistir (o botão Assistir da interface em uso)
+
+    /// <summary>"assistir ana bia,caio": pede cada live pelo mesmo caminho do botão (Início web quando a casca está em uso, senão o cartão antigo) e espera o primeiro quadro.</summary>
+    async Task<JsonObject> SandboxAssistirLiveAsync(string? donos)
+    {
+        var lista = SandboxDonos(donos);
+        if (lista.Count == 0) return new JsonObject { ["erro"] = "uso: sandbox.ps1 assistir <pessoa> <dono>[,<dono>]" };
+        await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 60);
+        foreach (var dono in lista)
+        {
+            if (SandboxLigacoesDe(dono).Count > 0) continue;
+            Member? m = null;
+            var ate = System.Diagnostics.Stopwatch.StartNew();
+            while (m == null && ate.Elapsed.TotalSeconds < 60)
+            {
+                m = _room?.Friends.FirstOrDefault(f => f.Live != null && string.Equals(f.Nick, dono, StringComparison.OrdinalIgnoreCase));
+                if (m == null) await Task.Delay(300);
+            }
+            if (m == null) return new JsonObject { ["erro"] = $"{dono} nao esta ao vivo na sala (60 s)" };
+            if (InterfaceSoWeb) await AssistirDoInicioAsync(m.Id, "sandbox (botao Assistir da interface web)");
+            else await WatchAsync(m, "sandbox (botão Assistir)");
+        }
+        var prazo = System.Diagnostics.Stopwatch.StartNew();
+        while (prazo.Elapsed.TotalSeconds < 90 && !lista.All(d => SandboxLigacoesDe(d).Any(l => _linkViewers.TryGetValue(l.SessionId, out var v) && v.VideoSeen)))
+            await Task.Delay(250);
+        var r = SandboxEstadoAssistir();
+        var sem = lista.Where(d => !SandboxLigacoesDe(d).Any(l => _linkViewers.TryGetValue(l.SessionId, out var v) && v.VideoSeen)).ToList();
+        if (sem.Count > 0) r["erro"] = "sem imagem em 90 s de: " + string.Join(", ", sem) + "; ultimo aviso: " + _groupStatus.Text;
+        return r;
+    }
+
+    /// <summary>"assistir ana parar [dono]": fecha como o botão de fechar da peça (<see cref="Viewer.Stop"/>; o <c>Exited</c> encerra a ligação e avisa o dono).</summary>
+    async Task<JsonObject> SandboxPararAssistirAsync(string? donos)
+    {
+        var lista = SandboxDonos(donos);
+        var alvos = _links.Values.Where(l => !l.IAmSender && (lista.Count == 0 || lista.Contains(l.PeerNick, StringComparer.OrdinalIgnoreCase))).ToList();
+        foreach (var l in alvos)
+        {
+            if (_linkViewers.TryGetValue(l.SessionId, out var v)) v.Stop();
+            else EndLink(l.SessionId, tellPeer: true, why: null);
+        }
+        var ate = System.Diagnostics.Stopwatch.StartNew();
+        while (ate.Elapsed.TotalSeconds < 10 && alvos.Any(l => _links.ContainsKey(l.SessionId))) await Task.Delay(150);
+        var r = SandboxEstadoAssistir();
+        if (alvos.Any(l => _links.ContainsKey(l.SessionId))) r["erro"] = "a ligacao nao saiu em 10 s depois de parar";
+        return r;
+    }
+
+    static List<string> SandboxDonos(string? donos) => (donos ?? "").Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+
+    List<PeerLink> SandboxLigacoesDe(string dono) => _links.Values.Where(l => !l.IAmSender && string.Equals(l.PeerNick, dono, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    JsonObject SandboxEstadoAssistir()
+    {
+        var lives = new JsonArray();
+        foreach (var l in _links.Values.Where(l => !l.IAmSender).ToList())
+        {
+            _linkViewers.TryGetValue(l.SessionId, out var v);
+            var tela = v is { Running: true, VideoSeen: true } ? SandboxLerPlayer(v) : default;
+            lives.Add(new JsonObject
+            {
+                ["dono"] = l.PeerNick, ["ligacao"] = l.Tunnel.State.ToString(), ["rodando"] = v?.Running ?? false, ["video"] = v?.VideoSeen ?? false,
+                ["hospedado"] = v?.Hospedado ?? false, ["largura"] = v?.VideoSize?.Width, ["altura"] = v?.VideoSize?.Height,
+                // lidos dos pixels do player: o contador que a janela sintética desenha e a cor de fundo dela (nulo = não deu para ler)
+                ["quadro"] = tela.Quadro, ["cor"] = tela.Cor,
+            });
+        }
+        return new JsonObject { ["pessoa"] = TestRole, ["sala"] = _room is { Connected: true }, ["lives"] = lives, ["peca_no_palco"] = _playerStage?.Count ?? 0 };
+    }
+
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+
+    /// <summary>
+    /// Fotografa a janela do player (PW_CLIENTONLY | PW_RENDERFULLCONTENT) e lê o que a janela sintética desenhou: os 16 blocos do contador no alto (branco = 1, bit mais
+    /// alto à esquerda) e a cor de fundo (ponto a 4% da largura e 40% da altura, onde não há texto). A live precisa estar em 16:9 na peça; faixa preta deixa o contador nulo.
+    /// </summary>
+    static (int? Quadro, string? Cor) SandboxLerPlayer(Viewer v)
+    {
+        IntPtr h = v.Window.Handle;
+        if (h == IntPtr.Zero || !Util.Native.GetClientRect(h, out var rc) || rc.Width < 64 || rc.Height < 36) return default;
+        using var bmp = new Bitmap(rc.Width, rc.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr hdc = g.GetHdc();
+            try { if (!PrintWindow(h, hdc, 1 | 2)) return default; }
+            finally { g.ReleaseHdc(hdc); }
+        }
+        int w = bmp.Width, a = bmp.Height, quadro = 0;
+        bool legivel = true;
+        for (int i = 0; i < 16; i++)
+        {
+            var p = bmp.GetPixel((int)((i + 0.5) * w / 16), a / 16);
+            int luz = (p.R + p.G + p.B) / 3;
+            if (luz is > 80 and < 175) legivel = false; // nem preto nem branco: não é o contador
+            quadro = quadro << 1 | (luz >= 175 ? 1 : 0);
+        }
+        var c = bmp.GetPixel(w / 25, a * 2 / 5);
+        return (legivel ? quadro : null, $"#{c.R:X2}{c.G:X2}{c.B:X2}");
+    }
 }

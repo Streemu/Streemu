@@ -34,6 +34,8 @@ static class Program
         if (args.FirstOrDefault() == "--denuncia-check") { DenunciaBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--layout-check") { LayoutBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--fontes-check") { FontesBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
+        if (args.FirstOrDefault() == "--cinema-web-check") { CinemaWebBehavior.Run(); return; }
+        if (args.FirstOrDefault() == "--palco-web-check") { PalcoWebBehavior.Run(args.Skip(1).ToArray()); return; }
         if (args.FirstOrDefault() == "--cinema-player-check") { CinemaPlayerBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--cinema-player-cost") { CinemaPlayerBehavior.Cost(args.Skip(1).FirstOrDefault(), args.Length > 2 ? int.Parse(args[2]) : 3); return; }
         if (args.FirstOrDefault() == "--entrada-check") { EntradaBehavior.Run(args.Skip(1).FirstOrDefault()); return; }
@@ -45,6 +47,7 @@ static class Program
         if (args.FirstOrDefault() == "--cinema-cost") { CinemaBehavior.Cost(args.Skip(1).FirstOrDefault()); return; }
         if (args.FirstOrDefault() == "--sem-webview2-check") { SemWebView2Behavior.Run(); return; }
         if (args.FirstOrDefault() == "--casca-web-check") { CascaWebBehavior.Run(); return; }
+        if (args.FirstOrDefault() == "--menu-web-check") { MenuWebBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--revelacao-web-check") { RevelacaoWebBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--ponte-check") { PonteBehavior.Run(); return; }
         if (args.FirstOrDefault() == "--native-check") { Behavior.Native(); return; }

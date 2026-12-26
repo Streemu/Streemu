@@ -34,7 +34,7 @@ local IDIOMA = { por = 'Português', pt = 'Português', pob = 'Português', ['pt
     chi = 'Chinês', zho = 'Chinês', zh = 'Chinês', rus = 'Russo', ru = 'Russo', ara = 'Árabe', ar = 'Árabe' }
 local PASSO = 5 -- −5/+5: com 10 s o pulo passava do ponto (pedido do 2º teste)
 -- "Opções da sessão" do anfitrião: a ação que o app recebe, o texto e o campo do estado que diz se está ligada
-local OPCOES = { { 'todos', 'Todos controlam', 'todos' }, { 'transmitir', 'Permitir assistir sem baixar', 'transmitir' },
+local OPCOES = { { 'todos', 'Todos controlam', 'todos' }, { 'transmitir', 'Transmitir para quem não tem o arquivo', 'transmitir' },
     { 'esperar', 'Esperar todos para começar', 'esperar' } }
 
 local est = { pos = 0, at = mp.get_time(), dur = nil, tocando = false, pode = true, titulo = '', linha = '', estado = '', estadoTom = '',

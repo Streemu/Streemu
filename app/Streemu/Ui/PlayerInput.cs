@@ -17,9 +17,9 @@ namespace Streemu.Ui;
 /// </summary>
 public sealed class PlayerInput : IDisposable
 {
-    public const int StepPercent = 5;
+    public const int StepPercent = RodaDoVolume.Passo;
     const int WhKeyboardLl = 13, WhMouseLl = 14, WmKeyDown = 0x100, WmKeyUp = 0x101, WmSysKeyDown = 0x104, WmMouseWheel = 0x20A;
-    const int VkM = 0x4D, VkControl = 0x11, VkMenu = 0x12, VkLWin = 0x5B, VkRWin = 0x5C, WheelNotch = 120;
+    const int VkM = 0x4D, VkControl = 0x11, VkMenu = 0x12, VkLWin = 0x5B, VkRWin = 0x5C;
 
     delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
 
@@ -31,7 +31,7 @@ public sealed class PlayerInput : IDisposable
     readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     readonly HookProc _mouseProc, _keyProc; // guardados em campos: se o coletor de streemu levar o delegate, o Windows chama um endereço morto
     IntPtr _mouseHook, _keyHook;
-    int _wheelRemainder;
+    readonly RodaDoVolume _wheel = new();
     bool _mDown, _inHook;
     Rectangle? _lastArea;
     IntPtr[] _lastWindows = [];
@@ -102,15 +102,9 @@ public sealed class PlayerInput : IDisposable
     /// <summary>Um giro da roda: +120 por "clique" para cima. Cada clique muda 5% (as rodas de alta resolução mandam frações: acumula). Subir tira do mudo.</summary>
     public void OnWheel(int delta)
     {
-        _wheelRemainder += delta;
-        int notches = _wheelRemainder / WheelNotch;
-        _wheelRemainder -= notches * WheelNotch;
+        int notches = _wheel.Acumular(delta);
         if (notches == 0) return;
-        Perform(() =>
-        {
-            _audio.SetPercent(Math.Clamp(_audio.Percent + notches * StepPercent, 0, 100));
-            if (notches > 0 && _audio.Muted && _audio.Percent > 0) _audio.SetMuted(false); // como arrastar o controle de volume
-        });
+        Perform(() => RodaDoVolume.Aplicar(_audio, notches));
     }
 
     /// <summary>Tecla apertada sobre o player. Devolve verdadeiro se foi o M puro (engolido). Segurar o M não fica ligando e desligando o mudo.</summary>
@@ -179,7 +173,7 @@ public sealed class PlayerInput : IDisposable
         if (_keyHook != IntPtr.Zero) UnhookWindowsHookEx(_keyHook);
         _mouseHook = _keyHook = IntPtr.Zero;
         _mDown = false;
-        _wheelRemainder = 0;
+        _wheel.Zerar();
     }
 
     public void Dispose() => Uninstall();

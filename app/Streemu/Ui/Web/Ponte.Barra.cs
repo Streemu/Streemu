@@ -68,7 +68,7 @@ internal sealed partial class Ponte
     /// <summary>As vistas que a página pode marcar na barra (o <c>vista</c> do estado). Lista fechada.</summary>
     internal static readonly IReadOnlyList<string> VistasDaBarra = ["inicio", "transmitir", "assistindo", "cinema", "arquivos", "mumu", "grupos", "configuracoes"];
 
-    /// <summary>Os destinos do <c>barra.ir</c>. Lista fechada: qualquer outro é <c>requisicao_invalida</c>. <c>avisos</c> e <c>filtroGrupo</c> abrem menu nativo e pedem o retângulo; <c>menuAmigo</c> pede o <c>id</c>.</summary>
+    /// <summary>Os destinos do <c>barra.ir</c>. Lista fechada: qualquer outro é <c>requisicao_invalida</c>. <c>avisos</c> e <c>filtroGrupo</c> abrem menu e pedem o retângulo; <c>menuAmigo</c> pede o <c>id</c> (e aceita o retângulo).</summary>
     internal static readonly IReadOnlyList<string> DestinosDaBarra =
         ["inicio", "transmitir", "assistindo", "cinema", "arquivos", "mumu", "grupos", "configuracoes", "encerrarLive", "minhaLive", "atualizar", "marcarProblema", "avisos", "filtroGrupo", "menuAmigo", "fichario"];
 
@@ -112,7 +112,7 @@ internal sealed partial class Ponte
 
     /// <summary>
     /// CONTRATO 3.11, <c>barra.ir</c>: <c>{ destino, retangulo?, id?, categoria? }</c> → <c>{}</c>. <c>destino</c> da lista fechada <see cref="DestinosDaBarra"/>. <c>retangulo</c> (<c>{ x, y, largura, altura }</c>, números de 0 a 20000, px CSS)
-    /// é obrigatório em <c>avisos</c> e <c>filtroGrupo</c> e proibido nos outros; <c>id</c> (formato de conta) é obrigatório em <c>menuAmigo</c>, opcional em <c>fichario</c> (ausente = a própria; abre o fichário na casca) e proibido nos outros; <c>categoria</c> só <c>perfil</c> e só com <c>configuracoes</c>.
+    /// é obrigatório em <c>avisos</c> e <c>filtroGrupo</c>, opcional em <c>menuAmigo</c> (a linha do amigo, para o menu abrir ao lado) e proibido nos outros; <c>id</c> (formato de conta) é obrigatório em <c>menuAmigo</c>, opcional em <c>fichario</c> (ausente = a própria; abre o fichário na casca) e proibido nos outros; <c>categoria</c> só <c>perfil</c> e só com <c>configuracoes</c>.
     /// </summary>
     string BarraIr(string id, JsonElement dados)
     {
@@ -126,7 +126,7 @@ internal sealed partial class Ponte
             (x, y, largura, altura) = (rx, ry, rl, ra);
         }
         bool pedeRetangulo = destino is "avisos" or "filtroGrupo";
-        if (pedeRetangulo != (x != null)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+        if (destino != "menuAmigo" && pedeRetangulo != (x != null)) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
         string? alvo = null;
         if (dados.TryGetProperty("id", out var j) && j.ValueKind != JsonValueKind.Null)
         {

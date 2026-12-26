@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Streemu.Util;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -13,13 +14,42 @@ public sealed partial class MainForm
     {
         if (Automated) return;
         if (_state.PrimeiroUsoEm == default) { _state.PrimeiroUsoEm = DateTime.Now; _state.Save(); }
-        if (_convitePesquisa != null || _faixaDiagnostico.Visible || !Visible || WindowState == FormWindowState.Minimized) return;
+        if (_convitePesquisa != null || _pesquisaNaCasca || _faixaDiagnosticoAberta || !Visible || WindowState == FormWindowState.Minimized) return;
+        if (!RegraDaInterface.OpcionalPodeAbrir(InterfaceSoWeb, CascaAVista)) return; // espera a casca à vista, sem gastar o convite
         if (!ConvitePesquisa.Deve(_state, DateTime.Now)) return;
         MostrarConvitePesquisa();
     }
 
+    bool _pesquisaNaCasca;
+
+    /// <summary>O mesmo convite, numa caixa da casca. Fechar sem escolher (Esc, casca fora de vista) adia, como o X da janela.</summary>
+    async Task ConvidarPesquisaNaCascaAsync()
+    {
+        _pesquisaNaCasca = true;
+        try
+        {
+            // Padrao "depois": ela aparece sozinha, então o Enter distraído não pode abrir o navegador
+            string? escolha = await Dialogos.PerguntarAsync(new DialogoWeb(ConvitePesquisa.Titulo, ConvitePesquisa.Texto,
+            [
+                new("responder", "Responder", TipoDeBotao.Primario), new("depois", "Agora não"), new("nunca", "Não perguntar mais"),
+            ], Padrao: "depois") { Opcional = true });
+            if (escolha == null && !RegraDaInterface.OpcionalPodeAbrir(InterfaceSoWeb, CascaAVista)) return; // a casca saiu de vista com a pergunta aberta: não foi resposta, pergunta de novo depois
+            if (escolha == "responder") { _state.PesquisaEstado = ConvitePesquisa.Respondeu; AbrirPesquisa(); }
+            else if (escolha == "nunca") _state.PesquisaEstado = ConvitePesquisa.NaoPerguntar;
+            else _state.PesquisaAdiadaAte = DateTime.Now + ConvitePesquisa.Adiamento;
+            _state.Save();
+        }
+        finally { _pesquisaNaCasca = false; }
+    }
+
+    static void AbrirPesquisa()
+    {
+        try { Process.Start(new ProcessStartInfo(ConvitePesquisa.Link) { UseShellExecute = true }); } catch (Exception e) { Log.Info("Não abri o link da pesquisa: " + e.Message); }
+    }
+
     void MostrarConvitePesquisa()
     {
+        if (CascaAVista) { _ = ConvidarPesquisaNaCascaAsync(); return; }
         var f = new Form
         {
             Text = ConvitePesquisa.Titulo, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
@@ -41,7 +71,7 @@ public sealed partial class MainForm
         responder.Click += (_, _) =>
         {
             decidiu = true; _state.PesquisaEstado = ConvitePesquisa.Respondeu;
-            try { Process.Start(new ProcessStartInfo(ConvitePesquisa.Link) { UseShellExecute = true }); } catch (Exception e) { Log.Info("Não abri o link da pesquisa: " + e.Message); }
+            AbrirPesquisa();
             f.Close();
         };
         nunca.Click += (_, _) => { decidiu = true; _state.PesquisaEstado = ConvitePesquisa.NaoPerguntar; f.Close(); };

@@ -31,21 +31,21 @@
 
 .barra-topo { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 4px; }
 .barra-logo { display: flex; align-items: center; flex: 1; min-width: 0; }
-/* o logo de verdade (gato dormindo + nome): cópia pequena de 336 px dentro do CSS (data:), uma por tema (web/gerar-logo-barra.mjs). Aberta: 164 x 33. Recolhida: o mesmo arquivo cortado no gato (46 x 30), sem animação. */
-.barra-logo-img { display: block; width: 164px; height: 33px; background: url("./logo-barra.png") left center / 164px 33px no-repeat; }
-:root[data-tema="claro"] .barra-logo-img { background-image: url("./logo-barra-claro.png"); }
-@media (prefers-color-scheme: light) { :root[data-tema="auto"] .barra-logo-img { background-image: url("./logo-barra-claro.png"); } }
+/* o logo de verdade (gato dormindo + nome): cópia pequena de 336 px servida por /arte/ (não vai no pacote: toda WebView2 o carregaria em base64), uma por tema (web/gerar-logo-barra.mjs). Aberta: 164 x 33. Recolhida: o mesmo arquivo cortado no gato (46 x 30), sem animação. */
+.barra-logo-img { display: block; width: 164px; height: 33px; background: url("/arte/logo-barra.png") left center / 164px 33px no-repeat; }
+:root[data-tema="claro"] .barra-logo-img { background-image: url("/arte/logo-barra-claro.png"); }
+@media (prefers-color-scheme: light) { :root[data-tema="auto"] .barra-logo-img { background-image: url("/arte/logo-barra-claro.png"); } }
 .casca-trilho[data-estado="recolhida"] .barra-logo-img { width: 46px; height: 30px; background-size: 150px 30px; }
 .casca-trilho[data-estado="recolhida"] .barra-topo { flex-direction: column; height: auto; gap: 8px; padding: 4px 0; }
 .casca-trilho[data-estado="recolhida"] .barra-logo { flex: none; }
 
-.barra-icone { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); cursor: pointer; }
+.barra-icone { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--raio-controle); background: none; color: var(--barra-texto-suave); cursor: pointer; }
 .barra-icone:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
 .barra-icone[aria-current="page"] { background: var(--barra-ativo); color: var(--barra-texto); }
 
 .barra-itens { display: flex; flex-direction: column; gap: 4px; }
 /* o item ativo leva a faixinha de realce à esquerda além do fundo: a cor sozinha não basta para quem não distingue os tons */
-.barra-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 11px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto-suave); text-align: left; cursor: pointer; }
+.barra-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 11px; border: 1px solid transparent; border-radius: var(--raio-controle); background: none; color: var(--barra-texto-suave); text-align: left; cursor: pointer; }
 .barra-item:hover { background: var(--barra-fundo-hover); color: var(--barra-texto); }
 .barra-item[aria-current="page"] { background: var(--barra-ativo); color: var(--barra-texto); font-family: var(--font-semibold); font-weight: 600; }
 .barra-item[aria-current="page"]::before { content: ""; position: absolute; left: 2px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--barra-realce); }
@@ -65,7 +65,7 @@
 .barra-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .barra-lista[hidden] { display: none; }
 .barra-amigo-item { position: relative; }
-.barra-amigo { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--ui-radius); background: none; color: var(--barra-texto); text-align: left; cursor: pointer; }
+.barra-amigo { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 2px 4px; border: 1px solid transparent; border-radius: var(--raio-controle); background: none; color: var(--barra-texto); text-align: left; cursor: pointer; }
 .barra-amigo:hover { background: var(--barra-fundo-hover); }
 .barra-amigo.offline .moldurado, .barra-amigo.offline .nome { opacity: .6; }
 .barra-amigo-insignia { display: grid; flex: none; place-items: center; padding: 1px; border-radius: 999px; background: color-mix(in srgb, var(--barra-chip-fundo) 55%, transparent); }
@@ -124,12 +124,16 @@
 
 /* selo: retângulo de cantos suaves (a etiqueta Nv é pílula): formas diferentes para coisas diferentes */
 .barra-selo { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums; background: var(--barra-selo-fundo); color: var(--barra-selo-texto); font-size: var(--tipo-note); font-weight: 700; line-height: 16px; }
-.barra-item.ao-vivo { background: var(--barra-vivo); }
-.barra-item.ao-vivo:hover { background: var(--barra-vivo); filter: brightness(1.12); }
+/* ao vivo: um fundo levemente vermelho com borda; o vermelho cheio fica só no ponto (o ícone) e no selo */
+.barra-item.ao-vivo, .barra-item.ao-vivo[aria-current="page"] { gap: 8px; padding: 0 8px; background: color-mix(in srgb, var(--barra-vivo) 16%, var(--barra-fundo)); border-color: color-mix(in srgb, var(--barra-vivo) 65%, transparent); color: var(--barra-texto); }
+.barra-item.ao-vivo:hover { background: color-mix(in srgb, var(--barra-vivo) 26%, var(--barra-fundo)); }
+.barra-item.ao-vivo .icone { color: var(--barra-vivo); }
+.barra-item.ao-vivo::after { content: "AO VIVO"; margin-left: auto; padding: 0 5px; border-radius: 6px; background: var(--barra-vivo); color: var(--accent-text); font-size: 10px; font-weight: 700; line-height: 16px; white-space: nowrap; }
+.casca-trilho[data-estado="recolhida"] .barra-item.ao-vivo::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; margin: 0; padding: 0; border-radius: 50%; }
 .barra-transmissao { display: flex; flex-direction: column; gap: 4px; }
 .barra .barra-detalhe { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tipo-note); color: var(--barra-texto-suave); }
 .barra-minis { display: flex; gap: 4px; }
-.barra-mini { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--barra-linha); border-radius: var(--ui-radius); background: none; color: var(--barra-texto); font-size: var(--tipo-note); cursor: pointer; }
+.barra-mini { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--barra-linha); border-radius: var(--raio-controle); background: none; color: var(--barra-texto); font-size: var(--tipo-note); cursor: pointer; }
 .barra-mini:hover { background: var(--barra-fundo-hover); }
 .barra-mini[aria-pressed="true"] { background: var(--barra-ativo); border-color: var(--barra-realce); }
 .barra-mini.perigo { color: var(--barra-perigo); }
@@ -187,7 +191,7 @@
 }
 
 /* ---- o cartão aberto pela barra (cartao-perfil.ts com daBarra): as mesmas cores da barra; o cartão do Perfil das Configurações não leva a classe e não muda. Largura 360 é do cartão, não daqui. ---- */
-.cartao-da-barra { border-color: var(--barra-linha); border-radius: 12px; background: var(--barra-fundo); color: var(--barra-texto); box-shadow: 0 12px 32px var(--barra-sombra); scrollbar-color: var(--barra-realce) transparent; }
+.cartao-da-barra { border-color: var(--barra-linha); border-radius: var(--raio-g); background: var(--barra-fundo); color: var(--barra-texto); box-shadow: 0 12px 32px var(--barra-sombra); scrollbar-color: var(--barra-realce) transparent; }
 .cartao-da-barra :is(.t-apoio, .cartao-insignia-nome, .tile-rotulo) { color: var(--barra-texto-suave); }
 .cartao-da-barra .cartao-nome { font-family: var(--font-semibold); font-weight: 600; }
 .cartao-da-barra .cartao-presenca { border-color: var(--barra-fundo); background: var(--barra-texto-suave); }
@@ -225,3 +229,6 @@
 /* o cartão da barra usa o mesmo trilho e preenchimento do Perfil com as cores da barra (o brilho da subida de nível anda no trilho, nivel-xp.ts) */
 .cartao-da-barra .nivel-barra { background: var(--barra-xp-trilho); }
 .cartao-da-barra .nivel-cheio { background: var(--barra-xp-cheio); }
+/* no claro o lilás do nome dá 4,4:1 sobre a barra: um tom abaixo passa do AA */
+:root[data-tema="claro"] .barra .nm[data-cor="lilas"] { color: color-mix(in srgb, var(--nome-lilas) 88%, #000); }
+@media (prefers-color-scheme: light) { :root[data-tema="auto"] .barra .nm[data-cor="lilas"] { color: color-mix(in srgb, var(--nome-lilas) 88%, #000); } }

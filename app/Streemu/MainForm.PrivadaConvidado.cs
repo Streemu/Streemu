@@ -106,13 +106,16 @@ public sealed partial class MainForm
         _convidadosBtn.Visible = Privada.Ligada;
         if (_room is { Connected: true }) EsquecerConvitesSemAnfitriao();
         AtualizarConvitesConectando();
-        var visiveis = _convites
+        _conviteCards.Mostrar(ConvitesVisiveis());
+        AvisarInicio();
+    }
+
+    /// <summary>Os convites que se mostram agora, por apelido: a tela de sempre e a Início da casca usam a mesma lista.</summary>
+    List<ConviteVisto> ConvitesVisiveis() => _convites
             // já assistindo: o card sai, mas só depois que o player tem janela (_convitesConectando): sumir no clique fazia o resto do Início subir sob o mouse
             .Where(kv => _convitesConectando.ContainsKey(kv.Key) || !_links.Values.Any(l => !l.IAmSender && l.PeerId == kv.Key))
             .Select(kv => new ConviteVisto(kv.Key, kv.Value.Anfitriao, _convitesConectando.ContainsKey(kv.Key)))
             .OrderBy(c => c.Apelido, StringComparer.CurrentCultureIgnoreCase).ToList();
-        _conviteCards.Mostrar(visiveis);
-    }
 
     /// <summary>Tira da espera o convite cujo player já tem janela, cuja ligação acabou ou que passou de ~20 s sem janela.</summary>
     void AtualizarConvitesConectando()

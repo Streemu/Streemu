@@ -96,6 +96,90 @@ static class BarraCartaoBehavior
         await Settle(500);
     }
 
+    /// <summary>
+    /// Com a interface só web, o mouse sobre o trilho recolhido abre a barra por cima pelo <c>TickBarraWeb</c> de verdade (a trava da flutuante de reserva já a impediu de abrir). A posição do mouse e
+    /// o "é a nossa janela que está sob ele" são do teste: a janela fica fora da tela, e o mouse de quem está no PC não se mexe.
+    /// </summary>
+    public static async Task HoverNoTrilhoAsync(MainForm form, List<string> problems)
+    {
+        var side = Field<Control>(form, "_side");
+        var host = Field<Control>(form, "_barraHost");
+        CallAny(form, "ShowView", false);
+        if (!Colapsada(side)) CallAny(form, "ToggleSidebar");
+        await Settle(500);
+        if (!(bool)typeof(MainForm).GetProperty("InterfaceSoWeb", Any)!.GetValue(form)!) { problems.Add("hover no trilho: o teste precisa da interface só web"); return; }
+        var posicao = typeof(MainForm).GetField("_posicaoDoMouse", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var janela = typeof(MainForm).GetField("_nossaJanelaSob", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var (posicaoDeVerdade, janelaDeVerdade) = (posicao.GetValue(null), janela.GetValue(null));
+        var trilho = side.RectangleToScreen(side.ClientRectangle);
+        var fora = new Point(trilho.Right + 600, trilho.Top + 5);
+        var onde = fora;
+        try
+        {
+            posicao.SetValue(null, new Func<Point>(() => onde));
+            janela.SetValue(null, new Func<MainForm, Point, bool>((_, _) => true));
+            await Settle(300);
+            onde = new Point(trilho.Left + trilho.Width / 2, trilho.Top + trilho.Height / 2);
+            bool abriu = await Ate(() => Task.FromResult(Field<bool>(form, "_barraPorHover") && host.Width > side.Width), 3000);
+            Console.WriteLine($"hover no trilho: abriu={abriu} régua={side.Width} barra={host.Bounds}");
+            if (!abriu) problems.Add("hover no trilho: com a interface só web o mouse sobre o trilho deveria abrir a barra por cima");
+            onde = fora;
+            if (!await Ate(() => Task.FromResult(!Field<bool>(form, "_barraPorHover") && host.Width == side.Width), 3000)) problems.Add("hover no trilho: tirar o mouse deveria fechar a barra");
+        }
+        finally
+        {
+            posicao.SetValue(null, posicaoDeVerdade);
+            janela.SetValue(null, janelaDeVerdade);
+            CallAny(form, "ToggleSidebar");
+            await Settle(400);
+        }
+    }
+
+    /// <summary>A queda do renderizador (avisada à casca da barra) recarrega a página: a barra de sempre volta até o <c>barra.pronta</c> novo.</summary>
+    public static async Task RecargaDaBarraAsync(MainForm form, List<string> problems)
+    {
+        var side = Field<Control>(form, "_side");
+        bool Escondida() => (bool)side.GetType().GetProperty("ContentHidden")!.GetValue(side)!;
+        var casca = Field<CascaWeb>(form, "_barraWeb");
+        bool voltouADeSempre = false;
+        CallAny(casca, "AoCair", Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedKind.RenderProcessExited);
+        bool recarregou = await Ate(() =>
+        {
+            voltouADeSempre |= !Field<bool>(form, "_barraPronta") && !Escondida();
+            return Task.FromResult(voltouADeSempre && Field<bool>(form, "_barraPronta") && Escondida());
+        }, 30_000);
+        Console.WriteLine($"recarga da barra: de sempre no meio={voltouADeSempre} pronta de novo={recarregou}");
+        if (!recarregou) problems.Add($"recarga da barra: a de sempre deveria aparecer até a página nova avisar pronta (apareceu={voltouADeSempre})");
+    }
+
+    /// <summary>
+    /// Página que carrega e nunca manda <c>barra.pronta</c> (simulada voltando o estado para "não pronta" com o prazo curto): com a janela minimizada o prazo não corre; à vista, ele vence e a barra
+    /// web sai de cena. Deixa a barra descartada.
+    /// </summary>
+    public static async Task PrazoDaProntaAsync(MainForm form, List<string> problems)
+    {
+        var prazo = typeof(MainForm).GetField("_prazoDaBarraProntaMs", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var antes = prazo.GetValue(null);
+        try
+        {
+            prazo.SetValue(null, 600);
+            form.WindowState = FormWindowState.Minimized;
+            await Settle(300);
+            typeof(MainForm).GetField("_barraPronta", Any)!.SetValue(form, false);
+            CallAny(form, "IniciarPrazoDaBarra");
+            await Settle(1500);
+            if (Field<bool>(form, "_barraDesistiu")) problems.Add("prazo da barra: não pode vencer com a janela minimizada");
+            form.WindowState = FormWindowState.Normal;
+            bool desistiu = await Ate(() => Task.FromResult(Field<bool>(form, "_barraDesistiu")), 8000);
+            Console.WriteLine($"prazo da barra: desistiu={desistiu}");
+            if (!desistiu) problems.Add("prazo da barra: sem barra.pronta e à vista, a barra web deveria ser descartada");
+            var sessao = Field<object>(form, "_barraSessao");
+            if (sessao.GetType().GetProperty("Fallback")!.GetValue(sessao)?.ToString() != "SemPronta") problems.Add("prazo da barra: o motivo deveria ser sem_pronta");
+            if (CascaWeb.Sessao.Fallback != null || CascaWeb.Sessao.Quedas != 0) problems.Add("prazo da barra: a desistência da barra não pode contar na sessão da casca");
+        }
+        finally { prazo.SetValue(null, antes); }
+    }
+
     /// <summary>O cartão do amigo offline com o trilho recolhido e o fichário de pé na casca, nos dois jeitos de a barra estar: só o trilho (o cartão a abre por cima) e aberta pelo mouse, encaixada, como nas Configurações.</summary>
     public static async Task CartaoAsync(MainForm form, List<string> problems)
     {

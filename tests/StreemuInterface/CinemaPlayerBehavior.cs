@@ -67,7 +67,7 @@ static class CinemaPlayerBehavior
             if (nav.Visible) Field<Button>(cinema, "_voltarCinema").PerformClick(); else cinema.MostrarCatalogo();
             Check(view.Visible && !host.Visible && closed == 0 && cinema.Ocupado, "Voltar encerrou a participação");
             Field<Button>(view, "_create").PerformClick();
-            Check(closed == 0 && Field<StreamTela>(cinema, "_transmissao") == stream, "Criar substituiu a sessão em curso");
+            Check(closed == 0 && cinema.Motor.Transmissao == stream, "Criar substituiu a sessão em curso");
             Field<Button>(view, "_resume").PerformClick();
             Check(host.Visible && !view.Visible && video.Handle == handle, "Retorno recriou o HWND ou perdeu o player");
             surface.Visible = false; surface.Visible = true;

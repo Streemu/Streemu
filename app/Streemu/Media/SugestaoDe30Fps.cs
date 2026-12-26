@@ -18,6 +18,10 @@ public sealed class SugestaoDe30Fps
     public const double FracaoDaMeta = 0.75;
     const int JanelaDaMediana = 15;
 
+    // Os textos da oferta, num lugar só: o card do app (SugestaoFpsCard) e a tela Transmitir da casca (TransmitirDaPonte).
+    public const string TituloDaOferta = "Sua live está abaixo de 60 FPS", BotaoAceitar = "Usar 30 FPS", BotaoRecusar = "Agora não";
+    public static string TextoDaOferta(int quadrosPorSegundo) => $"Chegam ~{quadrosPorSegundo} quadros por segundo. Em 30 FPS a imagem fica mais estável e o PC trabalha menos.";
+
     readonly List<int> _ultimos = new();
     int _abaixo, _bons, _vistos;
     bool _recusada;

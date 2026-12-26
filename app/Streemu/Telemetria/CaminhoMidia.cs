@@ -82,6 +82,21 @@ public static class CaminhoMidia
             ["codec"] = "h264", ["previa"] = previa,
         });
 
+    /// <summary>O código da interface em que a live é vista ou transmitida: lista fechada <c>web</c> | <c>winforms</c>.</summary>
+    public static string Interface(bool web) => web ? "web" : "winforms";
+
+    /// <summary>
+    /// Junta ao caminho do player a <c>interface</c> do palco que hospeda a live NO MOMENTO da tentativa e, se já se sabe e é a web, <c>hospedado</c> (vídeo dentro da janela do app ou janela própria
+    /// seguindo a peça). Os valores são lidos agora, não na thread da fila.
+    /// </summary>
+    public static Func<JsonObject?> NaInterface(Func<JsonObject?> caminho, bool web, bool? hospedado) => () =>
+    {
+        var o = caminho() ?? new JsonObject();
+        o["interface"] = Interface(web);
+        if (web && hospedado is { } h) o["hospedado"] = h;
+        return o;
+    };
+
     /// <summary>Monta o caminho do envio de uma tentativa (assinatura do <c>ContextoMidia.Envio</c>).</summary>
     public delegate Func<JsonObject?> MontadorDoEnvio(string capturaNome, int placaDda, IntPtr monitor, string encoderFfmpeg, string caminho,
         (int W, int H) fonte, (int W, int H) saida, int fps, int kbps, string? preset, string escolha, bool lembrado, int fpsPedido, int? monitorHz);
@@ -508,7 +523,7 @@ public static class CaminhoMidia
         void Resumo(JsonObject o)
         {
             if (_caminho == null) return;
-            foreach (var k in new[] { "captura", "encoder", "caminho", "decodificador", "renderizador", "resolucao", "fps", "fps_pedido", "monitor_hz", "beta" })
+            foreach (var k in new[] { "captura", "encoder", "caminho", "decodificador", "renderizador", "resolucao", "fps", "fps_pedido", "monitor_hz", "beta", "interface", "hospedado" })
                 if (_caminho[k] is { } v) o[k] = v.DeepClone();
         }
     }

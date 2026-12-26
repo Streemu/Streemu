@@ -162,7 +162,9 @@ public sealed class Viewer
         public readonly Stopwatch Playing = new();
         public volatile bool SrtFull, SrtSequence;
         public volatile string? ExitReason;
-        public long LastStatusLogMs, LastVigiaMs;
+        public long LastStatusLogMs, LastVigiaMs, UltimaLinhaMs;
+        /// <summary>A amostra entra pela thread do stdout e, com a linha parada, pela leitura do pipe.</summary>
+        public readonly object Trava = new();
         // descartes (exibição + decodificador) vistos há 10 a 20 s e agora, para saber se vinham subindo quando o mpv saiu
         long _checkpointMs;
         int _checkpointDrops, _previousCheckpointDrops, _lastDrops;
@@ -316,6 +318,177 @@ public sealed class Viewer
         _conserto = new ConsertoManual(ms => _vigia.PodeReabrirManual(ms));
     }
 
+    // ------------------------------------------------------------------ player hospedado (palco das lives na casca web)
+
+    /// <summary>
+    /// Dá o HWND da peça onde o mpv deve abrir (<c>--wid</c>). Lido em TODA abertura (inclusive <see cref="Reopen"/> e recuperação), de qualquer thread: quem liga tem de ser
+    /// seguro fora da thread da tela (<c>PalcoNativo.Peca</c> é). Nulo (o padrão) = o player abre numa janela própria, igual a antes. Devolver zero, lançar ou dar um HWND que
+    /// já não existe também abre na janela própria, com uma linha no log. Com o hospedeiro, o player segue a regra de sempre (ffplay, em janela própria que segue a peça;
+    /// mpv na peça só quando a live pede o Direct3D 11): ver <see cref="PalcoPrefereMpv"/>. O ffplay nunca é hospedado.
+    /// </summary>
+    public Func<IntPtr>? Hospedeiro { get; set; }
+
+    /// <summary>Só telemetria: o palco da casca passou a desenhar na tela de sempre (a casca morreu). Ligado junto do <see cref="Hospedeiro"/>.</summary>
+    public Func<bool>? PalcoEmReserva { get; set; }
+    /// <summary>A live está no palco da interface web agora? (telemetria: campo <c>interface</c>)</summary>
+    public bool NaInterfaceWeb => Hospedeiro != null && PalcoEmReserva?.Invoke() != true;
+    /// <summary>O caminho do player com a interface de agora; <paramref name="hospedado"/> nulo = ainda não se sabe.</summary>
+    Func<System.Text.Json.Nodes.JsonObject?> Caminho(string decodificador, string renderizador, bool? hospedado) =>
+        Telemetria.CaminhoMidia.NaInterface(Telemetria.CaminhoMidia.CaminhoDoPlayer(decodificador, renderizador, IsPreview, OpenAt), NaInterfaceWeb, hospedado);
+
+    /// <summary>
+    /// A janela própria seguida no palco da casca é escondida pelo próprio palco enquanto a live abre ou reabre. Só o conserto pedido pela pessoa não toma isso por "fora": o prazo dele anda e ele
+    /// recebe as amostras (quem tira o vídeo da vista avisa por <see cref="ForaDeVista"/> e pelo anfitrião do <see cref="ConsertoPasso"/>). Para o resto (vigia sem conserto, linha parada,
+    /// "não voltou" mandado ao host) janela escondida segue sendo fora: live atrás de outra em tela cheia não é medida nem reabre sozinha. Sem <see cref="Hospedeiro"/> (interface antiga) e no mpv hospedado, vale a janela.
+    /// </summary>
+    bool SeguidaNaCasca => Hospedeiro != null && !Window.Hospedada;
+    bool EscondidaForaDoConserto() => !SeguidaNaCasca && Window.IsHidden;
+
+    /// <summary>
+    /// A ÚNICA escolha do player no palco da casca. Falso: a regra da interface antiga (ffplay, em janela própria que segue a peça; o mpv hospedado só quando preciso), porque o mpv gasta
+    /// mais CPU (4 lives 720p60: 50 a 52% de um núcleo contra 20 a 22%, e CPU pesa mais que memória aqui; DESCOBERTAS, 2026-12-24). Verdadeiro: toda live tenta o mpv dentro da peça.
+    /// </summary>
+    internal const bool PalcoPrefereMpv = false;
+    /// <summary><c>STREEMU_TEST_PALCO_MPV</c> (só instância de teste: <c>STREEMU_TEST_DIR</c> ou <c>STREEMU_NOSTATE=1</c>): 1 força o mpv hospedado, 0 força o ffplay; sem ela vale <see cref="PalcoPrefereMpv"/>.</summary>
+    static bool PreferirMpvNoPalco() => (Environment.GetEnvironmentVariable("STREEMU_TEST_DIR") != null || Environment.GetEnvironmentVariable("STREEMU_NOSTATE") == "1"
+        ? Environment.GetEnvironmentVariable("STREEMU_TEST_PALCO_MPV") : null) switch { "1" => true, "0" => false, _ => PalcoPrefereMpv };
+    volatile bool _hospedado;
+    /// <summary>
+    /// <see cref="Hospedado"/> mudou (abriu na peça, caiu para a janela própria do ffplay, parou). Qualquer thread, inclusive a que chamou <see cref="Start"/>; quem ouve leva para a sua.
+    /// </summary>
+    public event Action? HospedagemMudou;
+    /// <summary>
+    /// Só com <see cref="Hospedeiro"/>: a janela própria do ffplay acabou de aparecer (<see cref="PlayerWindow.Handle"/> já vale), uma vez por abertura. É a hora de posicioná-la
+    /// ou escondê-la. Vem da thread que lê o ffplay, na primeira linha de estado dele.
+    /// </summary>
+    public event Action? JanelaPropriaApareceu;
+    void DefinirHospedado(bool sim)
+    {
+        if (_hospedado == sim) return;
+        _hospedado = sim;
+        HospedagemMudou?.Invoke();
+    }
+    /// <summary>A última abertura foi o mpv dentro da peça. Falso antes de abrir, com o ffplay (também na queda para ele), na prévia e depois do <see cref="Stop"/>: aí a janela é "seguida".</summary>
+    public bool Hospedado => _hospedado;
+    volatile bool _foraDeVista, _pecaPequena;
+    // o pipe do mpv hospedado que já mostrou vídeo: só aí dá para mandar vid=no (antes disso derrubaria a confirmação do d3d11va)
+    volatile string? _ipcPronto;
+    readonly SemaphoreSlim _estadoDaPecaGate = new(1, 1);
+    // o que já foi mandado ao processo atual do mpv (só dentro do gate): processo novo começa com os padrões dele
+    string? _estadoIpc;
+    bool _estadoFora, _estadoPequena;
+    // os padrões do mpv do app (--list-options) para voltar da peça pequena; o teste com mpv de verdade confere que batem
+    internal const string EscalaPadrao = "lanczos", ReducaoPadrao = "hermite";
+
+    /// <summary>
+    /// A peça não está à vista (outra tela da casca, janela minimizada): o mpv para de decodificar o vídeo (<c>vid=no</c>), o som continua, e a vigia e o conserto
+    /// tratam como janela fora. Idempotente; reaplicado depois de reabrir. Não faz nada no mpv se o player não está hospedado (a janela seguida quem esconde é quem chama; escondida, a vigia a
+    /// trata como fora e só o conserto ativo segue, ver <c>SeguidaNaCasca</c>).
+    /// </summary>
+    public void ForaDeVista(bool fora)
+    {
+        if (_foraDeVista == fora) return;
+        _foraDeVista = fora;
+        Interlocked.Increment(ref _vistaEpoca); // a espera pelo quadro de um vid=auto anterior não vale mais
+        // a amostra seguinte com a janela à vista refaz a base e dá a graça (mesmo sem nenhuma amostra enquanto fora)
+        if (fora) _vigiaEsperandoJanela = true;
+        AplicarEstadoDaPeca();
+    }
+
+    /// <summary>Peça pequena usa a escala barata (<c>bilinear</c>) no mpv; volta ao padrão quando cresce. Idempotente; reaplicado depois de reabrir.</summary>
+    public void PecaPequena(bool pequena)
+    {
+        if (_pecaPequena == pequena) return;
+        _pecaPequena = pequena;
+        AplicarEstadoDaPeca();
+    }
+
+    /// <summary>Manda ao mpv hospedado o que mudou, numa thread de fundo (nunca na da tela). Cada tarefa lê o desejado mais recente, então pedidos seguidos convergem.</summary>
+    void AplicarEstadoDaPeca()
+    {
+        if (_ipcPronto == null) return;
+        _ = Task.Run(async () =>
+        {
+            await _estadoDaPecaGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                for (int falhas = 0; ; )
+                {
+                    var ipc = _ipcPronto;
+                    if (ipc == null || _stopRequested) return;
+                    if (_estadoIpc != ipc) { _estadoIpc = ipc; _estadoFora = false; _estadoPequena = false; }
+                    bool fora = _foraDeVista, pequena = _pecaPequena;
+                    int epoca = Volatile.Read(ref _vistaEpoca);
+                    if (fora != _estadoFora && await MandarAoMpv(ipc, "vid", fora ? "no" : "auto").ConfigureAwait(false))
+                    {
+                        _estadoFora = fora;
+                        if (!fora) _ = ExigirQuadroAsync(ipc, epoca, Environment.TickCount64);
+                    }
+                    if (pequena != _estadoPequena
+                        && await MandarAoMpv(ipc, "scale", pequena ? "bilinear" : EscalaPadrao).ConfigureAwait(false)
+                        && await MandarAoMpv(ipc, "dscale", pequena ? "bilinear" : ReducaoPadrao).ConfigureAwait(false)) _estadoPequena = pequena;
+                    if (_foraDeVista == _estadoFora && _pecaPequena == _estadoPequena) return;
+                    if (++falhas > TentativasDoEstado) break;
+                    await Task.Delay(EsperaEntreTentativasMs * falhas).ConfigureAwait(false);
+                }
+                // sem religar o vídeo a pessoa ficaria só com o som: um player novo nasce com ele
+                if (!_foraDeVista && _estadoFora) ReabrirSemVideo("o mpv não aceitou religar o vídeo");
+            }
+            finally { _estadoDaPecaGate.Release(); }
+        });
+    }
+
+    const int TentativasDoEstado = 4, EsperaEntreTentativasMs = 150;
+    /// <summary>Quanto esperar pelo primeiro quadro depois de religar o vídeo (o d3d11va volta no próximo quadro-chave, ~1 s medido). O teste troca por um valor curto.</summary>
+    internal static TimeSpan QuadroAposVidAutoPrazo = TimeSpan.FromSeconds(5);
+    int _vistaEpoca;
+    long _quadroEm; // quando a última linha de estado do mpv trouxe FPS medido (há quadros saindo do decodificador)
+
+    /// <summary>
+    /// O <c>vid=auto</c> foi aceito, mas aceitar não é mostrar: a volta pode falhar sem o hardware (o app não deixa decodificar por software). Sem quadro no prazo, reabre.
+    /// </summary>
+    async Task ExigirQuadroAsync(string ipc, int epoca, long desde)
+    {
+        while (true)
+        {
+            if (_stopRequested || _reopening || _ipc != ipc || Volatile.Read(ref _vistaEpoca) != epoca) return;
+            if (Volatile.Read(ref _quadroEm) > desde) return;
+            if (Environment.TickCount64 - desde >= (long)QuadroAposVidAutoPrazo.TotalMilliseconds) break;
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        // o mpv só repete a linha de estado quando o texto muda: sem áudio ela pode voltar igual. Antes de reabrir, a pergunta direta
+        if (await MpvIpc.LerNumeroAsync(ipc, "estimated-vf-fps", TimeSpan.FromSeconds(2)).ConfigureAwait(false) > 0) return;
+        if (_stopRequested || _reopening || _ipc != ipc || Volatile.Read(ref _vistaEpoca) != epoca) return;
+        ReabrirSemVideo("o vídeo não voltou depois de religar");
+    }
+
+    void ReabrirSemVideo(string motivo)
+    {
+        if (_stopRequested || _reopening || _foraDeVista || Window.IsMinimized || Window.IsHidden) return;
+        Log.Info($"[aviso] Player: {motivo}; vou reabrir o player.");
+        Reopen(OpenAt, Telemetria.GatilhoMidia.Recuperacao);
+    }
+
+    static async Task<bool> MandarAoMpv(string ipc, string propriedade, string valor)
+    {
+        bool ok = await MpvIpc.EnviarAsync(ipc, $"{{\"command\":[\"set_property\",\"{propriedade}\",\"{valor}\"]}}", TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        if (!ok) Log.Info($"[aviso] Player: o mpv não aceitou {propriedade}={valor}; sigo como está.");
+        return ok;
+    }
+
+    /// <summary>O HWND da peça para ESTA abertura, ou zero (janela própria).</summary>
+    IntPtr PecaDoHospedeiro()
+    {
+        if (Hospedeiro is not { } hospedeiro || IsPreview || _stopRequested) return IntPtr.Zero;
+        IntPtr peca = IntPtr.Zero;
+        try { peca = hospedeiro(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { Log.Info($"[aviso] Player: não consegui o lugar do player na janela ({e.GetType().Name})."); }
+        if (peca != IntPtr.Zero && Native.IsWindow(peca)) return peca;
+        if (_stopRequested) return IntPtr.Zero; // o palco cancelou o pedido porque a live fechou: não é problema de lugar
+        Log.Info("[aviso] Player: não há lugar dentro da janela para este player; abrindo na janela própria.");
+        return IntPtr.Zero;
+    }
+
     /// <summary>O ffplay está sendo reaberto agora (a janela atual vai sumir).</summary>
     public bool Reopening => _reopening;
     public bool Running => _player is { HasExited: false };
@@ -403,6 +576,7 @@ public sealed class Viewer
         if (Running) return;
         _relayPort = relayPort; _passphrase = passphrase; _latencyMs = latencyMs; _title = title;
         _stopRequested = false;
+        _fimAvisado = 0;
         FellBackToCpu = null;
         Drop = null;
         VideoSize = null; VideoAspect = null;
@@ -417,10 +591,12 @@ public sealed class Viewer
         FecharEsperaDoHost(_hostEspera.Encerrar()); // live nova: quem ainda esperava a resposta do host fecha como sem_resposta
         Volatile.Write(ref _vigiaAguardaImagem, 0);
         _tentativaDaTrava = null;
-        if (UseHardware && (AvoidVulkan || PreferDirect3D) && PrepareDirect3D != null)
+        // o ffplay não aceita ser filho: preferir o mpv na peça é preferir o Direct3D 11; se o mpv faltar ou falhar, volta ao ffplay (janela seguida)
+        if (UseHardware && (AvoidVulkan || PreferDirect3D || Hospedeiro != null && PreferirMpvNoPalco()) && PrepareDirect3D != null)
         {
             _direct3DOnlyPreferred = !AvoidVulkan;
-            if (_direct3DOnlyPreferred) Log.Info("Player: live acima de 60 FPS; abrindo pelo Direct3D 11 (o ffplay só mostra cerca de 60 quadros por segundo).");
+            if (_direct3DOnlyPreferred) Log.Info(PreferDirect3D ? "Player: live acima de 60 FPS; abrindo pelo Direct3D 11 (o ffplay só mostra cerca de 60 quadros por segundo)."
+                : "Player: abrindo a live pelo Direct3D 11 para mostrar dentro da janela.");
             _ = TryDirect3DAsync(null, restartSender: false);
         }
         else
@@ -437,6 +613,7 @@ public sealed class Viewer
         if (Running) return;
         _localTap = attach; _title = title;
         _stopRequested = false;
+        _fimAvisado = 0;
         FellBackToCpu = null;
         VideoSize = null; VideoAspect = null;
         lock (_errors) _errors.Clear();
@@ -537,6 +714,9 @@ public sealed class Viewer
     void Launch(bool hardware)
     {
         _direct3DActive = false;
+        DefinirHospedado(false);
+        _ipcPronto = null;
+        Window.Hospedar(IntPtr.Zero);
         _videoSeen = false;
         Sync.Reset();
         _ipc = null;
@@ -587,7 +767,7 @@ public sealed class Viewer
         PlayerFailure? fallback = null;
         Process? p = null;
         var tentativa = _midia.Comecar(Telemetria.GatilhoMidia.Outro,
-            Telemetria.CaminhoMidia.CaminhoDoPlayer(hardware ? "vulkan" : "cpu", hardware ? "vulkan" : "sdl", IsPreview, OpenAt));
+            Caminho(hardware ? "vulkan" : "cpu", hardware ? "vulkan" : "sdl", false)); // o ffplay nunca é hospedado
         Size? achado = null;
         // Duas marcas deste ffplay com hardware, lidas só depois do WaitForExitAsync (que drena o stderr): o ffplay é encerrado na primeira falha e as
         // linhas seguintes ainda chegam a tempo (ver MemoryFailureKillDelay).
@@ -607,7 +787,10 @@ public sealed class Viewer
             catch (InvalidOperationException) { return; }
             VulkanWorked?.Invoke();
         }
-        p = Tools.Start(Tools.Ffplay, args, "ffplay", redirectStdin: _localTap != null, hideWindow: true, onStderr: l =>
+        bool janelaAvisada = false; // JanelaPropriaApareceu: uma vez por processo
+        // no palco da casca o ffplay abre várias vezes (cada live, cada conserto): a janela nova não pode tomar o teclado de quem está jogando nem o foco da página
+        var ambiente = Hospedeiro != null ? new (string, string)[] { ("SDL_WINDOW_NO_ACTIVATION_WHEN_SHOWN", "1") } : null;
+        p = Tools.Start(Tools.Ffplay, args, "ffplay", redirectStdin: _localTap != null, hideWindow: true, ambiente: ambiente, onStderr: l =>
         {
             CountSrtDrops(l);
             if (hardware && !l.Contains(" aq=", StringComparison.Ordinal))
@@ -616,6 +799,11 @@ public sealed class Viewer
                 if (LinhaDeFimDeStream(l)) Volatile.Write(ref fimDoStream, 1);
             }
             if (_localTap == null && l.Contains(" aq=", StringComparison.Ordinal)) FeedVigiaFfplay();
+            if (Hospedeiro != null && !janelaAvisada && l.Contains(" aq=", StringComparison.Ordinal) && Window.Handle != IntPtr.Zero)
+            {
+                janelaAvisada = true;
+                JanelaPropriaApareceu?.Invoke();
+            }
             // vídeo confirmado no ffplay: a descrição do vídeo e depois a linha de estado com vídeo (A-V/M-V), que só vem com o laço de exibição rodando
             if (!tentativa.TemVideo && !_stopRequested)
             {
@@ -702,7 +890,7 @@ public sealed class Viewer
                 return;
             }
             Log.Info($"Player fechado (código {code}).");
-            Exited?.Invoke();
+            AvisarFim();
         });
     }
 
@@ -717,6 +905,70 @@ public sealed class Viewer
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException) { }
         return _hz;
     }
+
+    /// <summary>A amostra do mpv, da linha de estado ou repetida: contadores, taxa de descarte, vigia e conserto. Sempre sob <see cref="Direct3DRun.Trava"/>.</summary>
+    void EntregarAmostra(Direct3DSample sample, Direct3DRun run)
+    {
+        _direct3DSample = sample;
+        run.Track(sample, Environment.TickCount64);
+        run.TrackRate(sample, Environment.TickCount64);
+        _dropRatePerS = run.DropRatePerS;
+        FeedVigiaMpv(sample, run);
+    }
+
+    const int LinhaParadaMs = 1500, EsperaEntreLeiturasMs = 1050;
+    int _leiturasDaLinhaParada, _amostrasRepetidas; // o teste confere (live com áudio não lê nada)
+
+    /// <summary>
+    /// O mpv só reimprime a linha de estado quando o texto muda: sem áudio ela fica constante com o vídeo tocando, e a vigia e o conserto ficavam sem medida (o conserto
+    /// reabria e dizia "não voltou"). Com a linha parada, pergunta o <c>time-pos</c> pelo pipe desta abertura e, só se ele andou desde a leitura anterior, entrega a última
+    /// amostra com o FPS e os descartes lidos agora (medido em 2026-12-23: depois de um drop-buffers a linha para com o FPS vazio e não é redesenhada). Player congelado ou pipe sem resposta continua sem amostra. Uma leitura por vez, no máximo uma por segundo.
+    /// </summary>
+    async Task RepetirLinhaParadaAsync(Process player, string ipc, Direct3DRun run)
+    {
+        double? antes = null;
+        int epocaAntes = 0;
+        Task<double?> Ler(string propriedade) => MpvIpc.LerNumeroAsync(ipc, propriedade, TimeSpan.FromSeconds(1));
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(EsperaEntreLeiturasMs).ConfigureAwait(false);
+                if (_stopRequested || !ReferenceEquals(_player, player) || _ipc != ipc || player.HasExited) return;
+                long ultima = Volatile.Read(ref run.UltimaLinhaMs);
+                int epoca = Volatile.Read(ref _vistaEpoca);
+                if (!LinhaParada(ultima)) { antes = null; continue; }
+                if (epoca != epocaAntes) { antes = null; epocaAntes = epoca; } // voltando de um vid=no: a posição de antes não vale
+                Interlocked.Increment(ref _leiturasDaLinhaParada);
+                double? agora = await Ler("time-pos").ConfigureAwait(false);
+                bool andou = agora > antes;
+                antes = agora;
+                if (!andou) continue;
+                // o mpv não redesenha a linha quando o FPS volta depois de um drop-buffers: os números saem do pipe, não da linha velha
+                double? fps = await Ler("estimated-vf-fps").ConfigureAwait(false);
+                double? exibicao = await Ler("frame-drop-count").ConfigureAwait(false);
+                double? decodificador = await Ler("decoder-frame-drop-count").ConfigureAwait(false);
+                lock (run.Trava)
+                {
+                    // uma linha nova chegou durante a leitura (já foi entregue), ou o estado mudou: nada a repetir
+                    if (Volatile.Read(ref run.UltimaLinhaMs) != ultima || Volatile.Read(ref _vistaEpoca) != epoca || !ReferenceEquals(_player, player) || !LinhaParada(ultima)
+                        || _direct3DSample is not { } amostra) continue;
+                    Interlocked.Increment(ref _amostrasRepetidas);
+                    EntregarAmostra(amostra with
+                    {
+                        VfFps = fps > 0 ? (int)Math.Round(fps.Value) : null,
+                        RenderDrops = exibicao is { } e ? (int)e : amostra.RenderDrops,
+                        DecoderDrops = decodificador is { } d ? (int)d : amostra.DecoderDrops,
+                    }, run);
+                }
+            }
+        }
+        catch (InvalidOperationException) { } // o processo foi descartado
+    }
+
+    /// <summary>Vídeo já visto, à vista, sem reabrir nem parar, e nenhuma linha há mais de <see cref="LinhaParadaMs"/>.</summary>
+    bool LinhaParada(long ultima) => _videoSeen && !_foraDeVista && !_estadoFora && !_reopening && !_stopRequested && ultima != 0
+        && Environment.TickCount64 - ultima >= LinhaParadaMs && Window.Handle != IntPtr.Zero && !Window.IsMinimized && !Window.IsHidden;
 
     /// <summary>
     /// Entrega à <see cref="VigiaDoPlayer"/> uma amostra do mpv por segundo (a linha de estado chega ~20 vezes por segundo): o contador de quadros descartados na
@@ -769,7 +1021,8 @@ public sealed class Viewer
     {
         // Win32 puro sobre a janela do outro processo (IsIconic/IsWindowVisible/EnumWindows, sem Control.Handle): vale da thread do stdout do player. Sem janela (Handle zero,
         // ainda abrindo ou já fechada) conta como fora: não alimenta a vigia nem age
-        bool fora = Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden;
+        bool consertoNoPalco = _conserto.Ativo && SeguidaNaCasca && Volatile.Read(ref _anfitriaoFora) == 0;
+        bool fora = _foraDeVista || Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden && !consertoNoPalco;
         if (fora) { _vigiaEsperandoJanela = true; return false; }
         if (_vigiaEsperandoJanela) { _vigiaEsperandoJanela = false; _vigia.JanelaVoltou(agora); return false; }
         return true;
@@ -859,7 +1112,7 @@ public sealed class Viewer
     /// </summary>
     internal bool ReabrirPelaVigia()
     {
-        if (Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden)
+        if (_foraDeVista || Window.Handle == IntPtr.Zero || Window.IsMinimized || Window.IsHidden)
         {
             _vigia.ReaberturaAdiada(Environment.TickCount64);
             _vigiaEsperandoJanela = true;
@@ -967,7 +1220,7 @@ public sealed class Viewer
     /// O ffplay é janela "dona" da principal (não filha): minimizar o app o esconde (IsWindowVisible falso), o que a checagem da janela do player pega, mas só quando o handle existe. Com o player
     /// reabrindo (handle zero, ~13 s no ffplay) a checagem da janela é cega, então a casca também diz se o anfitrião está minimizado ou escondido (<see cref="ConsertoPasso"/>).
     /// </summary>
-    bool JanelaForaDoConserto() => Volatile.Read(ref _anfitriaoFora) != 0 || Window.Handle != IntPtr.Zero && (Window.IsMinimized || Window.IsHidden);
+    bool JanelaForaDoConserto() => _foraDeVista || Volatile.Read(ref _anfitriaoFora) != 0 || Window.Handle != IntPtr.Zero && (Window.IsMinimized || EscondidaForaDoConserto());
     int _anfitriaoFora;
 
     /// <summary>Só para teste: a regra do conserto deste player.</summary>
@@ -1009,7 +1262,7 @@ public sealed class Viewer
                         _hostEspera.Iniciar(Environment.TickCount64);
                         try { TravouAqui?.Invoke(); } catch (Exception e) when (e is not OutOfMemoryException) { Log.Info($"[aviso] Player: não consegui avisar quem transmite ({e.GetType().Name})."); }
                     }
-                    else Telemetria.CaminhoMidia.ConsertoManual(MedidasDoConserto(d, r, _consertoVigiaViu));
+                    else Telemetria.CaminhoMidia.ConsertoManual(MedidasDoConserto(d, r, _consertoVigiaViu, NaInterfaceWeb));
                     break;
             }
         }
@@ -1020,7 +1273,7 @@ public sealed class Viewer
     }
 
     /// <summary>A janela do player está à vista (nem minimizada, nem escondida, nem o app fora): só então o "não voltou" vale como pedido ao host.</summary>
-    bool JanelaAVista() => Volatile.Read(ref _anfitriaoFora) == 0 && Window.Handle != IntPtr.Zero && !Window.IsMinimized && !Window.IsHidden;
+    bool JanelaAVista() => !_foraDeVista && Volatile.Read(ref _anfitriaoFora) == 0 && Window.Handle != IntPtr.Zero && !Window.IsMinimized && !Window.IsHidden;
 
     /// <summary>
     /// A resposta do host (<c>conserto_host</c>, entregue pelo MainForm). Vale só nos 5 s seguintes ao <c>travou_aqui</c> e uma vez; devolve se valeu. A resposta nunca traz a barra de volta
@@ -1048,17 +1301,17 @@ public sealed class Viewer
         (DecisaoDoConserto Decisao, bool VigiaViu)? a;
         lock (_adiadoGate) { a = _adiado; _adiado = null; }
         if (a is not { } x || x.Decisao.Resultado is not { } r) return;
-        var o = MedidasDoConserto(x.Decisao, r, x.VigiaViu);
+        var o = MedidasDoConserto(x.Decisao, r, x.VigiaViu, NaInterfaceWeb);
         o["host"] = host;
         Telemetria.CaminhoMidia.ConsertoManual(o);
     }
 
     /// <summary>Só números e códigos (nada de IP, nome ou caminho): os campos do <c>conserto_manual</c>.</summary>
-    internal static JsonObject MedidasDoConserto(DecisaoDoConserto d, ResultadoDoConserto r, bool vigiaViu)
+    internal static JsonObject MedidasDoConserto(DecisaoDoConserto d, ResultadoDoConserto r, bool vigiaViu, bool web)
     {
         var o = new JsonObject
         {
-            ["lado"] = Telemetria.CaminhoMidia.Viewer, ["resultado"] = ConsertoManual.Codigo(r),
+            ["lado"] = Telemetria.CaminhoMidia.Viewer, ["resultado"] = ConsertoManual.Codigo(r), ["interface"] = Telemetria.CaminhoMidia.Interface(web),
             ["ms"] = d.Ms, ["descartes_s_antes"] = d.DescartesAntes, ["fps_antes"] = d.FpsAntes,
             ["descartes_s_depois"] = d.DescartesDepois, ["fps_depois"] = d.FpsDepois, ["vigia_viu"] = vigiaViu,
         };
@@ -1107,7 +1360,7 @@ public sealed class Viewer
         if (_stopRequested) return;
         if (_direct3DExecutable == null)
         {
-            _midia.Comecar(Telemetria.GatilhoMidia.Outro, Telemetria.CaminhoMidia.CaminhoDoPlayer("d3d11va", "d3d11", IsPreview, OpenAt))
+            _midia.Comecar(Telemetria.GatilhoMidia.Outro, Caminho("d3d11va", "d3d11", null))
                 .Falhou(Telemetria.EtapaMidia.Decodificacao, Telemetria.MotivoMidia.D3d11Indisponivel);
             RecoverFromDirect3D(vulkanFailure == null ? "Direct3D 11 indisponível" : $"{vulkanFailure}; Direct3D 11 indisponível", restartSender);
             return;
@@ -1128,6 +1381,12 @@ public sealed class Viewer
         StartedAt = DateTime.Now;
         Sync.Reset();
         _ipc = IsPreview ? null : MpvIpc.NovoNome();
+        IntPtr peca = PecaDoHospedeiro();
+        if (_stopRequested) return; // a live fechou enquanto o lugar era pedido: nada de processo nem de "hospedado"
+        var ipc = _ipc; // o pipe DESTA abertura: os retornos abaixo podem chegar depois de outra já ter trocado o _ipc
+        DefinirHospedado(peca != IntPtr.Zero);
+        _ipcPronto = null;
+        Window.Hospedar(peca);
         _vigia.RessincronizarDisponivel = _ipc != null;
         long abertoEm = Environment.TickCount64;
         _vigia.PlayerAberto(abertoEm);
@@ -1136,12 +1395,13 @@ public sealed class Viewer
 
         Process player;
         int result = 0; // 0: aguardando vídeo; 1: D3D11 confirmado; 2: sem decodificação por hardware.
-        var tentativa = _midia.Comecar(Telemetria.GatilhoMidia.Outro, Telemetria.CaminhoMidia.CaminhoDoPlayer("d3d11va", "d3d11", IsPreview, OpenAt));
+        var tentativa = _midia.Comecar(Telemetria.GatilhoMidia.Outro, Caminho("d3d11va", "d3d11", peca != IntPtr.Zero));
         Process? opening = null;
+        int descarteAgendado = 0; // o drop-buffers da abertura sai uma vez por processo, mesmo se o mpv repetir a linha de "tocando"
         var run = new Direct3DRun();
         try
         {
-            player = Tools.Start(_direct3DExecutable!, Direct3DArgs(), "mpv-live", redirectStdin: false,
+            player = Tools.Start(_direct3DExecutable!, Direct3DArgs(peca), "mpv-live", redirectStdin: false,
                 onStderr: line => { CountSrtDrops(line); run.Observe(line); },
                 onStdout: line =>
                 {
@@ -1151,11 +1411,12 @@ public sealed class Viewer
                         // o mpv escreve esta linha ~20 vezes por segundo e ela nunca ia para o log (só para a amostra da telemetria): 1 a cada 10 s
                         if (ParseMpvStatus(line) is { } sample)
                         {
-                            _direct3DSample = sample;
-                            run.Track(sample, Environment.TickCount64);
-                            run.TrackRate(sample, Environment.TickCount64);
-                            _dropRatePerS = run.DropRatePerS;
-                            FeedVigiaMpv(sample, run);
+                            lock (run.Trava)
+                            {
+                                Volatile.Write(ref run.UltimaLinhaMs, Environment.TickCount64);
+                                if (sample.VfFps > 0) Volatile.Write(ref _quadroEm, Environment.TickCount64);
+                                EntregarAmostra(sample, run);
+                            }
                             // sem o áudio ainda (avsync "nan") a linha não diz nada: a primeira amostra com medida abre a conta dos 10 s
                             if (sample.AudioVideoMs != null && StatusLogDue(ref run.LastStatusLogMs, Environment.TickCount64, StatusLogEvery)) Log.Info(StatusLogText(sample));
                         }
@@ -1163,6 +1424,8 @@ public sealed class Viewer
                     }
                     run.Observe(line);
                     if (!line.StartsWith(prefix, StringComparison.Ordinal)) return;
+                    // hospedado, desligar e religar o vídeo (vid=no/auto) pode repetir a linha, às vezes ainda sem hwdec: ela não vale de novo
+                    if (peca != IntPtr.Zero && Volatile.Read(ref result) != 0) return;
                     var fields = line[prefix.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
                     if (fields.Length == 4 && fields[0] == "d3d11va")
                     {
@@ -1178,6 +1441,9 @@ public sealed class Viewer
                         run.Playing.Restart(); // o "tempo assistido" do evento de queda conta daqui
                         Log.Info("Player: decodificação por hardware confirmada pelo Direct3D 11.");
                         _videoSeen = true;
+                        // só hospedado (Hospedeiro ligado): o modo antigo não muda (PR #597)
+                        if (Hospedeiro != null && Interlocked.Exchange(ref descarteAgendado, 1) == 0) AgendarDescarteDaAbertura(() => opening, ipc);
+                        if (peca != IntPtr.Zero && _ipc == ipc) { _ipcPronto = ipc; AplicarEstadoDaPeca(); }
                         var tamanho = VideoSize;
                         tentativa.VideoOk(() => tamanho is { } t ? new JsonObject { ["resolucao"] = Telemetria.CaminhoMidia.Resolucao(t.Width, t.Height) } : null);
                     }
@@ -1202,6 +1468,8 @@ public sealed class Viewer
         if (_stopRequested || Volatile.Read(ref result) == 2) Tools.KillQuietly(player);
         Audio.AttachWhenReady();
         _ = ObserveDirect3DAsync();
+        // só hospedado: o modo antigo não muda
+        if (Hospedeiro != null && ipc != null && !IsPreview) _ = RepetirLinhaParadaAsync(player, ipc, run);
 
         async Task ObserveDirect3DAsync()
         {
@@ -1232,7 +1500,7 @@ public sealed class Viewer
                 // saiu com código 0 depois de mostrar vídeo, sem ninguém pedir e sem a pessoa fechar a janela ("Quit"): "End of file" é a conexão que acabou
                 if (!_stopRequested && outcome == 1 && !string.Equals(run.ExitReason, "Quit", StringComparison.Ordinal))
                     await DeclareDropAsync(run, tentativa).ConfigureAwait(false);
-                Exited?.Invoke();
+                AvisarFim();
             }
         }
     }
@@ -1298,7 +1566,39 @@ public sealed class Viewer
         return true;
     }
 
-    string[] Direct3DArgs()
+    internal const int DescarteDaAberturaMs = 3000;
+
+    /// <summary>
+    /// Uma vez por abertura do mpv da live hospedada: ~3 s depois do primeiro quadro pede um <c>drop-buffers</c>. Medido em 2026-12-10 (plano 048-f10, seção 5, S6): o mpv começa a tocar
+    /// pelo primeiro dado e segue a 1x, então o atraso da abertura (~0,88 s de cache do demuxer) nunca é recuperado e a live fica ~0,8 s atrás do ffplay; um drop-buffers
+    /// alguns segundos depois zerou o atraso (desligar o cache não resolveu). Não é ação da vigia: avisa-a (<see cref="VigiaDoPlayer.DescarteDaAbertura"/>) para que os ~1-2 s
+    /// sem quadros até o próximo quadro-chave não a disparem, e não passa pelo <see cref="RessincronizarAsync"/> (falha do IPC é só log, nunca reabre).
+    /// </summary>
+    void AgendarDescarteDaAbertura(Func<Process?> doPlayer, string? ipc)
+    {
+        if (ipc == null || IsPreview) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(DescarteDaAberturaMs).ConfigureAwait(false);
+                // a época: o processo que viu o quadro tem de ser o atual, ainda vivo, com o mesmo pipe
+                // doPlayer: o processo DESTA abertura (o stdout pode chegar antes de a variável ser atribuída, por isso lido só depois da espera)
+                var player = doPlayer();
+                if (player == null || _stopRequested || _reopening || !ReferenceEquals(_player, player) || _ipc != ipc || player.HasExited) return;
+                _vigia.DescarteDaAbertura(Environment.TickCount64);
+                bool ok = await MpvIpc.EnviarAsync(ipc, "{\"command\":[\"drop-buffers\"]}", TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                Log.Info(ok ? "Player: descartei o atraso da abertura do mpv (drop-buffers)."
+                            : "Player: não consegui descartar o atraso da abertura do mpv; sigo assim.");
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException or System.ComponentModel.Win32Exception or ObjectDisposedException)
+            {
+                Log.Info("Player: não consegui descartar o atraso da abertura do mpv; sigo assim.");
+            }
+        });
+    }
+
+    string[] Direct3DArgs(IntPtr peca)
     {
         var size = OpenAt?.Size ?? new Size(1280, 720);
         return
@@ -1329,6 +1629,8 @@ public sealed class Viewer
             "--term-playing-msg=STREEMU_D3D11 ${hwdec-current} ${width} ${height} ${video-params/aspect}",
             // os ":" são o valor de quando a propriedade ainda não existe (sem áudio o avsync fica vazio): sem eles a linha perde um campo e os outros deslizam
             "--term-status-msg=STREEMU_MPV_STATUS ${=avsync:nan} ${=frame-drop-count:0} ${=decoder-frame-drop-count:0} ${=container-fps:0} ${=estimated-vf-fps:0}",
+            // hospedado: desenha dentro da peça; force-window mantém a janela com vid=no; teclado e mouse ficam com a peça (o mpv nem os lê)
+            .. (peca != IntPtr.Zero ? new[] { $"--wid={peca.ToInt64()}", "--force-window=yes", "--input-default-bindings=no", "--input-vo-keyboard=no", "--input-cursor=no", "--cursor-autohide=no" } : Array.Empty<string>()),
             "--", LiveUrl(),
         ];
     }
@@ -1349,6 +1651,7 @@ public sealed class Viewer
         if (old is not { HasExited: false }) return;
         if (Interlocked.CompareExchange(ref _reopeningFlag, 1, 0) != 0) return;
         _videoSeen = false; // a imagem some até o próximo quadro-chave: o aviso de qualidade recomeça quando ela voltar
+        _ipcPronto = null; // o pipe é do processo que vai morrer
         OpenAt = at;
         Task.Run(() =>
         {
@@ -1433,11 +1736,24 @@ public sealed class Viewer
     public void Stop()
     {
         _stopRequested = true;
+        _ipcPronto = null;
+        DefinirHospedado(false);
         FecharEsperaDoHost(_hostEspera.Encerrar()); // fechou antes dos 5 s: grava sem_resposta na hora, uma vez só
         SetPreparingDirect3D(false);
         _midia.Encerrar();
         Tools.KillQuietly(_player);
         _tap?.Dispose();
         _tap = null;
+        // hospedado, parar durante o preparo do mpv, a abertura ou uma reabertura não tem processo que avise: o fim sai daqui, uma vez só
+        if (Hospedeiro != null) AvisarFim();
+    }
+
+    int _fimAvisado;
+
+    /// <summary>Um <see cref="Exited"/> por abertura quando hospedado (o <see cref="Stop"/> e a saída do processo concorrem); sem hospedeiro, como sempre.</summary>
+    void AvisarFim()
+    {
+        if (Hospedeiro != null && Interlocked.Exchange(ref _fimAvisado, 1) != 0) return;
+        Exited?.Invoke();
     }
 }

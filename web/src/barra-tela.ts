@@ -12,6 +12,7 @@ import {
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { DestinoDoApp, EstadoDaBarra, Motor, PessoaDoPerfil, RetanguloCss } from "./contrato";
 import { com, el } from "./dom";
+import { relatar } from "./erros";
 import { icone } from "./icones";
 import { nomeDoSelo } from "./fichario-revelacao-modelo";
 import { dicaDoXp, percentualDoXp } from "./nivel-modelo";
@@ -173,7 +174,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
       let aceitou = false;
       try { aceitou = await motor.barra.barraHover(true); } catch { aceitou = false; } finally { abrindoCartao = false; }
       if (!aceitou) { // vídeo na tela, menu aberto...: a barra não pode crescer por cima. Amigo cai no menu de sempre; o próprio cartão, nas Configurações > Perfil
-        if (pessoa !== null && !pessoa.eu) o.aoIr("menuAmigo", { id: pessoa.id });
+        if (pessoa !== null && !pessoa.eu) o.aoIr("menuAmigo", { id: pessoa.id, retangulo: retanguloDe(ancora) });
         else o.aoIr("configuracoes", { categoria: "perfil" });
         return;
       }
@@ -185,7 +186,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
         trilho.dataset["largo"] = "0";
         aplicarEstado();
         void motor.barra.barraHover(false).catch(() => undefined);
-        if (pessoa !== null && !pessoa.eu) o.aoIr("menuAmigo", { id: pessoa.id });
+        if (pessoa !== null && !pessoa.eu) o.aoIr("menuAmigo", { id: pessoa.id, retangulo: retanguloDe(ancora) });
         else o.aoIr("configuracoes", { categoria: "perfil" });
         return;
       }
@@ -316,6 +317,8 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     }
     vestirLinha(b, p);
     b.addEventListener("click", () => { void abrirParaAncora(b, p.id, p); });
+    // botão direito (e a tecla de menu) abre o menu do amigo do app, ao lado da linha
+    if (peloApp && !p.eu) b.addEventListener("contextmenu", (e) => { e.preventDefault(); ir("menuAmigo", { id: p.id, retangulo: retanguloDe(b) }); });
     const li = el("li", "barra-amigo-item", undefined, [b]);
     if (vivo) {
       // o chip fica ao lado do botão da linha (botão dentro de botão não vale) e ocupa o lugar da linha de status
@@ -523,7 +526,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     async iniciar() {
       if (motor.barra !== undefined) {
         soltar.push(motor.barra.aoMudarBarra(aplicar));
-        try { aplicar(await motor.barra.barraObter()); } catch { /* sem o estado do app a barra fica com o de sempre */ }
+        try { aplicar(await motor.barra.barraObter()); } catch (e) { relatar(e, "ouvinte"); /* sem o estado do app a barra fica com o de sempre */ }
       }
       if (!peloApp) void atualizarPonto();
     },

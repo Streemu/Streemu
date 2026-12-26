@@ -96,8 +96,8 @@ static class CinemaBehavior
         Check((string?)connected?["de"] == "Bruno", "Download conectou ao anfitrião errado");
         announcements.Remove(b); Field<Button>(view, "_back").PerformClick(); Call(tela, "Atualizar");
         Check(tela.Ocupado && (string?)actual.Selected?["de"] == "Bruno", "Download em curso trocou/descartou anfitrião");
-        Check(Field<bool>(tela, "_listaCinema"), "Voltar não abriu a descoberta durante o download");
-        Field<Button>(view, "_resume").PerformClick(); Check(!Field<bool>(tela, "_listaCinema"), "Retornar perdeu a entrada em andamento");
+        Check(tela.Motor.ListaCinema, "Voltar não abriu a descoberta durante o download");
+        Field<Button>(view, "_resume").PerformClick(); Check(!tela.Motor.ListaCinema, "Retornar perdeu a entrada em andamento");
         connection.SetResult("Conexão fictícia indisponível. Tente de novo.");
         until.Restart(); while (!download.IsCompleted && until.ElapsedMilliseconds < 3000) Pump(10);
         download.GetAwaiter().GetResult();

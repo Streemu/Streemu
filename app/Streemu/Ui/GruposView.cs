@@ -113,14 +113,20 @@ public sealed class GruposView : Panel
         Organizar();
     }
 
+    /// <summary>A linha de apoio do cartão: quantas pessoas e o meu papel (a mesma nas duas interfaces).</summary>
+    public static string Detalhe(string? papel, int? pessoas)
+    {
+        string meu = papel == "dono" ? "você é o dono" : papel == "membro" ? "você é membro" : "carregando...";
+        string quantas = pessoas == null ? "" : pessoas == 1 ? "1 pessoa · " : $"{pessoas} pessoas · ";
+        return quantas + meu;
+    }
+
     Control Cartao(GrupoLinha g, HashSet<Button> principais)
     {
-        string papel = g.Papel == "dono" ? "você é o dono" : g.Papel == "membro" ? "você é membro" : "carregando...";
-        string membros = g.Membros == null ? "" : g.Membros.Count == 1 ? "1 pessoa · " : $"{g.Membros.Count} pessoas · ";
         string nome = g.Nome.Length > 0 ? g.Nome : "(sem nome)";
         var titulo = new Label { Text = nome, AutoSize = false, AutoEllipsis = true, Font = UiTypography.Create(UiTypography.Section * (float)UiScale.User, FontStyle.Bold) }; // o cartão nasce depois da escala do Ctrl +: a fonte própria já sai na escala
         titulo.Disposed += (_, _) => titulo.Font.Dispose();
-        var detalhe = new Label { Text = membros + papel, AutoSize = false, AutoEllipsis = true, ForeColor = SystemColors.GrayText };
+        var detalhe = new Label { Text = Detalhe(g.Papel, g.Membros?.Count), AutoSize = false, AutoEllipsis = true, ForeColor = SystemColors.GrayText };
         var copiar = Botao("Copiar convite", () => PedirCopiarConvite?.Invoke(g.Id));
         principais.Add(copiar);
         Button segundo;

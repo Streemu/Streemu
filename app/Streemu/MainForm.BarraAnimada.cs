@@ -16,6 +16,7 @@ public sealed partial class MainForm
 
     bool PodeAnimarBarra() => _side.Visible && _side.Dock == DockStyle.Left && IsHandleCreated && Visible
         && WindowState != FormWindowState.Minimized && !_fullscreenStage && !VideoNaTela()
+        && Streemu.Ui.Web.RegraDaInterface.BarraFlutuantePodeAbrir(InterfaceSoWeb, _barraDesistiu) // com a interface só web, a flutuante é só reserva (nem enquanto a barra web sobe)
         && !BarraWebAtiva; // a barra web não tem a flutuante deslizando por cima: ela muda a largura da régua e o navegador acompanha (MainForm.BarraWeb.cs)
 
     /// <summary>Abre ou recolhe a barra encaixada deslizando. Ex.: <c>TrocarBarraAnimada(!_side.Collapsed)</c>.</summary>

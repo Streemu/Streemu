@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -212,7 +213,7 @@ public sealed partial class MainForm
                 if (_salaDeConta) VoltarParaSalaVazia();
                 MostrarEntrada(true);
                 _entradaComAvisoDoServidor = true;
-                _entrada!.MostrarErro(aviso ?? AvisoServidorFora);
+                EntradaErro(aviso ?? AvisoServidorFora);
                 return;
             }
             // com a conta guardada segue abaixo: renovar a sessão e abrir a sala não dependem de a pergunta sobre contas ter voltado
@@ -220,7 +221,7 @@ public sealed partial class MainForm
         else
         {
             _contaServidorForaLogado = false;
-            if (_entradaComAvisoDoServidor) { _entradaComAvisoDoServidor = false; _entrada?.Passo(1); } // tira o aviso de servidor fora
+            if (_entradaComAvisoDoServidor) { _entradaComAvisoDoServidor = false; EntradaPasso(1); } // tira o aviso de servidor fora
         }
         AdicionarAjustesConta();
         TeleConta("sessao_conta", new JsonObject { ["servidor"] = est.ToString(), ["tem_conta"] = conta.TemConta, ["metodo"] = conta.Metodo }); // sem e-mail, UID nem pedido
@@ -236,7 +237,7 @@ public sealed partial class MainForm
         AtualizarContaUi();
         if (TestConta && !TesteSemLogin && !_testeEntradaIniciada) { _testeEntradaIniciada = true; _ = IniciarEntradaUiAsync(); } // no teste ninguém clica em "Entrar"
         MostrarEntrada(true);
-        if (aviso != null) _entrada!.MostrarErro(aviso);
+        if (aviso != null) EntradaErro(aviso);
     }
 
     // ---- salas
@@ -367,8 +368,12 @@ public sealed partial class MainForm
         if (!mostrar && _entrada == null) return;
         GarantirEntrada();
         _entrada!.PodeFechar = false; // a conta é obrigatória: não dá para fechar a tela de entrada sem entrar
+        bool mudou = _entradaPedida != mostrar, eraNaCasca = _entradaNaCasca;
+        _entradaPedida = mostrar;
         if (mostrar) { AumentarParaEntrada(); _entrada.Bounds = ClientRectangle; _entrada.BringToFront(); }
-        _entrada.Visible = mostrar;
+        SincronizarEntrada(); // MainForm.ContaWeb.cs: com a interface nova a entrada é uma tela da casca
+        _entrada.Visible = mostrar && !_entradaNaCasca;
+        if (mudou && (eraNaCasca || _entradaNaCasca) && IsHandleCreated) ApplyView(); // a casca precisa trocar de tela
     }
 
     bool _entradaAumentada;
@@ -392,21 +397,22 @@ public sealed partial class MainForm
     {
         var conta = _conta; if (conta == null) return;
         GarantirEntrada();
-        _entrada!.Ocupado(true);
+        _entradaModelo.EsquecerEndereco();
+        EntradaOcupada(true);
         try
         {
             var r = await conta.IniciarEntradaAsync();
             TeleLogin("inicio", r.Ok);
-            if (!r.Ok || r.Url == null) { _entrada.MostrarErro(r.Texto ?? "Não consegui começar a entrada. Tente de novo."); return; }
+            if (!r.Ok || r.Url == null) { EntradaErro(r.Texto ?? ModeloDaEntrada.NaoComecou); return; }
             if (TestConta)
             {
                 File.WriteAllText(TestArq("pedido.txt"), r.Url);
                 _ = EsperarCodigoDeTesteAsync();
             }
-            else if (!Conta.AbrirNavegador(r.Url)) { _entrada.MostrarEndereco(r.Url); _entrada.MostrarErro("Não consegui abrir o navegador. Copie o endereço abaixo e cole no navegador."); }
-            _entrada.Passo(2);
+            else if (!Conta.AbrirNavegador(r.Url)) { EntradaEndereco(r.Url); EntradaErro(ModeloDaEntrada.NavegadorNaoAbriu); }
+            EntradaPasso(2);
         }
-        finally { _entrada.Ocupado(false); }
+        finally { EntradaOcupada(false); }
     }
 
     async Task EsperarCodigoDeTesteAsync()
@@ -426,17 +432,23 @@ public sealed partial class MainForm
     async Task ConcluirEntradaUiAsync(string codigo)
     {
         var conta = _conta; if (conta == null || _entrada == null) return;
-        _entrada.Ocupado(true);
+        EntradaOcupada(true);
         try
         {
             var r = await conta.ConcluirEntradaAsync(codigo, _apelidoAntigo ?? "");
             TeleLogin("codigo", r.Ok, r.Erro); // só o tipo do erro, nunca o código
-            if (!r.Ok) { _entrada.MostrarErro(r.Texto ?? "O servidor não aceitou o código. Tente de novo."); return; }
-            _entrada.Passo(1);
+            if (!r.Ok)
+            {
+                // pedido vencido ou usado: na casca volta ao passo 1 (senão "Entrar" reenviaria para sempre o código velho), com o motivo à vista
+                if (_entradaNaCasca && ModeloDaEntrada.PedidoAcabou(r.Erro)) EntradaPasso(1);
+                EntradaErro(r.Texto ?? ModeloDaEntrada.CodigoRecusado);
+                return;
+            }
+            EntradaPasso(1);
             MostrarEntrada(false);
             await AplicarEstadoServidorAsync(_contaServidor, null);
         }
-        finally { _entrada.Ocupado(false); }
+        finally { EntradaOcupada(false); }
     }
 
     // ---- Ajustes > Perfil > conta (só aparece quando o servidor tem contas). A tela é a ContaAcoesView; aqui só se liga cada botão ao que ele faz.
@@ -445,12 +457,12 @@ public sealed partial class MainForm
         if (_contaAjustesAdicionados) return;
         _contaAjustesAdicionados = true;
         _contaAcoes = new ContaAcoesView();
-        _contaAcoes.PedirEntrar += () => { _settingsView = false; MostrarEntrada(true); ApplyView(); };
+        _contaAcoes.PedirEntrar += EntrarPelaConta;
         _contaAcoes.PedirSairDestePc += async () => await SairDestePcAsync();
         _contaAcoes.PedirVincular += () => _ = RodarAcaoAsync(AcaoConta.Vincular);
         _contaAcoes.PedirSairDeTodos += () => { if (ConfirmarConta(ContaAcoesView.ConfirmaSairDeTodos, "Sair de todos os dispositivos", MessageBoxIcon.Question)) _ = RodarAcaoAsync(AcaoConta.SairDeTodos); };
         _contaAcoes.PedirExcluir += () => { if (ConfirmarConta(ContaAcoesView.ConfirmaExcluir, "Excluir minha conta", MessageBoxIcon.Warning)) _ = RodarAcaoAsync(AcaoConta.Excluir); };
-        _contaAcoes.Cancelado += () => { _acaoCts?.Cancel(); _conta?.CancelarAcao(); };
+        _contaAcoes.Cancelado += CancelarAcaoDaConta;
         // a conta mora no Perfil (quem sou eu): uma linha a mais na página, com a mesma margem e âncora das outras (SettingsSection)
         if (_paginaPerfil != null)
         {
@@ -463,8 +475,15 @@ public sealed partial class MainForm
         AdicionarAjustesGrupos(); // MainForm.Grupos.cs
     }
 
+    void EntrarPelaConta() { _settingsView = false; MostrarEntrada(true); ApplyView(); }
+
+    void CancelarAcaoDaConta() { _acaoCts?.Cancel(); _conta?.CancelarAcao(); }
+
     void AtualizarContaUi()
     {
+        // saiu, foi excluída, sessão encerrada ou outra conta entrou: o que sobrou na tela (e a pergunta do nome) era da anterior
+        if (_contaNaTela.DaConta(_conta is { TemConta: true } daTela ? daTela.ContaId : null) && _perguntaDoNome is { } pergunta) Dialogos.Cancelar(pergunta);
+        AvisarMinhaConta();
         if (_contaAcoes == null || _conta == null) return;
         _contaAcoes.Atualizar(_conta.TemConta, _conta.Metodo, _conta.GoogleVinculado);
     }
@@ -489,35 +508,37 @@ public sealed partial class MainForm
     /// <summary>Vincular, sair de todos ou excluir: pede o pedido, abre o navegador e espera a página terminar. Sem código a digitar.</summary>
     async Task RodarAcaoAsync(AcaoConta acao)
     {
-        var conta = _conta; var tela = _contaAcoes;
-        if (conta == null || tela == null || _acaoCts != null) return;
+        var conta = _conta;
+        if (conta == null || _acaoCts != null) return;
         _acaoCts = new CancellationTokenSource();
         var cts = _acaoCts;
         string nome = acao.ToString();
+        string? deQuem = conta.ContaId;
         try
         {
-            tela.Esperando("Preparando…");
+            ContaEsperando("Preparando…");
             var r = await conta.IniciarAcaoAsync(acao);
             TeleConta("conta_acao", new JsonObject { ["acao"] = nome, ["passo"] = r.Ok ? "iniciou" : "falhou" }); // sem e-mail, UID nem pedido
             if (!r.Ok || r.Url == null)
             {
-                tela.Livre(r.Texto ?? "Não consegui começar. Tente de novo.", erro: true);
+                ContaLivre(r.Texto ?? "Não consegui começar. Tente de novo.", erro: true);
                 if (!conta.TemConta) await AplicarEstadoServidorAsync(_contaServidor, r.Texto);
                 return;
             }
             if (TestConta) File.WriteAllText(TestArq("acao.txt"), nome.ToLowerInvariant() + "\n" + r.Url); // o ajudante dos testes faz o papel da página
-            else if (!Conta.AbrirNavegador(r.Url)) { tela.Livre("Não consegui abrir o navegador. Copie este endereço e cole nele: " + r.Url, erro: true); return; }
-            tela.Esperando(TextoEspera(acao));
+            else if (!Conta.AbrirNavegador(r.Url)) { ContaSemNavegador(r.Url); return; }
+            ContaEsperando(TextoEspera(acao));
             if (acao == AcaoConta.Excluir) { _contaExcluindo = true; _testeEntradaIniciada = true; } // no teste, depois de excluir ninguém entra de novo sozinho
             var fim = await conta.AguardarAcaoAsync(cts.Token);
             TeleConta("conta_acao", new JsonObject { ["acao"] = nome, ["passo"] = fim.Ok ? "concluiu" : fim.Erro == "cancelado" ? "cancelou" : "falhou" });
             if (!fim.Ok)
             {
                 _contaExcluindo = false;
-                tela.Livre(fim.Erro == "cancelado" ? null : fim.Texto, erro: fim.Erro != "cancelado");
+                ContaLivre(fim.Erro == "cancelado" ? null : fim.Texto, erro: fim.Erro != "cancelado");
+                if (conta.ContaId is { } agora && agora != deQuem) { _contaNaTela.Livre(); AvisarMinhaConta(); } // o fim de um pedido de outra conta não aparece nesta
                 return;
             }
-            tela.Livre(acao == AcaoConta.Excluir ? null : TextoFim(acao));
+            ContaLivre(acao == AcaoConta.Excluir ? null : TextoFim(acao));
             if (acao == AcaoConta.Excluir)
             {
                 // as credenciais locais já foram apagadas pelo Conta; a sala cai e a tela de entrada volta
@@ -533,6 +554,13 @@ public sealed partial class MainForm
     {
         if (_conta == null) return;
         if (MessageBox.Show(this, "Sair da conta neste PC? Você precisará entrar de novo para transmitir e assistir.", "Sair deste PC", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        await SairDoPcAsync();
+    }
+
+    /// <summary>Sai deste PC (a pergunta já foi respondida, na janela ou na página).</summary>
+    async Task SairDoPcAsync()
+    {
+        if (_conta == null) return;
         await _conta.SairAsync();
         await AplicarEstadoServidorAsync(_contaServidor, null);
     }

@@ -163,6 +163,16 @@ public sealed class VigiaDoPlayer
         }
     }
 
+    /// <summary>
+    /// O app vai pedir o <c>drop-buffers</c> da abertura ao mpv (<see cref="Viewer"/>): o contador de descartes pode saltar e a imagem fica ~1-2 s sem quadros até o próximo quadro-chave.
+    /// Refaz a base e dá a graça, sem confirmar reabertura, sem mexer no episódio e sem gastar ressincronização (<see cref="MaxRessincPorJanela"/>): não é ação da vigia.
+    /// </summary>
+    public void DescarteDaAbertura(long ms)
+    {
+        // com um episódio já aberto, renovar a graça só atrasaria a recuperação de um travamento de verdade
+        lock (_g) { if (_estado == EstadoDaVigia.Normal) LimparJanela(ms); }
+    }
+
     void LimparJanela(long? ms)
     {
         _amostras.Clear();

@@ -1,0 +1,146 @@
+/* Transmitir e Sua transmissão (telas/transmitir.ts). O andaime é o de base.css; aqui, a grade das fontes, as opções ao lado e o rodapé com o botão principal sempre à vista.
+   Cores só pelos tokens (telas.css). A página também roda numa coluna de ~440 px ao lado das lives. */
+.tx [hidden] { display: none !important; }
+.tx .pg-area { padding-bottom: 16px; }
+
+.tx-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.tx-fonte { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 5px; border: 2px solid var(--card-border); border-radius: var(--raio-g); background: var(--surface-input);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; box-shadow: var(--sombra-cartao); transition: transform var(--rapido) var(--mola), border-color var(--rapido); }
+.tx-fonte:hover { transform: translateY(-2px); border-color: var(--accent-soft); }
+.tx-fonte:active { transform: translateY(0) scale(.99); }
+.tx-fonte[aria-checked="true"] { border-color: var(--accent-soft); background: var(--card-selected); box-shadow: 0 0 0 2px var(--accent-soft), var(--sombra-cartao); }
+.tx-quadro { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--raio-m); color: var(--text-muted);
+  background: repeating-linear-gradient(45deg, transparent 0 11px, color-mix(in srgb, var(--costura) 18%, transparent) 11px 12px) var(--surface-raised); }
+/* a escolhida ganha um pesponto por dentro da miniatura */
+.tx-fonte[aria-checked="true"] .tx-quadro::after { content: ""; position: absolute; inset: 5px; border: 1.5px dashed rgba(255, 255, 255, .8); border-radius: var(--raio-p); pointer-events: none; }
+.tx-imagem { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tx-legenda { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 4px 2px; font-weight: 600; }
+.tx-legenda .icone { flex: none; width: 16px; height: 16px; }
+.tx-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-marca { position: absolute; z-index: 1; top: 11px; right: 11px; display: none; place-items: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
+.tx-marca .icone { width: 14px; height: 14px; }
+.tx-fonte[aria-checked="true"] .tx-marca { display: grid; }
+.tx-vazio[hidden] { display: none; }
+
+.tx-opcoes { gap: 16px; container: opcoes / inline-size; }
+.tx-escolhas { display: flex; flex-direction: column; gap: 16px; }
+.tx-opcao { display: flex; flex-direction: column; gap: 6px; }
+.tx-segmentos { display: flex; flex-wrap: wrap; }
+.tx-segmentos .segmento { flex: 1; min-width: 64px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+/* o mesmo desenho dos outros seletores quando os três nomes cabem numa linha; no painel estreito, um embaixo do outro (sem cortar texto) */
+.tx-som .segmento { white-space: nowrap; }
+@container opcoes (max-width: 379px) {
+  .tx-som .tx-segmentos { flex-direction: column; height: auto; }
+  .tx-som .segmento { flex: none; min-height: 32px; }
+}
+.tx-beta { padding: 0 4px; font-size: 10px; }
+.tx-convites { display: flex; flex-direction: column; gap: 8px; }
+.tx-contagem { margin: 0; }
+.tx-busca { max-width: none; }
+.tx-pessoas { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; }
+.tx-pessoa { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 2px 4px; border-radius: var(--raio-p); }
+.tx-pessoa > .tx-pessoa-nome { flex: 1; }
+.tx-pessoa .avatar { width: 28px; height: 28px; font-size: 12px; }
+.tx-pessoa.tx-convidada .avatar { box-shadow: 0 0 0 2px var(--accent-soft); }
+.tx-pessoa:hover { background: var(--selection-soft); }
+.tx-pessoa-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-rotulo-caixa { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 36px; cursor: pointer; }
+.tx-caixa { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+.tx-avancados summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.tx-avancados summary::after { content: "+"; margin-left: 8px; color: var(--text-muted); }
+.tx-avancados[open] summary::after { content: "−"; }
+.tx-avancados-lista { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
+.tx-avancado .linha-opcao { max-width: none; }
+.tx-avancado p { margin: 4px 0 0; }
+
+.tx-rodape { flex: none; padding: 12px var(--pg-margem); border-top: 1px solid var(--separator); background: var(--surface); }
+.tx-rodape-linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 16px; max-width: var(--pg-largura); margin-inline: auto; }
+.tx-mensagens { flex: 1; min-width: min(240px, 100%); }
+.tx-mensagens p { margin: 0; }
+.tx-mensagens:not(:has(p:not([hidden]))) { display: none; }
+.tx-falha, .tx-recusa { color: var(--tela-erro-texto); max-width: 70ch; }
+.tx-progresso { color: var(--text-muted); max-width: 70ch; }
+.botao.tx-comecar { min-width: min(280px, 100%); }
+/* tela larga: o rodapé vira o pé do painel de opções, sempre à vista (o -16px do bottom desconta a folga de baixo da área que rola) */
+.tx-rodape.tx-pe { position: sticky; bottom: -16px; z-index: 1; margin: 0 -16px -16px; padding: 12px 16px 16px; border: 0; border-top: 1.5px dashed var(--costura); border-radius: 0 0 var(--raio-g) var(--raio-g); background: var(--surface-raised); }
+.tx-pe .tx-rodape-linha { flex-direction: column; align-items: stretch; }
+.tx-pe .tx-mensagens { flex: none; min-width: 0; }
+.tx-pe .botao.tx-comecar { width: 100%; min-width: 0; }
+.tx { gap: 12px; }
+
+.tx-oferta { display: flex; flex-direction: column; gap: 8px; }
+.tx-oferta-titulo { margin: 0; }
+.tx-oferta-texto { margin: 0; max-width: 70ch; }
+.tx-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.tx-no-ar { gap: 16px; }
+.tx-quadro-no-ar { flex: none; width: min(100%, 480px, 48cqh); border-radius: 12px; } /* baixa o quadro junto com a janela: os botões da live não podem ficar fora da vista */
+.tx-quadro-icone { display: grid; place-items: center; }
+.tx-no-ar-texto { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.tx-jogo { margin: 0; font-size: var(--tipo-section); overflow-wrap: anywhere; }
+.tx-no-ar-texto p { margin: 0; }
+.tx-resumo { font-weight: 600; }
+.tx-quem { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tx-espectador img.avatar { object-fit: cover; }
+.tx-espectador { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: 999px; background: var(--selection-soft); }
+
+@container raiz (max-width: 759px) {
+  .botao.tx-comecar { width: 100%; }
+  .tx-no-ar .tx-quadro-no-ar { align-self: center; }
+  .tx-botoes .botao { flex: 1 1 auto; }
+}
+@container raiz (min-width: 760px) {
+  .tx-no-ar { flex-direction: row; align-items: flex-start; }
+  .tx-no-ar .tx-quadro-no-ar { width: 40%; }
+}
+@container raiz (min-width: 1180px) {
+  .tx .pg-lateral { gap: 12px; }
+  /* área baixa demais para o painel preso: ele rola com a página e só o botão fica preso */
+  .tx:not(.tx-ao-vivo) .pg-area { container: tx-area / size; scroll-padding-bottom: 96px; } /* o foco do teclado não para atrás do botão preso */
+  .tx:not(.tx-ao-vivo) .pg-lateral { position: static; }
+  /* o painel fica preso no topo, nunca mais alto que a área: as escolhas rolam por dentro e o botão fica no pé do cartão */
+  @container tx-area (min-height: 260px) {
+    .tx:not(.tx-ao-vivo) .pg-lateral { position: sticky; max-height: 100cqh; }
+    .tx:not(.tx-ao-vivo) .tx-opcoes { display: flex; flex-direction: column; min-height: 0; }
+    .tx:not(.tx-ao-vivo) .tx-escolhas { min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; } /* a folga é para o contorno de foco não ser cortado */
+    .tx-escolhas > * { flex: none; }
+    .tx-rodape.tx-pe { position: static; flex: none; }
+  }
+  .tx.tx-ao-vivo .pg-lateral .tx-pessoas { max-height: 60cqh; }
+  .tx-grade { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}
+/* logo acima de 1180 a coluna de 280 px quebrava "Aberta ao grupo" em duas linhas */
+@container raiz (min-width: 1180px) and (max-width: 1365px) { .tx.pg { --pg-lateral: 344px; } }
+@container raiz (min-width: 1920px) { .tx-grade { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; } }
+
+/* o painel do Início (montarPainelDeTransmitir): um cartão só, com as fontes em até três colunas, as escolhas rolando por dentro e o botão sempre no pé. Vem depois das regras de largura
+   da página, que falam da grade grande */
+.tx-painel { max-height: 100%; min-height: 0; padding: 14px; gap: 12px; }
+.tx-painel > .t-secao { flex: none; margin: 0; }
+.tx-painel > .t-secao .icone { flex: none; width: 20px; height: 20px; color: var(--text-muted); }
+.tx-rolagem { flex: 0 1 auto; min-height: 96px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; margin: -4px; padding: 4px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; } /* a folga é para o contorno de foco não ser cortado */
+.tx-rolagem > * { flex: none; }
+.tx-fontes { display: flex; flex-direction: column; gap: 6px; }
+.tx-painel .tx-grade { grid-template-columns: repeat(auto-fill, minmax(max(92px, (100% - 16px) / 3), 1fr)); gap: 8px; }
+.tx-painel .tx-fonte { gap: 4px; padding: 3px; border-radius: var(--raio-m); }
+.tx-painel .tx-fonte:hover { transform: none; }
+.tx-painel .tx-quadro { border-radius: var(--raio-p); }
+.tx-painel .tx-legenda { padding: 0 2px 1px; font-size: 12px; font-weight: 500; }
+.tx-painel .tx-legenda .icone { display: none; }
+.tx-painel .tx-marca { top: 6px; right: 6px; width: 20px; height: 20px; }
+.tx-painel .tx-marca .icone { width: 11px; height: 11px; }
+.tx-painel .tx-opcoes { container: opcoes / inline-size; }
+.tx-painel .tx-escolhas { gap: 12px; }
+.tx-painel .tx-segmentos .segmento { min-width: 56px; padding-inline: 8px; }
+.tx-painel .tx-pessoas { max-height: 200px; }
+/* a partir de 340 px os três sons cabem numa linha com menos folga, em vez de um embaixo do outro */
+@container opcoes (min-width: 340px) {
+  .tx-painel .tx-som .tx-segmentos { flex-direction: row; }
+  .tx-painel .tx-som .segmento { flex: 1 1 auto; min-width: 0; padding-inline: 6px; }
+}
+.tx-painel .tx-vazio .pg-vazio { min-height: 0; padding: 16px 8px; }
+.tx-painel .pg-grade { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.tx-painel .pg-esqueleto-bloco { height: 72px; }
+.tx-painel .tx-rodape.tx-pe { position: static; flex: none; margin: 0 -14px -14px; padding: 12px 14px 14px; }
+
+@media (prefers-reduced-motion: reduce) { .tx-fonte { transition: none; } .tx-fonte:hover { transform: none; } }

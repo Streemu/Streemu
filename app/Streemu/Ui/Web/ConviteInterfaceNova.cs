@@ -19,15 +19,16 @@ internal static class ConviteInterfaceNova
     public const string Reiniciando = "O app vai reiniciar...";
 
     /// <summary>
-    /// O cartão pode estar à vista agora (4.4)? Convite da conta sem escolha, WebView2 neste PC, PC que não desistiu (4.5), sem <c>STREEMU_UI=winforms</c> e app parado (4.6). Não olha a espera:
+    /// O cartão pode estar à vista agora (4.4)? Convite da conta sem escolha, WebView2 neste PC, PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
+    /// (<paramref name="jaLigada"/>), e app parado (4.6). Não olha a espera:
     /// se deixar de valer com o cartão aberto (a live começou), ele some sem escolher.
     /// </summary>
-    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado) =>
-        conta.Convite && !conta.Aceita && webview2 && !pcDesistiu && parado && variavelUi?.Trim().ToLowerInvariant() != "winforms";
+    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado, bool jaLigada = false) =>
+        conta.Convite && !conta.Aceita && webview2 && !pcDesistiu && parado && !jaLigada && variavelUi?.Trim().ToLowerInvariant() is not ("winforms" or "web");
 
     /// <summary>Hora de abrir o cartão: <see cref="PodeConvidar"/>, a tela inicial à vista há <see cref="Espera"/> e a pessoa ainda não respondeu nesta sessão (a resposta pode estar a caminho do servidor).</summary>
-    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao) =>
-        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, webview2, pcDesistiu, parado);
+    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool webview2, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao, bool jaLigada = false) =>
+        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, webview2, pcDesistiu, parado, jaLigada);
 
     /// <summary>
     /// A opção "Interface nova (beta)" em Configurações: só em PC com WebView2 e para conta com convite ou que já aceitou. Aparece também com o PC desistido: religar é o caminho de volta.
@@ -63,7 +64,8 @@ internal sealed record EscolhaDaInterface(Func<bool, Task<ResultadoVisual>> Grav
         try { r = await Gravar(nova); }
         catch { return SemResposta; }
         if (!r.Ok) return string.IsNullOrWhiteSpace(r.Texto) ? SemResposta : r.Texto;
-        ChaveInterfaceWeb.DefinirDaConta(ChaveInterfaceWeb.DaConta, r.InterfaceNova); // a chave da casca segue a de antes até o reinício
+        ChaveInterfaceWeb.DefinirConvite(r.InterfaceNova); // a chave da casca segue a de antes até o reinício
+        if (!nova) ChaveInterfaceWeb.Esquecer();
         if (nova) Religar();
         if (reiniciar) Reiniciar();
         return null;

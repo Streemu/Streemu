@@ -1,6 +1,7 @@
 using Streemu.Net;
 using Streemu.Telemetria;
 using Streemu.Util;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -20,6 +21,9 @@ public sealed partial class MainForm
     readonly ToolTip _faixaDiagnosticoDica = new() { AutoPopDelay = 30000 };
     readonly LinkLabel _faixaDiagnosticoPolitica = new() { Text = TextoDiagnostico.TextoDoLink, AutoSize = true, Padding = new Padding(4, 7, 0, 0), Margin = Padding.Empty };
 
+    /// <summary>A faixa está pedida: na faixa de sempre ou, com a interface nova, na casca (MainForm.AvisosWeb.cs).</summary>
+    bool _faixaDiagnosticoAberta;
+
     /// <summary>Sem conta ou sem grupo a pessoa ainda está chegando: o aviso espera ela ter onde usar o app.</summary>
     bool PodeMostrarFaixaDiagnostico => _conta is { TemConta: true } conta && conta.Grupos.Count > 0 && _entrada is not { Visible: true };
 
@@ -32,7 +36,7 @@ public sealed partial class MainForm
         entendi.MinimumSize = _faixaDiagnosticoDesligar.MinimumSize = new Size(UiScale.Dp(this, 110), 0);
         Theme.StyleButton(entendi, true); Theme.StyleButton(_faixaDiagnosticoDesligar, false); Theme.StyleButton(saibaMais, false);
         entendi.Click += (_, _) => FecharFaixaDiagnostico();
-        _faixaDiagnosticoDesligar.Click += (_, _) => { _teleEnviar.Checked = false; FecharFaixaDiagnostico(); }; // o mesmo caminho do interruptor de Ajustes: vira Desligado, não anônimo
+        _faixaDiagnosticoDesligar.Click += (_, _) => DesligarPelaFaixa();
         _faixaDiagnosticoPolitica.LinkBehavior = LinkBehavior.HoverUnderline;
         _faixaDiagnosticoPolitica.UseCompatibleTextRendering = false;
         _faixaDiagnosticoPolitica.LinkClicked += (_, _) => Conta.AbrirNavegador(TextoDiagnostico.UrlPolitica);
@@ -54,16 +58,25 @@ public sealed partial class MainForm
         _faixaDiagnosticoTexto.Text = TextoDiagnostico.Faixa(modo);
         _faixaDiagnosticoDica.SetToolTip(_faixaDiagnosticoTexto, TextoDiagnostico.Aviso(modo));
         _faixaDiagnosticoDesligar.Visible = modo == ModoEnvio.Completo; // quem já escolheu desligar ou anônimo muda isso em Ajustes
-        _faixaDiagnostico.Visible = true;
+        _faixaDiagnosticoAberta = true;
+        AplicarFaixas();
         CorrigirOrdemDoEncaixe();
-        AjustarAlturaMinima();
+        AvisarModulo(AvisosDaPonte.Nome);
+    }
+
+    /// <summary>"Desligar" da faixa: o mesmo caminho do interruptor de Ajustes (vira Desligado, não anônimo).</summary>
+    void DesligarPelaFaixa()
+    {
+        _teleEnviar.Checked = false;
+        FecharFaixaDiagnostico();
     }
 
     void FecharFaixaDiagnostico()
     {
-        _faixaDiagnostico.Visible = false;
+        _faixaDiagnosticoAberta = false;
+        AplicarFaixas();
+        AvisarModulo(AvisosDaPonte.Nome);
         if (_faixaEhDoUso) { _faixaEhDoUso = false; MarcarAvisoDoUsoVisto(); } // o aviso do uso não mexe no do diagnóstico (nem libera o envio dele)
         else MarcarAvisoDiagnosticoVisto();
-        AjustarAlturaMinima();
     }
 }

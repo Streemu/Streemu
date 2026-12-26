@@ -13,6 +13,8 @@ public enum MotivoDoFallbackWeb
     CriarDemorou,
     /// <summary>O processo do navegador (ou o do renderizador, pela segunda vez) caiu com a página aberta.</summary>
     ProcessoCaiu,
+    /// <summary>A página da barra carregou e nunca avisou que desenhou (<c>barra.pronta</c>). Só a barra.</summary>
+    SemPronta,
 }
 
 /// <summary>Qual das duas WebView2 do app caiu (spec 048, F8b): a da casca das telas ou a da barra lateral. Lista fechada: sem isto, a falha da barra e a das telas cairiam juntas no mesmo evento.</summary>
@@ -34,13 +36,14 @@ public static class InterfaceWebFallback
 {
     public const string Tipo = "interface_web_fallback";
 
-    /// <summary>O código do motivo, exatamente o da doc: <c>runtime_ausente</c>, <c>criar_falhou</c>, <c>criar_demorou</c>, <c>processo_caiu</c>.</summary>
+    /// <summary>O código do motivo, exatamente o da doc: <c>runtime_ausente</c>, <c>criar_falhou</c>, <c>criar_demorou</c>, <c>processo_caiu</c>, <c>sem_pronta</c>.</summary>
     public static string Codigo(MotivoDoFallbackWeb motivo) => motivo switch
     {
         MotivoDoFallbackWeb.RuntimeAusente => "runtime_ausente",
         MotivoDoFallbackWeb.CriarFalhou => "criar_falhou",
         MotivoDoFallbackWeb.CriarDemorou => "criar_demorou",
         MotivoDoFallbackWeb.ProcessoCaiu => "processo_caiu",
+        MotivoDoFallbackWeb.SemPronta => "sem_pronta",
         _ => throw new ArgumentOutOfRangeException(nameof(motivo)),
     };
 

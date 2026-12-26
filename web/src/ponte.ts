@@ -26,9 +26,21 @@ export interface OpcoesDaPonte {
   readonly prazoMs?: number;
 }
 
+/** As opções da ponte inteira: além do prazo, quem observa os defeitos dela (só observa; nada aqui muda o que a ponte faz). */
+export interface OpcoesDoCanal extends OpcoesDaPonte {
+  /** Um ouvinte de evento lançou. */
+  readonly aoFalharOuvinte?: (erro: unknown) => void;
+  /** Um pedido falhou por um erro que nasceu na página (prazo, formato, transporte, tamanho). */
+  readonly aoFalharPedido?: (erro: ErroDaPonte) => void;
+}
+
 export interface Ponte {
-  /** `prazoMsDaChamada`: só para o comando que o app demora a responder (o padrão é o da ponte). */
-  chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], prazoMsDaChamada?: number): Promise<Comandos[T]["saida"]>;
+  /** `prazoMs`: só para o comando que o app demora a responder (o padrão é o da ponte). */
+  chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], opcoes?: OpcoesDaPonte): Promise<Comandos[T]["saida"]>;
+  /** Comando de um módulo (`<nome>.<ação>`), fora do mapa fixo: quem confere é o app. Use pelo `modulo.ts`. */
+  chamarModulo(tipo: string, dados: object, prazoMs?: number): Promise<unknown>;
+  /** O `<nome>.mudou` de um módulo. Use pelo `modulo.ts`. */
+  aoEventoDeModulo(tipo: string, ouvinte: (dados: unknown) => void): () => void;
   /** Escuta um evento do motor. Devolve a função que para de escutar. */
   aoEvento<T extends keyof Eventos>(tipo: T, ouvinte: (dados: Eventos[T]) => void): () => void;
   /** Solta o transporte e rejeita os pedidos que ainda esperam. */
@@ -47,13 +59,24 @@ function ehObjeto(x: unknown): x is Record<string, unknown> {
   return typeof x === "object" && x !== null && !Array.isArray(x);
 }
 
-export function criarPonte(transporte: Transporte, opcoes: OpcoesDaPonte = {}): Ponte {
+export function criarPonte(transporte: Transporte, opcoes: OpcoesDoCanal = {}): Ponte {
   const prazoMs = opcoes.prazoMs ?? 10_000;
   const pendentes = new Map<string, Pendente>();
   const ouvintes = new Map<string, Set<(dados: never) => void>>();
   let contador = 0;
   let encerrada = false;
   const sufixo = Math.random().toString(36).slice(2, 8);
+
+  // quem observa (o relator de erros) entra pelas opções: esta camada não importa o relator, que já importa daqui
+  function avisar<T>(quem: ((x: T) => void) | undefined, x: T): void {
+    try { quem?.(x); } catch { /* observar nunca quebra a ponte */ }
+  }
+  /** Um erro que nasce aqui, na página: o app não fica sabendo dele. */
+  function falhaDaPagina(codigo: string, frase: string): ErroDaPonte {
+    const erro = new ErroDaPonte(codigo, frase);
+    avisar(opcoes.aoFalharPedido, erro);
+    return erro;
+  }
 
   const parar = transporte.aoReceber((mensagem) => {
     // mensagem malformada ou de outra coisa: ignora (a ponte nunca lança por causa do que chegou)
@@ -68,48 +91,58 @@ export function criarPonte(transporte: Transporte, opcoes: OpcoesDaPonte = {}): 
       if (mensagem["ok"] === false && ehObjeto(erro) && typeof erro["codigo"] === "string" && typeof erro["frase"] === "string") {
         pendente.rejeitar(new ErroDaPonte(erro["codigo"], erro["frase"]));
       } else {
-        pendente.rejeitar(new ErroDaPonte("resposta_invalida", "O app respondeu fora do formato. Reabra o Streemu; se continuar, avise o grupo."));
+        pendente.rejeitar(falhaDaPagina("resposta_invalida", "O app respondeu fora do formato. Reabra o Streemu; se continuar, avise o grupo."));
       }
       return;
     }
     if (typeof mensagem["tipo"] === "string") {
       for (const ouvinte of [...(ouvintes.get(mensagem["tipo"]) ?? [])]) { // cópia: um ouvinte que registra outro no mesmo evento não faz o novo ser visitado agora
-        try { ouvinte((mensagem["dados"] ?? {}) as never); } catch { /* um ouvinte com defeito não pode calar os outros */ }
+        try { ouvinte((mensagem["dados"] ?? {}) as never); } catch (e) { avisar(opcoes.aoFalharOuvinte, e); /* um ouvinte com defeito não pode calar os outros */ }
       }
     }
   });
 
-  return {
-    chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], prazoMsDaChamada?: number): Promise<Comandos[T]["saida"]> {
-      const id = `c${++contador}-${sufixo}`;
-      if (encerrada) return Promise.reject(new ErroDaPonte("ponte_encerrada", "A ponte com o app foi encerrada e o pedido não foi enviado."));
-      const mensagem = { v: VERSAO_CONTRATO, id, tipo, dados };
-      let texto: string;
-      try { texto = JSON.stringify(mensagem); }
-      catch { return Promise.reject(new ErroDaPonte("dados_invalidos", "Os dados do pedido não puderam virar JSON e não foram enviados.")); }
-      if (codificador.encode(texto).length > TETO_BYTES) {
-        return Promise.reject(new ErroDaPonte("mensagem_grande_demais", "O pedido passou de 1 MiB e não foi enviado. Mande menos dados de uma vez."));
+  function pedir(tipo: string, dados: unknown, prazo: number): Promise<unknown> {
+    const id = `c${++contador}-${sufixo}`;
+    if (encerrada) return Promise.reject(new ErroDaPonte("ponte_encerrada", "A ponte com o app foi encerrada e o pedido não foi enviado."));
+    const mensagem = { v: VERSAO_CONTRATO, id, tipo, dados };
+    let texto: string;
+    try { texto = JSON.stringify(mensagem); }
+    catch { return Promise.reject(falhaDaPagina("dados_invalidos", "Os dados do pedido não puderam virar JSON e não foram enviados.")); }
+    if (codificador.encode(texto).length > TETO_BYTES) {
+      return Promise.reject(falhaDaPagina("mensagem_grande_demais", "O pedido passou de 1 MiB e não foi enviado. Mande menos dados de uma vez."));
+    }
+    return new Promise((resolver, rejeitar) => {
+      const relogio = setTimeout(() => {
+        pendentes.delete(id);
+        rejeitar(falhaDaPagina("sem_resposta", "O app não respondeu a tempo. Tente de novo; se continuar, reabra o Streemu."));
+      }, prazo);
+      pendentes.set(id, { resolver: resolver as (dados: never) => void, rejeitar, relogio });
+      try { transporte.enviar(mensagem); }
+      catch (e) {
+        pendentes.delete(id);
+        clearTimeout(relogio);
+        rejeitar(falhaDaPagina("transporte_falhou", `Não consegui falar com o app (${e instanceof Error ? e.message : "erro"}). Reabra o Streemu.`));
       }
-      return new Promise((resolver, rejeitar) => {
-        const relogio = setTimeout(() => {
-          pendentes.delete(id);
-          rejeitar(new ErroDaPonte("sem_resposta", "O app não respondeu a tempo. Tente de novo; se continuar, reabra o Streemu."));
-        }, prazoMsDaChamada ?? prazoMs);
-        pendentes.set(id, { resolver: resolver as (dados: never) => void, rejeitar, relogio });
-        try { transporte.enviar(mensagem); }
-        catch (e) {
-          pendentes.delete(id);
-          clearTimeout(relogio);
-          rejeitar(new ErroDaPonte("transporte_falhou", `Não consegui falar com o app (${e instanceof Error ? e.message : "erro"}). Reabra o Streemu.`));
-        }
-      });
+    });
+}
+
+  function ouvir(tipo: string, ouvinte: (dados: never) => void): () => void {
+    const lista = ouvintes.get(tipo) ?? new Set<(dados: never) => void>();
+    lista.add(ouvinte);
+    ouvintes.set(tipo, lista);
+    return () => { lista.delete(ouvinte); };
+  }
+
+  return {
+    chamar<T extends keyof Comandos>(tipo: T, dados: Comandos[T]["entrada"], opcoesDoPedido: OpcoesDaPonte = {}): Promise<Comandos[T]["saida"]> {
+      return pedir(tipo, dados, opcoesDoPedido.prazoMs ?? prazoMs) as Promise<Comandos[T]["saida"]>;
     },
+    chamarModulo: (tipo, dados, prazo) => pedir(tipo, dados, prazo ?? prazoMs),
+    aoEventoDeModulo: (tipo, ouvinte) => ouvir(tipo, ouvinte as (dados: never) => void),
 
     aoEvento<T extends keyof Eventos>(tipo: T, ouvinte: (dados: Eventos[T]) => void): () => void {
-      const lista = ouvintes.get(tipo) ?? new Set<(dados: never) => void>();
-      lista.add(ouvinte as (dados: never) => void);
-      ouvintes.set(tipo, lista);
-      return () => { lista.delete(ouvinte as (dados: never) => void); };
+      return ouvir(tipo, ouvinte as (dados: never) => void);
     },
 
     encerrar(): void {

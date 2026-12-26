@@ -1,0 +1,89 @@
+/* Andaime das telas (base.ts). Faixas pela largura do #raiz: XS <760, S 760-1007, M 1008-1365, L 1366-1919, XL 1920-2559 e UW >=2560.
+   Nas telas largas o conteúdo usa a largura (mais colunas nas grades, coluna lateral a partir de 1180), com um teto do conjunto em XL e UW, centralizado; o texto corrido tem ~70 letras.
+   Cabeçalho e área têm a mesma margem e a mesma calha da barra de rolagem dos dois lados, para ficarem no mesmo eixo. Cores só pelos tokens de sempre (telas.css). */
+/* a luz de abajur: duas manchas paradas, quente no alto à esquerda (atrás do título) e ameixa embaixo à direita. Só nas telas de página (o palco, a barra e o menu não) */
+.pg, .pagina, .config-pagina { background-image:
+  radial-gradient(75% 62% at 0% 0%, var(--luz-quente), color-mix(in srgb, var(--luz-quente) 60%, transparent) 26%, color-mix(in srgb, var(--luz-quente) 20%, transparent) 54%, transparent 80%),
+  radial-gradient(68% 62% at 100% 100%, var(--luz-ameixa), color-mix(in srgb, var(--luz-ameixa) 60%, transparent) 26%, color-mix(in srgb, var(--luz-ameixa) 20%, transparent) 54%, transparent 80%); }
+.pg { --pg-margem: 16px; --pg-vao: 24px; --pg-lateral: 280px; --pg-largura: none; height: 100cqh; display: flex; flex-direction: column; gap: 16px; padding: var(--pg-margem) 0 0; overflow: hidden; }
+.pg[hidden] { display: none; }
+.pg-cabecalho, .pg-area { scrollbar-width: thin; scrollbar-gutter: stable both-edges; }
+.pg-cabecalho { flex: none; overflow: hidden; padding: 4px var(--pg-margem); margin-block: -4px; } /* a folga de 4 px é do anel de foco dos botões */
+.pg-linha, .pg-colunas { width: 100%; max-width: var(--pg-largura); margin-inline: auto; }
+.pg-linha { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.pg-marca { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.pg-titulos { min-width: 0; }
+/* o retalho: um pedaço de couro costurado com o ícone da tela. Parado e só enfeite */
+.pg-retalho { position: relative; display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; transform: rotate(-3deg); color: var(--retalho-icone);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--retalho-cor) 90%, #fff), var(--retalho-cor) 70%); box-shadow: var(--sombra-cartao); }
+.pg-retalho::after { content: ""; position: absolute; inset: 4px; border: 1.5px dashed var(--retalho-linha); border-radius: 10px; opacity: .8; }
+.pg-retalho .icone { width: 22px; height: 22px; }
+.pg-titulo { margin: 0; font-size: var(--tipo-title); line-height: 32px; font-weight: 700; }
+.pg-apoio { max-width: 70ch; margin: 4px 0 0; color: var(--text-muted); }
+.pg-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.pg-acoes:empty { display: none; }
+.pg-area { flex: 1; min-height: 0; overflow-y: auto; padding: 2px var(--pg-margem) var(--pg-margem); scrollbar-color: var(--scroll-thumb) transparent; }
+.pg-area:focus-visible { outline-offset: -2px; }
+.pg-colunas { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--pg-vao); }
+.pg-principal, .pg-lateral { min-width: 0; display: flex; flex-direction: column; gap: var(--pg-vao); }
+.pg p { overflow-wrap: anywhere; }
+.pg-texto { max-width: 70ch; }
+
+.pg-secao { display: flex; flex-direction: column; gap: 12px; }
+.pg-secao-topo { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pg-secao-topo .t-secao { flex: 1 1 auto; margin: 0; }
+.pg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--pg-minimo, 260px), 100%), 1fr)); gap: 12px; }
+.pg-cartao { min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid var(--card-border); border-radius: var(--raio-g); background: var(--surface-raised); box-shadow: var(--sombra-cartao); }
+.pg-cartao.clicavel { cursor: pointer; text-align: left; transition: transform var(--rapido) var(--mola); }
+.pg-cartao.clicavel:hover { transform: translateY(-2px); border-color: var(--card-selected-border); }
+.pg-cartao.selecionado { background: var(--card-selected); border-color: var(--card-selected-border); }
+
+.pg-vazio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 240px; padding: 32px 16px; text-align: center; border-radius: var(--raio-g); }
+/* a Mumu senta numa almofada: uma elipse parada com a borda pespontada */
+.pg-almofada { position: relative; isolation: isolate; align-self: stretch; display: flex; flex-direction: column; align-items: center; padding-bottom: 14px; }
+.pg-almofada::before { content: ""; position: absolute; z-index: -1; bottom: 0; left: 50%; width: min(250px, 86%); height: 46px; transform: translateX(-50%); border: 1.5px dashed var(--costura); border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-muted) 55%, transparent), color-mix(in srgb, var(--accent-muted) 18%, transparent)); }
+.pg-almofada > * { display: flex; flex-direction: column; align-items: center; align-self: stretch; }
+.pg-almofada > img { display: block; align-self: center; } /* esticado, o desenho iria para a esquerda, fora da almofada */
+.pg-vazio img, .pg-vazio svg { max-width: min(200px, 60%); height: auto; }
+.pg-vazio-frase { max-width: 52ch; margin: 0; color: var(--text-muted); text-wrap: balance; }
+/* a Mumu do vazio e do erro de tela inteira (menor): uma imagem por tema */
+.pg-mumu img { width: 180px; height: 180px; max-width: 100%; object-fit: contain; }
+.pg-mumu-menor img { width: 130px; height: 130px; }
+.pg-mumu .so-claro, :root[data-tema="claro"] .pg-mumu .so-escuro { display: none; }
+:root[data-tema="claro"] .pg-mumu .so-claro { display: block; }
+.pg-almofada:has(> .pg-mumu-menor)::before { width: min(190px, 86%); height: 36px; }
+.pg-esqueleto-bloco { height: 112px; border-radius: var(--raio-g); background: var(--esqueleto); }
+
+@container raiz (min-width: 760px) { .pg { --pg-margem: 24px; } }
+@container raiz (min-width: 1180px) {
+  .pg-colunas.com-lateral { grid-template-columns: minmax(0, 1fr) var(--pg-lateral); }
+  .pg-lateral { position: sticky; top: 0; }
+}
+@container raiz (min-width: 1366px) { .pg { --pg-lateral: 320px; } }
+@container raiz (min-width: 1920px) { .pg { --pg-margem: 32px; --pg-vao: 32px; --pg-lateral: 400px; --pg-largura: 1760px; } .pg-grade { gap: 16px; } }
+@container raiz (min-width: 2560px) { .pg { --pg-margem: 48px; --pg-vao: 40px; --pg-lateral: 480px; --pg-largura: 2400px; } }
+@media (prefers-reduced-motion: reduce) { .pg-cartao.clicavel { transition: none; } .pg-cartao.clicavel:hover { transform: none; } }
+
+/* a Mumu dorminhoca espia da borda de baixo: a peça ocupa só a sobra da área (nunca cria rolagem) e ela só aparece se couberem 200 px livres */
+.pg-area:has(> .pg-rodape-mumu) { display: flex; flex-direction: column; }
+.pg-area:has(> .pg-rodape-mumu) > .pg-colunas { flex: none; }
+.pg-rodape-mumu { position: relative; flex: 1 1 0; min-height: 0; margin-bottom: calc(-1 * var(--pg-margem)); container-type: size; pointer-events: none; }
+.pg-rodape-mumu > div { display: none; position: absolute; right: 0; bottom: 0; width: 140px; }
+.pg-rodape-mumu img { display: block; width: 140px; height: 140px; object-fit: contain; object-position: bottom; }
+.pg-rodape-mumu .so-claro, :root[data-tema="claro"] .pg-rodape-mumu .so-escuro { display: none; }
+:root[data-tema="claro"] .pg-rodape-mumu .so-claro { display: block; }
+@container (min-height: 200px) { .pg-rodape-mumu > div { display: block; } }
+
+/* Novidades e Configurações (sem `criarPagina`): a mesma margem, o mesmo teto de largura e a mesma calha da barra de rolagem, para o título cair no mesmo eixo das outras telas */
+.pagina, .config-pagina { --pg-margem: 16px; --pg-largura: 100%; scrollbar-width: thin; scrollbar-gutter: stable both-edges; }
+.pagina { overflow: hidden; }
+.config-pagina > .pagina-cabecalho { margin-bottom: 4px; } /* a coluna já dá 12 px de vão */
+.pagina, .config-pagina { padding: var(--pg-margem) max(var(--pg-margem), (100% - var(--pg-largura)) / 2); }
+@container raiz (min-width: 760px) { .pagina, .config-pagina { --pg-margem: 24px; } }
+@container raiz (min-width: 1920px) { .pagina, .config-pagina { --pg-margem: 32px; --pg-largura: 1760px; } }
+@container raiz (min-width: 2560px) { .pagina, .config-pagina { --pg-margem: 48px; --pg-largura: 2400px; } }
+
+@media (prefers-reduced-motion: reduce) { .pg-cartao.clicavel { transition: none; } }
+:is(.leve, .enf-leve, [data-leve="1"]) .pg-cartao.clicavel { transition: none; }
+@container raiz (max-width: 759.98px) { .pg-retalho { width: 36px; height: 36px; border-radius: 12px; } .pg-retalho::after { inset: 3px; border-radius: 9px; } .pg-retalho .icone { width: 18px; height: 18px; } .pg-marca { gap: 10px; } }

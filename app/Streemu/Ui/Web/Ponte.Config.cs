@@ -7,22 +7,21 @@ namespace Streemu.Ui.Web;
 /// De onde a ponte lê e para onde manda as Configurações (F6): quem monta é a <c>MainForm</c> (<c>MainForm.ConfigWeb.cs</c>), com o mesmo estado e o mesmo código de gravar da tela WinForms, para as duas
 /// interfaces terem uma regra só. Chamado na thread da tela.
 /// </summary>
-/// <param name="Valores">Os valores de agora, por chave (<c>bool</c> ou <c>string</c>). A ponte só deixa sair as chaves de <see cref="ConfigDaPonte.Chaves"/>.</param>
+/// <param name="Valores">Os valores de agora, por chave (<c>bool</c>, <c>int</c> ou <c>string</c>). A ponte só deixa sair as chaves de <see cref="ConfigDaPonte.Chaves"/>.</param>
 /// <param name="Bloqueadas">As chaves que não valem para esta conta agora, com o motivo (ex.: <c>animacoesLeves</c> sem a liberação das insígnias).</param>
-/// <param name="Definir">Grava uma chave editável (<see cref="ConfigDaPonte.Editaveis"/>, já validada) pelo mesmo código da tela WinForms e devolve o valor que ficou.</param>
-/// <param name="AbrirNoApp">Abre a categoria (<see cref="ConfigDaPonte.Categorias"/>) na tela WinForms de Configurações. Pode adiar o trabalho para depois da resposta.</param>
+/// <param name="Definir">Grava uma chave editável (<see cref="ConfigDaPonte.Editaveis"/>; o valor já vem validado, no tipo da chave) pelo mesmo código da tela WinForms e devolve o valor que ficou.</param>
+/// <param name="AbrirNoApp">Abre o Perfil na tela WinForms de Configurações (nome, avatar e conta ainda não estão na web). Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="AbrirTela">Leva a pessoa a outra tela da casca (<see cref="ConfigDaPonte.Telas"/>). Pode adiar o trabalho para depois da resposta.</param>
 /// <param name="Categoria">A página mostrou a aba (<c>UiSinais.PaginasWeb</c>, já validada) e, se veio, em <c>ms</c> ms (0 a 60000, inteiro; nulo = a página só disse a aba, sem tempo): vai à telemetria. Fonte nula = ninguém escuta.</param>
 /// <param name="ProcurarAtualizacao">Pede ao app que procure atualização como o botão da tela WinForms (<c>atualizacao.procurar</c>). Deve só enfileirar na janela e voltar: o resultado aparece nos avisos do app, não na resposta. Nulo = o comando não existe.</param>
-/// <param name="TomarCategoriaPedida">A aba que o app quer à vista agora (ex.: o sinal do diagnóstico na barra pede <c>diagnostico</c>), uma vez só: devolve e esquece. Entra no <c>config.obter</c> como <c>irPara</c>. Nulo = ninguém pede.</param>
+/// <param name="CategoriaPedida">A aba que o app quer à vista agora (ex.: o sinal do diagnóstico na barra pede <c>diagnostico</c>), ler não o esquece (quem esquece é o app, quando a página confirma a aba em <c>config.categoria</c>). Entra no <c>config.obter</c> como <c>irPara</c>. Nulo = ninguém pede.</param>
 internal sealed record FonteDeConfig(
     Func<IReadOnlyDictionary<string, object>> Valores,
     Func<IReadOnlyDictionary<string, string>> Bloqueadas,
-    Func<string, bool, bool> Definir,
-    Action<string> AbrirNoApp,
+    Func<string, object, object> Definir,
     Action<string> AbrirTela,
     Action<string, int?>? Categoria = null,
-    Func<string?>? TomarCategoriaPedida = null,
+    Func<string?>? CategoriaPedida = null,
     Action? ProcurarAtualizacao = null);
 
 /// <summary>As listas fechadas das Configurações na ponte (docs/CONTRATO-INTERFACE.md, 3.8): nenhuma chave do <c>AppState</c> sai ou entra fora delas.</summary>
@@ -36,13 +35,46 @@ internal static class ConfigDaPonte
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
         "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
         "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite ou o PC não tem WebView2) e o texto da última troca que não aconteceu
+        "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", // o selo "AO VIVO" (a última só existe com monitor largo)
+        "encoder", "latencia", "escala", "tema",
     ];
 
-    /// <summary>O que <c>config.definir</c> aceita: três opções sem efeito em LIVE (F6b), na F9 o interruptor da série da live do Diagnóstico e, na spec 053, a interface nova (grava na conta e reinicia o app). O resto é só leitura até a fatia que o liberar.</summary>
-    public static readonly IReadOnlyList<string> Editaveis = ["dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova"];
+    /// <summary>As chaves de ligado/desligado que <c>config.definir</c> aceita.</summary>
+    public static readonly IReadOnlyList<string> Booleanas =
+    [
+        "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova",
+        "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
+        "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide",
+    ];
 
-    /// <summary>As categorias da 047, seção 4 (o <c>firewall</c> é o botão de Sistema, que na tela WinForms mora na página Conexão).</summary>
-    public static readonly IReadOnlyList<string> Categorias = ["perfil", "aparencia", "live", "assistir", "avisos", "sistema", "firewall", "diagnostico"];
+    /// <summary>As chaves de escolha e os valores de cada uma, na ordem do controle da tela WinForms (a posição é o índice dele).</summary>
+    public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> Opcoes = new Dictionary<string, IReadOnlyList<string>>
+    {
+        ["seloEstilo"] = ["bolinha", "pilula"],
+        ["seloTamanho"] = ["pequeno", "medio", "grande"],
+        ["seloCanto"] = ["cimaEsquerda", "cimaDireita", "baixoEsquerda", "baixoDireita"],
+        ["seloModoFotos"] = ["sempre", "mudanca"],
+        ["canalAtualizacao"] = ["nightly", "stable"],
+        ["encoder"] = ["auto", "nvenc", "amf", "qsv", "x264", "mf"],
+        ["latencia"] = ["auto", "80", "120", "200", "400"],
+        ["escala"] = ["80", "90", "100", "110", "125", "150", "175"], // em %, os degraus do Ctrl +/- (MainForm.Escala.cs)
+        ["tema"] = ["escuro", "claro", "automatico"],
+    };
+
+    /// <summary>As chaves de número inteiro e o intervalo de cada uma.</summary>
+    public static readonly IReadOnlyDictionary<string, (int Minimo, int Maximo)> Numeros = new Dictionary<string, (int, int)> { ["seloOpacidade"] = (30, 100) };
+
+    /// <summary>O que <c>config.definir</c> aceita: <see cref="Booleanas"/>, <see cref="Opcoes"/> e <see cref="Numeros"/>. Só <c>interfaceNovaErro</c> é leitura.</summary>
+    public static IEnumerable<string> Editaveis => Booleanas.Concat(Opcoes.Keys).Concat(Numeros.Keys);
+
+    /// <summary>O valor no tipo da chave (<c>bool</c>, <c>string</c> da lista ou <c>int</c> no intervalo), ou nulo se não serve.</summary>
+    public static object? Valor(string chave, System.Text.Json.JsonElement json)
+    {
+        if (Booleanas.Contains(chave)) return json.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False ? json.GetBoolean() : null;
+        if (Opcoes.TryGetValue(chave, out var lista)) return json.ValueKind == System.Text.Json.JsonValueKind.String && json.GetString() is { } t && lista.Contains(t) ? t : null;
+        if (Numeros.TryGetValue(chave, out var faixa)) return json.ValueKind == System.Text.Json.JsonValueKind.Number && json.TryGetInt32(out int n) && n >= faixa.Minimo && n <= faixa.Maximo ? n : null;
+        return null;
+    }
 
     /// <summary>As telas que o comando <c>tela.abrir</c> sabe abrir (só as que já vivem na casca).</summary>
     public static readonly IReadOnlyList<string> Telas = ["novidades", "apoiar"]; // apoiar: a tela WinForms do Apoiar, aberta pelo botão de Sistema (o coração saiu da barra nova em 2026-12-13)
@@ -79,6 +111,7 @@ internal sealed partial class Ponte
         {
             if (!lidos.TryGetValue(chave, out var valor)) continue;
             if (valor is bool b) valores[chave] = b;
+            else if (valor is int n) valores[chave] = n;
             else if (valor is string s) valores[chave] = s;
         }
         var bloqueadas = new JsonObject();
@@ -99,19 +132,19 @@ internal sealed partial class Ponte
     }
 
     /// <summary>
-    /// CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas, irPara? }</c>. <c>irPara</c> (F9, só aqui, nunca no <c>config.mudou</c>) é a aba que o app quer à vista, dita uma vez só
+    /// CONTRATO 3.8, <c>config.obter</c>: <c>{}</c> → <c>{ valores, bloqueadas, irPara? }</c>. <c>irPara</c> (F9, só aqui, nunca no <c>config.mudou</c>) é a aba que o app quer à vista, dita até a página confirmar
     /// (o sinal do diagnóstico na barra abre a web direto no Diagnóstico); só de <see cref="Streemu.Telemetria.UiSinais.PaginasWeb"/>.
     /// </summary>
     string ConfigObter(string id)
     {
         var dados = MontarConfig();
-        if (_config!.TomarCategoriaPedida?.Invoke() is { } aba && Streemu.Telemetria.UiSinais.PaginasWeb.Contains(aba)) dados["irPara"] = aba;
+        if (_config!.CategoriaPedida?.Invoke() is { } aba && Streemu.Telemetria.UiSinais.PaginasWeb.Contains(aba)) dados["irPara"] = aba;
         return Ok(id, dados);
     }
 
     /// <summary>
-    /// CONTRATO 3.8, <c>config.definir</c>: <c>{ chave, valor }</c> → <c>{ valor }</c>. Na F6b só <see cref="ConfigDaPonte.Editaveis"/> e só booleano. Chave fora da lista, só de leitura ou bloqueada nesta conta
-    /// = <c>chave_desconhecida</c> (nada muda); valor que não é verdadeiro/falso = <c>valor_invalido</c> (nada muda).
+    /// CONTRATO 3.8, <c>config.definir</c>: <c>{ chave, valor }</c> → <c>{ valor }</c>. Só <see cref="ConfigDaPonte.Editaveis"/>, cada uma no seu tipo (<see cref="ConfigDaPonte.Valor"/>). Chave fora da lista, só de leitura
+    /// ou bloqueada agora = <c>chave_desconhecida</c> (nada muda); valor fora do tipo ou da lista = <c>valor_invalido</c> (nada muda).
     /// </summary>
     string ConfigDefinir(string id, JsonElement dados)
     {
@@ -122,22 +155,12 @@ internal sealed partial class Ponte
             return Recusar(id, Motivo.ChaveDesconhecida, "Esta opção ainda não muda por aqui. Mude pela tela do app e a página acompanha.");
         var fonte = _config!;
         if (fonte.Bloqueadas().TryGetValue(chave, out var motivoDoBloqueio))
-            return chave == "interfaceNova" ? Recusar(id, Motivo.ChaveDesconhecida, motivoDoBloqueio) : // a troca de interface só espera a live acabar (spec 053, 4.6)
- Recusar(id, Motivo.ChaveDesconhecida, $"Esta opção não vale para a sua conta agora ({motivoDoBloqueio.TrimEnd('.')}). Ela aparece quando a conta receber a liberação.");
-        if (valorJson.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            return Recusar(id, Motivo.ValorInvalido, "O valor dessa opção tem que ser ligado ou desligado. Reabra o Streemu; se continuar, avise o grupo.");
-        bool ficou = fonte.Definir(chave, valorJson.GetBoolean());
-        return Ok(id, new JsonObject { ["valor"] = ficou });
-    }
-
-    /// <summary>PROPOSTA (F6a), <c>config.abrirNoApp</c>: <c>{ categoria }</c> → <c>{}</c>. Abre a categoria na tela WinForms de Configurações (enquanto a web não a tem inteira). Categoria fora da lista é recusada.</summary>
-    string ConfigAbrirNoApp(string id, JsonElement dados)
-    {
-        if (dados.ValueKind != JsonValueKind.Object || !dados.TryGetProperty("categoria", out var c) || c.ValueKind != JsonValueKind.String || c.GetString() is not { } categoria
-            || !ConfigDaPonte.Categorias.Contains(categoria))
-            return Recusar(id, Motivo.RequisicaoInvalida, "O pedido de abrir a categoria no app veio fora do formato. Reabra o Streemu; se continuar, avise o grupo.");
-        _config!.AbrirNoApp(categoria);
-        return Ok(id, new JsonObject());
+            return Recusar(id, Motivo.ChaveDesconhecida, motivoDoBloqueio); // o motivo já é uma frase que diz o que fazer
+        if (ConfigDaPonte.Valor(chave, valorJson) is not { } valor)
+            return Recusar(id, Motivo.ValorInvalido, "Esse valor não vale para essa opção. Reabra o Streemu; se continuar, avise o grupo.");
+        object ficou = fonte.Definir(chave, valor);
+        JsonNode? no = ficou switch { bool b => JsonValue.Create(b), int n => JsonValue.Create(n), _ => JsonValue.Create(ficou.ToString()) };
+        return Ok(id, new JsonObject { ["valor"] = no });
     }
 
     /// <summary>

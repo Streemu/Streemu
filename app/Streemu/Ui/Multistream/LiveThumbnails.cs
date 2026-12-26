@@ -42,7 +42,7 @@ public sealed partial class LiveThumbnails : IDisposable
     readonly Func<DateTime> _now;
     bool _disposed;
 
-    sealed record Entry(Bitmap Image, string Hash, DateTime At);
+    sealed record Entry(Bitmap Image, byte[] Original, string Hash, DateTime At);
 
     public LiveThumbnails(Func<DateTime>? now = null) => _now = now ?? (() => DateTime.UtcNow);
 
@@ -55,6 +55,12 @@ public sealed partial class LiveThumbnails : IDisposable
     public Bitmap? Get(string streamId)
     {
         lock (_gate) return _byStream.TryGetValue(streamId, out var e) ? e.Image : null;
+    }
+
+    /// <summary>O JPEG como chegou (já conferido) e o hash dele, para quem repassa a miniatura à página em vez de desenhar o bitmap; nulo se não há.</summary>
+    public (string Versao, byte[] Jpeg)? Jpeg(string streamId)
+    {
+        lock (_gate) return _byStream.TryGetValue(streamId, out var e) ? (e.Hash, e.Original) : null;
     }
 
     /// <summary>Esquece as miniaturas de quem não está mais ao vivo (<paramref name="liveStreamIds"/> = quem está).</summary>
@@ -91,7 +97,7 @@ public sealed partial class LiveThumbnails : IDisposable
         if (jpeg == null) return false;
         var image = Decode(jpeg);
         if (image == null) return false;
-        if (!Store(streamId, new Entry(image, AvatarMessage.HashOf(jpeg), _now()))) return false;
+        if (!Store(streamId, new Entry(image, jpeg, AvatarMessage.HashOf(jpeg), _now()))) return false;
         Changed?.Invoke();
         return true;
     }

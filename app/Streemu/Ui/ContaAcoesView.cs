@@ -102,16 +102,22 @@ public sealed class ContaAcoesView : FlowLayoutPanel
 
     protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= EstilizarPerigo; base.Dispose(disposing); }
 
+    /// <summary>A frase de situação da conta, aqui e na página (Ui/Web/ContaDaPonte.cs). O método vem do Firebase; nada de e-mail.</summary>
+    public static string TextoDaSituacao(bool temConta, string? metodo, bool googleVinculado) => temConta
+        ? "Você está com a conta Streemu entrada neste PC" + (metodo == "google.com" ? " (Google)." : metodo == "password" ? (googleVinculado ? " (e-mail e senha, com o Google vinculado)." : " (e-mail e senha).") : ".")
+        : "Você ainda não entrou na sua conta Streemu.";
+
+    /// <summary>Só quem entrou por e-mail e senha e ainda não ligou o Google pode vincular.</summary>
+    public static bool PodeVincular(bool temConta, string? metodo, bool googleVinculado) => temConta && metodo == "password" && !googleVinculado;
+
     /// <summary>Mostra o que a conta tem: sem conta só o botão de entrar; com conta, as ações (vincular só para quem entrou por e-mail e senha e ainda não ligou o Google).</summary>
     public void Atualizar(bool temConta, string? metodo, bool googleVinculado)
     {
-        _status.Text = temConta
-            ? "Você está com a conta Streemu entrada neste PC" + (metodo == "google.com" ? " (Google)." : metodo == "password" ? (googleVinculado ? " (e-mail e senha, com o Google vinculado)." : " (e-mail e senha).") : ".")
-            : "Você ainda não entrou na sua conta Streemu.";
+        _status.Text = TextoDaSituacao(temConta, metodo, googleVinculado);
         _cartaoEntrada.Visible = true; // o status ("Você ainda não entrou" / "Você está com a conta...") aparece nos dois casos
         _entrar.Visible = _entrar.Parent!.Visible = !temConta; // a linha do botão some junto, sem deixar vão
         _cartaoConta.Visible = _cartaoPerigo.Visible = temConta;
-        bool mostrarVincular = temConta && metodo == "password" && !googleVinculado; // (Visible de um filho diz falso com o pai escondido: não dá para ler de volta)
+        bool mostrarVincular = PodeVincular(temConta, metodo, googleVinculado); // (Visible de um filho diz falso com o pai escondido: não dá para ler de volta)
         _vincular.Visible = _notaVincular.Visible = _vincular.Parent!.Visible = mostrarVincular; // a linha do botão some junto, sem deixar vão
         foreach (var cartao in new[] { _cartaoEntrada, _cartaoConta, _cartaoPerigo }) { cartao.Controls[0].PerformLayout(); cartao.PerformLayout(); } // linhas que apareceram ou sumiram mudam a altura
     }

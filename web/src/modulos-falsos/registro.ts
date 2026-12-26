@@ -1,0 +1,32 @@
+// Os módulos de mentira das telas (prova no navegador). Tela nova: o arquivo `modulos-falsos/<nome>.ts` exporta um `ModuloFalso` e entra aqui em uma linha.
+
+import { ajustesFalso } from "./ajustes";
+import { MODULOS_DE_ARQUIVOS } from "./arquivos";
+import type { ModuloFalso } from "./canal";
+import { cinemaFalso } from "./cinema";
+import { gruposFalsos } from "./grupos";
+import { transmitirFalso } from "./transmitir";
+import { detalhesFalso } from "./detalhes";
+import { inicioFalso } from "./inicio";
+import { entradaFalsa } from "./entrada";
+import { minhaContaFalsa } from "./minhaconta";
+import { apoiarFalso } from "./apoiar";
+import { avisosFalso } from "./avisos";
+import { mumuFalso } from "./mumu";
+import { palcoFalso } from "./palco";
+
+export const MODULOS_FALSOS: Readonly<Record<string, ModuloFalso<any>>> = {
+  ajustes: ajustesFalso,
+  detalhes: detalhesFalso,
+  inicio: inicioFalso,
+  ...MODULOS_DE_ARQUIVOS,
+  transmitir: transmitirFalso,
+  grupos: gruposFalsos,
+  entrada: entradaFalsa,
+  minhaconta: minhaContaFalsa,
+  apoiar: apoiarFalso,
+  avisos: avisosFalso,
+  mumu: mumuFalso,
+  cinema: cinemaFalso,
+  palco: palcoFalso,
+};

@@ -60,6 +60,7 @@ public sealed partial class MainForm
             aberto.Atualizar(linhas, grupos);
             MarcarAtividadesVistas(); // o que chega com o painel aberto já foi visto
         }
+        if (_centralAberta && _telaDaCentral == _telaNaCasca && JanelaAVista) MarcarAtividadesVistas(); // a central da casca, idem (MainForm.AvisosWeb.cs)
         var novas = !_salaDeConta || _room == null ? [] : _room.Atividades.Where(a => a.Hora > _state.AtividadeVista && Relevante(a, _room.MyId)).ToList();
         string dica = novas.Count switch
         {
@@ -86,6 +87,7 @@ public sealed partial class MainForm
     /// <summary>Clique no ícone de pulso: abre o painel ao lado (ou fecha, se ele acabou de fechar por esse mesmo clique).</summary>
     void MostrarAtividades(Rectangle itemNaTela)
     {
+        if (InterfaceSoWeb) { MostrarMenuAvisos(itemNaTela); return; } // o painel do WinForms não abre: a atividade é um submenu do sino (MainForm.BarraWeb.cs)
         _atividadesPopup ??= new AtividadesPopup();
         if (_atividadesPopup.AcabouDeFechar) { HideFlyout(); return; }
         var (linhas, grupos) = LinhasDeAtividade();

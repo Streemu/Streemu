@@ -140,6 +140,25 @@ internal static class ArteParaAPagina
         catch (Exception e) when (e is ArgumentException or ExternalException or ObjectDisposedException or InvalidOperationException or OutOfMemoryException) { return null; } // o avatar pode ser descartado no meio: a página fica com a inicial
     }
 
+    /// <summary>A capa de um filme (spec 017) como a página a recebe: JPEG com no máximo 360 x 540, ou nulo.</summary>
+    public static string? DaCapa(Image capa)
+    {
+        try
+        {
+            double escala = Math.Min(1, Math.Min(360.0 / capa.Width, 540.0 / capa.Height));
+            using var reduzida = new Bitmap(Math.Max(1, (int)(capa.Width * escala)), Math.Max(1, (int)(capa.Height * escala)), PixelFormat.Format24bppRgb);
+            using (var g = Graphics.FromImage(reduzida))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(capa, new Rectangle(Point.Empty, reduzida.Size));
+            }
+            using var saida = new MemoryStream();
+            reduzida.Save(saida, ImageFormat.Jpeg);
+            return "data:image/jpeg;base64," + Convert.ToBase64String(saida.ToArray());
+        }
+        catch (Exception e) when (e is ArgumentException or ExternalException or ObjectDisposedException or InvalidOperationException or OutOfMemoryException) { return null; }
+    }
+
     static byte[] Reduzir(byte[] bytes, int lado)
     {
         using var origem = new MemoryStream(bytes);

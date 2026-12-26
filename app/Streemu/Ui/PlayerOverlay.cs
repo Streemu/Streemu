@@ -64,9 +64,8 @@ public sealed class PlayerOverlay : Form
     /// </summary>
     readonly QualityPillOverlay _pill = new();
     readonly QualityFeed? _feed;
-    readonly QualidadeDaLive? _qualidade;
+    readonly MedidorDaLive? _medidor;
     readonly System.Windows.Forms.Timer? _qualityTimer;
-    long _qualityAtMs;
     /// <summary>Teste (STREEMU_TEST_PANEL=1): abre o painel "Ao vivo agora" sozinho assim que o vídeo aparece.</summary>
     bool _openPanelForTest = Environment.GetEnvironmentVariable("STREEMU_TEST_PANEL") == "1";
     IntPtr _focusBack, _focusBackFromWindow;
@@ -131,12 +130,11 @@ public sealed class PlayerOverlay : Form
         _tick.Start();
         if (feed != null)
         {
-            _qualidade = new QualidadeDaLive(Log.Info, feed.Label);
-            _qualidade.Mudou += _pill.Present;
-            _qualityAtMs = Environment.TickCount64;
-            _qualityTimer = new System.Windows.Forms.Timer { Interval = QualitySampleMs };
+            _medidor = new MedidorDaLive(viewer, quality, feed.Read, Log.Info, feed.Label);
+            _medidor.Avaliador.Mudou += _pill.Present;
+            _qualityTimer = new System.Windows.Forms.Timer { Interval = MedidorDaLive.AmostraMs };
             if (Environment.GetEnvironmentVariable("STREEMU_TEST_AVISO_QUALIDADE") == "1") StartQualityShowcase();
-            else _qualityTimer.Tick += (_, _) => SampleQuality();
+            else _qualityTimer.Tick += (_, _) => _medidor.Amostrar();
             _qualityTimer.Start();
         }
     }
@@ -157,24 +155,6 @@ public sealed class PlayerOverlay : Form
         int i = Interlocked.Increment(ref _showcaseCount) - 1, passo = 0;
         _qualityTimer!.Tick += (_, _) => { if (++passo % 2 == 0) _pill.Present(estados[i++ % estados.Length]); };
         _pill.Present(estados[i++ % estados.Length]);
-    }
-
-    /// <summary>De quanto em quanto tempo a qualidade da live é amostrada (a janela das contas do <see cref="AvaliadorDeQualidade"/>: 2 s, como no Android).</summary>
-    const int QualitySampleMs = 2000;
-
-    /// <summary>
-    /// Uma amostra de 2 s desta live: o túnel da ligação dela (conectado, bytes, pacotes recebidos e perdidos, ida e volta) e o player dela (rodando, já com vídeo,
-    /// pacotes que o SRT desistiu de esperar). Reabrir o player (janela pequena, volta para a CPU) zera o avaliador, que só volta a medir quando a imagem volta.
-    /// </summary>
-    void SampleQuality()
-    {
-        if (_qualidade == null || _feed == null) return;
-        long now = Environment.TickCount64;
-        double seconds = Math.Clamp((now - _qualityAtMs) / 1000.0, 0.5, 10);
-        _qualityAtMs = now;
-        _viewer.FpsAnunciado = PlayerPorFps.FpsDaQualidade(_quality()); // plano B da vigia do player quando o mpv não mede o fps do fluxo
-        _qualidade.Passo(new LeituraDeQualidade(_feed.Read(), _viewer.Running && !_viewer.Reopening, _viewer.VideoSeen, _viewer.SrtDiscarded,
-            _viewer.PlayerTravado, _viewer.PlayerDesistiu), seconds);
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -333,16 +313,12 @@ public sealed class PlayerOverlay : Form
             if (_stage != null) _stage.Placed -= FollowStage;
             _tick.Stop();
             _qualityTimer?.Stop(); _qualityTimer?.Dispose();
-            if (_qualidade != null) _qualidade.Mudou -= _pill.Present;
+            if (_medidor != null) _medidor.Avaliador.Mudou -= _pill.Present;
             _viewer.Audio.Changed -= RefreshAudio; _popup.Dispose(); _tip.Dispose(); _input.Dispose(); _hotkey.Dispose(); _header.Dispose(); _pill.Dispose();
         };
     }
 
-    void OnVolumeDragged(int percent)
-    {
-        _viewer.Audio.SetPercent(percent);
-        if (_viewer.Audio.Muted && percent > 0) _viewer.Audio.SetMuted(false); // arrastar desmuta, como no Discord
-    }
+    void OnVolumeDragged(int percent) => RodaDoVolume.Escolher(_viewer.Audio, percent);
 
     void RefreshAudio()
     {
@@ -562,11 +538,7 @@ public sealed class PlayerOverlay : Form
     /// <summary>Põe o ícone no estado dado (o relógio passa o do <see cref="Viewer"/>; o teste, um à mão). A dica com a frase fica enquanto o resultado é recente (<see cref="ConsertoManual.MensagemMs"/>), mesmo depois da animação.</summary>
     internal void ApplyRepair(bool active, ResultadoDoConserto? result, long sinceMs, VisaoDoHost host = default)
     {
-        string tip = RepairTip;
-        if (active) tip = result == ResultadoDoConserto.CedoDemais && sinceMs < ConsertoManual.MensagemMs ? ConsertoManual.Mensagem(ResultadoDoConserto.CedoDemais) : ConsertoManual.MensagemConsertando; // clique recusado com a chave girando: a dica avisa por 3 s e volta
-        else if (host.Frase != null) tip = host.Frase; // a resposta do host (fase B) só vai na dica e no nome acessível, nunca como texto na barra
-        else if (result is { } r && r != ResultadoDoConserto.Interrompido && sinceMs < ConsertoManual.MensagemMs) tip = ConsertoManual.Mensagem(r);
-        Describe(_fix, tip);
+        Describe(_fix, ConsertoNaTela.Frase(active, result, sinceMs, host));
         var before = RepairNow();
         _fixActive = active; _fixResult = result; _fixSince = sinceMs; _fixHost = host;
         bool spinning = active || host.Visual == VisualDoHost.Girando;
@@ -589,7 +561,7 @@ public sealed class PlayerOverlay : Form
         return (UiGlyphs.Repair, Theme.Text, 0, false);
     }
 
-    const string RepairTip = "Travou? Tentar consertar";
+    const string RepairTip = ConsertoNaTela.Dica;
     const int RepairOkMs = 1200, RepairWarnMs = 2000, RepairFadeMs = 200, RepairShakeMs = 250;
 
     /// <summary>
@@ -680,15 +652,14 @@ public sealed class PlayerOverlay : Form
     void ToggleSmall()
     {
         if (!_small && _viewer.SmallWindowGuard?.Invoke() is { } why) { Log.Info(why); _notify?.Invoke(why); return; }
-        if (_stage is { Count: >= 2 } && !_small) return; // com várias streams o palco manda no tamanho de cada uma
+        if (!JanelaPequenaRegra.PodeAlternar(_small, _stage?.Count ?? 0)) return; // com várias streams o palco manda no tamanho de cada uma
         if (_small) RememberPosition();
         _small = !_small;
         _mini.Text = _small ? GlyphNormal : GlyphSmall;
         Describe(_mini, MiniTip);
         _topmostFor = IntPtr.Zero;
         _stage?.SetSmall(_viewer, _small); // a janela pequena sai do palco (e volta quando a normal volta)
-        var target = _small ? MiniPlayerPlacement.Choose(_store?.Load(), Screen.AllScreens.Select(s => s.WorkingArea), Cursor.Position, DeviceDpi / 96.0) : (Rectangle?)null;
-        if (target is { } t && _viewer.VideoAspect is { } aspect) target = MiniPlayerPlacement.MatchAspect(t, aspect);
+        var target = _small ? JanelaPequenaRegra.Alvo(_store?.Load(), Screen.AllScreens.Select(s => s.WorkingArea), Cursor.Position, DeviceDpi / 96.0, _viewer.VideoAspect) : (Rectangle?)null;
         bool canResize = _viewer.Window.Handle != IntPtr.Zero && !_viewer.Reopening;
         if (!canResize || (!_small && _smallByReopen)) ToggleByReopen(target);
         else ToggleByResize(target);
@@ -787,9 +758,7 @@ public sealed class PlayerOverlay : Form
 
     void RememberPosition()
     {
-        if (_store == null || !_viewer.Window.TryGetBounds(out var bounds)) return;
-        if (MiniPlayerPlacement.LooksFullscreen(bounds, Screen.AllScreens.Select(s => s.WorkingArea))) return; // em tela cheia não há o que lembrar
-        _store.Save(bounds);
+        if (_viewer.Window.TryGetBounds(out var bounds)) JanelaPequenaRegra.Lembrar(_store, bounds, Screen.AllScreens.Select(s => s.WorkingArea));
     }
 
     /// <summary>Na janela pequena, arrastar a barra (fora dos botões) move o ffplay, e a barra vai junto.</summary>

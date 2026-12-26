@@ -241,7 +241,7 @@ public sealed class GravadorLocal
     /// pelo bilhete da conta), com pacote próprio para o "Apagar". Não muda o modo salvo nem liga nada para depois: o disparo seguinte volta a perguntar.
     /// Bloqueia (fala com o servidor): chamar fora da thread da tela. Nunca lança.
     /// </summary>
-    public (bool Ok, string Mensagem) EnviarMarcacaoDesligada()
+    public (bool Ok, string Mensagem) EnviarMarcacaoDesligada(bool paraAPagina = false)
     {
         if (_envio.Modo != ModoEnvio.Desligado) return (false, "O diagnóstico não está desligado: a marcação sobe pelo envio normal.");
         var nomes = ArquivosDaMarcacaoDesligada();
@@ -252,7 +252,7 @@ public sealed class GravadorLocal
             var serie = nomes.Where(n => SessaoLocal.Serie(n) || SessaoLocal.EhPlayer(n)).ToList();
             if (serie.Count > 0) _s.Pacotear(serie, nameof(Disparo.Marcacao));
         }
-        return _envio.EnviarSoIsto(nomes);
+        return _envio.EnviarSoIsto(nomes, paraAPagina);
     }
 
     /// <summary>Apaga as séries de uma sessão de mais de 7 dias (<see cref="Retencao"/>), subiram ou não.</summary>

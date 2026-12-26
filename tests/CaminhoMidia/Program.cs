@@ -69,6 +69,23 @@ Caso("codigos-fechados", () =>
     Exigir(CaminhoMidia.Tipos.All(t => t.Length <= 32 && codigo.IsMatch(t)), "tipo de evento maior que os 32 caracteres que o índice guarda");
 });
 
+// o campo "interface" de cada live (web|winforms) vai na tentativa, no vídeo confirmado e na falha; "hospedado" só na web e só quando já se sabe
+Caso("interface-da-live", () =>
+{
+    var eventos = Coletar();
+    var t = new CaminhoMidia.Tentativas(CaminhoMidia.Viewer);
+    var web = t.Comecar(GatilhoMidia.Inicio, CaminhoMidia.NaInterface(() => new JsonObject { ["decodificador"] = "d3d11va" }, web: true, hospedado: true));
+    web.VideoOk();
+    web.Falhou(EtapaMidia.Renderizacao, MotivoMidia.Outro);
+    t.Comecar(GatilhoMidia.Outro, CaminhoMidia.NaInterface(() => null, web: false, hospedado: false));
+    t.Comecar(GatilhoMidia.Outro, CaminhoMidia.NaInterface(() => null, web: true, hospedado: null));
+    var l = Esvaziar(eventos);
+    for (int i = 0; i < 3; i++) Exigir(S(l[i].Dados, "interface") == "web" && l[i].Dados["hospedado"]!.GetValue<bool>(), $"{l[i].Tipo}: {l[i].Dados.ToJsonString()}");
+    Exigir(S(l[3].Dados, "interface") == "winforms" && !l[3].Dados.ContainsKey("hospedado"), "winforms sem hospedado: " + l[3].Dados.ToJsonString());
+    Exigir(S(l[4].Dados, "interface") == "web" && !l[4].Dados.ContainsKey("hospedado"), "sem saber, sem o campo: " + l[4].Dados.ToJsonString());
+    Exigir(CaminhoMidia.Interface(true) == "web" && CaminhoMidia.Interface(false) == "winforms", "lista fechada");
+});
+
 Caso("normalizacao", () =>
 {
     Exigir(CaminhoMidia.Encoder("h264_nvenc") == "nvenc" && CaminhoMidia.Encoder("h264_amf") == "amf" && CaminhoMidia.Encoder("h264_qsv") == "qsv"

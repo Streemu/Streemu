@@ -1,5 +1,6 @@
 /* As telas da casca web na família da barra ameixa (paleta da Mumu), sem ficarem ameixa: este arquivo só liga os tokens --tela-* (gerados por tests/WebTokens, só da web) aos nomes de sempre
-   (--surface, --accent...) que os CSS da web já usam. Só vale na web: o ThemePalette.cs e o WinForms seguem com os valores de antes. Sem sombra, blur nem animação.
+   (--surface, --accent...) que os CSS da web já usam. Só vale na web: o ThemePalette.cs e o WinForms seguem com os valores de antes.
+   No fim do arquivo, os materiais da direção cozy (retalho, pesponto, luz de abajur): raios, durações, sombra parada e cores que não saem do C#. Sem blur, sem animação em laço, sem `box-shadow` animado.
    `:root:root` empata em especificidade com `:root[data-tema=...]` do tokens.css e, vindo depois, ganha; ao apagar este arquivo a web volta aos valores do C#. */
 :root:root {
   --surface: var(--tela-fundo);
@@ -38,3 +39,21 @@
   --toggle-thumb-b: var(--tela-polegar-b);
   --toggle-focus: var(--tela-foco);
 }
+
+/* ---------- materiais ---------- */
+:root:root {
+  --raio-p: 8px; --raio-controle: 10px; --raio-m: 12px; --raio-g: 18px;
+  --rapido: 120ms; --calmo: 200ms; --mola: cubic-bezier(.2, 1.4, .4, 1); /* a mola só em `transform` curto */
+  --sombra-cartao: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 6px 16px -10px rgba(16, 6, 28, .55);
+  --costura: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  /* o retalho do cabeçalho; a capa do fichário da própria pessoa troca couro e linha (retalho.ts) */
+  --retalho-cor: var(--tela-realce-fosco); --retalho-linha: var(--tela-selo-fundo); --retalho-icone: #fff;
+  /* a luz de abajur: o tom mais forte de cada mancha (conferir-telas.mjs mede o contraste por cima dele) */
+  --luz-quente: rgba(190, 82, 176, .1); --luz-ameixa: rgba(125, 71, 174, .13);
+  --scroll-thumb: var(--costura);
+  /* a escolha (segmento, categoria, índice): o roxo cheio é só da ação principal. No escuro o roxo fosco já não compete; no claro ele fica cheio demais, então vira o lilás claro com texto escuro */
+  --selecao-fundo: var(--accent-muted); --selecao-fundo-hover: var(--accent-muted-hover); --selecao-texto: var(--accent-text);
+  --esqueleto: color-mix(in srgb, var(--accent-soft) 11%, var(--surface-raised));
+}
+:root:root[data-tema="claro"] { --sombra-cartao: 0 1px 0 rgba(255, 255, 255, .7) inset, 0 6px 16px -12px rgba(58, 20, 70, .3); --luz-quente: rgba(239, 168, 174, .14); --luz-ameixa: rgba(120, 88, 144, .07); --selecao-fundo: var(--card-selected); --selecao-fundo-hover: color-mix(in srgb, var(--card-selected-border) 22%, var(--card-selected)); --selecao-texto: var(--text); }
+@media (prefers-color-scheme: light) { :root:root[data-tema="auto"] { --sombra-cartao: 0 1px 0 rgba(255, 255, 255, .7) inset, 0 6px 16px -12px rgba(58, 20, 70, .3); --luz-quente: rgba(239, 168, 174, .14); --luz-ameixa: rgba(120, 88, 144, .07); --selecao-fundo: var(--card-selected); --selecao-fundo-hover: color-mix(in srgb, var(--card-selected-border) 22%, var(--card-selected)); --selecao-texto: var(--text); } }

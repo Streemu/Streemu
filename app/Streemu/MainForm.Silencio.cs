@@ -1,5 +1,6 @@
 using Streemu.Avisos;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 using Streemu.Util;
 
 namespace Streemu;
@@ -62,7 +63,9 @@ public sealed partial class MainForm
         string texto = silenciado ? "Silenciadas " + ModoSilencio.Descricao().Replace("até você ligar de novo", "").Trim() : "Notificações";
         _side.SetSino(silenciado, texto.Trim(), dica, PontoNoSino);
         _flyout?.Panel.SetSino(silenciado, texto.Trim(), dica, PontoNoSino);
-        if (!_updating) _updateBar.Visible = FaixaDeAtualizacaoVisivel;
+        if (!_updating) _faixaDeAtualizacaoAberta = FaixaDeAtualizacaoVisivel;
+        AplicarFaixas(); // MainForm.AvisosWeb.cs: com a interface nova a faixa é desenhada na casca
+        AvisarModulo(AvisosDaPonte.Nome);
     }
 
     string DicaDoSino(bool silenciado)
@@ -75,6 +78,7 @@ public sealed partial class MainForm
     /// <summary>O menu do sino, aberto no canto do item da barra: ligar de novo (se silenciado) e os prazos.</summary>
     void MostrarMenuSino(Rectangle itemNaTela)
     {
+        if (InterfaceSoWeb) { MostrarMenuAvisos(itemNaTela); return; } // MainForm.BarraWeb.cs
         var menu = new ContextMenuStrip();
         TrayVisuals.Style(menu);
         if (ModoSilencio.Ativo)

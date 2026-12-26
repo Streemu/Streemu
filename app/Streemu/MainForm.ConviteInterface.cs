@@ -28,7 +28,7 @@ public sealed partial class MainForm
     bool AppParadoParaTrocar => Idle && !_updating;
 
     bool PodeConvidarInterfaceNova() => ConviteInterfaceNova.PodeConvidar(ChaveInterfaceWeb.InterfaceNova, Environment.GetEnvironmentVariable("STREEMU_UI"),
-        AmbienteWeb.Disponivel(), FalhasDaCasca.PcDesistiu, AppParadoParaTrocar);
+        AmbienteWeb.Disponivel(), FalhasDaCasca.PcDesistiu, AppParadoParaTrocar, ChaveInterfaceWeb.Ligada);
 
     /// <summary>Chamado a cada segundo pelo timer da telemetria: abre o cartão na hora certa, fecha sem escolher se a live começou e mantém a opção de Sistema em dia.</summary>
     void TalvezConvidarInterfaceNova()
@@ -46,7 +46,7 @@ public sealed partial class MainForm
         _telaInicialDesde = ConviteInterfaceNova.MarcoDaTelaInicial(_telaInicialDesde, Visible && WindowState != FormWindowState.Minimized && _convitePesquisa == null, parado, DateTime.Now);
         if (_telaInicialDesde is not { } desde) return;
         if (!ConviteInterfaceNova.Deve(ChaveInterfaceWeb.InterfaceNova, Environment.GetEnvironmentVariable("STREEMU_UI"), AmbienteWeb.Disponivel(), FalhasDaCasca.PcDesistiu,
-                parado, DateTime.Now - desde, _conviteInterfaceRespondido)) return;
+                parado, DateTime.Now - desde, _conviteInterfaceRespondido, ChaveInterfaceWeb.Ligada)) return;
         MostrarConviteInterface();
     }
 

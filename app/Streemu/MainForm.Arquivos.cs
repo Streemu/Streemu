@@ -150,7 +150,10 @@ public partial class MainForm
     {
         if (!_pedidosArquivo.TryGetValue(pedido, out var p) || p.Sentido != Sentido.Recebido || p.Fase != FaseArquivo.Esperando)
             return "Esse pedido não está mais esperando.";
-        if (await Task.Run(() => FaltaEspacoPara(p, HistoricoArquivos.PastaRecebidos)) is string semEspaco) return semEspaco;
+        string? semEspaco = await Task.Run(() => FaltaEspacoPara(p, HistoricoArquivos.PastaRecebidos));
+        // o disco demora: o pedido pode ter sido cancelado, expirado ou aceito pelo outro botão nesse meio tempo
+        if (p.Fase != FaseArquivo.Esperando || !_pedidosArquivo.TryGetValue(pedido, out var agora) || agora != p) return "Esse pedido não está mais esperando.";
+        if (semEspaco != null) return semEspaco;
         p.Fase = FaseArquivo.Conectando;
         AvisarMudancaArquivos();
         if (await AbrirLigacaoArquivoAsync(p, iAmSender: false) is string erro) { EncerrarEAvisar(p, FaseArquivo.Falhou, erro); return erro; }

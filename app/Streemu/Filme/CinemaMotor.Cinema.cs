@@ -4,48 +4,37 @@ using Streemu.Util;
 
 namespace Streemu.Filme;
 
-public sealed partial class FilmeTela
+public sealed partial class CinemaMotor
 {
     readonly CinemaSelection _selecao = new();
-    CinemaView _cinema = null!;
     StreamTela? _transmissao;
-    readonly Panel _transmissaoHost = new() { Dock = DockStyle.Fill, Visible = false, BackColor = Theme.VideoMargin };
-    readonly FlowLayoutPanel _playerNav = new() { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, BackColor = Theme.SurfaceRaised };
-    readonly Button _voltarCinema = new() { Text = "Voltar ao Cinema", AutoSize = true, AccessibleName = "Voltar ao Cinema sem sair da sessão" };
-    readonly Button _sairTransmissao = new() { Text = "Sair da sessão", AutoSize = true };
     bool _catalogo = true, _listaCinema = true, _abrindo, _parcialPendente;
 
-    IReadOnlyList<JsonObject> Anuncios() => _lig.Anuncios?.Invoke() ?? (_lig.Anuncio() is { } a ? [a] : []);
-    JsonObject? AnuncioAtual() => _selecao.Selected;
+    /// <summary>A sessão escolhida na lista.</summary>
+    public CinemaSelection Selecao => _selecao;
+    /// <summary>A pessoa está na lista (e não na entrada de uma sessão).</summary>
+    public bool ListaCinema => _listaCinema;
+    /// <summary>A transmissão aberta aqui (quem assiste sem baixar).</summary>
+    public StreamTela? Transmissao => _transmissao;
+    public string? SemRede => _lig.SemRede();
+    public Ui.Avatars.AvatarImage? Foto(string? id, string nome) => _lig.Avatar?.Invoke(id, nome);
+    public string Meu => _lig.MeuNome;
+    public string? NomeDe(string id) => _lig.NomeDe?.Invoke(id);
+
+    public IReadOnlyList<JsonObject> Anuncios() => _lig.Anuncios?.Invoke() ?? (_lig.Anuncio() is { } a ? [a] : []);
+    public JsonObject? AnuncioAtual() => _selecao.Selected;
     public string? AnfitriaoSelecionado => (string?)_selecao.Selected?["de"];
-    bool Participando => Ocupado || _lig.OutraParticipacao?.Invoke() == true;
+    public bool Participando => Ocupado || _lig.OutraParticipacao?.Invoke() == true;
     /// <summary>O player (filme com o arquivo ou pela transmissão) está à vista, e não a lista ou a entrada do Cinema: a barra flutuante não abre por cima dele.</summary>
     public bool VideoNaTela => (Sessao != null || _transmissao != null) && !_catalogo;
 
-    void InitCinema()
+    public void Criar() { if (PodeMudar()) { _selecao.Create(); _listaCinema = false; Livre = true; Atualizar(); } }
+    public void Voltar() { if (!Ocupado) _selecao.Back(); _listaCinema = true; _catalogo = true; Atualizar(); }
+    /// <summary>"Voltar à sessão".</summary>
+    public void Retomar()
     {
-        Controls.Add(_transmissaoHost);
-        _transmissaoHost.BringToFront();
-        _playerNav.Padding = new Padding(UiScale.Dp(this, 8), UiScale.Dp(this, 4), 0, UiScale.Dp(this, 4));
-        Theme.StyleButton(_voltarCinema, false);
-        _voltarCinema.Click += (_, _) => MostrarCatalogo();
-        _playerNav.Controls.Add(_voltarCinema);
-        Theme.StyleButton(_sairTransmissao, false);
-        _sairTransmissao.Click += (_, _) => _transmissao?.FecharPor("a pessoa saiu da sessão");
-        _playerNav.Controls.Add(_sairTransmissao);
-        _cinema = new CinemaView(_card);
-        if (_lig.Avatar is { } avatar) _cinema.AvatarOf = avatar;
-        _cinema.CoverOf = CapaDe;
-        // "Assistir agora" é o roxo cheio do mockup; baixar e escolher o arquivo, o roxo apagado (FilmeTela.Entrada.cs troca no criar e no baixar)
-        foreach (var button in new[] { _principal, _stream, _tenho }) { Theme.StyleButton(button, button == _stream); if (button != _stream) Estilo(button, primario: false); }
-        _cinema.SessionPicked += SelecionarCinema;
-        _cinema.CreatePicked += () => { if (PodeMudar()) { _selecao.Create(); _listaCinema = false; _tenho.Enabled = true; Atualizar(); } };
-        _cinema.BackPicked += () => { if (!Ocupado) _selecao.Back(); _listaCinema = true; _catalogo = true; Atualizar(); };
-        _cinema.ResumePicked += () =>
-        {
-            if (Sessao != null || Ocupado || _transmissao != null) { RetomarPlayer(); }
-            else _lig.Retomar?.Invoke();
-        };
+        if (Sessao != null || Ocupado || _transmissao != null) { RetomarPlayer(); }
+        else _lig.Retomar?.Invoke();
     }
 
     // O formulário existente vira filho antes de abrir o mpv. Navegar nunca troca o HWND do vídeo.
@@ -76,20 +65,20 @@ public sealed partial class FilmeTela
         else _tela.Focus();
     }
 
-    void SelecionarCinema(JsonObject a)
+    public void SelecionarCinema(JsonObject a)
     {
         if (!PodeMudar()) return;
-        _selecao.Select(a); _listaCinema = false; _parcial = null; _tenho.Enabled = true; _catalogo = true; Atualizar();
+        _selecao.Select(a); _listaCinema = false; _parcial = null; Livre = true; _catalogo = true; Atualizar();
     }
 
     public void MostrarCatalogo() { _catalogo = _listaCinema = true; Atualizar(); }
     public void AtualizarAnuncios() => Atualizar();
 
-    /// <summary>Chegou uma capa (spec 017): o anúncio não mudou, então os cartões só redesenham; a entrada pega a imagem no Atualizar.</summary>
-    public void AtualizarCapas() { _cinema.RefreshCovers(); Atualizar(); }
+    /// <summary>Chegou uma capa (spec 017): o anúncio não mudou, então as vistas redesenham.</summary>
+    public void AtualizarCapas() => Atualizar();
 
     /// <summary>A capa do anúncio (pelo id do filme e o hash), ou nulo para o degradê.</summary>
-    Image? CapaDe(JsonObject? anuncio) =>
+    public Image? CapaDe(JsonObject? anuncio) =>
         anuncio == null || _lig.Capa == null ? null : _lig.Capa((string?)anuncio["filme"] ?? "", (string?)anuncio["capa"]);
 
     bool PodeMudar()
@@ -99,7 +88,7 @@ public sealed partial class FilmeTela
         return false;
     }
 
-    bool PodeEntrar()
+    public bool PodeEntrar()
     {
         if (!PodeMudar()) return false;
         _selecao.Refresh(Anuncios(), false);
@@ -123,17 +112,12 @@ public sealed partial class FilmeTela
     void AtualizarCinema()
     {
         bool browser = Sessao == null && _transmissao == null || _catalogo;
-        _cinema.Visible = browser; _tela.Visible = !browser && _transmissao == null;
+        Navegando = browser;
+        _tela.Visible = !browser && _transmissao == null;
         _transmissaoHost.Visible = !browser && _transmissao != null;
-        // com a interface do mpv o vídeo ocupa a página toda, como nos mockups: "Sair da sessão" fica na barra do player e o Cinema da
-        // barra lateral volta às sessões sem sair (o "Voltar à sessão" traz o player de volta)
-        _playerNav.Visible = !browser && !EmTelaCheia && !MpvUi.Ligada;
-        _sairTransmissao.Visible = _transmissao != null && !MpvUi.Ligada;
         if (!browser) return;
-        var anuncios = Anuncios();
-        _selecao.Refresh(anuncios, Ocupado);
         // O HWND do mpv permanece no mesmo painel. Ocultar a apresentação não encerra a sessão.
-        _cinema.SetSessions(anuncios, !_listaCinema && _selecao.Detail && Sessao == null, Participando, _lig.SemRede());
+        _selecao.Refresh(Anuncios(), Ocupado);
     }
 
     void ConsultarParcial(string filme)

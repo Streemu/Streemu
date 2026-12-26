@@ -13,13 +13,18 @@ namespace Streemu.Ui.Web;
 /// <summary>
 /// A chave da interface web (spec 048, 3.1): quem decide se a casca WebView2 abre. <c>STREEMU_UI=web</c> liga e <c>STREEMU_UI=winforms</c> força desligado, em qualquer build (sem opção visível);
 /// sem a variável vale a chave da conta (campo <c>interfaceWeb</c> da resposta de <c>GET /conta/insignia</c>, lido junto com o <c>insignias07</c>; ausente = falso).
-/// Padrão: desligada, como o WinForms de hoje. Sem resposta, com erro, sem conta ou em conta trocada, a chave da conta fica desligada.
+/// Desde 2026-12-23 o PC LEMBRA a última resposta confirmada do servidor (<c>AppState.InterfaceWebLembrada</c>): sem resposta, com erro, sem conta ou em conta trocada vale a lembrada, e o app já abre
+/// (e mostra a entrada) na interface nova. "Não liberado" explícito apaga a lembrança e desliga na hora. Instalação nova, sem nada lembrado, continua desligada.
 /// </summary>
 internal static class ChaveInterfaceWeb
 {
-    static volatile bool _daConta;
+    static bool? _doServidor; // o que o servidor disse da conta de agora; nulo = ainda não disse (vale o lembrado)
+    static bool _lembrada;
     static bool _ultima;
     static readonly object _trava = new();
+
+    /// <summary>A resposta do servidor, ou, sem ela, a lembrada.</summary>
+    static bool ChaveDoPc { get { lock (_trava) return _doServidor ?? _lembrada; } }
 
     /// <summary>
     /// O que a variável e a chave da conta dizem juntas: <c>winforms</c> vence tudo, <c>web</c> liga, qualquer outro valor segue a conta. <paramref name="pcDesistiu"/> (spec 053, 4.5: 3 falhas seguidas
@@ -32,12 +37,15 @@ internal static class ChaveInterfaceWeb
         _ => daConta && !pcDesistiu,
     };
 
+    /// <summary>O mesmo que <see cref="Ligada"/> sem a trava da live e sem mexer em nada: só para a telemetria ler de outra thread.</summary>
+    internal static bool LigadaNaChave => Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), ChaveDoPc, FalhasDaCasca.PcDesistiu);
+
     /// <summary>Verdadeiro se a interface web está ligada para esta conta e este PC (a chave; não diz se a casca está de pé: veja <see cref="CascaWeb.Sessao"/>).</summary>
     public static bool Ligada
     {
         get
         {
-            bool quer = Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), _daConta, FalhasDaCasca.PcDesistiu);
+            bool quer = Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), ChaveDoPc, FalhasDaCasca.PcDesistiu);
             lock (_trava)
             {
                 if (quer && !_ligadaAplicada && !_parado && _decidida) return false; // spec 053, 4.6: depois de a casca ser decidida na sessão, ela nunca LIGA no meio da live (aceitou e a live começou durante o POST); espera o app parar. A primeira leitura da conta decide como no #627, mesmo ocupado (link de assistir). Desligar segue na hora (falha da casca)
@@ -56,8 +64,41 @@ internal static class ChaveInterfaceWeb
         Avisar();
     }
 
-    /// <summary>O que o servidor disse da conta entrada (só a metade da chave; a variável pode mandar por cima).</summary>
-    public static bool DaConta => _daConta;
+    /// <summary>O que o servidor disse da conta entrada (só a metade da chave; a variável pode mandar por cima). Sem resposta = falso, mesmo com o PC lembrando.</summary>
+    public static bool DaConta { get { lock (_trava) return _doServidor == true; } }
+
+    /// <summary>O que o PC lembra (a última resposta confirmada).</summary>
+    public static bool Lembrada { get { lock (_trava) return _lembrada; } }
+
+    /// <summary>A lembrança mudou. Quem guarda no disco ouve (<see cref="Ligar"/>).</summary>
+    public static event Action<bool>? LembradaMudou;
+
+    /// <summary>
+    /// Liga a lembrança ao estado salvo: lê o que está lá (sem contar como a decisão do servidor) e grava cada mudança por <paramref name="salvar"/>. Devolve quem desfaz a ligação.
+    /// Como o <see cref="FalhasDaCasca.Ligar"/>: chame antes de qualquer casca nascer; <paramref name="salvar"/> pode ser chamado de qualquer thread.
+    /// </summary>
+    public static Action Ligar(AppState estado, Action<AppState> salvar)
+    {
+        lock (_trava) _lembrada = estado.InterfaceWebLembrada;
+        Avisar();
+        void Gravar(bool v) { estado.InterfaceWebLembrada = v; salvar(estado); }
+        LembradaMudou += Gravar;
+        return () => LembradaMudou -= Gravar;
+    }
+
+    static void Lembrar(bool valor)
+    {
+        lock (_trava) { if (_lembrada == valor) return; _lembrada = valor; }
+        try { LembradaMudou?.Invoke(valor); }
+        catch (Exception e) { Log.Info($"Interface web: não consegui guardar a escolha deste PC ({e.GetType().Name})."); }
+    }
+
+    /// <summary>A pessoa desligou a interface nova e o servidor gravou: a próxima abertura já vem na de sempre. A casca desta sessão segue até o reinício.</summary>
+    public static void Esquecer()
+    {
+        lock (_trava) _doServidor ??= _lembrada; // sem leitura ainda, a de agora não muda por causa do esquecimento
+        Lembrar(false);
+    }
 
     /// <summary>
     /// O convite e a escolha da interface nova na conta entrada (spec 053; <c>interfaceNova</c> da mesma resposta). Só informa: a casca segue <see cref="Ligada"/>. Sem leitura, sem conta ou em conta trocada = os dois falsos.
@@ -69,22 +110,36 @@ internal static class ChaveInterfaceWeb
     /// <summary>Dispara quando o valor de <see cref="Ligada"/> muda. Chamado na thread de quem leu a conta; quem ouve não deve assumir a thread da tela.</summary>
     public static event Action? Mudou;
 
-    /// <summary>O que a leitura da conta disse. A primeira leitura da sessão decide a casca sem a trava da live (spec 053, 4.6); as seguintes que ligarem com o app ocupado esperam ele parar.</summary>
-    public static void DefinirDaConta(bool liberado, InterfaceNovaDaConta interfaceNova = default) => Definir(liberado, interfaceNova, leitura: true);
-
-    static void Definir(bool liberado, InterfaceNovaDaConta interfaceNova, bool leitura)
+    /// <summary>O que a leitura da conta disse (só resposta do servidor, nunca uma falha). A primeira leitura da sessão decide a casca sem a trava da live (spec 053, 4.6); as seguintes que ligarem com o app ocupado esperam ele parar.</summary>
+    public static void DefinirDaConta(bool liberado, InterfaceNovaDaConta interfaceNova = default)
     {
-        _daConta = liberado;
-        lock (_trava) _interfaceNova = interfaceNova;
+        lock (_trava) { _doServidor = liberado; _interfaceNova = interfaceNova; }
+        Lembrar(liberado);
         Avisar();
-        if (leitura) lock (_trava) _decidida = true;
+        lock (_trava) _decidida = true;
     }
 
-    /// <summary>Saiu da conta, trocou de conta ou a leitura falhou: a chave da conta volta a desligada (não conta como a decisão da sessão).</summary>
-    public static void Zerar() => Definir(false, default, leitura: false);
+    /// <summary>Só a cópia do convite (a resposta do POST da escolha não traz <c>interfaceWeb</c>): a chave e a lembrança não mudam.</summary>
+    public static void DefinirConvite(InterfaceNovaDaConta interfaceNova) { lock (_trava) _interfaceNova = interfaceNova; }
+
+    /// <summary>Saiu da conta, trocou de conta ou a leitura falhou: a resposta da conta anterior cai e vale a lembrada (não conta como a decisão da sessão).</summary>
+    public static void Zerar()
+    {
+        lock (_trava) { _doServidor = null; _interfaceNova = default; }
+        Avisar();
+    }
 
     /// <summary>Só testes: volta ao app parado e à casca nunca aplicada.</summary>
     internal static void ZerarParadoParaTeste() { lock (_trava) { _parado = true; _ligadaAplicada = false; _decidida = false; } }
+
+    /// <summary>Só testes: instalação nova (nada lembrado, sem resposta do servidor, ninguém gravando).</summary>
+    internal static void ReiniciarParaTeste()
+    {
+        LembradaMudou = null;
+        lock (_trava) _lembrada = false;
+        ZerarParadoParaTeste();
+        Zerar();
+    }
 
     /// <summary>O contador de falhas deste PC mudou (<see cref="FalhasDaCasca"/>): a chave pode ter virado.</summary>
     internal static void Reavaliar() => Avisar();
@@ -260,6 +315,7 @@ internal sealed class CascaWeb : IDisposable
         FalhasDaCasca.ZerarParaTeste();
         Telemetria = null;
         LimiteDeCriacao = TimeSpan.FromSeconds(10);
+        PrazoDoInicio = TimeSpan.FromSeconds(15);
         LerRecurso = _ => null;
     }
 
@@ -296,10 +352,28 @@ internal sealed class CascaWeb : IDisposable
     {
         _host = host; _pagina = pagina; _escala = escala; _fundo = fundo; _estadoProprio = estadoProprio; _nomeAcessivel = nomeAcessivel;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
-        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil, Barra = barra, TelaIdAtual = telaIdAtual };
+        _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil, Barra = barra, TelaIdAtual = telaIdAtual,
+            Superficie = barra != null ? "barra" : estadoProprio != null ? "janela" : "casca" };
+        _ehBarra = barra != null;
+        _principal = _ehBarra || estadoProprio == null;
+        _ponte.Iniciada = AoIniciarAPagina;
+        _ponte.Enviar = json => Adiar(() => Postar(json)); // a resposta de uma ação assíncrona, sempre na thread da tela
+        _ponte.Adiar = Adiar; // e a ação começa fora do WebMessageReceived
     }
 
     readonly Ponte _ponte;
+    /// <summary>A casca das telas ou a barra (não as janelas de menu e da faixa): são elas que dizem se a interface em uso é a web.</summary>
+    readonly bool _principal;
+    readonly bool _ehBarra;
+    bool _contadaEmPe;
+    /// <summary>Depois de carregada e à vista, quanto a página tem para pedir o <c>app.iniciar</c> antes de virar <c>sem_inicio</c> na telemetria. Só observa.</summary>
+    public static TimeSpan PrazoDoInicio { get; set; } = TimeSpan.FromSeconds(15); // só os testes encurtam
+    System.Windows.Forms.Timer? _prazoDoInicio;
+    bool _carregou, _iniciou, _semInicioRelatado;
+    static int _instancias;
+    /// <summary>Só em memória: separa a mesma queda avisada a várias cascas de duas quedas vistas pela mesma (<see cref="ErroWeb.DaQueda"/>).</summary>
+    readonly int _instancia = Interlocked.Increment(ref _instancias);
+    long _criacaoComecou;
     /// <summary>A ponte com a página (CONTRATO-INTERFACE, seções 1 e 2): contadores e filtro para os testes.</summary>
     internal Ponte Ponte => _ponte;
 
@@ -308,6 +382,8 @@ internal sealed class CascaWeb : IDisposable
 
     /// <summary>A página carregou (também depois de um recarregamento por queda do renderizador).</summary>
     public event Action? PaginaPronta;
+    /// <summary>O renderizador caiu e a mesma página vai ser entregue de novo (antes da entrega: o que a página avisar depois é da vida nova).</summary>
+    public event Action? PaginaVaiRecarregar;
     /// <summary>A casca desistiu e voltou ao WinForms: o dono mostra a tela de sempre. Dispara uma vez, na thread da tela (quando o dono criou o controle com a janela).</summary>
     public event Action<MotivoDoFallbackWeb>? CaiuParaWinForms;
 
@@ -333,6 +409,7 @@ internal sealed class CascaWeb : IDisposable
             if (!AmbienteWeb.Disponivel()) { Falhar(MotivoDoFallbackWeb.RuntimeAusente); return false; }
             AmbienteWeb.Reservar(); // ANTES do ambiente: a pasta temporária do teste não pode ser apagada no meio da criação
             _reservou = true;
+            _criacaoComecou = System.Diagnostics.Stopwatch.GetTimestamp();
             var (resultado, erro) = await CriacaoComLimite.ExecutarAsync(CriarAsync, LimiteDeCriacao);
             if (resultado == ResultadoDaCriacao.Demorou) { Falhar(MotivoDoFallbackWeb.CriarDemorou); return false; }
             if (resultado == ResultadoDaCriacao.Falhou) { Falhar(MotivoDoFallbackWeb.CriarFalhou, erro?.GetType().Name); return false; }
@@ -365,8 +442,29 @@ internal sealed class CascaWeb : IDisposable
         await web.EnsureCoreWebView2Async(ambiente);
         if (Abandonada) { LimparNavegador(); return; } // a criação passou do prazo e só agora voltou: o fallback já foi dado
         Configurar(web);
+        AcompanharProcessos(ambiente);
         _html = _servidor.PaginaComEndereco(_pagina());
         web.CoreWebView2.NavigateToString(_html);
+    }
+
+    static readonly ConditionalWeakTable<CoreWebView2Environment, object> _acompanhados = new();
+
+    /// <summary>Guarda para a telemetria os ids dos processos do ambiente, sempre que o WebView2 avisa que mudaram (na thread da tela). Só medição: falha aqui não derruba a casca.</summary>
+    static void AcompanharProcessos(CoreWebView2Environment ambiente)
+    {
+        try
+        {
+            static void Anotar(CoreWebView2Environment a) => WebCusto.Processos([.. a.GetProcessInfos().Select(p => p.ProcessId)]);
+            Anotar(ambiente);
+            if (_acompanhados.TryGetValue(ambiente, out _)) return;
+            _acompanhados.Add(ambiente, new object());
+            ambiente.ProcessInfosChanged += (_, _) =>
+            {
+                try { Anotar(ambiente); }
+                catch (Exception) { /* o ambiente pode estar saindo */ }
+            };
+        }
+        catch (Exception e) { Log.Info($"Interface web: não consegui acompanhar os processos do navegador ({e.GetType().Name})."); }
     }
 
     void Configurar(WebView2 web)
@@ -387,7 +485,7 @@ internal sealed class CascaWeb : IDisposable
         if (!_olhando) DefinirOlhando(false);
     }
 
-    void AoNavegar(bool ok, CoreWebView2WebErrorStatus erro)
+    internal void AoNavegar(bool ok, CoreWebView2WebErrorStatus erro)
     {
         if (Abandonada) return;
         bool primeira = _primeiraNavegacao;
@@ -395,12 +493,54 @@ internal sealed class CascaWeb : IDisposable
         if (ok)
         {
             _primeiraNavegacao = false;
+            if (primeira && _principal)
+            {
+                _contadaEmPe = true;
+                WebCusto.Entrou(_ehBarra);
+            }
+            _carregou = true;
+            ArmarPrazoDoInicio();
             if (primeira && _estadoProprio == null) Estado.RegistrarAberturaBoa(); // só marca a sessão: o contador do PC zera no FIM de uma sessão sem queda (FalhasDaCasca.AoFecharSessao), não aqui
             PaginaPronta?.Invoke();
             return;
         }
         if (primeira) { _primeiraNavegacao = false; Adiar(() => Falhar(MotivoDoFallbackWeb.CriarFalhou, $"navegação {erro}")); }
         else Log.Info($"Interface web: a navegação falhou ({erro}).");
+    }
+
+    // ------------------------------------------------------------------ início da página (só medição)
+
+    /// <summary>O <c>app.iniciar</c> foi atendido: é aqui que a casca abriu de verdade (a navegação termina mesmo com a página em branco).</summary>
+    void AoIniciarAPagina()
+    {
+        _iniciou = true;
+        CancelarPrazoDoInicio();
+        if (_principal && _estadoProprio == null) WebCusto.Abriu(System.Diagnostics.Stopwatch.GetElapsedTime(_criacaoComecou).TotalMilliseconds);
+    }
+
+    void ArmarPrazoDoInicio()
+    {
+        if (_semInicioRelatado || _iniciou || !_carregou || !_olhando || Abandonada || _prazoDoInicio != null) return;
+        try
+        {
+            var prazo = _prazoDoInicio = new System.Windows.Forms.Timer { Interval = (int)PrazoDoInicio.TotalMilliseconds };
+            prazo.Tick += (_, _) =>
+            {
+                CancelarPrazoDoInicio();
+                if (_iniciou || !_olhando || Abandonada) return;
+                _semInicioRelatado = true;
+                ErroWeb.DaPonte(_ponte.Superficie, "app.iniciar", "sem_inicio");
+            };
+            prazo.Start();
+        }
+        catch (Exception e) { Log.Info($"Interface web: não consegui contar o prazo do início ({e.GetType().Name})."); }
+    }
+
+    void CancelarPrazoDoInicio()
+    {
+        var prazo = _prazoDoInicio;
+        _prazoDoInicio = null;
+        prazo?.Dispose();
     }
 
     // ------------------------------------------------------------------ ponte
@@ -410,9 +550,35 @@ internal sealed class CascaWeb : IDisposable
         if (Abandonada) return;
         try
         {
-            if (_ponte.Receber(e.Source, e.WebMessageAsJson) is { } resposta) Postar(resposta);
+            // arquivos soltos na página (postMessageWithAdditionalObjects): a mensagem só carrega os objetos; os caminhos ficam aqui até a ação pedir, nunca vão à página
+            if (TemObjetos(e) || e.WebMessageAsJson == "\"arquivos.soltos\"")
+            {
+                _soltos.Chegaram(CaminhosSoltos(e), PaginaEntregue && _servidor.AceitaOrigemDaMensagem(e.Source));
+                return;
+            }
+            string json = e.WebMessageAsJson;
+            string? resposta = _ponte.Receber(e.Source, json);
+            _soltos.Respondida(json, resposta);
+            if (resposta != null) Postar(resposta);
         }
         catch (Exception ex) { Log.Info($"Interface web: a ponte não respondeu ({ex.GetType().Name})."); } // a página nunca derruba o app
+    }
+
+    readonly ArquivosSoltos _soltos = new();
+
+    /// <summary>Os caminhos dos arquivos que a página acabou de soltar, uma vez só (a próxima leitura vem vazia). Só o app os vê.</summary>
+    internal IReadOnlyList<string> PegarArquivosSoltos() => _soltos.Pegar();
+
+    static bool TemObjetos(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try { return e.AdditionalObjects?.Count > 0; }
+        catch (Exception ex) when (ex is NotImplementedException or InvalidCastException or System.Runtime.InteropServices.COMException) { return false; } // runtime antigo sem os objetos
+    }
+
+    static IReadOnlyList<string> CaminhosSoltos(CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try { return e.AdditionalObjects?.OfType<CoreWebView2File>().Select(f => f.Path).Where(c => !string.IsNullOrEmpty(c)).ToList() ?? []; }
+        catch (Exception ex) when (ex is NotImplementedException or InvalidCastException or System.Runtime.InteropServices.COMException) { return []; } // runtime antigo sem os objetos
     }
 
     void Postar(string json)
@@ -423,9 +589,17 @@ internal sealed class CascaWeb : IDisposable
     }
 
     /// <summary>Manda um evento à página (CONTRATO, seção 1). Só os da lista fechada da <see cref="Ponte"/>; com IP inteiro ou token nos dados ele é suprimido. Chame na thread da tela.</summary>
-    internal void EmitirEvento(string tipo, JsonObject dados)
+    internal bool EmitirEvento(string tipo, JsonObject dados)
     {
-        if (_ponte.Evento(tipo, dados) is { } evento) Postar(evento);
+        if (_ponte.Evento(tipo, dados) is not { } evento || !EmPe) return false;
+        Postar(evento);
+        return true;
+    }
+
+    /// <summary>O <c>&lt;nome&gt;.mudou</c> de um módulo registrado, se o estado mudou. Chame na thread da tela.</summary>
+    internal void EmitirModuloMudou(string nome)
+    {
+        if (_ponte.EventoDeModulo(nome) is { } evento) Postar(evento);
     }
 
     /// <summary>Manda o <c>config.mudou</c> com o estado de agora (as opções mudaram pela página, pela tela WinForms ou por outra parte do app). Sem fonte de Configurações não manda nada. Chame na thread da tela.</summary>
@@ -469,7 +643,12 @@ internal sealed class CascaWeb : IDisposable
     internal void AoCair(CoreWebView2ProcessFailedKind tipo)
     {
         if (Abandonada) return;
-        switch (Estado.AoCair(tipo))
+        var decisao = Estado.AoCair(tipo);
+        // telemetria: só observa, a decisão é a de cima. O renderizador ignorado é o mesmo que já contou (travou e depois caiu)
+        bool renderizador = tipo is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive;
+        if (!renderizador || decisao != DecisaoDaQueda.Ignorar) ErroWeb.DaQueda(_ponte.Superficie, NomeDaQueda(tipo), decisao == DecisaoDaQueda.Recarregar, _instancia);
+        if (decisao != DecisaoDaQueda.Ignorar) { _carregou = false; _iniciou = false; CancelarPrazoDoInicio(); }
+        switch (decisao)
         {
             case DecisaoDaQueda.Recarregar:
                 Log.Info($"Interface web: o renderizador caiu ({tipo}); recarrego a página uma vez.");
@@ -481,11 +660,21 @@ internal sealed class CascaWeb : IDisposable
         }
     }
 
+    static string NomeDaQueda(CoreWebView2ProcessFailedKind tipo) => tipo switch
+    {
+        CoreWebView2ProcessFailedKind.GpuProcessExited => "gpu",
+        CoreWebView2ProcessFailedKind.RenderProcessExited => "renderizador",
+        CoreWebView2ProcessFailedKind.RenderProcessUnresponsive => "renderizador_travado",
+        CoreWebView2ProcessFailedKind.BrowserProcessExited => "navegador",
+        _ => "outro",
+    };
+
     void RecarregarPagina()
     {
         if (Abandonada || _web?.CoreWebView2 is not { } core || _html == null) return;
         try
         {
+            PaginaVaiRecarregar?.Invoke();
             _travas?.PermitirNovaEntrega(); // a trava da página entregue já fechou: a mesma página volta a poder ser entregue
             core.NavigateToString(_html);
         }
@@ -502,6 +691,9 @@ internal sealed class CascaWeb : IDisposable
         }
         acao();
     }
+
+    /// <summary>A barra carregou e nunca avisou que desenhou (<see cref="PrazoDaBarraPronta"/>). Só a barra usa: ela tem estado próprio, então não soma queda à sessão nem ao PC.</summary>
+    internal void DesistirSemPronta() => Falhar(MotivoDoFallbackWeb.SemPronta);
 
     void Falhar(MotivoDoFallbackWeb motivo, string? detalhe = null)
     {
@@ -561,6 +753,7 @@ internal sealed class CascaWeb : IDisposable
     public void DefinirOlhando(bool olhando)
     {
         _olhando = olhando;
+        if (olhando) ArmarPrazoDoInicio(); else CancelarPrazoDoInicio();
         if (_web == null || _politica == null || Abandonada) return;
         if (olhando) { _web.Visible = true; _politica.AoMostrar(); }
         else { _web.Visible = false; _politica.AoEsconder(); }
@@ -588,8 +781,11 @@ internal sealed class CascaWeb : IDisposable
 
     void Soltar()
     {
+        _ponte.Encerrar(); // ações em curso cancelam e nenhuma resposta atrasada sai
         if (_aoMudarTema != null) { Theme.Changed -= _aoMudarTema; _aoMudarTema = null; }
         _politica?.Dispose(); _politica = null;
+        CancelarPrazoDoInicio();
+        if (_contadaEmPe) { _contadaEmPe = false; WebCusto.Saiu(_ehBarra); }
         LimparNavegador();
         if (_reservou && !_liberou) { _liberou = true; AmbienteWeb.Liberar(); }
     }

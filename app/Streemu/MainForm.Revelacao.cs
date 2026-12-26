@@ -108,6 +108,7 @@ public sealed partial class MainForm
     void AbrirRevelacao()
     {
         if (_side.InsigniasVisivel) { MostrarFichario(); return; } // MainForm.Fichario.cs
+        if (CascaPodeAbrirFichario) { AbrirFicharioNaCasca(null); return; } // interface nova: a revelação é a do fichário da casca
         _ = AbrirRevelacaoAsync();
     }
 

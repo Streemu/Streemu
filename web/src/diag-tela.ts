@@ -1,7 +1,7 @@
-import type { AcaoDoDiagnostico, ModoDoDiagnostico, Motor, RespostaDiagnostico } from "./contrato";
+import type { AcaoDoDiagnostico, EnvioDoHistorico, EstadoDosDetalhes, ModoDoDiagnostico, Motor, RespostaDiagnostico, TextoDoApp } from "./contrato";
 import { com, el } from "./dom";
 import {
-  AVISO_DO_ANONIMO, DICA_SO_QUANDO_MARCAR, DICA_VER_E_APAGAR, FRASE_DE_PRIVACIDADE, HISTORICO_VAZIO, LINHA_DA_IA, NOTA_DA_SERIE, OPCOES_DE_MODO,
+  AVISO_DO_ANONIMO, DICA_SO_QUANDO_MARCAR, FRASE_DE_PRIVACIDADE, HISTORICO_VAZIO, LINHA_DA_IA, NOTA_DA_SERIE, OPCOES_DE_MODO, PRAZO_DE_APAGAR_MS,
   linhaDoEnvio, modoVizinho, resumoDe, rotuloDeMarcar,
 } from "./diag-modelo";
 import { ErroDaPonte } from "./ponte";
@@ -10,7 +10,7 @@ function frase(erro: unknown): string {
   return erro instanceof ErroDaPonte ? erro.frase : "Não consegui falar com o app. Saia e volte para esta tela; se continuar, reabra o Streemu.";
 }
 
-/** A categoria Diagnóstico das Configurações (F9): o conteúdo que a `config-tela` põe no painel dela. Tem estado e escuta próprios (`diag.obter`, `diag.mudou`). */
+/** A categoria Diagnóstico das Configurações (F9): o conteúdo que a `config-tela` põe no painel dela. Tem estado e escuta próprios (`diag.obter`, `diag.mudou`, módulo `detalhes`). */
 export interface TelaDeDiagnostico {
   /** O nó a pôr no painel; o mesmo nó vale em todo desenho (ele se refaz sozinho). */
   readonly elemento: HTMLElement;
@@ -18,20 +18,31 @@ export interface TelaDeDiagnostico {
   mostrar(): void;
   /** Lê de novo (a pessoa trocou para esta aba ou voltou às Configurações: o app só avisa mudança com a aba à vista). */
   recarregar(): Promise<void>;
+  /** A pessoa trocou de categoria dentro das Configurações: fecha o registro ao vivo e pede ao app para parar de juntar linhas. */
+  sair(): void;
+  /** A tela inteira saiu de vista: só esconde o painel. Fora das Configurações a ponte recusa o pedido; o app fecha o registro sozinho. */
+  saiuDaTela(): void;
+}
+
+/** O texto aberto na página (o que sobe, o sobre ou um envio); `chave` diz de quem é. */
+interface Aberto extends TextoDoApp {
+  readonly chave: string;
 }
 
 /**
- * Desenha o Diagnóstico por cartões, como o resto das Configurações: resumo, escolha do envio (três opções, grupo de rádio), botões, séries da live enviadas (interruptor e histórico só leitura), ferramentas e o
- * que ainda só existe no app. A página só mostra e pede: o app é quem grava (`diag.definirModo`, `config.definir` do interruptor) e avisa de volta (`diag.mudou`). Nenhum texto do app vira HTML (`el` usa `textContent`).
- * Os textos da spec 018 (a frase de privacidade, o aviso do anônimo e a linha da IA) ficam sempre visíveis; o resto que se explica sozinho vai no tooltip.
+ * Desenha o Diagnóstico por cartões, como o resto das Configurações: resumo, escolha do envio (três opções, grupo de rádio), botões, séries da live enviadas (interruptor e histórico, com ver e apagar), ferramentas
+ * e os detalhes técnicos com o log ao vivo. A página só mostra e pede: o app é quem grava (`diag.definirModo`, `config.definir` do interruptor, módulo `detalhes`) e avisa de volta. Nenhum texto do app vira HTML
+ * (`el` usa `textContent`). Os textos da spec 018 (a frase de privacidade, o aviso do anônimo e a linha da IA) ficam sempre visíveis; o resto que se explica sozinho vai no tooltip.
  */
 export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
   let atual: RespostaDiagnostico | null = null;
   let ocupado = false;
   let falhouLeitura = false;
+  let aberto: Aberto | null = null;
   // Leituras cruzadas, como na config-tela: um estado mais novo (aviso do app, resposta do pedido) não é coberto por uma leitura velha que volta depois.
   let saidas = 0;
   let aplicada = 0;
+  const detalhes = motor.modulo<EstadoDosDetalhes>("detalhes");
 
   const raiz = el("div", "diag-tela");
   const erro = com(el("p", "erro-texto config-erro"), { role: "alert" });
@@ -44,22 +55,59 @@ export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
   const resumoTitulo = com(el("span", "config-rotulo"), { role: "status", "aria-live": "polite" });
   const resumoDetalhe = el("span", "t-apoio");
   const resumoCartao = el("div", "config-cartao diag-resumo", undefined, [resumoPonto, el("div", "diag-resumo-textos", undefined, [resumoTitulo, resumoDetalhe])]);
-  raiz.append(erro, resumoCartao, corpo, status);
 
-  const botoesDeAcao = new Set<HTMLButtonElement>();
+  // O registro também é fixo: o log rola sozinho e a rolagem de quem está lendo não pode se perder a cada desenho.
+  const registroBotao = com(el("button", "botao", "Detalhes técnicos e log ao vivo"), { type: "button", "aria-expanded": "false", "data-opcao": "registro" });
+  const registroTecnico = el("p", "diag-tecnico mono");
+  const registroLog = com(el("pre", "diag-registro"), { tabindex: "0", "aria-label": "Log do app ao vivo" });
+  const registroCorpo = el("div", "diag-registro-corpo", undefined, [registroTecnico, registroLog]);
+  registroCorpo.hidden = true;
+  const registro = el("section", "diag-grupo diag-registro-grupo", undefined, [el("div", "diag-botoes", undefined, [registroBotao]), registroCorpo]);
+  registroBotao.addEventListener("click", () => abrirRegistro(registroCorpo.hidden === true));
+  raiz.append(erro, resumoCartao, corpo, registro, status);
+
+  function mostrarRegistro(abrir: boolean): void {
+    registroCorpo.hidden = !abrir;
+    registroBotao.setAttribute("aria-expanded", String(abrir));
+  }
+
+  function abrirRegistro(abrir: boolean): void {
+    mostrarRegistro(abrir);
+    if (abrir) desenharRegistro(detalhes.estado);
+    void pedir(() => detalhes.acao("registro", { aberto: abrir }));
+  }
+
+  function desenharRegistro(estado: EstadoDosDetalhes | undefined): void {
+    const r = estado?.registro;
+    if (registroCorpo.hidden || !r) return;
+    const noFim = registroLog.scrollHeight - registroLog.scrollTop - registroLog.clientHeight < 24;
+    const texto = r.linhas.join("\n");
+    if (registroTecnico.textContent !== r.tecnico) registroTecnico.textContent = r.tecnico;
+    if (registroLog.textContent !== texto) {
+      registroLog.textContent = texto;
+      if (noFim) registroLog.scrollTop = registroLog.scrollHeight;
+    }
+  }
 
   function desenhar(): void {
-    const opcaoComFoco = (document.activeElement as HTMLElement | null)?.dataset["opcao"]; // o desenho refaz os controles: o foco volta para o mesmo
-    botoesDeAcao.clear();
+    registro.hidden = atual === null;
     if (atual === null) {
       resumoCartao.hidden = true;
       corpo.replaceChildren(el("p", "t-apoio", falhouLeitura ? "Não deu para ler o diagnóstico." : "Lendo o diagnóstico do app..."));
       return;
     }
+    const comFoco = (document.activeElement as HTMLElement | null)?.dataset["opcao"]; // o desenho refaz os controles: o foco volta para o mesmo
+    const rolagem = corpo.querySelector<HTMLElement>(".diag-texto pre")?.scrollTop ?? 0;
     const r = atual;
     atualizarResumo(r);
-    corpo.replaceChildren(envio(r), series(r), ferramentas(), avancado());
-    if (opcaoComFoco) corpo.querySelector<HTMLElement>(`[data-opcao="${opcaoComFoco}"]`)?.focus();
+    corpo.replaceChildren(envio(r), series(r), ferramentas());
+    const texto = corpo.querySelector<HTMLElement>(".diag-texto pre");
+    if (texto) texto.scrollTop = rolagem;
+    if (comFoco) focar(comFoco);
+  }
+
+  function focar(opcao: string): void {
+    corpo.querySelector<HTMLElement>(`[data-opcao="${opcao}"]`)?.focus();
   }
 
   function atualizarResumo(r: RespostaDiagnostico): void {
@@ -96,15 +144,20 @@ export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
     }
     const legenda = el("h3", "t-secao diag-legenda", "Envio");
     legenda.id = "diag-envio-legenda";
-    return el("section", "diag-grupo", undefined, [
+    const saibaMais = com(el("button", "diag-link", "Saiba mais"), { type: "button", "data-opcao": "saiba-mais", title: "Abre a política no navegador" });
+    saibaMais.addEventListener("click", () => void pedir(() => detalhes.acao("saibaMais")));
+    const filhos: Node[] = [
       legenda, grupo,
-      el("p", "t-apoio", FRASE_DE_PRIVACIDADE), el("p", "t-apoio", AVISO_DO_ANONIMO), el("p", "t-apoio", LINHA_DA_IA),
+      el("p", "t-apoio", FRASE_DE_PRIVACIDADE), el("p", "t-apoio", AVISO_DO_ANONIMO), el("p", "t-apoio", undefined, [el("span", "", `${LINHA_DA_IA} `), saibaMais]),
       el("div", "diag-botoes", undefined, [
         botaoDeAcao("marcar", rotuloDeMarcar(r.atalho), "marcar"),
-        botaoDeAcao("verEnviado", "Ver o que é enviado", "ver-enviado"),
-        botaoDeAcao("sobre", "Sobre o diagnóstico", "sobre"),
+        botaoDeTexto("previa", "Ver o que é enviado", () => detalhes.acao<TextoDoApp>("previa")),
+        botaoDeTexto("sobre", "Sobre o diagnóstico", () => detalhes.acao<TextoDoApp>("sobre")),
       ]),
-    ]);
+    ];
+    if (aberto?.chave === "previa") filhos.push(painelDeTexto(aberto, [botaoDaPasta()]));
+    if (aberto?.chave === "sobre") filhos.push(painelDeTexto(aberto, []));
+    return el("section", "diag-grupo", undefined, filhos);
   }
 
   function series(r: RespostaDiagnostico): HTMLElement {
@@ -121,10 +174,24 @@ export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
 
     const lista = r.historico.length === 0
       ? el("p", "t-apoio", HISTORICO_VAZIO)
-      : el("ul", "diag-historico", undefined, r.historico.map((e) => el("li", "diag-envio", linhaDoEnvio(e))));
+      : el("ul", "diag-historico", undefined, r.historico.map(itemDoHistorico));
     const legenda = el("h3", "t-secao diag-legenda", "Séries da live enviadas");
     legenda.title = NOTA_DA_SERIE;
-    return el("section", "diag-grupo", undefined, [legenda, cartao, lista, faixaAbrirNoApp(DICA_VER_E_APAGAR)]);
+    return el("section", "diag-grupo", undefined, [legenda, cartao, lista]);
+  }
+
+  function itemDoHistorico(e: EnvioDoHistorico): HTMLElement {
+    const chave = `envio:${e.id}`;
+    const linha = linhaDoEnvio(e);
+    const ver = botaoDeTexto(chave, "Ver", () => detalhes.acao<TextoDoApp>("envio", { id: e.id }));
+    ver.setAttribute("aria-label", `Ver o envio de ${linha}`);
+    const filhos: Node[] = [el("span", "diag-envio-linha", linha), ver];
+    if (aberto?.chave === chave) {
+      const apagar = com(el("button", "botao perigo", "Apagar este envio"), { type: "button", "data-opcao": `apagar-${e.id}` });
+      apagar.addEventListener("click", () => void apagarEnvio(e.id, apagar));
+      filhos.push(painelDeTexto(aberto, [apagar, botaoDaPasta()]));
+    }
+    return el("li", "diag-envio", undefined, filhos);
   }
 
   function ferramentas(): HTMLElement {
@@ -135,49 +202,60 @@ export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
     ])]);
   }
 
-  /** O que a web ainda não tem (encoder, latência SRT, detalhes técnicos e o log ao vivo): cada um só leva ao app, como o Firewall em Sistema. */
-  function avancado(): HTMLElement {
-    const legenda = el("h3", "t-secao diag-legenda", "Avançado");
-    return el("section", "diag-grupo", undefined, [
-      legenda,
-      cartaoDeAbrirNoApp("avancado", "Encoder e latência SRT", "Deixe o encoder em Automático, a menos que a live não comece. A latência vale também para as lives que você assiste. Os dois voltam ao padrão quando o app abre."),
-      cartaoDeAbrirNoApp("detalhes", "Detalhes técnicos e log ao vivo", "O estado do envio com o id do PC e da sessão, e o log do app ao vivo."),
-    ]);
-  }
-
-  function cartaoDeAbrirNoApp(id: string, texto: string, dica: string): HTMLElement {
-    const idRotulo = `diag-${id}-rotulo`;
-    const rotulo = el("span", "config-rotulo", texto);
-    rotulo.id = idRotulo;
-    const b = com(el("button", "botao", "Abrir no app"), { type: "button", "data-opcao": id, "aria-labelledby": idRotulo });
-    if (!motor.podeAbrirNoApp()) b.disabled = true;
-    else b.addEventListener("click", () => void pedir(() => motor.configAbrirNoApp("diagnostico")));
-    const c = el("div", "config-cartao", undefined, [rotulo, b]);
-    c.title = dica;
-    return c;
-  }
-
-  /** A frase curta com o botão que abre a tela do app nesta categoria (ver e apagar um envio é do app por enquanto). */
-  function faixaAbrirNoApp(texto: string): HTMLElement {
-    const filhos: Node[] = [el("span", "", texto)];
-    if (motor.podeAbrirNoApp()) {
-      const b = com(el("button", "botao", "Abrir no app"), { type: "button", "data-opcao": "ver-e-apagar" });
-      b.addEventListener("click", () => void pedir(() => motor.configAbrirNoApp("diagnostico")));
-      filhos.push(b);
-    }
-    return el("div", "config-frase", undefined, filhos);
-  }
-
   function botaoDeAcao(acao: AcaoDoDiagnostico, rotulo: string, id: string): HTMLButtonElement {
     const b = com(el("button", "botao", rotulo), { type: "button", "data-opcao": id });
-    if (!motor.podeAbrirNoApp()) b.disabled = true; // sem a tela do app (navegador) os botões que abrem janela dela não têm o que abrir
     b.addEventListener("click", () => void pedirAcao(acao));
-    botoesDeAcao.add(b);
     return b;
   }
 
+  /** Abre (ou fecha, no segundo clique) o texto que o app mandar, logo abaixo. */
+  function botaoDeTexto(chave: string, rotulo: string, ler: () => Promise<TextoDoApp>): HTMLButtonElement {
+    const b = com(el("button", "botao", rotulo), { type: "button", "data-opcao": `ver-${chave}`, "aria-expanded": String(aberto?.chave === chave) });
+    b.addEventListener("click", () => {
+      if (aberto?.chave === chave) { fechar(); return; }
+      b.disabled = true;
+      void pedir(async () => {
+        const t = await ler();
+        aberto = { chave, titulo: t.titulo, texto: t.texto };
+        desenhar();
+        focar(`texto-${chave}`);
+      }).finally(() => { b.disabled = false; });
+    });
+    return b;
+  }
+
+  function fechar(): void {
+    const chave = aberto?.chave;
+    aberto = null;
+    desenhar();
+    if (chave !== undefined) focar(`ver-${chave}`);
+  }
+
+  function painelDeTexto(a: Aberto, botoes: readonly HTMLElement[]): HTMLElement {
+    const fecharBotao = com(el("button", "botao", "Fechar"), { type: "button", "data-opcao": `fechar-${a.chave}` });
+    fecharBotao.addEventListener("click", fechar);
+    const texto = com(el("pre", "", a.texto), { tabindex: "0", "data-opcao": `texto-${a.chave}`, "aria-label": a.titulo });
+    return el("div", "diag-texto", undefined, [el("h4", "config-rotulo", a.titulo), texto, el("div", "diag-botoes", undefined, [...botoes, fecharBotao])]);
+  }
+
+  function botaoDaPasta(): HTMLButtonElement {
+    const b = com(el("button", "botao", "Abrir a pasta local"), { type: "button", "data-opcao": "abrir-pasta" });
+    b.addEventListener("click", () => void pedir(() => detalhes.acao("abrirPasta")));
+    return b;
+  }
+
+  /** O app pergunta antes de apagar; o item some pelo `diag.mudou`. */
+  async function apagarEnvio(id: string, botao: HTMLButtonElement): Promise<void> {
+    botao.disabled = true;
+    await pedir(async () => {
+      const r = await detalhes.acao<{ apagado: boolean }>("apagar", { id }, { prazoMs: PRAZO_DE_APAGAR_MS });
+      if (r.apagado && aberto?.chave === `envio:${id}`) { aberto = null; await reler(); desenhar(); }
+    });
+    botao.disabled = false;
+  }
+
   /** Pede ao app uma ação e mostra a frase dele se ele recusar. */
-  async function pedir(acao: () => Promise<void>): Promise<void> {
+  async function pedir(acao: () => Promise<unknown>): Promise<void> {
     erro.textContent = "";
     try { await acao(); }
     catch (e) { erro.textContent = frase(e); }
@@ -247,12 +325,15 @@ export function criarTelaDeDiagnostico(motor: Motor): TelaDeDiagnostico {
     return lendo;
   }
 
-  // O ouvinte entra antes de qualquer leitura: um aviso que chegue durante a primeira não se perde.
+  // Os ouvintes entram antes de qualquer leitura: um aviso que chegue durante a primeira não se perde.
   motor.aoMudarDiag((r) => { aplicada = ++saidas; atual = r; desenhar(); });
+  detalhes.aoMudar(desenharRegistro);
   desenhar();
   return {
     elemento: raiz,
     mostrar() { if (atual === null) void recarregar(); },
     recarregar,
+    sair() { if (registroCorpo.hidden === false) abrirRegistro(false); },
+    saiuDaTela() { mostrarRegistro(false); },
   };
 }

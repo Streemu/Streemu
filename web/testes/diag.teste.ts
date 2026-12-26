@@ -39,7 +39,6 @@ test("a categoria Diagnóstico tem tela própria e deixa de ser só a frase de q
   const c = categoriaPorId("diagnostico")!;
   assert.equal(c.telaPropria, "diagnostico");
   assert.equal(c.aindaNaoChegou, undefined);
-  assert.equal(c.abrirNoApp, "diagnostico");
 });
 
 test("os textos obrigatórios da spec 018 estão na tela: a frase de privacidade, o aviso do anônimo e a linha da IA", () => {
@@ -53,7 +52,7 @@ test("as três escolhas são as da 018, na ordem, cada uma com a dica", () => {
   assert.deepEqual(OPCOES_DE_MODO.map((o) => o.modo), [...MODOS]);
   assert.deepEqual(OPCOES_DE_MODO.map((o) => o.rotulo), ["Enviar diagnóstico", "Enviar diagnóstico anônimo", "Não enviar"]);
   assert.ok(OPCOES_DE_MODO.every((o) => o.dica.length > 20));
-  assert.deepEqual([...ACOES], ["marcar", "verEnviado", "sobre", "copiarRelatorio", "abrirPastaLogs"]);
+  assert.deepEqual([...ACOES], ["marcar", "copiarRelatorio", "abrirPastaLogs"]);
 });
 
 test("a seta passa de uma escolha à vizinha e dá a volta nas pontas", () => {

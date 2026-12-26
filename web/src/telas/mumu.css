@@ -1,0 +1,51 @@
+/* A largura vale para o título e para o conteúdo: em tela larga os dois começam na mesma linha. */
+.pg:has(.mumu-grade) { --pg-largura: 1180px; }
+/* O cantinho da Mumu: arte grande e conteúdo ao lado; estreito, a arte em cima. */
+.mumu-grade { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "arte" "recados" "lado"; gap: var(--pg-vao); align-items: start; }
+.mumu-arte { grid-area: arte; justify-self: center; width: 100%; max-width: 420px; margin: 0; display: flex; justify-content: center; }
+.mumu-arte[data-arte="quarto"] .mumu-imagem { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: 44% center; outline-color: rgba(247, 237, 248, .65); }
+.mumu-arte[data-arte="pose"] .mumu-imagem { width: auto; max-width: 100%; height: min(280px, 40cqh); object-fit: contain; }
+.mumu-imagem[hidden] { display: none; }
+/* a moldura da arte: o mesmo pesponto do Ateliê, por dentro da borda */
+.mumu-imagem { border-radius: var(--raio-g); outline: 1.5px dashed rgba(201, 158, 216, .75); outline-offset: -8px; }
+.mumu-recados { grid-area: recados; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mumu-lado { grid-area: lado; display: flex; flex-direction: column; gap: var(--pg-vao); min-width: 0; }
+.mumu-balao { position: relative; padding: 18px 22px; border: 1px solid var(--card-selected-border); border-radius: var(--raio-g); background: var(--surface-raised); box-shadow: var(--sombra-cartao); outline: 1.5px dashed var(--costura); outline-offset: -6px; }
+.mumu-balao::before { content: ""; position: absolute; top: -7px; left: 36px; width: 12px; height: 12px; border: solid var(--card-selected-border); border-width: 1px 0 0 1px; background: var(--surface-raised); transform: rotate(45deg); }
+.mumu-balao.novo { background: var(--card-selected); }
+.mumu-balao.novo::before { background: var(--card-selected); }
+.mumu-antigo { padding: 4px 20px 12px; border-bottom: 1px solid var(--divider); color: var(--text-muted); }
+.mumu-antigo:last-child { border-bottom: 0; }
+.mumu-recado-topo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 4px; }
+.mumu-selo { padding: 1px 8px; border-radius: var(--raio-p); background: var(--tela-selo-fundo); color: var(--tela-selo-texto); font-size: var(--tipo-caption); font-weight: 700; }
+.mumu-data { font-size: var(--tipo-caption); color: var(--text-muted); }
+.mumu-recado-texto { max-width: 70ch; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.mumu-explica { max-width: 70ch; margin: 0; }
+.mumu-caixa { width: 100%; min-height: 96px; max-height: 220px; resize: vertical; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--raio-controle); background: var(--surface-input); color: var(--text); font: inherit; }
+.mumu-caixa:focus-visible { outline-offset: 0; border-color: var(--accent); }
+.mumu-sob-caixa { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.mumu-com-nome { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+
+.mumu-contador { font-size: var(--tipo-caption); color: var(--text-muted); }
+.mumu-enviar { display: flex; justify-content: flex-end; }
+.mumu-redes .mumu-enviar { justify-content: flex-start; }
+.mumu-resultado { margin: 0; }
+.mumu-resultado:empty { display: none; }
+.mumu-resultado.ok { color: var(--ok); }
+.mumu-resultado.erro { color: var(--error); }
+
+@container raiz (max-width: 719px) { .mumu-enviar .botao { width: 100%; justify-content: center; } }
+@container raiz (min-width: 880px) {
+  .mumu-grade { grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr); grid-template-areas: "arte recados" "arte lado"; grid-template-rows: auto 1fr; }
+  .mumu-arte { justify-self: start; position: sticky; top: 0; align-self: start; }
+  .mumu-arte[data-arte="quarto"] .mumu-imagem { aspect-ratio: 4 / 5; max-height: calc(100cqh - 120px); }
+  .mumu-arte[data-arte="pose"] .mumu-imagem { height: min(560px, calc(100cqh - 120px)); }
+  .mumu-balao::before { top: 28px; left: -7px; transform: rotate(-45deg); }
+}
+@container raiz (min-width: 1800px) {
+  .pg:has(.mumu-grade) { --pg-largura: 1640px; }
+  .mumu-grade { grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 4fr); grid-template-areas: "arte recados lado"; grid-template-rows: auto; }
+  .mumu-arte { max-width: 520px; justify-self: start; }
+  .mumu-arte[data-arte="pose"] .mumu-imagem { height: min(700px, calc(100cqh - 120px)); }
+}
+@container raiz (min-width: 2560px) { .pg:has(.mumu-grade) { --pg-largura: 2100px; } .mumu-arte { max-width: 640px; } }

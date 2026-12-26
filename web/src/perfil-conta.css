@@ -1,0 +1,25 @@
+/* Nome, avatar, Discord e conta no Perfil. Cores só pelos tokens; botão, campo e interruptor são os de componentes.css. */
+.conta-bloco { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); align-items: start; }
+.conta-bloco[hidden] { display: none; }
+.conta-cartao { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 18px; border: 1px solid var(--card-border); border-radius: var(--ui-radius); background: var(--surface-raised); }
+.conta-cartao > .t-secao { margin: 0; }
+.conta-cartao [hidden], .conta-cartao[hidden] { display: none; }
+.conta-cartao p { margin: 0; overflow-wrap: anywhere; }
+.conta-identidade { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.conta-identidade-textos { flex: 1; min-width: min(240px, 100%); display: flex; flex-direction: column; gap: 8px; }
+.conta-avatar { flex: none; display: grid; place-items: center; width: 88px; height: 88px; border-radius: 50%; overflow: hidden; background: var(--accent-muted); color: var(--accent-text); font-size: 34px; font-weight: 700; }
+.conta-avatar-imagem { width: 100%; height: 100%; object-fit: cover; }
+.conta-nome-linha { display: flex; flex-wrap: wrap; gap: 8px; }
+.conta-nome-linha .campo { flex: 1; min-width: 160px; }
+.conta-previa-nome { font-weight: 700; overflow-wrap: anywhere; }
+.conta-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.conta-recado { color: var(--text-muted); font-size: var(--tipo-caption); }
+.conta-recado:empty { display: none; }
+.conta-recado.erro { color: var(--tela-erro-texto); }
+.conta-chave { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.conta-chave-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.conta-chave-rotulo { font-weight: 600; }
+.conta-acao { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.conta-espera { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--card-selected-border); border-radius: var(--ui-small-radius); background: var(--card-selected); }
+.conta-espera-texto { flex: 1; min-width: min(220px, 100%); }
+.conta-perigo { border-color: var(--error); }

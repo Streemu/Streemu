@@ -100,6 +100,7 @@ public static class TextoDiagnostico
 - Dados do PC: processador, placa de vídeo e driver, memória, Windows, tela, áudio e rede (provedor e região, nunca o IP).
 - Métricas das lives: quadros por segundo, atraso, qualidade da conexão com cada amigo. A série segundo a segundo da live fica 7 dias só no seu PC e só sobe se você marcar um problema, se o app tiver uma falha grave, se a live tiver um problema que dura vários minutos ou se um amigo da mesma live marcar um problema. Em Ajustes > Diagnóstico você vê o que foi enviado e pode apagar.
 - Quem é você para o servidor: um id do PC e da instalação, seu nome no app e no Discord, e o nome dos amigos que aparecem nos logs.
+- Os erros da interface do app (só códigos: o tipo do erro, em que parte do app e a tela aberta) e a memória e o processador que ela gasta.
 - Se você usa o ""Marcar problema"", a hora e a nota que escrever.
 Não vai: IP, senha, o nome do seu usuário do Windows, o MAC da placa de rede, áudio ou imagem das lives.
 

@@ -1641,9 +1641,14 @@ static partial class Casos
         void SoNumeros(JsonNode? n, string onde)
         {
             if (n is JsonObject o) { foreach (var (k, v) in o) { if (k is "tipo" or "eid" or "hora_utc" or "sessao") continue; SoNumeros(v, onde + "." + k); } }
-            else if (n is JsonValue v && v.TryGetValue<string>(out var st)) throw new Exception($"texto em {onde}: {st}");
+            else if (n is JsonValue v && v.TryGetValue<string>(out var st) && !(onde.EndsWith(".web.interface") && st is "web" or "winforms")) throw new Exception($"texto em {onde}: {st}"); // o único texto do evento é de lista fechada
         }
         SoNumeros(ev, "telemetria_custo");
+        var web = ev["web"]!.AsObject();
+        Exigir(web["interface"]!.GetValue<string>() == "winforms" && web["ligada"] != null && web["erros_pagina"]!.GetValue<int>() == 0 && web["erros_ponte"]!.GetValue<int>() == 0,
+            "bloco web sem navegador: " + web.ToJsonString());
+        Exigir(!web["casca"]!.GetValue<bool>() && !web["barra"]!.GetValue<bool>() && web["desistiu"] != null && web["quedas_processo"]!.GetValue<int>() == 0, "bloco web sem casca nem barra: " + web.ToJsonString());
+        Exigir(web["processos"] == null && web["ws_mb"] == null && web["cpu_ms"] == null && web["abertura_ms"] == null, "sem navegador nada se mede: " + web.ToJsonString());
         envio.Fechar(TimeSpan.FromSeconds(1));
     }
 
@@ -2137,7 +2142,10 @@ static partial class Casos
         r.Iniciar("L1");
         var d = new DescartesDoPlayer();
         foreach (long? acum in new long?[] { 100, 300, 40, null, 90 }) { agora += 2000; r.Marcar("L1"); r.Registrar(ResumoLive.Descartes, (int?)d.Delta(acum), "L1"); }
-        var m = r.Fechar("L1")!["minutos"]![0]!;
+        r.NaInterface(true, "L1"); r.NaInterface(false, "L1"); // vale a primeira
+        var fechado = r.Fechar("L1")!;
+        Exigir(fechado["interface"]!.GetValue<string>() == "web", "a interface da live vai no live_resumo: " + fechado.ToJsonString());
+        var m = fechado["minutos"]![0]!;
         Exigir(m["descartes"]!.GetValue<int>() == 0 + 200 + 40 + 50, "descartes do minuto: " + m.ToJsonString()); // 300->40 é reinício (40), 40->90 cobre o buraco sem amostra (50)
     }
 
@@ -2648,9 +2656,9 @@ static partial class Casos
     /// <summary>O evento da casca WebView2 que voltou ao WinForms (spec 048, 3.2): só dois campos, o motivo da lista fechada e as quedas; nada de texto de exceção, caminho nem versão. Sobe pela sessão como os outros eventos.</summary>
     static void InterfaceWebFallbackCampos()
     {
-        var motivos = new[] { MotivoDoFallbackWeb.RuntimeAusente, MotivoDoFallbackWeb.CriarFalhou, MotivoDoFallbackWeb.CriarDemorou, MotivoDoFallbackWeb.ProcessoCaiu };
-        Exigir(Enum.GetValues<MotivoDoFallbackWeb>().Length == motivos.Length, "a lista de motivos é fechada: quatro");
-        Exigir(motivos.Select(InterfaceWebFallback.Codigo).SequenceEqual(new[] { "runtime_ausente", "criar_falhou", "criar_demorou", "processo_caiu" }), "códigos dos motivos");
+        var motivos = new[] { MotivoDoFallbackWeb.RuntimeAusente, MotivoDoFallbackWeb.CriarFalhou, MotivoDoFallbackWeb.CriarDemorou, MotivoDoFallbackWeb.ProcessoCaiu, MotivoDoFallbackWeb.SemPronta };
+        Exigir(Enum.GetValues<MotivoDoFallbackWeb>().Length == motivos.Length, "a lista de motivos é fechada: cinco");
+        Exigir(motivos.Select(InterfaceWebFallback.Codigo).SequenceEqual(new[] { "runtime_ausente", "criar_falhou", "criar_demorou", "processo_caiu", "sem_pronta" }), "códigos dos motivos");
         foreach (var m in motivos)
         {
             var campos = InterfaceWebFallback.Evento(m, 1).Select(p => p.Key).OrderBy(k => k).ToArray();

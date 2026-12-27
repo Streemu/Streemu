@@ -48,6 +48,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Sua foto agora fica na sua conta:** trocou, muda para os amigos na hora. Pode escolher arquivo de até 25 MB, que o app reduz sozinho, até GIF grande.
 
 ### Melhorias
+- **Mumu dormindo mais caprichada:** o mesmo desenho, com contorno mais nítido. No tema escuro, as pontas do cabelo ficaram violeta.
 - **Fichário para de vez ao sair dele:** na interface nova, o som ambiente e as animações do fichário param assim que você troca de tela, sem pesar no PC. Ao voltar, ele abre de novo na hora.
 - **Insígnia especial que falta mostra como ganhar:** no fichário da interface nova, o bolso fechado diz o que fazer para ganhá-la, sem mostrar o nome.
 - **Descer o FPS pelo monitor de quem assiste deve perder menos quadros:** a captura segue na taxa de antes e só a saída cai. O monitor de quem assiste também passa a valer alguns segundos mais cedo.

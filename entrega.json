@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "9a8efb3bcc60707944a93c561d7d6d2db099c868",
-    "notas":  "- Encurta também a espera dos pedidos de arquivo\n- Tira o aviso de clique ignorado do Início\n- Mantém os botões do convite no lugar enquanto conecta\n- Não conta como mira o desenho velho de quem volta do jogo\n- Aceita o clique de quem insiste depois do aviso no Início\n- Corrige o clique ignorado no Início da interface nova",
+    "privado":  "115abc1739e59fe983366fb38566fc620485de0d",
+    "notas":  "- Atualiza a Mumu dormindo com o traço e as cores do character sheet",
     "obrigatoria":  false
 }

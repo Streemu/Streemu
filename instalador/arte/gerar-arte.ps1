@@ -1,6 +1,6 @@
 <#
   Gera as imagens do assistente do instalador do Streemu (instalador/streemu.iss) a partir da arte da Mumu jogando.
-  A arte original (mumu-jogando.png, 1053x1494, fundo transparente) fica fora do git; o que vai para o git sao as
+  A arte original e docs/arte/mumu-controle.png (636x959, fundo transparente, sem margem); o instalador usa as
   versoes reduzidas que este script grava em instalador/arte/.
 
   Tamanhos (ajuda do Inno Setup 6.6+, topicos WizardImageFile e WizardSmallImageFile, fonte e WizardSizePercent padrao):
@@ -11,7 +11,7 @@
   Com varios arquivos separados por virgula, o Setup escolhe o que mais combina com o DPI do PC. PNG com transparencia
   e aceito desde o Inno Setup 6.5.2; o fundo atras da Mumu e a cor de WizardImageBackColor do .iss.
 
-  Uso: powershell -NoProfile -ExecutionPolicy Bypass -File instalador/arte/gerar-arte.ps1 -Origem <mumu-jogando.png>
+  Uso: powershell -NoProfile -ExecutionPolicy Bypass -File instalador/arte/gerar-arte.ps1 -Origem docs/arte/mumu-controle.png
 #>
 param([Parameter(Mandatory = $true)][string]$Origem)
 
@@ -52,10 +52,10 @@ foreach ($t in @(202, 386), @(269, 515), @(336, 643), @(430, 824), @(534, 1022))
     Desenhar $w $h $todo (New-Object System.Drawing.RectangleF $x, $y, $mw, $mh) "mumu-lateral-$w.png"
 }
 
-# Pequena: rosto e controle (um quadrado de 95% da largura a partir do topo), para caber no canto em 58 px
-$lado = $src.Width * 0.95
-$rosto = New-Object System.Drawing.RectangleF (($src.Width - $lado) / 2), ($src.Height * 0.01), $lado, $lado
+# Pequena: do topo ate o controle (81% da altura), centrada na largura, para caber no canto em 58 px sem cortar cabelo nem coracao
+$alto = $src.Height * 0.81
+$rosto = New-Object System.Drawing.RectangleF 0, 0, $src.Width, $alto
 foreach ($s in 58, 77, 97, 124, 159) {
-    Desenhar $s $s $rosto (New-Object System.Drawing.RectangleF 0, 0, $s, $s) "mumu-canto-$s.png"
+    Desenhar $s $s $rosto (New-Object System.Drawing.RectangleF (($s - $s * $src.Width / $alto) / 2), 0, ($s * $src.Width / $alto), $s) "mumu-canto-$s.png"
 }
 $src.Dispose()

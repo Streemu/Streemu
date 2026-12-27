@@ -101,11 +101,34 @@ export function miniaturasAPedir(lives: readonly Pick<LiveNoInicio, "id" | "mini
   return lives.filter((l) => l.miniatura !== null && tenho.get(l.id) !== l.miniatura && !pedindo.has(l.id)).map((l) => l.id);
 }
 
-/** Um clique logo depois de o que está na tela mudar de lugar foi dado para o que estava ali antes: ignore. O mesmo prazo da tela de sempre. */
-export const PRAZO_DE_ACOMODACAO_MS = 1500;
+/**
+ * O tempo de um clique duplo: só ele pode cair no que acabou de entrar debaixo do mouse. Curto de propósito e sem aviso na tela: a pessoa clica e acontece
+ * (decisão de 2026-12-27; eram 1500 ms, com um "Clique de novo").
+ */
+export const PRAZO_DE_ACOMODACAO_MS = 400;
 export const cliqueCedoDemais = (mudouEm: number, agora: number): boolean => agora - mudouEm < PRAZO_DE_ACOMODACAO_MS;
 
-/** O que, se mudar, empurra os cartões de lugar. */
+/** Onde um botão (ou a imagem de uma live) estava até a tela mudar. `alvo` diz quem era: o mesmo alvo, noutro lugar ou refeito, não conta como outro. */
+export interface LugarAntigo {
+  readonly alvo: unknown;
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  /** Até quando ele esteve ali. */
+  readonly ate: number;
+}
+
+/**
+ * O que estava há pouco debaixo deste clique, se era OUTRO alvo: aí o clique era para ele. Só a tela ter mudado não basta: um botão que ficou parado, ou que apareceu onde não havia
+ * nada, tem de responder na hora (relato de 2026-12-26: Assistir e Parar transmissão pediam um segundo clique).
+ */
+export function outroAlvoAqui(lugares: readonly LugarAntigo[], alvo: unknown, x: number, y: number, agora: number): LugarAntigo | null {
+  // do mais novo para o mais velho: o que ela via por último
+  return [...lugares].reverse().find((l) => l.alvo !== alvo && cliqueCedoDemais(l.ate, agora) && x >= l.left && x < l.right && y >= l.top && y < l.bottom) ?? null;
+}
+
+/** O que, se mudar, empurra os cartões de lugar: é a hora de anotar onde cada botão estava. */
 export const assinaturaDoLayout = (e: Pick<EstadoDoInicio, "convites" | "aviso" | "lives" | "minha" | "sala">): string =>
   [e.sala.situacao, e.aviso === null ? "" : "aviso", e.minha === null ? "" : `minha:${e.minha.previa}`, ...e.convites.map((c) => `c:${c.id}`), ...e.lives.map((l) => l.id).sort()].join("|");
 

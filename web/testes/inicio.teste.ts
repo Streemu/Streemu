@@ -9,7 +9,7 @@ import { preparoDeExemplo } from "../src/modulos-falsos/transmitir";
 import { telaInicio } from "../src/telas/inicio";
 import type { ContextoDaTela } from "../src/telas/tipos";
 import {
-  acaoDaLive, assinaturaDoLayout, chaveDosRostos, cliqueCedoDemais, inicialDe, miniaturasAPedir, mostraPainel, ordenarEstavel, textoDeApoio, textoDeAssistindo, vazioDoInicio,
+  acaoDaLive, assinaturaDoLayout, chaveDosRostos, cliqueCedoDemais, inicialDe, miniaturasAPedir, mostraPainel, ordenarEstavel, outroAlvoAqui, textoDeApoio, textoDeAssistindo, vazioDoInicio,
   type EstadoDoInicio,
 } from "../src/telas/inicio-modelo";
 import { ErroDaPonte } from "../src/ponte";
@@ -78,8 +78,16 @@ test("o que empurra os cartões muda a assinatura; o tempo no ar não", () => {
   assert.ok(assinaturaDoLayout(base) !== assinaturaDoLayout({ ...base, convites: [{ id: "x", nome: "X", conectando: false }] }));
   assert.ok(assinaturaDoLayout(base) !== assinaturaDoLayout(com));
   assert.equal(assinaturaDoLayout(com), assinaturaDoLayout({ ...com, lives: [liveDeExemplo("a", "A", { tempo: "13 min" })] }));
-  assert.equal(cliqueCedoDemais(1000, 1500), true);
-  assert.equal(cliqueCedoDemais(1000, 2500), false); // 1500 ms, como na tela de sempre
+  assert.equal(cliqueCedoDemais(1000, 1399), true);
+  assert.equal(cliqueCedoDemais(1000, 1400), false); // só o tempo de um clique duplo
+});
+
+test("o clique só é de outro se havia outro alvo naquele ponto, no tempo de um clique duplo", () => {
+  const parar = { alvo: "parar", left: 0, top: 0, right: 100, bottom: 40, ate: 1000 };
+  assert.equal(outroAlvoAqui([parar], "assistir", 50, 20, 1200), parar);
+  assert.equal(outroAlvoAqui([parar], "parar", 50, 20, 1200), null); // o mesmo botão
+  assert.equal(outroAlvoAqui([parar], "assistir", 50, 40, 1200), null); // ao lado
+  assert.equal(outroAlvoAqui([parar], "assistir", 50, 20, 1400), null); // já é outro clique
 });
 
 test("o app de mentira: assistir, aceitar, encerrar e a recusa de uma live que acabou", async () => {
@@ -123,6 +131,9 @@ class No {
   private texto = "";
   private readonly atributos = new Map<string, string>();
   private readonly ouvintes = new Map<string, ((e: { buttons: number }) => void)[]>();
+  private naCaptura: { tipo: string; fazer: (e: unknown) => void }[] = [];
+  /** Onde o teste diz que cada nó está; sem isso, nenhum ocupa lugar. */
+  static medir: (no: No) => { left: number; top: number; right: number; bottom: number } | null = () => null;
   constructor(readonly tag: string) {}
   get textContent(): string { return this.texto + this.children.map((c) => c.textContent).join(""); }
   set textContent(v: string) { this.replaceChildren(); this.texto = v; }
@@ -149,14 +160,30 @@ class No {
   contains(no: unknown): boolean { return no === this || this.children.some((c) => c.contains(no)); }
   todos(): No[] { return this.children.flatMap((c) => [c, ...c.todos()]); }
   querySelector(classe: string): No | null { return this.todos().find((n) => `.${n.className}`.split(" ")[0] === classe) ?? null; }
-  querySelectorAll(tag: string): No[] { return this.todos().filter((n) => n.tag === tag); }
-  addEventListener(tipo: string, fazer: (e: { buttons: number }) => void): void { this.ouvintes.set(tipo, [...(this.ouvintes.get(tipo) ?? []), fazer]); }
+  querySelectorAll(seletor: string): No[] { return this.todos().filter((n) => n.casa(seletor)); }
+  private casa(seletor: string): boolean { return seletor.split(", ").some((s) => s.startsWith(".") ? this.className.split(" ").includes(s.slice(1)) : this.tag === s); }
+  closest(seletor: string): No | null { return this.casa(seletor) ? this : this.pai?.closest(seletor) ?? null; }
+  getBoundingClientRect() { return No.medir(this) ?? { left: 0, top: 0, right: 0, bottom: 0 }; }
+  /** Um clique de mouse no meio do nó, com a captura dos pais antes; `click()` é o da própria página. */
+  clicarComMouse(): void {
+    const { left, top, right, bottom } = this.getBoundingClientRect();
+    this.soltarClique({ detail: 1, isTrusted: true, target: this, clientX: (left + right) / 2, clientY: (top + bottom) / 2 });
+  }
+  private soltarClique(e: { detail: number; isTrusted: boolean; target: No; clientX: number; clientY: number }): void {
+    const caminho: No[] = [];
+    for (let no: No | null = this; no !== null; no = no.pai) caminho.unshift(no);
+    for (const tipo of e.isTrusted ? ["pointerdown", "click"] : ["click"]) for (const no of caminho) for (const o of no.naCaptura) if (o.tipo === tipo) o.fazer({ ...e, timeStamp: performance.now() });
+    for (const f of this.ouvintes.get("click") ?? []) f({ buttons: 0 });
+  }
+  addEventListener(tipo: string, fazer: (e: { buttons: number }) => void, captura = false): void { if (captura) { this.naCaptura.push({ tipo, fazer: fazer as (e: unknown) => void }); return; } this.ouvintes.set(tipo, [...(this.ouvintes.get(tipo) ?? []), fazer]); }
   disparar(tipo: string, buttons = 0): void { for (const f of this.ouvintes.get(tipo) ?? []) f({ buttons }); }
-  click(): void { for (const f of this.ouvintes.get("click") ?? []) f({ buttons: 0 }); }
+  click(): void { this.soltarClique({ detail: 0, isTrusted: false, target: this, clientX: 0, clientY: 0 }); }
+  /** Enter com o foco no nó. */
+  teclar(): void { this.soltarClique({ detail: 0, isTrusted: true, target: this, clientX: 0, clientY: 0 }); }
   focus(): void {}
 }
 
-test("recusar um convite e clicar de novo não para a minha transmissão", async () => {
+test("o clique só é ignorado onde havia outro botão; o que ficou parado ou apareceu no vazio responde na hora", async () => {
   let agora = 10_000;
   const relogio = performance.now;
   performance.now = () => agora;
@@ -168,7 +195,7 @@ test("recusar um convite e clicar de novo não para a minha transmissão", async
   const pedidos: string[] = [];
   let ouvir: (e: EstadoDoInicio) => void = () => {};
   const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 2, previa: false, privada: false };
-  const comConvite: EstadoDoInicio = { ...base, minha, convites: [{ id: "c-1", nome: "Lia", conectando: false }] };
+  const comConvite: EstadoDoInicio = { ...base, minha, convites: [{ id: "c-1", nome: "Lia", conectando: false }, { id: "c-2", nome: "Bia", conectando: false }] };
   const motor = {
     modulo: (nome: string) => nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} } : ({
       obter: () => Promise.resolve(comConvite).then((e) => { ouvir(e); return e; }),
@@ -186,21 +213,100 @@ test("recusar um convite e clicar de novo não para a minha transmissão", async
   const lado = raiz.todos().find((n) => n.className === "ini-lado")!;
   assert.deepEqual(lado.children.map((c) => c.className), ["ini-minha", "ini-convites", "ini-pedidos"]); // a minha antes: convite que sai não a empurra
 
-  agora += 5000;
-  botao("Recusar").click();
-  ouvir({ ...comConvite, convites: [] });
-  agora += 200; // o segundo clique do mesmo gesto
-  botao("Parar transmissão").click();
-  botao("Parar transmissão").click();
-  botao("Ver sua prévia").click();
-  botao("Ajustar").click();
-  assert.deepEqual(pedidos, ["recusar", "cliqueIgnorado"]);
-  assert.ok(corpo.textContent.includes("Clique de novo")); // o clique ignorado é explicado
+  // uma coluna só, 40 px por botão ou imagem à vista
+  const aVista = (): No[] => raiz.todos().filter((n) => (n.tag === "button" || n.className === "ini-tela") && !n.hidden);
+  No.medir = (no) => { const i = aVista().indexOf(no); return i < 0 ? null : { left: 0, top: i * 40, right: 100, bottom: i * 40 + 40 }; };
 
-  agora += 1500;
-  botao("Parar transmissão").click();
+  agora += 5000;
+  botao("Recusar").clicarComMouse();
+  ouvir({ ...comConvite, convites: comConvite.convites.slice(1) });
+  agora += 200; // o segundo clique do mesmo gesto cai no convite que subiu
+  botao("Recusar").clicarComMouse();
+  botao("Recusar").clicarComMouse();
+  assert.deepEqual(pedidos, ["recusar", "cliqueIgnorado"]);
+  assert.equal(corpo.textContent, ""); // nenhum aviso na tela
+
+  // a minha transmissão não saiu do lugar: para no primeiro clique
+  botao("Parar transmissão").clicarComMouse();
   assert.equal(pedidos.at(-1), "encerrar");
   assert.equal(botao("Parar transmissão").getAttribute("aria-disabled"), "true"); // em trabalho, sem perder o foco
+
+  // a live que acabou de aparecer onde não havia nada abre no primeiro clique, no botão e na imagem
+  agora += 5000;
+  ouvir(base);
+  agora += 5000;
+  const comLive = { ...base, lives: [liveDeExemplo("a", "A")] };
+  const mumu = botao("Transmitir");
+  mumu.hidden = true; // longe do cartão
+  ouvir(comLive);
+  agora += 100;
+  botao("Assistir").clicarComMouse();
+  assert.equal(pedidos.at(-1), "assistir");
+  await new Promise<void>((r) => setTimeout(r, 0));
+  raiz.todos().find((n) => n.className === "ini-tela")!.clicarComMouse();
+  assert.equal(pedidos.filter((p) => p === "assistir").length, 2);
+
+  // a minha live entra em cima e empurra a do amigo: o clique que cai onde ela estava era para ela
+  await new Promise<void>((r) => setTimeout(r, 0));
+  agora += 5000;
+  ouvir({ ...comLive, minha });
+  agora += 200;
+  const antes = pedidos.length;
+  botao("Ver sua prévia").clicarComMouse(); // onde estava a imagem da live
+  assert.deepEqual(pedidos.slice(antes), ["cliqueIgnorado"]);
+  // meio segundo depois da mudança, qualquer botão responde
+  agora += 250;
+  botao("Ver sua prévia").clicarComMouse();
+  assert.deepEqual(pedidos.slice(antes), ["cliqueIgnorado", "previa"]);
+
+  // pelo teclado também: o segundo Enter não fecha a prévia que o primeiro abriu
+  await new Promise<void>((r) => setTimeout(r, 0));
+  agora += 5000;
+  botao("Ver sua prévia").teclar();
+  ouvir({ ...comLive, minha: { ...minha, previa: true } });
+  agora += 200;
+  botao("Fechar sua prévia").teclar();
+  assert.deepEqual(pedidos.slice(antes).filter((p) => p !== "miniatura"), ["cliqueIgnorado", "previa", "previa", "cliqueIgnorado"]);
+
+  // voltando à tela, o desenho velho que ficou à vista por um instante não conta
+  agora += 5000;
+  tela.sair!();
+  tela.abrir();
+  agora += 50;
+  ouvir({ ...comLive, lives: [liveDeExemplo("b", "B")] });
+  agora += 700;
+  botao("Assistir").clicarComMouse();
+  assert.equal(pedidos.at(-1), "assistir");
+  await new Promise<void>((r) => setTimeout(r, 0));
+
+  // a janela voltou do jogo: outra live no lugar da que acabou abre no primeiro clique
+  agora += 60_000;
+  ouvir({ ...comLive, lives: [liveDeExemplo("c", "C")] });
+  agora += 200;
+  const vezes = pedidos.filter((p) => p === "assistir").length;
+  botao("Assistir").clicarComMouse();
+  assert.equal(pedidos.filter((p) => p === "assistir").length, vezes + 1);
+  // com a pessoa na página, não: ela mirava a outra
+  ouvir({ ...comLive, lives: [liveDeExemplo("d", "D")] });
+  agora += 200;
+  botao("Assistir").clicarComMouse();
+  assert.equal(pedidos.filter((p) => p === "assistir").length, vezes + 1);
+
+  // aceitou um convite, ele acabou e o seguinte subiu: o clique repetido não aceita o da outra pessoa
+  agora += 5000;
+  const [lia, bia] = comConvite.convites;
+  ouvir({ ...base, convites: [lia!, bia!] });
+  agora += 5000;
+  botao("Aceitar").clicarComMouse();
+  ouvir({ ...base, convites: [{ ...lia!, conectando: true }, bia!] });
+  agora += 2000;
+  ouvir({ ...base, convites: [bia!] });
+  agora += 200;
+  assert.equal(raiz.querySelectorAll("button").filter((b) => b.textContent === "Aceitar").length, 1); // só o da Bia
+  botao("Aceitar").clicarComMouse();
+  assert.equal(pedidos.filter((p) => p === "aceitar").length, 1);
+  await new Promise<void>((r) => setTimeout(r, 0)); // a resposta do `obter` da volta ainda desenha
+  No.medir = () => null;
   performance.now = relogio;
   delete (globalThis as unknown as Record<string, unknown>)["document"];
 });
@@ -249,7 +355,7 @@ test("o painel Transmitir: convite que chega não trava o Começar; o que aparec
   agora += 200;
   comecar().click();
   assert.equal(vezes(), 1);
-  agora += 1500;
+  agora += 200;
   comecar().click();
   assert.equal(vezes(), 2);
   // vale a fonte que estava à vista no aperto do mouse; pelo teclado, a de agora

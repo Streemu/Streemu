@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "9a8bdaf417e0124adca943d24185f54f9184f9ad",
-    "notas":  "- Não aceita contador recém-aberto como prova de que a live voltou\n- Não conta como tranco do encoder a linha do ffmpeg que ficou presa\n- Impede que a rajada de linhas atrasadas pareça encoder aos trancos\n- Corrige três falhas na proteção do vigia contra leitura atrasada\n- Corrige a reabertura à toa da captura quando a leitura do ffmpeg atrasa",
+    "privado":  "9a8efb3bcc60707944a93c561d7d6d2db099c868",
+    "notas":  "- Encurta também a espera dos pedidos de arquivo\n- Tira o aviso de clique ignorado do Início\n- Mantém os botões do convite no lugar enquanto conecta\n- Não conta como mira o desenho velho de quem volta do jogo\n- Aceita o clique de quem insiste depois do aviso no Início\n- Corrige o clique ignorado no Início da interface nova",
     "obrigatoria":  false
 }

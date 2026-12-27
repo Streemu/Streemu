@@ -119,8 +119,8 @@ export function mandarSoltos(webview: unknown, arquivos: ArrayLike<unknown>): bo
   return true;
 }
 
-/** Depois que uma linha com botões sai ou troca de lugar, os cliques na lista não valem por este tempo (a mesma regra da Início). */
-export const TRAVA_DE_CLIQUE_MS = 1500;
+/** Depois que uma linha com botões sai ou troca de lugar, os cliques na lista não valem por este tempo (o tempo de um clique duplo, como na Início). */
+export const TRAVA_DE_CLIQUE_MS = 400;
 
 /** Alguma chave saiu ou quem ficou mudou de posição: o que está debaixo do ponteiro já é outro. Entrar no fim não muda nada. */
 export function mudouDeLugar(antes: readonly string[], depois: readonly string[]): boolean {

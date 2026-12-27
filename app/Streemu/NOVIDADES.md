@@ -65,6 +65,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ### Correções
 - **A imagem não para mais à toa para quem assiste:** quando quem transmitia também assistia a várias lives, a imagem deixava de se mexer por alguns segundos sem motivo.
 - **Janela no tamanho certo depois da tela cheia:** ela volta como estava e não aparece sozinha se a live acabar com o app minimizado. Minimizou em tela cheia? Abrindo pela bandeja, ela volta ocupando o monitor.
+- **Assistir e Parar transmissão no primeiro clique:** o Início às vezes ignorava o clique e pedia para clicar de novo, principalmente ao voltar do jogo ou quando uma live acabava de aparecer. Esse aviso saiu. Só na interface nova.
 - **Janelas no lugar em Transmitir:** com a tela aberta, os cartões não trocam mais de posição quando uma janela abre ou muda de título. Só na interface nova.
 - **Parar um envio de arquivo não fecha mais o Streemu:** parar um filme ou um envio enquanto o PC ainda lia o arquivo devagar (HD dormindo, pasta de rede) podia fechar o app, com a live junto. Isso não acontece mais.
 - **Voltar ao filme depois de o app fechar sozinho:** quem teve o app encerrado várias vezes durante o filme não é mais recusado com "já tem gente demais"; é só entrar de novo.

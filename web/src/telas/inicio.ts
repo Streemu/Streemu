@@ -9,8 +9,8 @@ import type { Modulo } from "../modulo";
 import { ErroDaPonte } from "../ponte";
 import { botao, criarPagina, erroComTentar, esqueleto, estadoVazio, mumuDorminhoca } from "./base";
 import {
-  acaoDaLive, assinaturaDoLayout, chaveDosRostos, cliqueCedoDemais, inicialDe, miniaturasAPedir, mostraPainel, ordenarEstavel, textoDeApoio, textoDeAssistindo, vazioDoInicio,
-  type Convite, type EstadoDoInicio, type LiveNoInicio, type MinhaLive, type Miniatura, type PessoaNoInicio,
+  acaoDaLive, assinaturaDoLayout, chaveDosRostos, cliqueCedoDemais, inicialDe, miniaturasAPedir, mostraPainel, ordenarEstavel, outroAlvoAqui, textoDeApoio, textoDeAssistindo, vazioDoInicio,
+  type Convite, type EstadoDoInicio, type LiveNoInicio, type LugarAntigo, type MinhaLive, type Miniatura, type PessoaNoInicio,
 } from "./inicio-modelo";
 import { comReserva } from "../perfil-pecas";
 import { montarPedidosDeArquivo, type PedidosNaTela } from "./arquivos-pedidos";
@@ -19,6 +19,19 @@ import type { TelaWeb } from "./tipos";
 
 const ESPERA_DO_ESQUELETO_MS = 150;
 const PESSOAS_A_MOSTRA = 5;
+/** Ao voltar à tela, o desenho da visita anterior aparece até o estado de agora chegar: ninguém mirou nele. */
+const ESTADO_DA_VOLTA_MS = 500;
+/**
+ * Sem mouse nem teclado na página há mais que isto, ninguém estava mirando: é a janela que volta do jogo ou da bandeja, e o estado de agora chega por cima de um desenho velho.
+ * (O `visibilitychange` não serve: na WebView2 ele não muda com o host escondido.)
+ */
+const SEM_NINGUEM_MS = 10_000;
+/** O que responde a clique nesta tela: os botões e a imagem de cada live. */
+const ALVOS = "button, .ini-tela";
+
+/** Quem é o alvo. Quem é refeito a cada estado leva `data-alvo` e continua sendo o mesmo; os outros são o próprio nó. */
+const alvoDe = (no: HTMLElement): unknown => no.dataset["alvo"] ?? no;
+const comAlvo = <T extends HTMLElement>(no: T, alvo: string): T => { no.dataset["alvo"] = alvo; return no; };
 
 const fraseDe = (e: unknown): string => (e instanceof ErroDaPonte ? e.frase : "Não consegui falar com o app. Tente de novo; se continuar, reabra o Streemu.");
 
@@ -42,7 +55,7 @@ const travar = (no: HTMLElement, parado: boolean): void => { if (parado) no.setA
 
 /**
  * Um botão com o trabalho ocupado na hora do clique; o erro vira aviso na página. `pode` é obrigatório: todo botão desta tela pode mudar de lugar
- * sozinho (convite que sai, live que acaba), e o clique que chega logo depois era para o que estava ali antes.
+ * sozinho (convite que sai, live que acaba), e o clique que cai onde há pouco havia outro botão era para o outro.
  */
 function botaoDeAcao(texto: string, tipo: "neutro" | "primario" | "suave" | "perigo", fazer: () => Promise<unknown>, pode: () => boolean): HTMLButtonElement {
   const no = botao(texto, () => {
@@ -70,28 +83,54 @@ export const telaInicio: TelaWeb = {
     let estado: EstadoDoInicio | null = null;
     let ordem: string[] = [];
     let assinatura = "";
-    let mudouEm = 0;
+    let mudouEm = -Infinity;
+    let lugares: LugarAntigo[] = [];
+    let clique: { readonly alvo: unknown; readonly x: number; readonly y: number; readonly quando: number } | null = null;
     const cartoes = new Map<string, Cartao>();
     const convites = new Map<string, HTMLElement>();
     const versoes = new Map<string, string>();
     const pedindo = new Set<string>();
-    let avisadoDe = -1;
-    const podeClicar = (desde = mudouEm): boolean => {
-      if (!cliqueCedoDemais(desde, performance.now())) return true;
-      // diz o que houve (um clique sem resposta parece defeito) e registra, uma vez por mudança
-      if (avisadoDe !== desde) {
-        avisadoDe = desde;
-        avisar("A tela acabou de mudar de lugar. Clique de novo.", "info");
+    let registradoDe = -1;
+    let voltouEm = -Infinity;
+    let mexeuEm = -Infinity;
+    /** Descarta a sobra de um clique duplo, sem nada na tela; só o log fica sabendo, uma vez por mudança. */
+    const ignorar = (desde: number): false => {
+      if (registradoDe !== desde) {
+        registradoDe = desde;
         void modulo?.acao("cliqueIgnorado").catch(() => {});
       }
       return false;
     };
+    const podeClicar = (): boolean => {
+      const antes = clique === null ? null : outroAlvoAqui(lugares, clique.alvo, clique.x, clique.y, clique.quando);
+      return antes === null || ignorar(antes.ate);
+    };
+    /** Chame ANTES de mexer na tela: guarda onde estava cada coisa clicável. Só mede quando algo vai sair do lugar. */
+    function anotarLugares(): void {
+      if (performance.now() - voltouEm < ESTADO_DA_VOLTA_MS) return;
+      mudouEm = performance.now();
+      lugares = lugares.filter((l) => cliqueCedoDemais(l.ate, mudouEm));
+      if (mudouEm - mexeuEm > SEM_NINGUEM_MS) return;
+      for (const no of pagina.elemento.querySelectorAll<HTMLElement>(ALVOS)) {
+        const { left, top, right, bottom } = no.getBoundingClientRect();
+        if (right > left && bottom > top) lugares.push({ alvo: alvoDe(no), left, top, right, bottom, ate: mudouEm });
+      }
+    }
 
     const todos = botaoDeAcao("Assistir todos juntos", "suave", () => modulo!.acao("assistirTodos"), podeClicar);
     todos.hidden = true;
     const pagina = criarPagina({ titulo: "Início", icone: "inicio", apoio: "", acoes: [todos] });
     pagina.apoio.hidden = true;
     pagina.elemento.classList.add("ini-pg");
+    for (const tipo of ["pointermove", "pointerdown", "keydown"]) pagina.elemento.addEventListener(tipo, () => { mexeuEm = performance.now(); }, true);
+    // na captura: chega antes do botão, que pergunta `podeClicar`. Pelo teclado (`detail` 0) vale o meio do botão em foco; o `click()` da própria página não passa pela guarda
+    pagina.elemento.addEventListener("click", (e) => {
+      const no = e.isTrusted ? (e.target as HTMLElement).closest<HTMLElement>(ALVOS) : null;
+      if (no === null) { clique = null; return; }
+      const r = e.detail === 0 ? no.getBoundingClientRect() : null;
+      // `timeStamp`: a hora do clique, e não a de quando a página conseguiu atendê-lo
+      clique = { quando: e.timeStamp, alvo: alvoDe(no), x: r === null ? e.clientX : (r.left + r.right) / 2, y: r === null ? e.clientY : (r.top + r.bottom) / 2 };
+    }, true);
 
     const avisoDaSala = el("div", "ini-avisos");
     const linhaDoAviso = com(el("p", "ini-aviso"), { role: "status", "aria-live": "polite" });
@@ -131,9 +170,9 @@ export const telaInicio: TelaWeb = {
       ini.classList.toggle("com-painel", quer);
       pagina.elemento.classList.toggle("com-painel", quer);
       if (quer) {
-        // o painel não sai do lugar com o que chega na outra coluna: a guarda dele conta só da mudança que o trouxe (a live que acabou, onde estava o "Parar transmissão")
+        // o painel não sai do lugar com o que chega na outra coluna: a guarda dele conta só da mudança que o trouxe, e vale para o painel inteiro: o segundo clique de quem parou a live não pode começar outra
         const chegou = mudouEm;
-        painel = montarPainelDeTransmitir(lugarDoPainel, motor, () => podeClicar(chegou));
+        painel = montarPainelDeTransmitir(lugarDoPainel, motor, () => !cliqueCedoDemais(chegou, clique?.quando ?? performance.now()) || ignorar(chegou));
         void painel.abrir();
       } else {
         // o "Começar" trava no clique e solta o foco para o body: também conta como estava no painel
@@ -150,7 +189,7 @@ export const telaInicio: TelaWeb = {
     // ------------------------------------------------------------------ cartão de uma live
 
     function criarCartao(id: string): Cartao {
-      const tela = el("div", "ini-tela");
+      const tela = comAlvo(el("div", "ini-tela"), `live:${id}`);
       const vazio = el("span", "ini-sem-imagem", undefined, [icone("monitor", 32)]);
       const imagem = com(el("img", "ini-imagem"), { alt: "", decoding: "async" });
       imagem.hidden = true;
@@ -173,7 +212,7 @@ export const telaInicio: TelaWeb = {
       let chaveDoRosto = "";
       let rostosDesenhados = "";
       let principal: HTMLButtonElement | null = null;
-      tela.addEventListener("click", () => principal?.click());
+      tela.addEventListener("click", () => { if (podeClicar()) principal?.click(); });
 
       return {
         no,
@@ -216,6 +255,8 @@ export const telaInicio: TelaWeb = {
             acoes.replaceChildren(principal);
             if (acao === "desistir") acoes.append(botaoDeAcao("Parar", "neutro", () => modulo!.acao("parar", { id }), podeClicar));
           }
+          // Assistir, Voltar e a imagem fazem o mesmo; o "Parar" não: quem mirava a imagem não pode fechar a live
+          for (const no of acoes.querySelectorAll("button")) comAlvo(no, no === principal ? `live:${id}` : `live:${id}:parar`);
           if (tinhaFoco) principal.focus();
         },
       };
@@ -227,12 +268,13 @@ export const telaInicio: TelaWeb = {
       const titulo = el("h2", "ini-convite-titulo", c.conectando ? `Conectando com ${c.nome}…` : `${c.nome} convidou você`);
       const apoio = el("p", "ini-convite-apoio", c.conectando ? "Abrindo a transmissão. Espere um instante." : "Transmissão privada: só quem foi convidado vê.");
       const no = com(el("div", "ini-convite ini-bloco pg-cartao", undefined, [el("div", "ini-bloco-textos", undefined, [titulo, apoio])]), { "data-id": c.id, "data-chave": `${c.nome}|${c.conectando}` });
-      if (!c.conectando) {
-        no.append(el("div", "ini-acoes", undefined, [
-          botaoDeAcao("Aceitar", "primario", () => modulo!.acao("aceitar", { id: c.id }), podeClicar),
-          botaoDeAcao("Recusar", "neutro", () => modulo!.acao("recusar", { id: c.id }), podeClicar),
-        ]));
-      }
+      const botoes = [
+        botaoDeAcao("Aceitar", "primario", () => modulo!.acao("aceitar", { id: c.id }), podeClicar),
+        botaoDeAcao("Recusar", "neutro", () => modulo!.acao("recusar", { id: c.id }), podeClicar),
+      ];
+      // conectando, eles ficam no lugar e travados: sem eles o cartão encolheria e o "Aceitar" do convite seguinte subiria para debaixo do mouse sem a guarda saber
+      if (c.conectando) for (const b of botoes) travar(b, true);
+      no.append(el("div", "ini-acoes", undefined, botoes));
       return no;
     }
 
@@ -261,9 +303,10 @@ export const telaInicio: TelaWeb = {
       if (chave === chaveDaMinha) return;
       chaveDaMinha = chave;
       const acoes = el("div", "ini-acoes", undefined, [
+        // sem `data-alvo` de propósito: refeito, ele faz o contrário, e o clique duplo abriria e fecharia a prévia
         botaoDeAcao(m.previa ? "Fechar sua prévia" : "Ver sua prévia", "suave", () => modulo!.acao("previa"), podeClicar),
-        botaoDeAcao("Ajustar", "neutro", () => motor.irParaTela("transmitir"), podeClicar),
-        botaoDeAcao("Parar transmissão", "perigo", () => modulo!.acao("encerrar"), podeClicar),
+        comAlvo(botaoDeAcao("Ajustar", "neutro", () => motor.irParaTela("transmitir"), podeClicar), "minha:ajustar"),
+        comAlvo(botaoDeAcao("Parar transmissão", "perigo", () => modulo!.acao("encerrar"), podeClicar), "minha:parar"),
       ]);
       const comFoco = Array.from(minhaCaixa.querySelectorAll("button")).indexOf(document.activeElement as HTMLButtonElement);
       const topo = el("div", "ini-minha-topo", undefined, [el("h2", "ini-convite-titulo", m.privada ? "Sua transmissão privada" : "Sua transmissão"), el("span", "selo ao-vivo", "AO VIVO")]);
@@ -296,7 +339,7 @@ export const telaInicio: TelaWeb = {
       const primeira = estado === null;
       estado = e;
       const nova = assinaturaDoLayout(e);
-      if (nova !== assinatura) { if (!primeira && assinatura !== "") mudouEm = performance.now(); assinatura = nova; }
+      if (nova !== assinatura) { if (!primeira && assinatura !== "") anotarLugares(); assinatura = nova; }
       pagina.elemento.dataset["leve"] = e.leve ? "1" : "";
 
       const apoio = textoDeApoio(e.lives.length);
@@ -367,8 +410,10 @@ export const telaInicio: TelaWeb = {
           modulo = motor.modulo<EstadoDoInicio>("inicio");
           modulo.aoMudar(desenhar);
           // um pedido que chega ou sai empurra o que está embaixo, como um convite: vale a mesma guarda de clique
-          pedidosDeArquivo = montarPedidosDeArquivo(pedidos, motor, () => { if (estado !== null) mudouEm = performance.now(); });
+          pedidosDeArquivo = montarPedidosDeArquivo(pedidos, motor, () => { if (estado !== null) anotarLugares(); });
         } else pedidosDeArquivo?.atualizar();
+        lugares = [];
+        voltouEm = performance.now();
         ordem = []; // voltando à tela, a ordem do app vale de novo
         naTela = true;
         if (painel !== null) void painel.abrir(); // a tela voltou (ou a página recarregou): o app precisa ouvir de novo que o painel está aqui
@@ -377,6 +422,8 @@ export const telaInicio: TelaWeb = {
       },
       sair() {
         naTela = false;
+        lugares = [];
+        clique = null;
         ajustarPainel();
       },
     };

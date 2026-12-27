@@ -14,8 +14,8 @@ export interface PedidosNaTela {
   desmontar(): void;
 }
 
-/** Monta os cartões no `conteiner` (que fica escondido enquanto não há pedido). `aoMudarDeLugar`: um pedido chegou, saiu ou trocou de ordem, e o que está em volta se mexeu. */
-export function montarPedidosDeArquivo(conteiner: HTMLElement, motor: Motor, aoMudarDeLugar?: () => void): PedidosNaTela {
+/** Monta os cartões no `conteiner` (que fica escondido enquanto não há pedido). `antesDeMudarDeLugar`: um pedido chegou, saiu ou trocou de ordem, e o que está em volta vai se mexer. */
+export function montarPedidosDeArquivo(conteiner: HTMLElement, motor: Motor, antesDeMudarDeLugar?: () => void): PedidosNaTela {
   const modulo = motor.modulo<EstadoDosPedidos>("pedidosarquivo");
   const lista = el("ul", "arq-pedidos");
   conteiner.append(lista);
@@ -26,10 +26,10 @@ export function montarPedidosDeArquivo(conteiner: HTMLElement, motor: Motor, aoM
   }));
   let chaves = "";
   const desenhar = (estado: EstadoDosPedidos): void => {
+    const agora = estado.pedidos.map((p) => p.pedido).join("|");
+    if (agora !== chaves) { chaves = agora; antesDeMudarDeLugar?.(); }
     acertar(estado.pedidos);
     conteiner.hidden = estado.pedidos.length === 0;
-    const agora = estado.pedidos.map((p) => p.pedido).join("|");
-    if (agora !== chaves) { chaves = agora; aoMudarDeLugar?.(); }
   };
   const parar = modulo.aoMudar(desenhar);
   // o motor sem os módulos (navegador) recusa: a Início segue sem os cartões

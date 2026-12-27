@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-27T16:10:29Z",
+  "atualizado_em": "2026-12-27T16:10:51Z",
   "ultima": "atualizacao",
   "atualizacao": {
     "versao": "0.6.0",
@@ -8,21 +8,6 @@
     "sha256": "2c27624604fe700559fb1b48025700d0feda80ea15d390e379dae3257e930a1b",
     "commit": "a1a78d22671a33a10613b99839b2497783d1c90b",
     "publicado_em": "2026-12-27T15:48:57Z",
-    "defender": {
-      "status": "limpo",
-      "versao_assinaturas": "1.467.201.0",
-      "analisado_em": "2026-12-27T15:48:36Z",
-      "arquivos": [
-        {
-          "arquivo": "streemu-main.zip",
-          "status": "limpo"
-        },
-        {
-          "arquivo": "Streemu.exe",
-          "status": "limpo"
-        }
-      ]
-    },
     "virustotal": {
       "status": "ok",
       "deteccoes": 0,

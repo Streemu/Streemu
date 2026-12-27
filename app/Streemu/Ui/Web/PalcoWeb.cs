@@ -529,7 +529,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
 
     /// <summary>O que, mudando, a página precisa saber sem esperar.</summary>
     string Resumo() => _cheia + _pequena + AvisoDeAgora + string.Concat(_lives.Select(l =>
-        $"|{l.Id}{l.Viewer.VideoSeen}{l.Viewer.Reopening}{l.Viewer.ConsertoAtivo}{l.Viewer.IsPreparingDirect3D}{l.Viewer.Audio.Percent}{l.Viewer.Audio.Muted}{l.Visivel}{l.Qualidade.Estado}{PodeReagir(l)}"));
+        $"|{l.Id}{l.Viewer.VideoSeen}{l.Viewer.Reopening}{l.Viewer.ConsertoAtivo}{l.Viewer.IsPreparingDirect3D}{l.Viewer.Audio.Percent}{l.Viewer.Audio.Muted}{l.Visivel}{l.Qualidade.Estado}{PodeReagir(l)}{ReagirENovo(l)}"));
 
     void Publicar(bool jaJa = false)
     {
@@ -894,7 +894,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
         var quem = (l.Dados?.Quem() ?? []).Select(p => new PessoaNoPalco(p.Nick, p.Avatar is { } a ? Foto(p.Id.Length > 0 ? p.Id : p.Nick, a) : null)).ToList();
         return new(l.Id, sobre.Nome, sobre.Jogo, sobre.Desde, l.Avatar?.Invoke() is { } foto ? Foto(l.Id, foto) : null, v.IsPreview, estado, frase, qualidade,
             v.Audio.Percent, v.Audio.Muted, quem, v.VideoAspect ?? 16d / 9,
-            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade(), PodeReagir(l));
+            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade(), PodeReagir(l), ReagirENovo(l));
     }
 
     // ------------------------------------------------------------------ denúncia
@@ -985,6 +985,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
             .Acao("somSegueFoco", d => { bool ligado = d.Booleano("ligado"); Palco().SomSegueFoco(ligado); return new JsonObject(); })
             .Acao("reagir", d => ComId(d, (p, id) => p.Reagir(id, d.Texto("texto", 1000))))
             .Acao("compor", d => ComId(d, (p, id) => Depois(p, () => p.Compor(id))))
+            .Acao("abriuReagir", d => ComId(d, (p, id) => p.Achar(id)?.Dados?.Reacoes?.AbriuOCampo()))
             .Acao("mostrarReacoes", d => { bool ligado = d.Booleano("ligado"); Palco()._dono.MostrarReacoes = ligado; return new JsonObject(); })
             .Acao("imagem", d =>
             {

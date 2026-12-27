@@ -5,8 +5,8 @@ using Streemu.Util;
 
 namespace Streemu.Ui.Web;
 
-/// <summary>As reações de uma live (spec 041): se dá para mandar agora, e mandar (a recusa sai como <see cref="RecusaDaPonte"/>).</summary>
-internal sealed record GanchoDeReacoes(Func<bool> Pode, Action<string> Mandar);
+/// <summary>As reações de uma live (spec 041): se dá para mandar agora, mandar (a recusa sai como <see cref="RecusaDaPonte"/>), se o botão ainda é novidade nela e o aviso de que o campo abriu.</summary>
+internal sealed record GanchoDeReacoes(Func<bool> Pode, Action<string> Mandar, Func<bool> Novidade, Action AbriuOCampo);
 
 /// <summary>
 /// As mensagens sobre cada vídeo do palco. O vídeo é uma janela nativa por cima da página, então elas também são: uma por live, colada na peça, no canto de baixo à esquerda. Nascem na primeira
@@ -24,6 +24,7 @@ internal sealed partial class PalcoWeb
     }
 
     static bool PodeReagir(Live l) => !l.Viewer.IsPreview && l.Dados?.Reacoes?.Pode() == true;
+    static bool ReagirENovo(Live l) => PodeReagir(l) && l.Dados!.Reacoes!.Novidade();
 
     /// <summary>O campo de escrever está na faixa solta (tela cheia, janela pequena): ela aparece, ganha o teclado e recebe o gesto que abre o campo.</summary>
     internal void Compor(string id)

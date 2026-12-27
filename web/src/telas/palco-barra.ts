@@ -29,6 +29,8 @@ export interface Comandos {
   volumeDe(live: LiveDoPalco): number;
   /** Nulo = foi; senão a frase da recusa, que fica junto do campo (e não no topo, como as outras). */
   reagir(id: string, texto: string): Promise<string | null>;
+  /** O campo de reagir abriu: o botão deixa de ser novidade. */
+  abriuReagir(id: string): void;
 }
 
 export function criarComandos(armazem: Modulo<EstadoDoPalcoWeb>, falhou: (frase: string, id: string | null) => void): Comandos {
@@ -53,6 +55,8 @@ export function criarComandos(armazem: Modulo<EstadoDoPalcoWeb>, falhou: (frase:
       try { await armazem.acao("reagir", { id, texto }); return null; }
       catch (e) { return e instanceof ErroDaPonte ? e.frase : "Não consegui falar com o app. Tente de novo."; }
     },
+    // sem frase se falhar: a novidade só fica à vista mais um pouco
+    abriuReagir: (id) => void armazem.acao("abriuReagir", { id }).catch(() => {}),
     volume(id, valor, arrastando = false) {
       const v = locais.mexer(id, valor, performance.now(), arrastando);
       volumes.pedir(id, v);
@@ -148,6 +152,9 @@ export interface Barra {
   reagir(): void;
 }
 
+const DICA_DE_REAGIR = "Reagir (R)";
+const DICA_DE_REAGIR_NOVO = "Reagir (R): mande um emoji ou uma mensagem";
+
 export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra): Barra {
   let atual: LiveDoPalco | null = null;
   let contexto: ContextoDaBarra = { focado: false, fixado: false, podeFocar: false, telaCheia: false, atalhoPequena: null, mostrarReacoes: true };
@@ -198,7 +205,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   });
   mais.setAttribute("aria-expanded", "false");
 
-  const botaoReagir = botaoDeIcone("pl-btn-reagir", "Reagir (R)", icone("reagir"), () => acoes.reagir(id()));
+  const botaoReagir = botaoDeIcone("pl-btn-reagir", DICA_DE_REAGIR, icone("reagir"), () => acoes.reagir(id()));
   botaoReagir.setAttribute("aria-expanded", "false");
   botaoReagir.hidden = true;
   const campo = criarCampoDeReagir({
@@ -223,6 +230,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
     elemento.classList.add("reagindo");
     botaoReagir.setAttribute("aria-expanded", "true");
     campo.abrir();
+    if (atual.reagirNovo) comandos.abriuReagir(atual.id);
     campo.ajustar(elemento.clientWidth);
   }
 
@@ -258,6 +266,8 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
     contexto = ctx;
     botaoReagir.hidden = !live.reacoes;
     elemento.classList.toggle("com-reagir", live.reacoes);
+    botaoReagir.classList.toggle("novo", live.reagirNovo);
+    comDica(botaoReagir, live.reagirNovo ? DICA_DE_REAGIR_NOVO : DICA_DE_REAGIR);
     campo.mensagensAVista(ctx.mostrarReacoes);
     atributo(elemento, "aria-label", live.previa ? "Controles da sua prévia" : `Controles da live de ${live.nome}`);
     if (mudouMudo) {

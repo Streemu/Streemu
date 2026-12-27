@@ -32,6 +32,8 @@ export interface LiveDoPalco {
   readonly anunciada: string | null;
   /** Pode reagir agora (spec 041). */
   readonly reacoes: boolean;
+  /** A primeira live assistida desde que as reações existem: o botão Reagir chama a atenção até o campo abrir. */
+  readonly reagirNovo: boolean;
 }
 
 export type TipoDeGesto = "clique" | "duploClique" | "arrastoComeco" | "arrastoFim" | "menu" | "moveu" | "reagir";

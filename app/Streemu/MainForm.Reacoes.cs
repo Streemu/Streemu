@@ -34,6 +34,11 @@ public sealed partial class MainForm
     bool _mostrandoExemplo;
     /// <summary>O último "pode" que os espectadores receberam; nulo = ninguém perguntou ainda.</summary>
     bool? _podeAnunciado;
+    /// <summary>A live em que o botão Reagir aparece com a aura de novidade: só a primeira que a pessoa assiste, até ela abrir o campo ou a live acabar.</summary>
+    string? _ligacaoDaNovidade;
+    long _novidadeDesde;
+    /// <summary>Live aberta e fechada antes disto não conta como a primeira: a pessoa mal viu a barra.</summary>
+    const int NovidadeVistaMs = 10_000;
 
     bool ReacoesDisponiveis => ReacoesNestePc && InterfaceSoWeb;
     bool AceitoReacoes => ReacoesDisponiveis && !_state.ReacoesDesligadas;
@@ -88,6 +93,23 @@ public sealed partial class MainForm
     void ConferirReacoesAnunciadas()
     {
         if (_podeAnunciado is { } antes && antes != AceitoReacoes) AnunciarReacoes();
+        if (_ligacaoDaNovidade != null && Environment.TickCount64 - _novidadeDesde >= NovidadeVistaMs) GuardarNovidadeVista();
+    }
+
+    void GuardarNovidadeVista()
+    {
+        if (_state.ReacoesApresentadas) return;
+        _state.ReacoesApresentadas = true;
+        if (!Automated) _state.Save();
+    }
+
+    /// <summary>A pessoa abriu o campo de reagir: já sabe que ele existe.</summary>
+    void AbriuOCampoDeReagir()
+    {
+        GuardarNovidadeVista();
+        if (_ligacaoDaNovidade == null) return;
+        _ligacaoDaNovidade = null;
+        AvisarModulo(PalcoDaPonte.Modulo);
     }
 
     void AnunciarReacoes()
@@ -102,6 +124,7 @@ public sealed partial class MainForm
     void EsquecerReacoes(string sessao)
     {
         _reacoesPorLigacao.Remove(sessao);
+        if (_ligacaoDaNovidade == sessao) _ligacaoDaNovidade = null;
         if (_reacoesDoHost.Saiu(sessao)) AvisarModulo(ModuloReacoes);
     }
 
@@ -123,6 +146,7 @@ public sealed partial class MainForm
                 live.Respondeu = true;
                 if (live.Pode == pode) return;
                 live.Pode = pode;
+                if (pode && !_state.ReacoesApresentadas && _ligacaoDaNovidade == null) (_ligacaoDaNovidade, _novidadeDesde) = (link.SessionId, Environment.TickCount64);
                 AvisarModulo(PalcoDaPonte.Modulo);
                 break;
             case Reacoes.ReacaoDe when Reacoes.LerReacaoDe(msg) is { } r && _reacoesPorLigacao.ContainsKey(link.SessionId):
@@ -144,7 +168,9 @@ public sealed partial class MainForm
 
     GanchoDeReacoes ReacoesDaLive(PeerLink link) => new(
         () => ReacoesDisponiveis && _reacoesPorLigacao.TryGetValue(link.SessionId, out var l) && l.Pode && link.Connected,
-        texto => ReagirNaLive(link, texto));
+        texto => ReagirNaLive(link, texto),
+        () => _ligacaoDaNovidade == link.SessionId,
+        AbriuOCampoDeReagir);
 
     /// <summary>Manda para o host desta live; a recusa sai como a frase que a página mostra.</summary>
     void ReagirNaLive(PeerLink link, string texto)

@@ -19,7 +19,7 @@ internal sealed record QualidadeNoPalco(NivelDaLive Nivel, string Frase);
 
 /// <param name="Id">Opaco, do <see cref="PalcoDaPonte.NumeradorDoPalco"/>.</param>
 internal sealed record LiveNoPalco(string Id, string Nome, string Jogo, DateTimeOffset? Desde, string? Foto, bool Previa, EstadoDaPeca Estado, string? Frase, QualidadeNoPalco? Qualidade,
-    int Volume, bool Mudo, IReadOnlyList<PessoaNoPalco> Quem, double Proporcao, bool PodeDenunciar, bool PodeConsertar, bool Pequena, string? Cor = null, string? Anunciada = null, bool Reacoes = false);
+    int Volume, bool Mudo, IReadOnlyList<PessoaNoPalco> Quem, double Proporcao, bool PodeDenunciar, bool PodeConsertar, bool Pequena, string? Cor = null, string? Anunciada = null, bool Reacoes = false, bool ReagirNovo = false);
 
 /// <param name="N">Só cresce: a página reage uma vez a cada um.</param>
 internal sealed record GestoNoPalco(long N, string Id, TipoDeGesto Tipo, int X, int Y, string? Alvo = null);
@@ -104,6 +104,7 @@ internal static partial class PalcoDaPonte
                 ["cor"] = l.Cor is { } c && NomeDeCor().IsMatch(c) ? c : null,
                 ["anunciada"] = string.IsNullOrWhiteSpace(l.Anunciada) ? null : Limpo(l.Anunciada, 40),
                 ["reacoes"] = l.Reacoes,
+                ["reagirNovo"] = l.Reacoes && l.ReagirNovo,
             }).ToArray()),
             ["telaCheia"] = e.TelaCheia != null && ids.Contains(e.TelaCheia) ? e.TelaCheia : null,
             ["somSegueFoco"] = e.SomSegueFoco,

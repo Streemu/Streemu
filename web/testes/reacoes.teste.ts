@@ -62,13 +62,19 @@ test("reações: R reage na live em foco; digitando ou com Ctrl/Alt/Win não", (
 });
 
 test("reações: a recusa devolve a frase e o que foi aceito não devolve nada; compor vira gesto", async () => {
-  const falso = criarPalcoFalso(() => palcoDeExemplo("2"));
+  const falso = criarPalcoFalso(() => { const e = palcoDeExemplo("2"); e.lives[0] = { ...e.lives[0]!, reagirNovo: true }; return e; });
   const armazem = criarModulo<EstadoDoPalcoWeb>(criarCanalFalso({ palco: falso }), "palco");
   let noTopo = "";
   const comandos = criarComandos(armazem, (frase) => { noTopo += frase; });
   assert.equal(await comandos.reagir("p1", "oi"), null);
   assert.equal(await comandos.reagir("p2", "oi"), "Espere um instante.", "a segunda live não aceita");
   assert.equal(noTopo, "", "a frase fica junto do campo, não no topo");
+  // a aura do botão some quando o campo abre
+  const novidade = async (): Promise<boolean> => (await armazem.obter() as unknown as PalcoFalso).lives[0]!.reagirNovo;
+  assert.equal(await novidade(), true);
+  comandos.abriuReagir("p1");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(await novidade(), false);
   await armazem.acao("compor", { id: "p1" });
   await armazem.acao("mostrarReacoes", { ligado: false });
   const estado = await armazem.obter() as unknown as PalcoFalso;

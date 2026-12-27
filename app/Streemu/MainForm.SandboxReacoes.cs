@@ -97,7 +97,7 @@ public sealed partial class MainForm
             var j = palco.FirstOrDefault(p => p.Id == s?.Id);
             lives.Add(new JsonObject
             {
-                ["dono"] = l.PeerNick, ["pode"] = _reacoesPorLigacao.TryGetValue(l.SessionId, out var r) && r.Pode, ["a_vista"] = j.Quantas, ["janela"] = Ret(j.NaTela),
+                ["dono"] = l.PeerNick, ["pode"] = _reacoesPorLigacao.TryGetValue(l.SessionId, out var r) && r.Pode, ["novo"] = _ligacaoDaNovidade == l.SessionId, ["a_vista"] = j.Quantas, ["janela"] = Ret(j.NaTela),
                 ["video"] = s == null ? null : Ret(s.NaTela),
                 ["dentro_do_video"] = s != null && !j.NaTela.IsEmpty && s.NaTela.Contains(j.NaTela),
                 ["sobre_o_app"] = j.Janela != IntPtr.Zero && SandboxAcima(j.Janela, Handle),
@@ -107,7 +107,7 @@ public sealed partial class MainForm
         }
         return new JsonObject
         {
-            ["pessoa"] = TestRole, ["mesma_frente"] = mesmaFrente, ["mesmo_foco"] = mesmoFoco, ["estado"] = EstadoDasReacoes(), ["aceitas"] = _reacoesDoHost.Aceitas, ["recusadas"] = _reacoesDoHost.Recusadas, ["lives"] = lives,
+            ["pessoa"] = TestRole, ["mesma_frente"] = mesmaFrente, ["mesmo_foco"] = mesmoFoco, ["estado"] = EstadoDasReacoes(), ["aceitas"] = _reacoesDoHost.Aceitas, ["recusadas"] = _reacoesDoHost.Recusadas, ["lives"] = lives, ["apresentadas"] = _state.ReacoesApresentadas,
             ["no_jogo"] = _reacoesNoJogo is { } n ? new JsonObject { ["a_vista"] = n.NaPilha, ["janela"] = Ret(n.AVista ? n.RetanguloNaTela : Rectangle.Empty), ["trabalhando"] = n.Trabalhando, ["motivo"] = n.Motivo, ["fora_da_captura"] = GetWindowDisplayAffinity(n.Handle, out uint a) && a == 0x11, ["clique_atravessa"] = SandboxAtravessa(n) } : null,
         };
     }

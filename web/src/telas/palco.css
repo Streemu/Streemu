@@ -83,6 +83,13 @@
 .pl-extra { display: flex; flex: none; gap: 2px; }
 .pl-mais { display: none; }
 
+/* a primeira live com o botão Reagir: a aura pulsa seis vezes (só transform e opacity) e vira um anel parado, para nada animar a live inteira. Tudo cabe nos 40 px da barra: acima dela o vídeo cobriria. */
+.pl-btn-reagir.novo { --aura: var(--barra-selo-fundo); position: relative; }
+:root[data-tema="claro"] .pl-btn-reagir.novo { --aura: var(--accent); }
+.pl-btn-reagir.novo::before { content: ""; position: absolute; inset: 1px; border: 2px solid var(--aura); border-radius: inherit; background: color-mix(in srgb, var(--aura) 24%, transparent); box-shadow: 0 0 8px var(--aura); pointer-events: none; opacity: .7; animation: pl-aura 2.4s ease-in-out 6; }
+.pl-btn-reagir.novo::after { content: ""; position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--aura); pointer-events: none; }
+@keyframes pl-aura { 0%, 100% { opacity: .25; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.16); } }
+
 /* Reagir (spec 041): o campo toma a própria linha da barra. A altura não muda (o vídeo não pode pular). */
 .pl-barra.reagindo > :not(.pl-reagir) { display: none !important; }
 .pl-reagir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
@@ -131,4 +138,4 @@
 .pl-faixa { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 0 4px; box-sizing: border-box; transition: opacity .15s; }
 .pl-faixa.sumida { opacity: 0; }
 .pl-sem-cursor, .pl-sem-cursor * { cursor: none !important; }
-@media (prefers-reduced-motion: reduce) { .pl-faixa { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pl-faixa { transition: none; } .pl-btn-reagir.novo::before { animation: none; } }

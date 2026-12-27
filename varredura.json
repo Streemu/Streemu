@@ -1,5 +1,5 @@
 {
-  "atualizado_em": "2026-12-27T15:52:16Z",
+  "atualizado_em": "2026-12-27T16:10:29Z",
   "ultima": "atualizacao",
   "atualizacao": {
     "versao": "0.6.0",
@@ -46,17 +46,6 @@
     "arquivo": "Streemu-Instalador.exe",
     "sha256": "5ff3ebf590d91d6728fa636ba7ec5a826f44c4d8b77dc2edd9b0da81eeb228c1",
     "publicado_em": "2026-11-27T20:04:05Z",
-    "defender": {
-      "status": "limpo",
-      "versao_assinaturas": "1.463.499.0",
-      "analisado_em": "2026-11-27T20:03:55Z",
-      "arquivos": [
-        {
-          "arquivo": "Streemu-Instalador.exe",
-          "status": "limpo"
-        }
-      ]
-    },
     "virustotal": {
       "status": "ok",
       "deteccoes": 0,

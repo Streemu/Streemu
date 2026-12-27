@@ -7,7 +7,7 @@ import type { Motor } from "../contrato";
 import {
   PASSO_DO_VOLUME, faltaParaSumir, liveDosControles, novoGesto, teclaDoPalco, type EstadoDoPalcoWeb, type PapelDaFaixa,
 } from "./palco-modelo";
-import { criarBarra, criarComandos, criarFotos, escrever } from "./palco-barra";
+import { criarBarra, criarComandos, criarFotos, escrever, type Barra } from "./palco-barra";
 
 export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, papel: PapelDaFaixa): Promise<void> {
   const armazem = motor.modulo<EstadoDoPalcoWeb>("palco");
@@ -15,7 +15,11 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
   const recusa = el("p", "pl-recusa somente-leitor");
   recusa.setAttribute("role", "alert");
   const comandos = criarComandos(armazem, (f) => { escrever(recusa, f); if (f !== "") barra.avisar(f); barra.volume(); });
-  const barra = criarBarra(comandos, criarFotos(armazem), { focar: () => {}, fixar: () => {} });
+  const barra: Barra = criarBarra(comandos, criarFotos(armazem), {
+    focar: () => {}, fixar: () => {}, reagir: () => barra.reagir(),
+    // foco num botão segura a faixa à vista: quem terminou de escrever quer o vídeo de volta
+    fechouOCampo: () => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); mexeu(); },
+  });
   const faixa = el("div", "pl-faixa", undefined, [recusa, barra.elemento]);
   raiz.replaceChildren(faixa);
   raiz.classList.add("pl-solta");
@@ -56,8 +60,11 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
     const live = liveDosControles(e, papel);
     faixa.hidden = live === null;
     if (live === null) return;
-    barra.atualizar(live, { focado: false, fixado: false, podeFocar: false, telaCheia: e.telaCheia === live.id, atalhoPequena: e.atalhoPequena });
-    if (g.gesto !== null && g.gesto.id === live.id) mexeu();
+    barra.atualizar(live, { focado: false, fixado: false, podeFocar: false, telaCheia: e.telaCheia === live.id, atalhoPequena: e.atalhoPequena, mostrarReacoes: e.mostrarReacoes });
+    if (g.gesto !== null && g.gesto.id === live.id) {
+      mexeu(); // primeiro: a faixa precisa estar à vista para o campo receber o foco
+      if (g.gesto.tipo === "reagir") barra.reagir();
+    }
     if (e.aviso !== null && e.aviso !== ultimoAviso) { barra.avisar(e.aviso); mexeu(); }
     ultimoAviso = e.aviso;
   }
@@ -78,6 +85,7 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
     ev.preventDefault();
     if (t.tipo === "sair") void comandos.agir("tecla", { id: live.id, tecla: "esc" });
     else if (t.tipo === "telaCheia") void comandos.agir("telaCheia", { id: live.id });
+    else if (t.tipo === "reagir") { if (!ev.repeat) barra.reagir(); }
     else if (live.previa) return;
     else if (t.tipo === "mudo") comandos.mudo(live.id);
     else { comandos.volume(live.id, comandos.volumeDe(live) + t.passos * PASSO_DO_VOLUME); barra.volume(); }

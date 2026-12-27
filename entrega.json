@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "b0979deae46f83bc8479adf2e3b331f51a4265dc",
-    "notas":  "- Atualiza a Mumu da pipoca com o traço e as cores do character sheet",
+    "privado":  "1d35ffb3fa452d9f39ffe566c3e4c2b2b909b7f9",
+    "notas":  "- Encurta o aviso de conexão caída e registra o reteste entre PCs\n- Corrige o teclado em tela cheia e o envio com a rede caída nas reações\n- Corrige a barra lateral vazia depois da tela cheia\n- Escreve o teste entre dois PCs e ajusta as mensagens na tela cheia exclusiva\n- Adiciona reações na live: texto e emoji entre quem assiste e quem transmite",
     "obrigatoria":  false
 }

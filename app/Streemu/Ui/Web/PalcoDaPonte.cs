@@ -9,8 +9,8 @@ internal enum EstadoDaPeca { Abrindo, Tocando, Pausada, Consertando, Falhou }
 
 internal enum NivelDaLive { Boa, Alerta, Ruim, Normalizada }
 
-/// <summary>Os mesmos nomes do <c>GestoDaPeca</c> do host nativo (quem junta converte pelo nome), menos a roda: ela vai direto no volume, no app.</summary>
-internal enum TipoDeGesto { Clique, DuploClique, ArrastoComeco, ArrastoFim, Menu, Moveu }
+/// <summary>Os mesmos nomes do <c>GestoDaPeca</c> do host nativo (quem junta converte pelo nome), menos a roda: ela vai direto no volume, no app. <c>Reagir</c> não é do mouse: abre o campo das reações (spec 041).</summary>
+internal enum TipoDeGesto { Clique, DuploClique, ArrastoComeco, ArrastoFim, Menu, Moveu, Reagir }
 
 /// <summary><paramref name="Foto"/> é a chave para pedir a imagem (<c>palco.imagem</c>), nunca a imagem nem o id da conta.</summary>
 internal sealed record PessoaNoPalco(string Nome, string? Foto = null);
@@ -19,12 +19,12 @@ internal sealed record QualidadeNoPalco(NivelDaLive Nivel, string Frase);
 
 /// <param name="Id">Opaco, do <see cref="PalcoDaPonte.NumeradorDoPalco"/>.</param>
 internal sealed record LiveNoPalco(string Id, string Nome, string Jogo, DateTimeOffset? Desde, string? Foto, bool Previa, EstadoDaPeca Estado, string? Frase, QualidadeNoPalco? Qualidade,
-    int Volume, bool Mudo, IReadOnlyList<PessoaNoPalco> Quem, double Proporcao, bool PodeDenunciar, bool PodeConsertar, bool Pequena, string? Cor = null, string? Anunciada = null);
+    int Volume, bool Mudo, IReadOnlyList<PessoaNoPalco> Quem, double Proporcao, bool PodeDenunciar, bool PodeConsertar, bool Pequena, string? Cor = null, string? Anunciada = null, bool Reacoes = false);
 
 /// <param name="N">Só cresce: a página reage uma vez a cada um.</param>
 internal sealed record GestoNoPalco(long N, string Id, TipoDeGesto Tipo, int X, int Y, string? Alvo = null);
 
-internal sealed record EstadoDoPalco(IReadOnlyList<LiveNoPalco> Lives, string? TelaCheia, bool SomSegueFoco, string? AtalhoPequena, GestoNoPalco? Gesto, string? Aviso = null);
+internal sealed record EstadoDoPalco(IReadOnlyList<LiveNoPalco> Lives, string? TelaCheia, bool SomSegueFoco, string? AtalhoPequena, GestoNoPalco? Gesto, string? Aviso = null, bool MostrarReacoes = true);
 
 /// <summary>Uma peça que a página quer com vídeo, já em pixels físicos, relativa à área da casca.</summary>
 internal sealed record PecaPedida(string Id, Rectangle Onde, bool Pequena);
@@ -103,9 +103,11 @@ internal static partial class PalcoDaPonte
                 // o nome da cor (spec 042), nunca um valor de cor; a qualidade é a que o amigo anuncia
                 ["cor"] = l.Cor is { } c && NomeDeCor().IsMatch(c) ? c : null,
                 ["anunciada"] = string.IsNullOrWhiteSpace(l.Anunciada) ? null : Limpo(l.Anunciada, 40),
+                ["reacoes"] = l.Reacoes,
             }).ToArray()),
             ["telaCheia"] = e.TelaCheia != null && ids.Contains(e.TelaCheia) ? e.TelaCheia : null,
             ["somSegueFoco"] = e.SomSegueFoco,
+            ["mostrarReacoes"] = e.MostrarReacoes,
             ["aviso"] = e.Aviso is null ? null : Limpo(e.Aviso),
             ["atalhoPequena"] = e.AtalhoPequena is null ? null : Limpo(e.AtalhoPequena, 40),
             ["gesto"] = e.Gesto is not { } g || !ids.Contains(g.Id) ? null : new JsonObject

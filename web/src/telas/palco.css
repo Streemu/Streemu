@@ -83,6 +83,28 @@
 .pl-extra { display: flex; flex: none; gap: 2px; }
 .pl-mais { display: none; }
 
+/* Reagir (spec 041): o campo toma a própria linha da barra. A altura não muda (o vídeo não pode pular). */
+.pl-barra.reagindo > :not(.pl-reagir) { display: none !important; }
+.pl-reagir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+.pl-emojis { display: flex; flex: none; }
+.pl-emoji { padding: 0; font-size: 18px; line-height: 1; }
+.pl-reagir-campo { flex: 1 1 0; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-input); color: var(--text); font: inherit; }
+.pl-reagir-campo::placeholder { color: var(--text-muted); }
+.pl-reagir-campo:focus-visible { outline-offset: -1px; border-color: var(--accent); }
+.pl-reagir-dica, .pl-reagir-erro { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--tipo-caption); }
+.pl-reagir-dica { color: var(--text-muted); }
+.pl-reagir-erro { max-width: 45%; color: var(--tela-erro-texto); }
+.pl-reagir-erro:empty, .pl-reagir-erro:not(:empty) + .pl-reagir-dica { display: none; }
+@container barra (max-width: 620px) { .pl-reagir-dica { display: none; } }
+@container barra (max-width: 230px) { .pl-olho, .pl-enviar { display: none; } }
+/* estreita: o botão Reagir custa o lugar do nome; quem paga é o "quem assiste" e parte do volume. E a recusa toma o lugar dos emojis, não o do campo. */
+@container barra (max-width: 500px) {
+  .com-reagir:not(.aberta) > .pl-vol { width: 56px; }
+  .com-reagir > .pl-quem { display: none; }
+  .pl-reagir:has(> .pl-reagir-erro:not(:empty)) > .pl-emojis { display: none; }
+  .pl-reagir-erro { max-width: 60%; }
+}
+
 /* 700 e não 720: a faixa solta é uma janela de 720 px e o contêiner dela, sem os respiros, tem 704 */
 @container barra (max-width: 700px) { .pl-jogo, .pl-tempo, .pl-anunciada { display: none; } }
 @container barra (max-width: 620px) { .pl-nivel { display: none; } .pl-quem .pl-avatar + .pl-avatar { display: none; } }
@@ -94,7 +116,7 @@
   .pl-parar { margin-left: 4px; }
   .pl-parar::before { left: -4px; }
   /* aberta, o espaço vai para as ações: a tela cheia sai (volta ao fechar o "Mais") e o volume encurta; fechar continua à vista */
-  .aberta > .pl-cheia { display: none; }
+  .aberta > .pl-cheia, .aberta > .pl-btn-reagir { display: none; }
   .aberta > .pl-vol { width: 56px; }
   .aberta > .pl-extra { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 }

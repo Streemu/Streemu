@@ -14,6 +14,7 @@ import { apoiarFalso } from "./apoiar";
 import { avisosFalso } from "./avisos";
 import { mumuFalso } from "./mumu";
 import { palcoFalso } from "./palco";
+import { reacoesFalso } from "./reacoes";
 
 export const MODULOS_FALSOS: Readonly<Record<string, ModuloFalso<any>>> = {
   ajustes: ajustesFalso,
@@ -29,4 +30,5 @@ export const MODULOS_FALSOS: Readonly<Record<string, ModuloFalso<any>>> = {
   mumu: mumuFalso,
   cinema: cinemaFalso,
   palco: palcoFalso,
+  reacoes: reacoesFalso,
 };

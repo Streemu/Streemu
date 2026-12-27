@@ -196,6 +196,9 @@ static class PalcoWebBehavior
             form.PalcoTelaCheia(id);
             await Ate(() => !Field<bool>(form, "_fullscreenStage") && Situacao().All(l => l.Visivel && !l.TelaCheia), 10_000, "não saiu da tela cheia");
             await NoLugar("depois da tela cheia");
+            // campo de 2026-12-27: a barra lateral web ficava escondida depois da tela cheia, e sobrava só o fundo (a de sempre não se desenha com a web de pé)
+            Check(Field<bool>(form, "_barraPronta"), "a barra web não estava pronta: a conferência abaixo não vale");
+            await Ate(() => Field<Control>(form, "_barraHost").Visible, 1_000, "a barra lateral não voltou depois da tela cheia");
 
             Call(form, "ShowView", false);
             await Ate(() => Situacao().All(l => !l.Visivel) && ForaDeVista(a), 10_000, "fora do palco o vídeo continuou à vista");
@@ -380,7 +383,7 @@ static class PalcoWebBehavior
     {
         var dados = Activator.CreateInstance(typeof(MainForm).Assembly.GetType("Streemu.Ui.Web.DadosDaLive")!,
             (Func<(string, string, DateTimeOffset?)>)(() => (nome, "Jogo de teste", null)), (Func<string>)(() => "720p 60 FPS"),
-            (Func<IReadOnlyList<RosterEntry>>)(() => []), new SemMemoria(), null, null)!;
+            (Func<IReadOnlyList<RosterEntry>>)(() => []), new SemMemoria(), null, null, null)!;
         palco.GetType().GetMethod("Ligar")!.Invoke(palco, [viewer, dados]);
     }
 

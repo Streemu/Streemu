@@ -36,6 +36,7 @@ internal static class ConfigDaPonte
         "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
         "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite nem escolha) e o texto da última troca que não aconteceu
         "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", // o selo "AO VIVO" (a última só existe com monitor largo)
+        "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros", "reacoesCanto", "reacoesTamanho", // spec 041
         "encoder", "latencia", "escala", "tema",
     ];
 
@@ -45,6 +46,7 @@ internal static class ConfigDaPonte
         "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova",
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide",
+        "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros",
     ];
 
     /// <summary>As chaves de escolha e os valores de cada uma, na ordem do controle da tela WinForms (a posição é o índice dele).</summary>
@@ -54,6 +56,8 @@ internal static class ConfigDaPonte
         ["seloTamanho"] = ["pequeno", "medio", "grande"],
         ["seloCanto"] = ["cimaEsquerda", "cimaDireita", "baixoEsquerda", "baixoDireita"],
         ["seloModoFotos"] = ["sempre", "mudanca"],
+        ["reacoesCanto"] = ["esquerdaCima", "esquerdaMeio", "esquerdaBaixo", "direitaCima", "direitaMeio", "direitaBaixo"], // a ordem do LugarDasReacoes
+        ["reacoesTamanho"] = ["pequeno", "medio", "grande"],
         ["canalAtualizacao"] = ["nightly", "stable"],
         ["encoder"] = ["auto", "nvenc", "amf", "qsv", "x264", "mf"],
         ["latencia"] = ["auto", "80", "120", "200", "400"],

@@ -301,6 +301,7 @@ public sealed partial class MainForm : IStageHost
             }
         }
         _fullscreenStage = !_fullscreenStage;
+        PosicionarBarraWeb(); // o _side mudou com o valor antigo da tela cheia: sem isto a barra web seguia escondida na volta, e sobrava só o fundo
         PerformLayout();
         _playerStage?.Relayout();
         SincronizarTelaCheiaDoFilme();
@@ -524,6 +525,7 @@ public sealed partial class MainForm : IStageHost
         AcompanharOlharSala(); // MainForm.Acompanhar.cs: o prazo da espera acaba sem a sala mudar
         RefreshSide();
         ConferirInicioDaCasca(); // MainForm.InicioWeb.cs: entrar ou sair da conta troca a Início de interface
+        ConferirReacoesAnunciadas(); // MainForm.Reacoes.cs
         TickDosModulosWeb(); // MainForm.ModulosWeb.cs: só os módulos que dependem do tempo, com a tela à vista
         // na casca o host do WinForms fica escondido atrás dela: quem diz se a Início está à vista é a própria casca (MainForm.InicioWeb.cs)
         bool want = QuerMiniaturas(Visible && WindowState != FormWindowState.Minimized && _homeHost.Visible && _liveCards.Visible);

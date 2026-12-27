@@ -14,6 +14,8 @@ import {
   type EstadoDoTransmitir, type Fonte, type Miniatura,
 } from "./transmitir.modelo";
 import type { TelaWeb } from "./tipos";
+import { criarConversa, type Conversa } from "./reacoes-conversa";
+import type { EstadoDasReacoes } from "./reacoes-modelo";
 
 export interface Vista {
   abrir(): Promise<void>;
@@ -31,7 +33,7 @@ export const telaTransmitir: TelaWeb = {
     return {
       elemento,
       async abrir() {
-        vista ??= montar(elemento, motor.modulo<EstadoDoTransmitir>("transmitir"), memoria);
+        vista ??= montar(elemento, motor.modulo<EstadoDoTransmitir>("transmitir"), memoria, null, motor.modulo<EstadoDasReacoes>("reacoes"));
         await vista.abrir();
       },
       desmontar() {
@@ -115,8 +117,9 @@ function campoDeBusca(rotulo: string, aoMudar: () => void): HTMLInputElement {
 
 const TEMPO_PARA_VER = 400; // ms entre a marca mudar e um clique valer para ela
 
-function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria: { pedidoDeConvidados: number }, painel: ModoPainel | null = null): Vista {
+function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria: { pedidoDeConvidados: number }, painel: ModoPainel | null = null, reacoes: Modulo<EstadoDasReacoes> | null = null): Vista {
   let vivo = true;
+  let conversa: Conversa | null = null; // spec 041: nasce na primeira vez que a live está no ar (o painel do Início não a tem)
 
   // ---------------------------------------------------------------- andaime
 
@@ -471,7 +474,8 @@ function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria:
       modoMontado = chave;
       if (lateral === null) corpo.replaceChildren(fontes, opcoes);
       else {
-        corpo.replaceChildren(oferta, noArAgora ? noAr : fontes);
+        if (noArAgora && conversa === null && reacoes !== null) { conversa = criarConversa(reacoes); void conversa.abrir(); }
+        corpo.replaceChildren(oferta, ...(noArAgora ? [noAr, ...(conversa === null ? [] : [conversa.elemento])] : [fontes]));
         lateral.replaceChildren(...(noArAgora ? (estado.live?.convidados != null ? [painelDeConvidados] : []) : [opcoes]));
         colunas!.classList.toggle("com-lateral", lateral.childElementCount > 0);
         lateral.hidden = lateral.childElementCount === 0;
@@ -565,6 +569,7 @@ function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria:
     desmontar() {
       vivo = false;
       soltar();
+      conversa?.desmontar();
       if (esperaDoEsqueleto !== null) clearTimeout(esperaDoEsqueleto);
       observador?.disconnect();
       aoRedimensionar?.disconnect();

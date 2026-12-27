@@ -46,7 +46,7 @@ public sealed partial class MainForm
                 var live = membro?.Live;
                 return (membro != null ? NomeNaTela(membro) : NomeNaTela(link.PeerId, link.PeerNick), live?.Game ?? "",
                     live is { SinceUnixMs: > 0 } ? DateTimeOffset.FromUnixTimeMilliseconds(live.SinceUnixMs) : null);
-            }, Qualidade, () => WatchersRoster(link), memoria, DenunciaDoPlayer(link), QualidadeDaLigacao(link)));
+            }, Qualidade, () => WatchersRoster(link), memoria, DenunciaDoPlayer(link), QualidadeDaLigacao(link), ReacoesDaLive(link))); // MainForm.Reacoes.cs
         else
             PlayerOverlay.ShowFor(v, Qualidade, () => WatchersRoster(link), memoria, text => Ui(() => Notify(text)), palco as PlayerStage, DenunciaDoPlayer(link), QualidadeDaLigacao(link)); // MainForm.Denuncia.cs; MainForm.QualidadeLive.cs
     }
@@ -105,7 +105,9 @@ public sealed partial class MainForm
             app._dialogos?.CancelarDaTela(caixaPerdida: true);
         }
 
+        public bool MostrarReacoes { get => !app._state.ReacoesDosOutrosEscondidas; set => app.MostrarReacoesDosOutros(value); }
         public void Avisar(string frase) => app.Ui(() => app.Notify(frase));
+        public void FocarAPagina() { if (Form.ActiveForm == app) app._cascaWeb?.Focar(); }
     }
 
     // ------------------------------------------------------------------ para o sandbox e os testes: os mesmos caminhos da página, sem regra nova. Thread da tela.

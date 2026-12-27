@@ -107,6 +107,7 @@ public sealed partial class MainForm
                 BeginInvoke(ExitApp);
                 return new JsonObject { ["fechando"] = true };
             case "palco": return await SandboxPalcoAsync(arg); // MainForm.SandboxPalco.cs
+            case "reacoes": return await SandboxReacoesAsync(arg); // MainForm.SandboxReacoes.cs
             case "assistir-live": return await SandboxAssistirLiveAsync(arg);
             case "assistir-estado": return SandboxEstadoAssistir();
             case "assistir-parar": return await SandboxPararAssistirAsync(arg);

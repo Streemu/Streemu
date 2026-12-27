@@ -78,8 +78,8 @@ public sealed partial class MainForm
         bool Faixa() => faixaDe.GetValue(palco) is FaixaDoPalco { IsDisposed: false, Visible: true, Querida: true };
         var r = new JsonObject { ["hospedado"] = v.Hospedado };
         var relogio = System.Diagnostics.Stopwatch.StartNew();
-        // vigia: passados 10 s sai da tela cheia mesmo que um passo abaixo esteja preso num await
-        using var vigia = new System.Windows.Forms.Timer { Interval = 10000 };
+        // vigia: passados 26 s sai da tela cheia mesmo que um passo abaixo esteja preso num await
+        using var vigia = new System.Windows.Forms.Timer { Interval = 26000 };
         vigia.Tick += (_, _) => { vigia.Stop(); if (_fullscreenStage) { r["vigia_tirou"] = true; ToggleFullscreen(); } };
         try
         {
@@ -123,6 +123,34 @@ public sealed partial class MainForm
             var limite = relogio.ElapsedMilliseconds + 3500;
             while (Faixa() && relogio.ElapsedMilliseconds < limite) await Task.Delay(150);
             r["faixa_sumiu"] = !Faixa();
+
+            // campo de 2026-12-27: R, Esc, a faixa some com o teclado nela, e R, M e F não faziam mais nada. Teclas de verdade, e só com o teclado nosso.
+            // sem as duas chaves verdadeiras o sandbox.ps1 reprova: "nao medido" nunca passa por certo
+            r["reagir_levou_o_teclado"] = false; r["teclado_voltou_a_pagina"] = false;
+            bool Tecla(byte vk)
+            {
+                Util.Native.GetWindowThreadProcessId(GetForegroundWindow(), out uint dono);
+                if (dono != Environment.ProcessId && dono != pidAntes) return false;
+                keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero);
+                return true;
+            }
+            if (Tecla((byte)Keys.R))
+            {
+                await Task.Delay(700);
+                r["reagir_levou_o_teclado"] = Form.ActiveForm is FaixaDoPalco { ContainsFocus: true };
+                // quem clicou antes na barra lateral: ela segue sendo o controle ativo do WinForms (o clique dentro de uma página não o troca), agora escondida, e é a ela que a janela devolve o teclado
+                if (_barraHost.Controls.Count > 0) { ActiveControl = _barraHost.Controls[0]; r["barra_era_a_ativa"] = true; }
+                r["esc_do_campo"] = Tecla((byte)Keys.Escape);
+                limite = relogio.ElapsedMilliseconds + 4500;
+                await Task.Delay(300);
+                while (Faixa() && relogio.ElapsedMilliseconds < limite) await Task.Delay(100);
+                r["faixa_sumiu_depois_do_campo"] = !Faixa();
+                await Task.Delay(300);
+                r["pagina_com_foco"] = _cascaWeb != null && await _cascaWeb.ExecutarAsync("document.hasFocus()") == "true";
+                bool mudo = Live()!.Mudo;
+                if (Tecla((byte)Keys.M)) { await Task.Delay(500); r["teclado_voltou_a_pagina"] = Live()!.Mudo != mudo; }
+                if (Live()!.Mudo != mudo) { Tecla((byte)Keys.M); await Task.Delay(200); }
+            }
 
             // Esc de verdade, e só se o teclado for nosso (ou do ffplay desta instância): nunca no app de quem usa o PC
             Util.Native.GetWindowThreadProcessId(GetForegroundWindow(), out uint pid);

@@ -150,6 +150,7 @@ public sealed partial class MainForm
     void OnLiveChanged(bool wentLive, bool ended)
     {
         AvisarModulo(ModuloTransmitir);
+        if (wentLive || ended) ReacoesMudouALive(ended); // MainForm.Reacoes.cs
         if (ended) { _myLive?.Stop(); return; }
         if (!wentLive) return;
         _convidadosDaQueCaiu = null; // há live nova no ar: o que sobrou da anterior não vale mais

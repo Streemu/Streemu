@@ -107,6 +107,11 @@ public sealed partial class MainForm
         ["seloCanto"] = Escolha("seloCanto", _badgeCorner.SelectedIndex),
         ["seloEspectadores"] = _badgeViewersOn.Checked,
         ["seloModoFotos"] = Escolha("seloModoFotos", _badgeViewersMode.Selected),
+        ["reacoesPermitidas"] = !_state.ReacoesDesligadas, // MainForm.Reacoes.cs
+        ["reacoesNaMinhaTela"] = !_state.ReacoesForaDaMinhaTela,
+        ["reacoesDosOutros"] = !_state.ReacoesDosOutrosEscondidas,
+        ["reacoesCanto"] = Escolha("reacoesCanto", _state.ReacoesLugar),
+        ["reacoesTamanho"] = Escolha("reacoesTamanho", _state.ReacoesTamanho),
         ["encoder"] = Escolha("encoder", _encoder.SelectedIndex),
         ["latencia"] = Escolha("latencia", _latency.SelectedIndex),
         ["escala"] = ConfigDaPonte.Opcoes["escala"].MinBy(e => Math.Abs(int.Parse(e) - UiScale.User * 100))!,
@@ -157,6 +162,11 @@ public sealed partial class MainForm
             case "seloEspectadores": _badgeViewersOn.Checked = (bool)valor; return _badgeViewersOn.Checked;
             case "seloModoFotos": _badgeViewersMode.Selected = Posicao(chave, valor); return valor;
             case "seloCentroNoUltrawide": _badgeCenterOnWide.Checked = (bool)valor; return _badgeCenterOnWide.Checked;
+            case "reacoesPermitidas": PermitirReacoes((bool)valor); return valor;
+            case "reacoesNaMinhaTela": MostrarReacoesNaMinhaTela((bool)valor); return valor;
+            case "reacoesDosOutros": MostrarReacoesDosOutros((bool)valor); return valor;
+            case "reacoesCanto": _state.ReacoesLugar = Posicao(chave, valor); MudouAAparenciaDasReacoes(); return valor;
+            case "reacoesTamanho": _state.ReacoesTamanho = Posicao(chave, valor); MudouAAparenciaDasReacoes(); return valor;
             case "canalAtualizacao": _canalAtualizacao.SelectedIndex = Posicao(chave, valor); return valor; // MainForm.Atualizacao.cs: grava e procura no canal novo
             case "encoder": _encoder.SelectedIndex = Posicao(chave, valor); return valor; // lidos ao entrar ao vivo; não são guardados
             case "latencia": _latency.SelectedIndex = Posicao(chave, valor); return valor;
@@ -191,6 +201,7 @@ public sealed partial class MainForm
 
     ModuloDaPonte ModuloDeAjustesDaCasca() => new ModuloDaPonte("ajustes", () => AjustesDaPonte.Estado(_fw, _firewallOcupado))
         .Acao("verSelo", _ => { VerOSeloDaCasca(); return null; })
+        .Acao("verReacoes", _ => { MostrarExemploDeReacoes(); return null; })
         .AcaoAsync("conferirFirewall", async (_, _) => { await ConferirFirewallAsync(); return null; })
         .AcaoAsync("firewall", async (_, _) => { await FirewallPelaPaginaAsync(); return null; }, TimeSpan.FromMinutes(5)); // a pessoa lê a pergunta e ainda responde ao administrador do Windows
 

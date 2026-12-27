@@ -16,7 +16,7 @@ export function liveDeExemplo(i: number, estado: EstadoDaLive = "tocando", agora
     id: `p${i + 1}`, nome: NOMES[i % NOMES.length]!, jogo: JOGOS[i % JOGOS.length]!, desde: agora - (i + 1) * 7 * 60_000, foto: null, previa: false, estado, frase: null,
     qualidade: estado === "tocando" ? (i === 1 ? { nivel: "alerta", frase: "Sua conexão oscilou agora há pouco." } : { nivel: "boa", frase: "Chegando bem." }) : null,
     volume: 100, mudo: false, quem: NOMES.slice(1, 2 + (i % 4)).map((nome) => ({ nome, foto: null })), proporcao: 16 / 9,
-    podeDenunciar: true, podeConsertar: true, pequena: false, cor: i === 1 ? "lilas" : null, anunciada: "1080p 60 FPS",
+    podeDenunciar: true, podeConsertar: true, pequena: false, cor: i === 1 ? "lilas" : null, anunciada: "1080p 60 FPS", reacoes: i !== 1,
   };
 }
 
@@ -29,10 +29,12 @@ export function palcoDeExemplo(caso: string | null = "2"): PalcoFalso {
   const doisNomeados = estado !== undefined || caso === "pequena" || caso === "previa" || caso === "telacheia";
   const n = caso === "muitas" ? 6 : doisNomeados ? 2 : Math.min(4, Math.max(0, Number(caso ?? "2") || 0));
   const lives = Array.from({ length: n }, (_, i) => liveDeExemplo(i, i === 1 && estado !== undefined ? estado : "tocando", agora));
+  // a faixa solta mostra a segunda live: nestes dois casos ela aceita reações, para o botão aparecer
+  if (caso === "pequena" || caso === "telacheia") lives[1] = { ...lives[1]!, reacoes: true };
   if (caso === "pequena") lives[1] = { ...lives[1]!, pequena: true };
-  if (caso === "previa") lives[1] = { ...lives[1]!, nome: "Sua prévia", previa: true, podeDenunciar: false, quem: [] };
+  if (caso === "previa") lives[1] = { ...lives[1]!, nome: "Sua prévia", previa: true, podeDenunciar: false, quem: [], reacoes: false };
   if (typeof location !== "undefined" && new URLSearchParams(location.search).get("sozinha") === "1") lives.splice(0, 1);
-  return { lives, telaCheia: caso === "telacheia" ? "p2" : null, somSegueFoco: false, atalhoPequena: "Ctrl+Alt+M", gesto: null, aviso: null };
+  return { lives, telaCheia: caso === "telacheia" ? "p2" : null, somSegueFoco: false, atalhoPequena: "Ctrl+Alt+M", gesto: null, aviso: null, mostrarReacoes: true };
 }
 
 function achar(e: PalcoFalso, id: unknown): number {
@@ -63,11 +65,25 @@ function desenharVideos(pecas: readonly Retangulo[]): void {
   }
 }
 
+const parametro = (nome: string): string | null => (typeof location === "undefined" ? null : new URLSearchParams(location.search).get(nome));
+const gestoDeReagir = (e: PalcoFalso, id: string): void => { e.gesto = { n: (e.gesto?.n ?? 0) + 1, id, tipo: "reagir", x: 0, y: 0, alvo: null }; };
+
 export function criarPalcoFalso(estado: () => PalcoFalso = () => palcoDeExemplo(typeof location === "undefined" ? "2" : new URLSearchParams(location.search).get("palco") ?? "2")): ModuloFalso<PalcoFalso> {
   return {
     estado,
     acoes: {
-      layout: (_e, d) => desenharVideos(d["pecas"] as readonly Retangulo[]),
+      // `&compondo=1` (só na prova): o campo de reagir da primeira live abre sozinho, para a foto
+      layout: (e, d) => {
+        desenharVideos(d["pecas"] as readonly Retangulo[]);
+        if (parametro("compondo") === "1" && e.gesto === null && e.lives[0] !== undefined) gestoDeReagir(e, e.lives[0].id);
+      },
+      // `&reacoes=recusa` mostra a frase de recusa com o texto ficando no campo
+      reagir: (e, d) => {
+        const l = e.lives[achar(e, d["id"])]!;
+        if (!l.reacoes || parametro("reacoes") === "recusa") throw new ErroDaPonte("valor_invalido", "Espere um instante.");
+      },
+      mostrarReacoes: (e, d) => { e.mostrarReacoes = d["ligado"] === true; },
+      compor: (e, d) => { achar(e, d["id"]); gestoDeReagir(e, String(d["id"])); },
       volume: (e, d) => mudar(e, d["id"], () => ({ volume: Number(d["valor"]), mudo: false })),
       mudo: (e, d) => mudar(e, d["id"], (l) => ({ mudo: !l.mudo })),
       telaCheia: (e, d) => { achar(e, d["id"]); e.telaCheia = e.telaCheia === d["id"] ? null : String(d["id"]); },

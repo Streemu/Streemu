@@ -124,12 +124,28 @@ internal sealed class FaixaDoPalco : Form
         PorNoLugar();
     }
 
+    /// <summary>Dá o teclado à página da faixa, para escrever uma reação (spec 041). É a pessoa quem pede, com o Streemu em uso: nunca acontece sozinho.</summary>
+    public void Focar()
+    {
+        if (IsDisposed || !_paginaPronta || !Visible) return;
+        Activate();
+        _casca?.Focar();
+    }
+
     public void Esconder()
     {
         Querida = false;
+        if (!IsDisposed && ActiveForm == this) // escondida com o teclado nela, o Windows o daria a outro programa
+        {
+            _dona?.Activate();
+            DevolveuOTeclado?.Invoke();
+        }
         if (!IsDisposed && Visible && _paginaPronta) Hide();
         else if (!IsDisposed && !_paginaPronta) Location = new Point(-32000, -32000); // ainda subindo: fica fora da tela
     }
+
+    /// <summary>A faixa sumiu com o teclado nela e a dona está ativa de novo. O WinForms devolve o teclado ao último controle dele, que pode ser a barra lateral escondida, e é a página do palco que trata R, M e F.</summary>
+    public event Action? DevolveuOTeclado;
 
     /// <summary>A faixa acabou de ir para cima do vídeo.</summary>
     public event Action? Apareceu;

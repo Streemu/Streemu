@@ -2,14 +2,16 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 // Fonte sintética do sandbox de dev (spec 056, F6): uma janela nossa, animada a 60 fps, para o app transmitir no lugar de um jogo.
+// "JanelaSintetica jogo <arquivo> [monitor]" abre o jogo de mentira do teste entre dois PCs (Jogo.cs).
 // Uso: JanelaSintetica <nome> <#RRGGBB>. Título "StreemuSintetica-<nome>" (o app a escolhe por ele). Fundo na cor da pessoa, nome e contador grandes
 // e, no alto, o contador em 16 blocos preto/branco (bit mais alto à esquerda), que o sandbox decodifica dos quadros do player de quem assiste.
 // Abre sem tomar o foco e atrás das outras janelas (nunca minimizada: o gfxcapture não lê janela minimizada).
 var nome = args.Length > 0 ? args[0] : "fonte";
-var cor = ColorTranslator.FromHtml(args.Length > 1 ? args[1] : "#2060C0");
+var cor = nome == "jogo" ? Color.Empty : ColorTranslator.FromHtml(args.Length > 1 ? args[1] : "#2060C0");
 ApplicationConfiguration.Initialize();
 Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
-Application.Run(new Janela(nome, cor));
+if (nome == "jogo") Application.Run(new Jogo(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "streemu-jogo.txt"), args.Length > 2 && int.TryParse(args[2], out int m) ? m : 0));
+else Application.Run(new Janela(nome, cor));
 
 sealed class Janela : Form
 {

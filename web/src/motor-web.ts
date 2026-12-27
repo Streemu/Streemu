@@ -14,7 +14,8 @@ const PADRAO_LOCAL: Readonly<Record<ChaveLocal, boolean>> = { dicasDeUso: true, 
 const SO_NO_APP: readonly ChaveDeConfig[] = [
   "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
   "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide",
-  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "encoder", "latencia", "escala", "tema", "soQuandoMarcarSerie", "interfaceNova", // o tema do navegador é o dele (motor.definirTema)
+  "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "encoder", "latencia", "escala", "tema", "soQuandoMarcarSerie", "interfaceNova",
+  "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros", "reacoesCanto", "reacoesTamanho", // o tema do navegador é o dele (motor.definirTema)
 ];
 const MOTIVO_SO_NO_APP = "Só no app do PC";
 const ehLocal = (chave: ChaveEditavel): chave is ChaveLocal => (CHAVES_LOCAIS as readonly string[]).includes(chave);

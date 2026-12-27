@@ -298,7 +298,8 @@ static partial class CasosDaPonte
             Exige((bool)Resp(ponte.Receber(Origem + "/", "{\"v\":1,\"id\":\"c2\",\"tipo\":\"config.obter\"}"))["ok"]!, "sem dados também responde");
             // a lista fechada tem as chaves que a tela usa e nenhuma do que o AppState guarda em segredo
             Exige(ConfigDaPonte.Chaves.SequenceEqual(["dicasDeUso", "animacoesLeves", "avisosDesligados", "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows", "soQuandoMarcarSerie", "interfaceNova", "interfaceNovaErro",
-                "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", "encoder", "latencia", "escala", "tema"]),
+                "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide",
+                "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros", "reacoesCanto", "reacoesTamanho", "encoder", "latencia", "escala", "tema"]),
                 "a lista fechada é só o que a tela usa: nenhuma chave de segredo, endereço ou id do AppState");
             Exige(ConfigDaPonte.Editaveis.OrderBy(c => c).SequenceEqual(ConfigDaPonte.Chaves.Where(c => c != "interfaceNovaErro").OrderBy(c => c)), "tudo o que se lê se edita, menos o texto do erro da interface nova");
         });
@@ -359,10 +360,10 @@ static partial class CasosDaPonte
                 }
             foreach (var n in new[] { 30, 75, 100 })
                 Exige((int)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"seloOpacidade\",\"valor\":{n}}}")))["dados"]!["valor"]! == n, $"opacidade {n}");
-            foreach (var chave in new[] { "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide" })
+            foreach (var chave in new[] { "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado", "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide", "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros" })
                 Exige((bool)Resp(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":true}}")))["ok"]!, $"{chave} liga");
             int aceitas = fonte.Definidas.Count;
-            foreach (var (chave, valor) in new[] { ("seloEstilo", "\"Pilula\""), ("seloEstilo", "true"), ("seloCanto", "\"meio\""), ("canalAtualizacao", "\"beta\""), ("encoder", "\"libx264\""), ("latencia", "80"), ("latencia", "\"90\""),
+            foreach (var (chave, valor) in new[] { ("seloEstilo", "\"Pilula\""), ("seloEstilo", "true"), ("seloCanto", "\"meio\""), ("reacoesCanto", "\"meio\""), ("reacoesTamanho", "1"), ("reacoesPermitidas", "\"nao\""), ("canalAtualizacao", "\"beta\""), ("encoder", "\"libx264\""), ("latencia", "80"), ("latencia", "\"90\""),
                 ("escala", "100"), ("tema", "\"\""), ("seloOpacidade", "29"), ("seloOpacidade", "101"), ("seloOpacidade", "75.5"), ("seloOpacidade", "\"75\""), ("seloPiscar", "\"sim\"") })
                 ExigeErro(ponte.Receber(Origem + "/", Cmd("config.definir", dados: $"{{\"chave\":\"{chave}\",\"valor\":{valor}}}")), Ponte.Motivo.ValorInvalido);
             Exige(fonte.Definidas.Count == aceitas, "valor inválido não grava");

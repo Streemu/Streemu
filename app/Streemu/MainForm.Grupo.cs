@@ -573,6 +573,7 @@ public sealed partial class MainForm
         _sessao.RegistrarLigacao(link);
         link.Tunnel.StateChanged += (s, _) => Ui(() => OnLinkState(link, s));
         link.Tunnel.Control += msg => Ui(() => AprenderSeenAs(link, msg)); // MainForm.Abertura.cs
+        OuvirReacoes(link); // MainForm.Reacoes.cs
         // conexão só de ida (e a volta dela): era o único aviso do túnel que ia para a tela do código; agora chega como aviso da sala
         link.Tunnel.Hint += msg => Ui(() => { if (_links.ContainsKey(link.SessionId)) Notify($"Ligação com {link.PeerNick}: {msg}"); });
         link.Tunnel.OneWayChanged += ida => Ui(() => { if (_links.ContainsKey(link.SessionId)) TelemetriaAvisoLigacao(link, ida); }); // MainForm.Sincronia.cs
@@ -599,6 +600,7 @@ public sealed partial class MainForm
         if (first && !link.IAmSender) { WarnIfStreamerSendsNoList(link); ContarQueComeceiAAssistir(link); ContarQueAbriUmaPrivada(link); } // MainForm.Atividades.cs: só live pública
         if (!link.IAmSender && !_linkViewers.ContainsKey(link.SessionId) && Environment.GetEnvironmentVariable("STREEMU_TEST_NOSTREAM") != "1")
             StartLinkViewer(link);
+        ApresentarReacoes(link); // MainForm.Reacoes.cs
         RefreshMembers();
     }
 
@@ -786,6 +788,7 @@ public sealed partial class MainForm
         EsquecerTaxaDoEspectador(sid); // MainForm.FpsDaLive.cs: quem sai deixa de limitar o FPS da live
         // "saiu" só para quem chegou a entrar (tocou o "entrou"); quem desistiu antes de conectar não faz som
         if (_linkEverConnected.Remove(sid) && link.IAmSender && !_closingLive) { TocarSom(Sons.Som.EspectadorSaiu); AnunciarSaidaDaLive(link.PeerId); }
+        EsquecerReacoes(sid); // MainForm.Reacoes.cs
         _watchersBySession.Remove(sid);
         _escaladaLatencia.Remove(sid);
         if (_linkViewers.Remove(sid, out var v)) v.Stop();

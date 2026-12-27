@@ -8,6 +8,7 @@ export const ajustesFalso: ModuloFalso<Mutavel> = {
   estado: () => ({ firewall: { estado: "semRegra", frase: "Ainda sem permissão nesta rede. Libere se os amigos não chegarem até você.", ocupado: false } }),
   acoes: {
     verSelo: () => ({}),
+    verReacoes: () => ({}),
     conferirFirewall: () => ({}),
     firewall: (e) => { e.firewall = { estado: "liberado", frase: "Liberado: os amigos conseguem chegar até você.", ocupado: false }; },
   },

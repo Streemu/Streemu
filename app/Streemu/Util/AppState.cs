@@ -65,6 +65,12 @@ public sealed class AppState
     public int LiveBadgeViewersMode { get; set; }
     public bool LiveBadgeCenterOnWide { get; set; }
     public bool OpenMyLiveOnStart { get; set; }
+    /// <summary>Spec 041: não aceitar reações na minha live; não mostrá-las sobre o jogo; o lugar (<c>LugarDasReacoes</c>) e o tamanho (0 a 2) delas; e esconder as mensagens dos vídeos que assisto.</summary>
+    public bool ReacoesDesligadas { get; set; }
+    public bool ReacoesForaDaMinhaTela { get; set; }
+    public int ReacoesLugar { get; set; } = 1;
+    public int ReacoesTamanho { get; set; } = 1;
+    public bool ReacoesDosOutrosEscondidas { get; set; }
     /// <summary>Ajustes > Aparência: não mandar aos espectadores o som de "alguém entrou/saiu" (spec 014). Falso = ligado, que é o padrão.</summary>
     public bool SomNaLiveDesligado { get; set; }
     /// <summary>Ajustes > Aparência > Animações leves (spec 042, 14): a revelação de insígnia nova vira na hora, sem antecipação, efeitos nem som ambiente (só o som da revelação), e a insígnia interativa fica em modo leve.

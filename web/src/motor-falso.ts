@@ -16,6 +16,7 @@ export const CONFIG_PADRAO: RespostaConfig = {
     liveBadgeHidden: false, openMyLiveOnStart: false, somNaLiveDesligado: false, ofertaFpsSobreOJogoDesligada: false, fpsSegueCapturaDesligado: false,
     seloEstilo: "bolinha", seloTamanho: "medio", seloOpacidade: 75, seloPiscar: false, seloCanto: "cimaDireita", seloEspectadores: true, seloModoFotos: "sempre", seloCentroNoUltrawide: false,
     decodificarNaPlaca: true, canalAtualizacao: "nightly", iniciarComWindows: false, soQuandoMarcarSerie: false, encoder: "auto", latencia: "auto", escala: "100", tema: "escuro",
+    reacoesPermitidas: true, reacoesNaMinhaTela: true, reacoesDosOutros: true, reacoesCanto: "esquerdaMeio", reacoesTamanho: "medio",
   },
   bloqueadas: {},
 };

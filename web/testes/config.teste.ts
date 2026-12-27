@@ -113,7 +113,7 @@ test("Interface nova (beta) em Sistema: some sem o valor do app, aparece com con
 test("as opções saem agrupadas na ordem, e a opção que o app não manda some (encoder no motor web, monitor comum, sem a chave)", () => {
   const live = categoriaPorId("live")!;
   const completa: RespostaConfig = CONFIG_PADRAO;
-  assert.deepEqual(emGrupos(opcoesDaCategoria(live, completa)).map((g) => g.titulo), ["Sinal de ao vivo", "Sua live", "Desempenho"]);
+  assert.deepEqual(emGrupos(opcoesDaCategoria(live, completa)).map((g) => g.titulo), ["Sinal de ao vivo", "Sua live", "Reações", "Desempenho"]);
   const semMonitorLargo: RespostaConfig = { valores: { ...completa.valores, seloCentroNoUltrawide: undefined }, bloqueadas: {} };
   assert.ok(opcoesDaCategoria(live, completa).some((o) => o.id === "selo-centro"));
   assert.ok(!opcoesDaCategoria(live, semMonitorLargo).some((o) => o.id === "selo-centro"));

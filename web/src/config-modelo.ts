@@ -13,6 +13,7 @@ export const EDITAVEIS: readonly ChaveEditavel[] = [
   "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
   "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide",
   "seloEstilo", "seloTamanho", "seloCanto", "seloModoFotos", "canalAtualizacao", "encoder", "latencia", "escala", "tema", "seloOpacidade",
+  "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros", "reacoesCanto", "reacoesTamanho",
 ];
 
 export function ehEditavel(chave: ChaveDeConfig): chave is ChaveEditavel {
@@ -24,7 +25,7 @@ export interface Escolha {
   readonly rotulo: string;
 }
 
-export type AcaoDoBotao = { readonly tela: NomeDeTela } | { readonly procurarAtualizacao: true } | { readonly verSelo: true };
+export type AcaoDoBotao = { readonly tela: NomeDeTela } | { readonly procurarAtualizacao: true } | { readonly verSelo: true } | { readonly verReacoes: true };
 
 export type Controle =
   /** `invertido`: a chave diz "desligado" e a tela mostra "ligado" (ex.: `avisosDesligados`). */
@@ -72,7 +73,7 @@ export interface CategoriaDaTela {
 }
 
 const SINAL = "Sinal de ao vivo", SUA_LIVE = "Sua live", DESEMPENHO = "Desempenho";
-const STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo";
+const REACOES = "Reações", STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo";
 
 const comSinal = (r: RespostaConfig): boolean => r.valores.liveBadgeHidden !== true;
 const escolhas = (...pares: readonly (readonly [string, string])[]): readonly Escolha[] => pares.map(([valor, rotulo]) => ({ valor, rotulo }));
@@ -146,6 +147,31 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
         dica: "Toca um som nos espectadores quando alguém entra ou sai da sua live. O som toca no Streemu de quem assiste (quem acabou de entrar não o ouve) e o sino de silenciar dele o cala. Quem está numa versão antiga não ouve.",
       },
       {
+        id: "reacoes", grupo: REACOES, rotulo: "Permitir reações", controle: { tipo: "interruptor", chave: "reacoesPermitidas", invertido: false },
+        dica: "Quem assiste pode mandar texto e emoji na sua live.",
+      },
+      {
+        id: "reacoes-tela", grupo: REACOES, rotulo: "Mostrar na minha tela", controle: { tipo: "interruptor", chave: "reacoesNaMinhaTela", invertido: false },
+        dica: "Só você vê, não vai para a transmissão. Em tela cheia exclusiva o Windows não deixa nada por cima.",
+        ativaSe: (r) => r.valores.reacoesPermitidas !== false,
+      },
+      {
+        id: "reacoes-canto", grupo: REACOES, rotulo: "Lugar",
+        controle: {
+          tipo: "escolha", chave: "reacoesCanto", lista: true,
+          opcoes: escolhas(["esquerdaCima", "Esquerda, em cima"], ["esquerdaMeio", "Esquerda, no meio"], ["esquerdaBaixo", "Esquerda, embaixo"], ["direitaCima", "Direita, em cima"], ["direitaMeio", "Direita, no meio"], ["direitaBaixo", "Direita, embaixo"]),
+        },
+        ativaSe: (r) => r.valores.reacoesPermitidas !== false && r.valores.reacoesNaMinhaTela !== false,
+      },
+      {
+        id: "reacoes-tamanho", grupo: REACOES, rotulo: "Tamanho",
+        controle: { tipo: "escolha", chave: "reacoesTamanho", opcoes: escolhas(["pequeno", "Pequeno"], ["medio", "Médio"], ["grande", "Grande"]) },
+      },
+      {
+        id: "reacoes-ver", grupo: REACOES, rotulo: "Ver como fica", dica: "Mostra uma mensagem de exemplo por 5 segundos.",
+        controle: { tipo: "botao", rotulo: "Mostrar na tela", acao: { verReacoes: true } },
+      },
+      {
         id: "fps", grupo: DESEMPENHO, rotulo: "Aviso de FPS baixo por cima do jogo", controle: { tipo: "interruptor", chave: "ofertaFpsSobreOJogoDesligada", invertido: true },
         dica: "Avisa por cima do jogo quando a live fica abaixo de 60 FPS.",
       },
@@ -161,6 +187,10 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
       {
         id: "placa", rotulo: "Decodificar na placa de vídeo", controle: { tipo: "interruptor", chave: "decodificarNaPlaca", invertido: false },
         dica: "Deixa a imagem mais fluida. Desligue se a imagem ficar preta. Vale para a próxima live que você abrir.",
+      },
+      {
+        id: "reacoes-outros", rotulo: "Reações sobre o vídeo", controle: { tipo: "interruptor", chave: "reacoesDosOutros", invertido: false },
+        dica: "Mostra as mensagens da live sobre o vídeo que você assiste.",
       },
     ],
   },
@@ -243,7 +273,7 @@ export function semUsoAqui(o: OpcaoDeConfig, motor: { temApp(): boolean; podePro
   if (o.controle.tipo !== "botao") return false;
   if ("procurarAtualizacao" in o.controle.acao) return !motor.podeProcurarAtualizacao();
   if ("tela" in o.controle.acao) return o.controle.acao.tela === "apoiar" && !motor.temApp(); // a tela Apoiar é do app
-  return "verSelo" in o.controle.acao && !motor.temApp();
+  return !motor.temApp(); // o selo e as reações de exemplo são do app
 }
 
 /** A opção vale para este PC e esta conta? A bloqueada some (ex.: "Animações leves" sem a liberação das insígnias); a `soComValor` segue o valor, bloqueada ou não. */

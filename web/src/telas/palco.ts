@@ -17,6 +17,7 @@ import {
 import { alvoDaTecla, aplicarGesto, chipsDoTopo, criarCliqueAdiado, vizinha, type Direcao } from "./palco-regras";
 import { atributo, criarBarra, criarComandos, criarFotos, escrever, type Barra } from "./palco-barra";
 import type { Motor } from "../contrato";
+import { ondeReagir } from "./reacoes-modelo";
 import type { TelaWeb } from "./tipos";
 
 interface Vista { abrir(): Promise<void>; sair(): void }
@@ -54,6 +55,7 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
   let quadro = 0;
   let relogio = 0;
   let apagarAviso = 0;
+  let reagirAoDesenhar: string | null = null; // o campo só abre depois que a barra daquela live recebeu o estado
   let posicoes: ResultadoLayout = { preset: "cheio", foco: null, pecas: [], excedentes: [] };
   let painelDeErro: HTMLElement | null = null;
   const tirarPainelDeErro = (): void => { painelDeErro?.remove(); painelDeErro = null; };
@@ -118,6 +120,11 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
   const acoesDaBarra = {
     focar: (id: string) => { clique.cancelar(); mudar(clicarNaPeca(local, id)); },
     fixar: (id: string) => { clique.cancelar(); mudar(local.fixada === id ? soltar(local) : escolherPreset(fixar(local, id), "foco")); },
+    reagir: (id: string) => {
+      const onde = ondeReagir(liveDe(id), telaCheia());
+      if (onde === "compor") void comandos.agir("compor", { id });
+      else if (onde === "barra") pecas.get(id)?.barra.reagir();
+    },
   };
 
   function volumePorPassos(id: string, passos: number): void {
@@ -310,9 +317,11 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
         podeFocar: visiveis(local).length > 1,
         telaCheia: telaCheia() === l.id,
         atalhoPequena: estado.atalhoPequena,
+        mostrarReacoes: estado.mostrarReacoes,
       });
     }
     devolverFoco();
+    if (reagirAoDesenhar !== null) { pecas.get(reagirAoDesenhar)?.barra.reagir(); reagirAoDesenhar = null; }
 
     if (local.entrouAgora !== null && apagarAviso === 0) apagarAviso = window.setTimeout(() => { apagarAviso = 0; local = limparAviso(local); if (aVista) desenharTopo(telaCheia()); }, 6000);
   }
@@ -323,6 +332,11 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
     const n = novoGesto(ultimoGesto, armazem.estado?.gesto ?? null);
     ultimoGesto = n.n;
     if (n.gesto === null) return;
+    // em tela cheia e na janela pequena quem atende é a faixa solta (pedir `compor` daqui devolveria o mesmo gesto, sem fim)
+    if (n.gesto.tipo === "reagir") {
+      if (ondeReagir(liveDe(n.gesto.id), telaCheia()) === "barra") reagirAoDesenhar = n.gesto.id;
+      return;
+    }
     aplicarGesto(n.gesto, lives(), telaCheia(), clique, {
       telaCheia: (id) => void comandos.agir("telaCheia", { id }),
       trocar: (id, alvo) => { local = trocar(local, id, alvo); },
@@ -359,6 +373,7 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
     e.preventDefault();
     if (t.tipo === "sair") void comandos.agir("tecla", { id, tecla: "esc" });
     else if (t.tipo === "telaCheia") void comandos.agir("telaCheia", { id });
+    else if (t.tipo === "reagir") { if (!e.repeat) acoesDaBarra.reagir(id); }
     else if (t.tipo === "mudo") { if (liveDe(id)?.previa !== true) comandos.mudo(id); }
     else volumePorPassos(id, t.passos);
   }

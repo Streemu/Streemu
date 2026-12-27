@@ -266,6 +266,7 @@ static class IdentityBehavior
                 ("using var ouro = new SolidBrush(Color.FromArgb(0xFF, 0xCF, 0x5A));", "o mesmo ouro do selo de apoio"),
             ],
             ["Ui/QualityPillOverlay.cs"] = [("const string GlyphWifi = \"\", GlyphReconnect = \"\", GlyphOk = \"\";", "glifos da pilula de qualidade (Segoe MDL2: WiFi, Refresh, CheckMark), fora do UiResources por ora")],
+            ["Ui/Reacoes/CartaoDeReacao.cs"] = [("static readonly Color Fundo = Color.FromArgb(166, 18, 12, 26), CorDoTexto = Color.FromArgb(250, 247, 252);", "cartao das reacoes (spec 041): fica sobre o jogo ou o video, igual nos dois temas")],
             ["Ui/Insignias/CatalogoDeInsignias.cs"] =
             [
                 ("[RoxoDegrade] = new(Color.FromArgb(56, 60, 200), Color.FromArgb(150, 30, 160), Color.FromArgb(146, 168, 255), Color.FromArgb(240, 140, 255)),", "paradas do degrade roxo das insignias (spec 042): cor do item, nao do tema"),

@@ -30,9 +30,11 @@ export interface LiveDoPalco {
   readonly cor: string | null;
   /** A qualidade que o amigo anuncia ("1080p 60 FPS"), ou nulo. */
   readonly anunciada: string | null;
+  /** Pode reagir agora (spec 041). */
+  readonly reacoes: boolean;
 }
 
-export type TipoDeGesto = "clique" | "duploClique" | "arrastoComeco" | "arrastoFim" | "menu" | "moveu";
+export type TipoDeGesto = "clique" | "duploClique" | "arrastoComeco" | "arrastoFim" | "menu" | "moveu" | "reagir";
 
 /** Um gesto feito sobre o vídeo (a página não o vê: a janela nativa está por cima). `n` só cresce. */
 export interface GestoDoPalco {
@@ -52,6 +54,8 @@ export interface EstadoDoPalcoWeb {
   readonly gesto: GestoDoPalco | null;
   /** Aviso do app enquanto há vídeo à vista (some sozinho). */
   readonly aviso: string | null;
+  /** As mensagens sobre os vídeos estão à vista. */
+  readonly mostrarReacoes: boolean;
 }
 
 export const temVideo = (l: LiveDoPalco): boolean => l.estado === "tocando" && !l.pequena;
@@ -155,15 +159,17 @@ export type TeclaDoPalco =
   | { readonly tipo: "sair" }
   | { readonly tipo: "telaCheia" }
   | { readonly tipo: "mudo" }
+  | { readonly tipo: "reagir" }
   | { readonly tipo: "volume"; readonly passos: number };
 
-/** Esc, F, M e setas na peça com foco (ou na faixa de controles). Num controle deslizante ou campo, as setas são dele. */
+/** Esc, F, M, R e setas na peça com foco (ou na faixa de controles). Num controle deslizante ou campo, as setas são dele. */
 export function teclaDoPalco(tecla: string, foco: "peca" | "deslizante" | "texto", comModificador: boolean): TeclaDoPalco | null {
   if (comModificador || foco === "texto") return null;
   switch (tecla) {
     case "Escape": return { tipo: "sair" };
     case "f": case "F": return { tipo: "telaCheia" };
     case "m": case "M": return { tipo: "mudo" };
+    case "r": case "R": return { tipo: "reagir" };
     case "ArrowUp": case "ArrowRight": return foco === "peca" ? { tipo: "volume", passos: 1 } : null;
     case "ArrowDown": case "ArrowLeft": return foco === "peca" ? { tipo: "volume", passos: -1 } : null;
     default: return null;

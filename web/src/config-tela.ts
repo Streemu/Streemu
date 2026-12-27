@@ -290,6 +290,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     b.addEventListener("click", () => {
       if ("tela" in acao) void pedir(() => motor.abrirTela(acao.tela));
       else if ("verSelo" in acao) void pedir(() => ajustes.acao("verSelo"));
+      else if ("verReacoes" in acao) void pedir(() => ajustes.acao("verReacoes"));
       else {
         b.disabled = true;
         b.textContent = "Procurando...";

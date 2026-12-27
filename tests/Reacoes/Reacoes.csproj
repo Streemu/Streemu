@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Só as regras puras das reações na live (spec 041): texto, limites, repasse e a fila à vista. Sem janela, sem rede. net10.0 de propósito: prova que o Android pode usar o mesmo arquivo. -->
+    <Compile Include="../../app/Streemu/Net/Reacoes.cs" Link="Net/Reacoes.cs" />
+    <Compile Include="../../app/Streemu/Ui/Reacoes/PilhaDeReacoes.cs" Link="PilhaDeReacoes.cs" />
+  </ItemGroup>
+</Project>

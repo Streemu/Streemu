@@ -5,6 +5,7 @@ using Streemu.Media;
 using Streemu.Net;
 using Streemu.Ui.Avatars;
 using Streemu.Ui.Multistream;
+using Streemu.Ui.ReacoesNaTela;
 using Streemu.Util;
 
 namespace Streemu.Ui.Web;
@@ -34,6 +35,10 @@ internal interface IDonoDoPalco
     /// <summary>Um vídeo passou a cobrir a página: nada pode ficar esperando atrás dele.</summary>
     void VideoApareceu();
     void Avisar(string frase);
+    /// <summary>Põe o teclado na página do palco, se a janela do app está ativa.</summary>
+    void FocarAPagina();
+    /// <summary>As mensagens da live aparecem sobre os vídeos (spec 041): escolha da pessoa, guardada.</summary>
+    bool MostrarReacoes { get => true; set { } }
 }
 
 /// <summary>O que o palco sabe de uma live além do player: quem, o quê, quem assiste, denúncia e a leitura de rede.</summary>
@@ -43,7 +48,8 @@ internal sealed record DadosDaLive(
     Func<IReadOnlyList<RosterEntry>> Quem,
     IMiniPlayerStore Memoria,
     PlayerOverlay.ReportHook? Denuncia = null,
-    PlayerOverlay.QualityFeed? Rede = null);
+    PlayerOverlay.QualityFeed? Rede = null,
+    GanchoDeReacoes? Reacoes = null);
 
 /// <summary>Uma live como o app a vê agora (para o sandbox e os testes): o estado do player e onde o vídeo está na tela.</summary>
 internal sealed record LiveNoApp(string Id, string Nome, string Estado, bool Hospedado, bool Visivel, Rectangle NaTela, bool TelaCheia, bool Pequena, bool VideoVisto,
@@ -54,7 +60,7 @@ internal sealed record LiveNoApp(string Id, string Nome, string Estado, bool Hos
 /// e desenha os controles, e aqui ficam as regras que precisam do player: fora de vista, tela cheia, janela pequena, volume pela roda, conserto e qualidade.
 /// Nasce quando o palco está vazio e a casca está de pé; se a casca morrer de vez, segue na tela de sempre como reserva (<see cref="Reservar"/>). Thread da tela.
 /// </summary>
-internal sealed class PalcoWeb : IPalcoDeLives
+internal sealed partial class PalcoWeb : IPalcoDeLives
 {
     const long AreaPequena = 640 * 360;
     const float FatorForaDoFoco = 0.3f;
@@ -74,6 +80,8 @@ internal sealed class PalcoWeb : IPalcoDeLives
         public IntPtr JanelaSeguida, DonoDaSeguida;
         public bool SeguidaEscondida, Visivel, Contada;
         public Action? AoMudarAudio, AoMudarAJanela;
+        public JanelaDeReacoes? Reacoes; // PalcoWeb.Reacoes.cs
+        public Form? DonoDasReacoes;
     }
 
     readonly IDonoDoPalco _dono;
@@ -107,6 +115,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         _dono = dono;
         _dono.Casca.Controls.Add(_host);
         _dono.Casca.SizeChanged += AoMudarOTamanho;
+        _dono.Janela.Move += AoMoverAJanela;
         _host.Gesto += AoGesto;
         _ = _host.Handle; // o player pede a peça de thread de fundo, e a casca pode ainda não estar na janela
         _relogio.Tick += (_, _) => Passo();
@@ -207,6 +216,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
 
     void Soltar(Live live)
     {
+        SoltarReacoes(live);
         if (live.AoMudarAudio != null) live.Viewer.Audio.Changed -= live.AoMudarAudio;
         if (live.AoMudarAJanela != null) { live.Viewer.HospedagemMudou -= live.AoMudarAJanela; live.Viewer.JanelaPropriaApareceu -= live.AoMudarAJanela; }
     }
@@ -227,6 +237,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         foreach (var live in _lives) Soltar(live);
         _lives.Clear();
         _dono.Casca.SizeChanged -= AoMudarOTamanho;
+        _dono.Janela.Move -= AoMoverAJanela;
         if (_reserva != null) _reserva.SizeChanged -= AoMudarOTamanho;
         _host.Gesto -= AoGesto;
         _host.Parent?.Controls.Remove(_host);
@@ -316,6 +327,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         if (aVista && _host.Parent is { } pai && pai.Controls.GetChildIndex(_host) != 0) _host.BringToFront();
         SeguirJanelas(aVista);
         OrdenarSeguidas(pedidas);
+        SeguirReacoes(aVista);
         Atenuar(pedidas);
 
         bool ha = SobreAPagina;
@@ -470,7 +482,9 @@ internal sealed class PalcoWeb : IPalcoDeLives
             // na pequena o "sempre no topo" do player ainda pode estar na fila: pôr a faixa atrás de uma janela comum a tiraria do topo e, pela regra do SetWindowPos, a dona junto
             // (a janela pequena ia para trás do jogo). O passo seguinte ordena
             if (live.Id == _pequena && !NoTopo(live.JanelaSeguida)) continue;
-            PlayerWindowOrder.PlaceAbove(faixa, live.JanelaSeguida);
+            // as mensagens da live moram no mesmo lugar: encostadas no player, em qualquer ordem, nenhuma das duas se mexe
+            if (live.Reacoes is { AVista: true } r) PlayerWindowOrder.PlaceAbove(faixa, live.JanelaSeguida, r.Handle);
+            else PlayerWindowOrder.PlaceAbove(faixa, live.JanelaSeguida);
         }
     }
 
@@ -515,7 +529,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
 
     /// <summary>O que, mudando, a página precisa saber sem esperar.</summary>
     string Resumo() => _cheia + _pequena + AvisoDeAgora + string.Concat(_lives.Select(l =>
-        $"|{l.Id}{l.Viewer.VideoSeen}{l.Viewer.Reopening}{l.Viewer.ConsertoAtivo}{l.Viewer.IsPreparingDirect3D}{l.Viewer.Audio.Percent}{l.Viewer.Audio.Muted}{l.Visivel}{l.Qualidade.Estado}"));
+        $"|{l.Id}{l.Viewer.VideoSeen}{l.Viewer.Reopening}{l.Viewer.ConsertoAtivo}{l.Viewer.IsPreparingDirect3D}{l.Viewer.Audio.Percent}{l.Viewer.Audio.Muted}{l.Visivel}{l.Qualidade.Estado}{PodeReagir(l)}"));
 
     void Publicar(bool jaJa = false)
     {
@@ -663,6 +677,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
     FaixaDoPalco NovaFaixa(string papel)
     {
         var faixa = new FaixaDoPalco(papel, () => CriarModulo(() => this, papel), () => _dono.PxDaPagina, () => _dono.EscalaDaCasca);
+        if (papel == "cheia") faixa.DevolveuOTeclado += _dono.FocarAPagina; // a janela pequena trata as teclas ela mesma (TeclaNaPequena)
         faixa.Apareceu += OrdenarFaixas; // a página pode ficar pronta depois de a janela do player já estar no lugar
         return faixa;
     }
@@ -718,7 +733,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         var alvo = JanelaPequenaRegra.Alvo(live.Dados?.Memoria.Load(), Screen.AllScreens.Select(s => s.WorkingArea), Cursor.Position, _dono.Janela.DeviceDpi / 96.0, live.Viewer.VideoAspect);
         janela.Bounds = new Rectangle(alvo.X - janela.Padding.Left, alvo.Y - janela.Padding.Top, alvo.Width + janela.Padding.Horizontal, alvo.Height + janela.Padding.Vertical);
         janela.Voltar += () => { VoltarDaPequena(); Relayout(); Publicar(); };
-        janela.Mexeu += () => { if (_janelaPequena == janela) { SeguirJanelas(_dono.PalcoAVista); _faixaPequena?.Esconder(); } };
+        janela.Mexeu += () => { if (_janelaPequena == janela) { SeguirJanelas(_dono.PalcoAVista); SeguirReacoes(_dono.PalcoAVista); _faixaPequena?.Esconder(); } };
         janela.Tecla = tecla => TeclaNaPequena(id, tecla);
         _uso.JanelaPequena++;
         // só depois do Show: ele avisa Mexeu ainda criando a janela, e o ffplay ganhava dona pela metade, deixando a janela pequena fora do "sempre no topo" (atrás do jogo)
@@ -744,6 +759,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         {
             case Keys.Escape: Depois(() => Pequena(id)); return true;
             case Keys.F: Depois(() => TelaCheia(id)); return true;
+            case Keys.R: Compor(id); return true;
             case Keys.M: Mudo(id); break;
             case Keys.Up or Keys.Right: if (!live.Viewer.IsPreview) RodaDoVolume.Aplicar(live.Viewer.Audio, 1); break;
             case Keys.Down or Keys.Left: if (!live.Viewer.IsPreview) RodaDoVolume.Aplicar(live.Viewer.Audio, -1); break;
@@ -761,6 +777,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         JanelaPequenaRegra.Lembrar(live?.Dados?.Memoria, janela.VideoNaTela, Screen.AllScreens.Select(s => s.WorkingArea));
         _pequena = null;
         _janelaPequena = null;
+        if (live != null) SoltarReacoes(live); // eram desta janela, que vai ser destruída
         _faixaPequena?.Dispose(); _faixaPequena = null;
         if (live != null && Seguida(live) && live.Viewer.Window.Handle != IntPtr.Zero)
         {
@@ -782,6 +799,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         VoltarDaPequena();
         SairDaCheia();
         _faixaCheia?.Dispose(); _faixaCheia = null;
+        foreach (var live in _lives) SoltarReacoes(live);
         _reserva = tela;
         _uso.CascaCaiu = true;
         _layout = null;
@@ -830,7 +848,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         _imagens.Comecar();
         var lives = _lives.Select(Descrever).ToList();
         _imagens.Terminar();
-        return PalcoDaPonte.Montar(new(lives, _cheia, _somSegueFoco, PlayerHotkey.Current, _gesto, AvisoDeAgora));
+        return PalcoDaPonte.Montar(new(lives, _cheia, _somSegueFoco, PlayerHotkey.Current, _gesto, AvisoDeAgora, _dono.MostrarReacoes));
     }
 
     static JsonObject Vazio() => PalcoDaPonte.Montar(new([], null, false, null, null));
@@ -876,7 +894,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
         var quem = (l.Dados?.Quem() ?? []).Select(p => new PessoaNoPalco(p.Nick, p.Avatar is { } a ? Foto(p.Id.Length > 0 ? p.Id : p.Nick, a) : null)).ToList();
         return new(l.Id, sobre.Nome, sobre.Jogo, sobre.Desde, l.Avatar?.Invoke() is { } foto ? Foto(l.Id, foto) : null, v.IsPreview, estado, frase, qualidade,
             v.Audio.Percent, v.Audio.Muted, quem, v.VideoAspect ?? 16d / 9,
-            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade());
+            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade(), PodeReagir(l));
     }
 
     // ------------------------------------------------------------------ denúncia
@@ -891,7 +909,7 @@ internal sealed class PalcoWeb : IPalcoDeLives
             if (_descartado || !(live.Visivel || live.Id == _pequena)) return null;
             var janela = live.Viewer.Window.Handle;
             if (janela == IntPtr.Zero || !live.Viewer.Window.TryGetClientBounds(out var video)) return null;
-            return DenunciaCaptura.Capturar(janela, video, () => { _faixaCheia?.Esconder(); _faixaPequena?.Esconder(); }, NosPontosDaDenuncia(id), () => CobertoPorOutraPeca(id, video));
+            return DenunciaCaptura.Capturar(janela, video, () => { _faixaCheia?.Esconder(); _faixaPequena?.Esconder(); foreach (var l in _lives) SoltarReacoes(l); }, NosPontosDaDenuncia(id), () => CobertoPorOutraPeca(id, video));
         }));
     }
 
@@ -965,6 +983,9 @@ internal sealed class PalcoWeb : IPalcoDeLives
             .Acao("denunciar", d => ComId(d, (p, id) => p.Denunciar(id)))
             .Acao("parar", d => ComId(d, (p, id) => Depois(p, () => p.Parar(id))))
             .Acao("somSegueFoco", d => { bool ligado = d.Booleano("ligado"); Palco().SomSegueFoco(ligado); return new JsonObject(); })
+            .Acao("reagir", d => ComId(d, (p, id) => p.Reagir(id, d.Texto("texto", 1000))))
+            .Acao("compor", d => ComId(d, (p, id) => Depois(p, () => p.Compor(id))))
+            .Acao("mostrarReacoes", d => { bool ligado = d.Booleano("ligado"); Palco()._dono.MostrarReacoes = ligado; return new JsonObject(); })
             .Acao("imagem", d =>
             {
                 string chave = PalcoDaPonte.LerChaveDeImagem(d);

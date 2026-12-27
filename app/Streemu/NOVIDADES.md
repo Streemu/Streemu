@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Reações na live:** mande texto ou emoji pelo botão Reagir (ou R). Aparece sobre o vídeo e sobre o jogo de quem transmite, sem tirar o foco nem entrar na transmissão. Só na interface nova.
 - **Interface nova também em PC sem o WebView2:** se faltar esse componente da Microsoft, o convite oferece instalar. Só baixa depois do seu clique, sem pedir administrador. Se falhar, o app continua como antes.
 - **Transmitir direto do Início:** com a janela larga, escolha o que mostrar, a qualidade e o som à direita das lives e comece a transmitir sem trocar de tela. Só na interface nova.
 - **Interface nova mais aconchegante:** telas com cantos macios e costura, roxo forte só no botão principal e Grupos, Configurações e Arquivos mais fáceis de ler. Embaixo do vídeo, o “Parar de assistir” fica sempre à vista. Só na interface nova.
@@ -66,6 +67,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Barra lateral de volta depois da tela cheia:** na interface nova ela podia ficar vazia ao sair da tela cheia.
 - **A imagem não para mais à toa para quem assiste:** quando quem transmitia também assistia a várias lives, a imagem deixava de se mexer por alguns segundos sem motivo.
 - **Janela no tamanho certo depois da tela cheia:** ela volta como estava e não aparece sozinha se a live acabar com o app minimizado. Minimizou em tela cheia? Abrindo pela bandeja, ela volta ocupando o monitor.
 - **Assistir e Parar transmissão no primeiro clique:** o Início às vezes ignorava o clique e pedia para clicar de novo, principalmente ao voltar do jogo ou quando uma live acabava de aparecer. Esse aviso saiu. Só na interface nova.

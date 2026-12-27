@@ -11,6 +11,8 @@ import {
 } from "./palco-modelo";
 import { criarImagens } from "./cinema-modelo";
 import { inicialDe } from "./transmitir.modelo";
+import { criarCampoDeReagir } from "./palco-reagir";
+import { campoNoEstadoNovo } from "./reacoes-modelo";
 
 export const escrever = (no: HTMLElement, texto: string): void => { if (no.textContent !== texto) no.textContent = texto; };
 export const atributo = (no: Element, nome: string, valor: string): void => { if (no.getAttribute(nome) !== valor) no.setAttribute(nome, valor); };
@@ -25,6 +27,8 @@ export interface Comandos {
   soltarVolume(id: string): void;
   /** O volume a mostrar: o que a pessoa acabou de escolher, até o app confirmar. */
   volumeDe(live: LiveDoPalco): number;
+  /** Nulo = foi; senão a frase da recusa, que fica junto do campo (e não no topo, como as outras). */
+  reagir(id: string, texto: string): Promise<string | null>;
 }
 
 export function criarComandos(armazem: Modulo<EstadoDoPalcoWeb>, falhou: (frase: string, id: string | null) => void): Comandos {
@@ -45,6 +49,10 @@ export function criarComandos(armazem: Modulo<EstadoDoPalcoWeb>, falhou: (frase:
   return {
     agir,
     mudo: (id) => void agir("mudo", { id }),
+    async reagir(id, texto) {
+      try { await armazem.acao("reagir", { id, texto }); return null; }
+      catch (e) { return e instanceof ErroDaPonte ? e.frase : "Não consegui falar com o app. Tente de novo."; }
+    },
     volume(id, valor, arrastando = false) {
       const v = locais.mexer(id, valor, performance.now(), arrastando);
       volumes.pedir(id, v);
@@ -116,11 +124,17 @@ export interface ContextoDaBarra {
   readonly podeFocar: boolean;
   readonly telaCheia: boolean;
   readonly atalhoPequena: string | null;
+  /** As mensagens sobre os vídeos estão à vista (o olho do campo de reagir). */
+  readonly mostrarReacoes: boolean;
 }
 
 export interface AcoesDaBarra {
   focar(id: string): void;
   fixar(id: string): void;
+  /** O botão Reagir: quem hospeda a barra decide se o campo abre aqui (`barra.reagir`) ou na faixa solta. */
+  reagir(id: string): void;
+  /** O campo fechou (Esc ou X). Sem isto, o foco volta ao botão Reagir. */
+  fechouOCampo?(): void;
 }
 
 export interface Barra {
@@ -130,11 +144,13 @@ export interface Barra {
   volume(): void;
   /** Uma frase no lugar do nome, até o mouse ou o foco mexer. */
   avisar(frase: string): void;
+  /** Abre o campo de reagir (ou volta o foco a ele), se a live aceita. */
+  reagir(): void;
 }
 
 export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra): Barra {
   let atual: LiveDoPalco | null = null;
-  let contexto: ContextoDaBarra = { focado: false, fixado: false, podeFocar: false, telaCheia: false, atalhoPequena: null };
+  let contexto: ContextoDaBarra = { focado: false, fixado: false, podeFocar: false, telaCheia: false, atalhoPequena: null, mostrarReacoes: true };
   let sobre: HTMLElement | null = null;
   const id = (): string => atual?.id ?? "";
 
@@ -182,7 +198,33 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   });
   mais.setAttribute("aria-expanded", "false");
 
-  const elemento = com(el("div", "pl-barra", undefined, [mudo, deslizante, info, qualidade, quem, extra, cheia, mais, parar]), { role: "group" });
+  const botaoReagir = botaoDeIcone("pl-btn-reagir", "Reagir (R)", icone("reagir"), () => acoes.reagir(id()));
+  botaoReagir.setAttribute("aria-expanded", "false");
+  botaoReagir.hidden = true;
+  const campo = criarCampoDeReagir({
+    enviar: (texto) => comandos.reagir(id(), texto),
+    mostrarReacoes: (ligado) => void comandos.agir("mostrarReacoes", { ligado }),
+    fechou: () => { fecharCampo(); if (acoes.fechouOCampo) acoes.fechouOCampo(); else botaoReagir.focus(); },
+  });
+
+  const elemento = com(el("div", "pl-barra", undefined, [mudo, deslizante, info, qualidade, quem, extra, botaoReagir, cheia, mais, parar, campo.elemento]), { role: "group" });
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (campo.aberto()) campo.ajustar(elemento.clientWidth); }).observe(elemento);
+
+  function fecharCampo(limpar = false): void {
+    campo.fechar(limpar);
+    elemento.classList.remove("reagindo");
+    botaoReagir.setAttribute("aria-expanded", "false");
+  }
+
+  function reagir(): void {
+    if (atual?.reacoes !== true) return;
+    elemento.classList.remove("aberta");
+    mais.setAttribute("aria-expanded", "false");
+    elemento.classList.add("reagindo");
+    botaoReagir.setAttribute("aria-expanded", "true");
+    campo.abrir();
+    campo.ajustar(elemento.clientWidth);
+  }
 
   let fraseDoApp: string | null = null;
 
@@ -210,8 +252,13 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   function atualizar(live: LiveDoPalco, ctx: ContextoDaBarra): void {
     const mudouMudo = atual === null || atual.mudo !== live.mudo;
     const mudouDeSaida = contexto.telaCheia !== ctx.telaCheia;
+    const noCampo = campoNoEstadoNovo(atual?.id ?? null, live.id);
+    if (noCampo === "limpar") fecharCampo(true);
     atual = live;
     contexto = ctx;
+    botaoReagir.hidden = !live.reacoes;
+    elemento.classList.toggle("com-reagir", live.reacoes);
+    campo.mensagensAVista(ctx.mostrarReacoes);
     atributo(elemento, "aria-label", live.previa ? "Controles da sua prévia" : `Controles da live de ${live.nome}`);
     if (mudouMudo) {
       mudo.replaceChildren(icone(live.mudo ? "semSom" : "som"));
@@ -276,5 +323,5 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
     escrever(frase, texto);
   }
 
-  return { elemento, atualizar, volume, avisar };
+  return { elemento, atualizar, volume, avisar, reagir };
 }

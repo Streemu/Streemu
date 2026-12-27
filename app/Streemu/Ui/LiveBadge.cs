@@ -118,18 +118,17 @@ public sealed class LiveBadge : Form
     {
         if (!Visible || !IsHandleCreated) { _raise.Stop(); return; }
         if (_exclusive) return;
-        var above = CoveredBy();
+        var above = QuemCobre(Handle, Bounds);
         if (above == IntPtr.Zero) return;
         LogCover(above);
         SetWindowPos(Handle, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
     }
 
-    /// <summary>A primeira janela à vista acima do selo (na ordem do Windows) que cobre o lugar dele; zero se nenhuma. Ignora as escondidas pelo DWM (apps da
+    /// <summary>A primeira janela à vista acima de <paramref name="janela"/> (na ordem do Windows) que cobre o lugar dela; zero se nenhuma. Ignora as escondidas pelo DWM (apps da
     /// loja suspensos) e as que deixam o clique passar (sobreposições transparentes, como a da NVIDIA e a do Discord), que não tampam o selo.</summary>
-    IntPtr CoveredBy()
+    internal static IntPtr QuemCobre(IntPtr janela, Rectangle me)
     {
-        var me = Bounds;
-        for (var h = Native.GetWindow(Handle, Native.GW_HWNDPREV); h != IntPtr.Zero; h = Native.GetWindow(h, Native.GW_HWNDPREV))
+        for (var h = Native.GetWindow(janela, Native.GW_HWNDPREV); h != IntPtr.Zero; h = Native.GetWindow(h, Native.GW_HWNDPREV))
         {
             if (!Native.IsWindowVisible(h) || Native.IsIconic(h)) continue;
             if ((Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE).ToInt64() & WsExTransparent) != 0) continue;
@@ -173,7 +172,7 @@ public sealed class LiveBadge : Form
                                : "[selo] o jogo saiu da tela cheia exclusiva; o selo volta a ficar por cima.");
         }
         // ainda tampado no relógio seguinte, pelo programa em primeiro plano = o jogo se pôs por cima de novo (o menu Iniciar ou a barra de tarefas não contam)
-        _coveredTicks = CoveredBy() is var above && above != IntPtr.Zero && SameProcess(above, Native.GetForegroundWindow()) ? _coveredTicks + 1 : 0;
+        _coveredTicks = QuemCobre(Handle, Bounds) is var above && above != IntPtr.Zero && SameProcess(above, Native.GetForegroundWindow()) ? _coveredTicks + 1 : 0;
         if (_warned) return;
         string? why = exclusive
             ? "Seu jogo está em tela cheia exclusiva: nesse modo o Windows não deixa o sinal de \"ao vivo\" aparecer por cima dele."

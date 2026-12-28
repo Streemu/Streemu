@@ -44,6 +44,12 @@ public sealed partial class MainForm
     bool AceitoReacoes => ReacoesDisponiveis && !_state.ReacoesDesligadas;
     bool TransmitindoAgora => _sender.Running || _fakeLive;
 
+    /// <summary>
+    /// Os emotes da Mumu se mexem (spec 060), menos para quem pediu menos animação, no app ou no Windows. O modo leve automático não conta: ele liga durante a própria live, e congelaria os emotes
+    /// justamente quando aparecem.
+    /// </summary>
+    bool AnimarEmotes => !LeveDaCascaWeb && UiMotion.Enabled;
+
     // ------------------------------------------------------------------ a ligação
 
     /// <summary>Do <see cref="AddLink"/>: na thread de rede só o tipo e o limite; o resto na da tela.</summary>
@@ -375,6 +381,7 @@ public sealed partial class MainForm
             ["naMinhaTela"] = !_state.ReacoesForaDaMinhaTela,
             ["foraDaTela"] = _state.ReacoesForaDaMinhaTela ? null : _reacoesNoJogo?.Motivo,
             ["podem"] = _reacoesDoHost.Capazes.Count,
+            ["animarEmotes"] = AnimarEmotes,
             ["mensagens"] = new JsonArray(_conversaDaLive.Linhas.Select(l => (JsonNode)new JsonObject
             {
                 ["n"] = l.N, ["nome"] = l.Mensagem.Nome, ["cor"] = l.Mensagem.Eu ? null : Hex(CorDe(l.Mensagem.De, claro)), ["texto"] = l.Mensagem.Texto,

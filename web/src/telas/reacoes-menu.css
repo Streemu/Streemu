@@ -1,0 +1,24 @@
+/* O menu de emotes (reacoes-menu.ts). Só os tokens do tema; por quadro, só transform e opacity. Sete colunas: três linhas baixas cobrem pouco do vídeo. */
+.emt { position: relative; box-sizing: border-box; padding: 14px 14px 10px; background: var(--surface-raised); color: var(--text); outline: none; }
+/* a costura por dentro, como a dos cartões do app */
+.emt::before { content: ""; position: absolute; inset: 5px; border: 1.5px dashed var(--costura); border-radius: 10px; pointer-events: none; }
+.emt-grade { display: grid; grid-template-columns: repeat(7, 60px); gap: 2px; }
+.emt-item { display: grid; place-items: center; height: 60px; min-width: 0; padding: 0; border: 0; border-radius: var(--raio-g); background: none; cursor: pointer; animation: emt-chega .18s ease-out backwards; }
+.emt-item img { width: 50px; height: 50px; transition: transform .14s ease-out; }
+.emt-item:hover, .emt-item:focus-visible { background: var(--selection-soft); }
+.emt-item:hover img, .emt-item:focus-visible img { transform: scale(1.14); }
+.emt-item:active img { transform: scale(.94); }
+.emt-item:focus-visible { outline-offset: -2px; }
+.emt-pe { height: 20px; margin-top: 4px; line-height: 20px; text-align: center; color: var(--text-muted); font-size: var(--tipo-caption); }
+.emt-pe.codigo { color: var(--text); font-weight: 700; }
+@keyframes emt-chega { from { opacity: 0; transform: translateY(6px) scale(.9); } }
+
+/* na janelinha do app: a sombra e o canto são do Windows */
+.janela > .emt { border: 1px solid var(--card-border); }
+/* suspenso numa tela, acima do botão que o abriu */
+.emt-suspenso { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 8px); width: min(462px, 100%); border: 1px solid var(--card-border); border-radius: var(--raio-g); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
+.emt-suspenso[hidden] { display: none; }
+.emt-suspenso::before { border-radius: calc(var(--raio-g) - 5px); }
+.emt-suspenso .emt-grade { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+
+@media (prefers-reduced-motion: reduce) { .emt-item { animation: none; } .emt-item img { transition: none; } }

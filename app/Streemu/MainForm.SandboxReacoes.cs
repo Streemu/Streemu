@@ -48,6 +48,31 @@ public sealed partial class MainForm
                     if (r != "\"ok\"") return new JsonObject { ["erro"] = "a pagina nao mandou: " + r };
                     break;
                 }
+                case "menu": // "dono,emote": o botão da Mumu na barra, a janela do menu (fora da tela, sem foco) e o clique no emote dentro dela
+                {
+                    if (_cascaWeb == null || !MenuNaPagina || !await Janela().PrepararAsync()) return new JsonObject { ["erro"] = "sem a janela de pagina" };
+                    var janela = Janela();
+                    janela.ForaDaTelaParaTeste = true;
+                    try
+                    {
+                        string r = await _cascaWeb.ExecutarAsync($$"""
+                            (()=>{const b=[...document.querySelectorAll('.pl-barra')].find(b=>b.offsetWidth&&b.querySelector('.pl-nome')?.textContent.trim().toLowerCase()==={{JsonSerializer.Serialize(dono.ToLowerInvariant())}});
+                            if(!b)return'sem barra';const campo=b.querySelector('.pl-reagir-campo');if(!campo)return'sem campo';
+                            if(!campo.offsetWidth){const abrir=[...b.querySelectorAll('button')].find(x=>x.offsetWidth&&/^Reagir/.test(x.getAttribute('aria-label')||''));if(!abrir)return'sem botao';abrir.click();}
+                            campo.value='';b.querySelector('.pl-emotes').click();return'ok'})()
+                            """);
+                        if (r != "\"ok\"") return new JsonObject { ["erro"] = "a pagina nao abriu o menu: " + r };
+                        for (int i = 0; i < 50 && !janela.Visible; i++) await Task.Delay(100);
+                        await Task.Delay(700); // as tiras carregam e os emotes comecam a se mexer
+                        string andando = await janela.Casca!.ExecutarAsync("[...document.querySelectorAll('.emt-item')].length+'/'+document.querySelectorAll('.emt-item img.andando').length");
+                        string escolheu = await janela.Casca!.ExecutarAsync($"(()=>{{const e=document.querySelector('.emt-item[data-emote={JsonSerializer.Serialize(texto)}]');if(!e)return'sem emote';e.click();return'ok'}})()");
+                        await Task.Delay(600);
+                        var depois = SandboxEstadoReacoes(GetForegroundWindow() == frente, GetFocus() == foco);
+                        depois["menu"] = new JsonObject { ["emotes"] = andando.Trim('"'), ["escolheu"] = escolheu.Trim('"'), ["aberto"] = janela.Visible, ["abriu_em_ms"] = (int)janela.UltimaAberturaMs };
+                        return depois;
+                    }
+                    finally { janela.ForaDaTelaParaTeste = false; }
+                }
                 case "host": EnviarReacaoDoHost(resto); break;
                 case "permitir": PermitirReacoes(resto != "nao"); break;
                 case "mostrar": MostrarReacoesNaMinhaTela(resto != "nao"); break;
@@ -56,6 +81,25 @@ public sealed partial class MainForm
                     if (_room?.Members.FirstOrDefault(m => string.Equals(m.Nick, resto, StringComparison.OrdinalIgnoreCase)) is not { } quem) return new JsonObject { ["erro"] = $"'{resto}' nao esta na sala" };
                     if (partes[0] == "silenciar") _reacoesDoHost.Silenciar(quem.Id); else _reacoesDoHost.Dessilenciar(quem.Id);
                     break;
+                }
+                case "pinturas": // "dono,texto" manda para a live dele; vazio só mede. Conta os desenhos de 1 s sobre os vídeos e sobre o meu jogo, já com a entrada terminada
+                {
+                    if (dono != "")
+                    {
+                        if (SandboxLigacoesDe(dono).FirstOrDefault() is not { } daLive) return new JsonObject { ["erro"] = $"nao assisto a live de '{dono}'" };
+                        ReagirNaLive(daLive, texto);
+                        await Task.Delay(900);
+                    }
+                    var antes = SandboxEstadoReacoes(true, true);
+                    await Task.Delay(1000);
+                    var depois = SandboxEstadoReacoes(GetForegroundWindow() == frente, GetFocus() == foco);
+                    int NoJogo(JsonObject e) => (int?)e["no_jogo"]?["pinturas"] ?? 0;
+                    depois["pinturas_no_jogo_em_1s"] = NoJogo(depois) - NoJogo(antes);
+                    int Soma(JsonObject e) => e["lives"]!.AsArray().Sum(l => (int)l!["pinturas"]!);
+                    depois["pinturas_em_1s"] = Soma(depois) - Soma(antes);
+                    int Quadros(JsonObject e) => e["lives"]!.AsArray().Sum(l => (int)l!["quadros"]!);
+                    depois["quadros_em_1s"] = Quadros(depois) - Quadros(antes); // só os desenhos em que um emote mudou de quadro
+                    return depois;
                 }
                 case "exemplo": MostrarExemploDeReacoes(); break;
                 case "foto":
@@ -97,7 +141,7 @@ public sealed partial class MainForm
             var j = palco.FirstOrDefault(p => p.Id == s?.Id);
             lives.Add(new JsonObject
             {
-                ["dono"] = l.PeerNick, ["pode"] = _reacoesPorLigacao.TryGetValue(l.SessionId, out var r) && r.Pode, ["novo"] = _ligacaoDaNovidade == l.SessionId, ["a_vista"] = j.Quantas, ["janela"] = Ret(j.NaTela),
+                ["dono"] = l.PeerNick, ["pode"] = _reacoesPorLigacao.TryGetValue(l.SessionId, out var r) && r.Pode, ["novo"] = _ligacaoDaNovidade == l.SessionId, ["a_vista"] = j.Quantas, ["pinturas"] = j.Pinturas, ["quadros"] = j.Quadros, ["janela"] = Ret(j.NaTela),
                 ["video"] = s == null ? null : Ret(s.NaTela),
                 ["dentro_do_video"] = s != null && !j.NaTela.IsEmpty && s.NaTela.Contains(j.NaTela),
                 ["sobre_o_app"] = j.Janela != IntPtr.Zero && SandboxAcima(j.Janela, Handle),
@@ -107,8 +151,8 @@ public sealed partial class MainForm
         }
         return new JsonObject
         {
-            ["pessoa"] = TestRole, ["mesma_frente"] = mesmaFrente, ["mesmo_foco"] = mesmoFoco, ["estado"] = EstadoDasReacoes(), ["aceitas"] = _reacoesDoHost.Aceitas, ["recusadas"] = _reacoesDoHost.Recusadas, ["lives"] = lives, ["apresentadas"] = _state.ReacoesApresentadas,
-            ["no_jogo"] = _reacoesNoJogo is { } n ? new JsonObject { ["a_vista"] = n.NaPilha, ["janela"] = Ret(n.AVista ? n.RetanguloNaTela : Rectangle.Empty), ["trabalhando"] = n.Trabalhando, ["motivo"] = n.Motivo, ["fora_da_captura"] = GetWindowDisplayAffinity(n.Handle, out uint a) && a == 0x11, ["clique_atravessa"] = SandboxAtravessa(n) } : null,
+            ["pessoa"] = TestRole, ["mesma_frente"] = mesmaFrente, ["mesmo_foco"] = mesmoFoco, ["estado"] = EstadoDasReacoes(), ["aceitas"] = _reacoesDoHost.Aceitas, ["recusadas"] = _reacoesDoHost.Recusadas, ["lives"] = lives, ["apresentadas"] = _state.ReacoesApresentadas, ["animar_emotes"] = AnimarEmotes,
+            ["no_jogo"] = _reacoesNoJogo is { } n ? new JsonObject { ["a_vista"] = n.NaPilha, ["pinturas"] = n.Pinturas, ["janela"] = Ret(n.AVista ? n.RetanguloNaTela : Rectangle.Empty), ["trabalhando"] = n.Trabalhando, ["motivo"] = n.Motivo, ["fora_da_captura"] = GetWindowDisplayAffinity(n.Handle, out uint a) && a == 0x11, ["clique_atravessa"] = SandboxAtravessa(n) } : null,
         };
     }
 }

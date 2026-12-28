@@ -39,6 +39,11 @@ internal interface IDonoDoPalco
     void FocarAPagina();
     /// <summary>As mensagens da live aparecem sobre os vídeos (spec 041): escolha da pessoa, guardada.</summary>
     bool MostrarReacoes { get => true; set { } }
+    /// <summary>Os emotes que se mexem podem se mexer (a pessoa não pediu menos animação).</summary>
+    bool AnimarEmotes => true;
+    /// <summary>O menu de emotes acima de <paramref name="ancora"/> (na tela); nulo = não escolheu. <paramref name="devolverFoco"/> põe o teclado de volta em quem o abriu.</summary>
+    Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale) => Task.FromResult<string?>(null);
+    void FecharEmotes() { }
 }
 
 /// <summary>O que o palco sabe de uma live além do player: quem, o quê, quem assiste, denúncia e a leitura de rede.</summary>
@@ -216,6 +221,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
 
     void Soltar(Live live)
     {
+        if (live.Id == _emotesDe) _dono.FecharEmotes();
         SoltarReacoes(live);
         if (live.AoMudarAudio != null) live.Viewer.Audio.Changed -= live.AoMudarAudio;
         if (live.AoMudarAJanela != null) { live.Viewer.HospedagemMudou -= live.AoMudarAJanela; live.Viewer.JanelaPropriaApareceu -= live.AoMudarAJanela; }
@@ -667,6 +673,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
     /// <summary>A tela cheia acabou (botão, Esc, F11, troca de tela): a faixa sai e o cursor volta.</summary>
     void EsquecerCheia()
     {
+        _dono.FecharEmotes();
         _cheia = null;
         _faixaCheia?.Esconder();
         _host.Cursor = Cursors.Default;
@@ -773,6 +780,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
     void VoltarDaPequena()
     {
         if (_pequena is not { } id || _janelaPequena is not { } janela) return;
+        _dono.FecharEmotes(); // o botão que o abriu vai sumir
         var live = Achar(id);
         JanelaPequenaRegra.Lembrar(live?.Dados?.Memoria, janela.VideoNaTela, Screen.AllScreens.Select(s => s.WorkingArea));
         _pequena = null;
@@ -848,7 +856,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
         _imagens.Comecar();
         var lives = _lives.Select(Descrever).ToList();
         _imagens.Terminar();
-        return PalcoDaPonte.Montar(new(lives, _cheia, _somSegueFoco, PlayerHotkey.Current, _gesto, AvisoDeAgora, _dono.MostrarReacoes));
+        return PalcoDaPonte.Montar(new(lives, _cheia, _somSegueFoco, PlayerHotkey.Current, _gesto, AvisoDeAgora, _dono.MostrarReacoes, _dono.AnimarEmotes));
     }
 
     static JsonObject Vazio() => PalcoDaPonte.Montar(new([], null, false, null, null));
@@ -984,6 +992,14 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
             .Acao("parar", d => ComId(d, (p, id) => Depois(p, () => p.Parar(id))))
             .Acao("somSegueFoco", d => { bool ligado = d.Booleano("ligado"); Palco().SomSegueFoco(ligado); return new JsonObject(); })
             .Acao("reagir", d => ComId(d, (p, id) => p.Reagir(id, d.Texto("texto", 1000))))
+            .AcaoAsync("emotes", async (d, encerrou) =>
+            {
+                var p = Palco();
+                string id = PalcoDaPonte.LerId(d, p.Vivas());
+                var ancora = PalcoDaPonte.LerAncora(d);
+                await Task.Yield(); // nada de janela abrindo de dentro do evento do navegador
+                return new JsonObject { ["emote"] = p._descartado ? null : await p.EscolherEmoteAsync(id, ancora, papel, encerrou) };
+            }, PrazoDosEmotes)
             .Acao("compor", d => ComId(d, (p, id) => Depois(p, () => p.Compor(id))))
             .Acao("abriuReagir", d => ComId(d, (p, id) => p.Achar(id)?.Dados?.Reacoes?.AbriuOCampo()))
             .Acao("mostrarReacoes", d => { bool ligado = d.Booleano("ligado"); Palco()._dono.MostrarReacoes = ligado; return new JsonObject(); })
@@ -1009,6 +1025,8 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
             });
     }
 
+    /// <summary>Quem fecha o menu esquecido aberto é o app (<c>MainForm.EscolherEmoteAsync</c>), antes disto.</summary>
+    static readonly TimeSpan PrazoDosEmotes = TimeSpan.FromMinutes(5);
     const int GwlExStyle = -20, TetoDeJanelas = 10_000;
     const long WsExTopMost = 0x8;
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();

@@ -69,6 +69,36 @@ static class MenuWebBehavior
         Console.WriteLine($"  abrir o menu: primeira {quente:0} ms, seguinte {segunda:0} ms, depois de suspensa {suspensa:0} ms");
         Check(segunda < 250 && suspensa < 1000, "abrir o menu demorou demais");
 
+        // o menu de emotes (spec 060): a grade inteira numa tela só, os animados se mexendo, a escolha pelo clique e o Esc; com a animação desligada, todos parados
+        string? emote = null;
+        async Task AbrirEmotes(string chave, bool animar)
+        {
+            await Task.Delay(400);
+            Check(janela.MostrarEmotes(chave, () => [.. Reacoes.Emotes.Select(id => new ItemDeMenu(id, id, () => emote = id))], animar, new Rectangle(0, 0, 10, 10), () => { }, () => fechados++, () => { }), "o menu de emotes não abriu");
+            await Ate(() => janela.Visible && janela.Width > 300, 10_000, "a janela não mostrou os emotes");
+        }
+        const string Andando = "document.querySelectorAll('.emt-item img.andando').length";
+        fechados = 0;
+        await AbrirEmotes("emotes:p1", true);
+        double emotesMs = janela.UltimaAberturaMs;
+        Check(await Js("document.querySelectorAll('.emt-item').length") == $"{Reacoes.Emotes.Count}", "faltou emote no menu");
+        await Esperar($"{Andando}==={Reacoes.Animados.Count}", "nem todos os animados se mexem");
+        Check(await Js("(e=>Math.ceil(e.offsetWidth)+'x'+Math.ceil(e.scrollHeight+e.offsetHeight-e.clientHeight))(document.querySelector('.emt'))") == $"\"{janela.Width}x{janela.Height}\"", $"o menu de emotes não coube na janela: {janela.Size}");
+        await Js("document.querySelector('.emt').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))");
+        Check(await Js("document.activeElement.dataset.emote+document.querySelector('.emt-pe').textContent") == "\"smug:smug:\"", "a seta não entrou no primeiro emote");
+        await Js("document.querySelector('[data-emote=jam]').closest('button').click()");
+        await Ate(() => emote == "jam" && !janela.Visible && fechados == 1, 5_000, "o emote escolhido não voltou");
+        Check(await Js("document.querySelectorAll('.emt').length") == "0", "fechado, o menu continuou montado");
+        await AbrirEmotes("emotes:p2", false);
+        await Task.Delay(500);
+        Check(await Js(Andando) == "0", "com a animação desligada os emotes se mexeram");
+        await Js("document.querySelector('.emt').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+        await Ate(() => !janela.Visible && fechados == 2, 5_000, "o Esc não fechou os emotes");
+        await AbrirEmotes("emotes:p3", true);
+        janela.FecharEmotes();
+        Check(!janela.Visible && fechados == 3 && emote == "jam" && janela.Owner == dono, "fechar pelo app (a live acabou)");
+        Console.WriteLine($"  abrir os emotes: {emotesMs:0} ms, {janela.Size}");
+
         var denuncia = janela.PedirDenunciaAsync("Lia", podeCapturar: true);
         await Esperar("!!document.querySelector('.denuncia')", "a caixa de denúncia não apareceu");
         await Js("var r=document.querySelectorAll('.denuncia input[type=radio]')[1];r.checked=true;r.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('.denuncia .botao.primario').click()");

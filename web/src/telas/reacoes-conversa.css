@@ -14,7 +14,16 @@
 .rc-calar:hover { background: var(--selection-soft); color: var(--text); }
 .rc-vazio, .rc-fora { margin: 0; }
 .rc-erro { margin: 0; color: var(--tela-erro-texto); }
-.rc-responder { display: flex; gap: 8px; }
+.rc-responder { position: relative; display: flex; gap: 8px; }
 .rc-responder .campo { flex: 1; min-width: 0; max-width: none; }
+.rc-texto .emote { width: 24px; height: 24px; vertical-align: middle; }
+.rc-texto.so-emotes .emote { width: 40px; height: 40px; }
+/* a tira no lugar da imagem parada; o corte de 1 px esconde o fio do quadro vizinho quando o tamanho cai em meio pixel */
+.emote.andando { object-fit: cover; clip-path: inset(0 1px); }
+.rc-trocar { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; padding: 0 2px; border: 0; border-radius: var(--raio-controle); background: none; cursor: pointer; }
+.rc-trocar:hover { background: var(--selection-soft); }
+.rc-trocar[aria-expanded="true"] { background: var(--accent-muted); }
+.rc-trocar:disabled { opacity: .5; cursor: default; }
+.rc-trocar img { width: 28px; height: 28px; }
 .rc-silenciados { display: flex; flex-wrap: wrap; gap: 6px; }
 .rc-silenciado { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--card-border); border-radius: 999px; }

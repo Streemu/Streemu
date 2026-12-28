@@ -34,7 +34,7 @@ export function palcoDeExemplo(caso: string | null = "2"): PalcoFalso {
   if (caso === "pequena") lives[1] = { ...lives[1]!, pequena: true };
   if (caso === "previa") lives[1] = { ...lives[1]!, nome: "Sua prévia", previa: true, podeDenunciar: false, quem: [], reacoes: false, reagirNovo: false };
   if (typeof location !== "undefined" && new URLSearchParams(location.search).get("sozinha") === "1") lives.splice(0, 1);
-  return { lives, telaCheia: caso === "telacheia" ? "p2" : null, somSegueFoco: false, atalhoPequena: "Ctrl+Alt+M", gesto: null, aviso: null, mostrarReacoes: true };
+  return { lives, telaCheia: caso === "telacheia" ? "p2" : null, somSegueFoco: false, atalhoPequena: "Ctrl+Alt+M", gesto: null, aviso: null, mostrarReacoes: true, animarEmotes: true };
 }
 
 function achar(e: PalcoFalso, id: unknown): number {
@@ -82,6 +82,7 @@ export function criarPalcoFalso(estado: () => PalcoFalso = () => palcoDeExemplo(
         const l = e.lives[achar(e, d["id"])]!;
         if (!l.reacoes || parametro("reacoes") === "recusa") throw new ErroDaPonte("valor_invalido", "Espere um instante.");
       },
+      emotes: (e, d) => { achar(e, d["id"]); return { emote: parametro("emote") }; },
       // `&reacoes=nova` mostra a aura do botão Reagir na primeira live
       abriuReagir: (e, d) => mudar(e, d["id"], () => ({ reagirNovo: false })),
       mostrarReacoes: (e, d) => { e.mostrarReacoes = d["ligado"] === true; },

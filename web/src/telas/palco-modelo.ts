@@ -58,6 +58,8 @@ export interface EstadoDoPalcoWeb {
   readonly aviso: string | null;
   /** As mensagens sobre os vídeos estão à vista. */
   readonly mostrarReacoes: boolean;
+  /** Os emotes da Mumu podem se mexer (spec 060). */
+  readonly animarEmotes: boolean;
 }
 
 export const temVideo = (l: LiveDoPalco): boolean => l.estado === "tocando" && !l.pequena;

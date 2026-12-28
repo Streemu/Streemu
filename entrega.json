@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "346da6ac5d81dcb0617572bbadccd149fd9d9573",
-    "notas":  "- Apresenta o botão Reagir na primeira live assistida",
+    "privado":  "dea98ab322cdec86dcedffb511ebcce4ce6937c5",
+    "notas":  "- Fecha o menu de emotes quando quem o abriu sai de cena\n- Devolve o teclado à barra antes de fechar o menu de emotes\n- Troca a faixa de emotes por um menu com todos se mexendo\n- Mede no sandbox que o emote fica parado sobre o jogo\n- Anima os emotes da Mumu na conversa e sobre o vídeo\n- Corrige a recusa que escondia os emotes na barra estreita\n- Adiciona os emotes da Mumu às reações na live",
     "obrigatoria":  false
 }

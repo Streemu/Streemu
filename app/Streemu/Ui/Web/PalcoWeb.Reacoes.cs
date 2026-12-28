@@ -35,11 +35,41 @@ internal sealed partial class PalcoWeb
         Publicar(id, TipoDeGesto.Reagir, Point.Empty);
     }
 
+    string? _emotesDe;
+    int _pedidosDeEmote;
+
+    /// <summary>O menu de emotes, acima do botão da barra (na página do palco ou na faixa solta) que o pediu.</summary>
+    internal async Task<string?> EscolherEmoteAsync(string id, Rectangle botao, string? papel, CancellationToken encerrou)
+    {
+        if (Achar(id) is not { } live || !PodeReagir(live)) return null;
+        var faixa = papel switch { "cheia" => _faixaCheia, "pequena" => _faixaPequena, _ => null };
+        if (papel != null && faixa is not { IsDisposed: false, Visible: true }) return null;
+        double e = _dono.PxDaPagina;
+        Control pagina = faixa ?? _dono.Casca;
+        var ancora = pagina.RectangleToScreen(new((int)Math.Round(botao.X * e), (int)Math.Round(botao.Y * e), (int)Math.Round(botao.Width * e), (int)Math.Round(botao.Height * e)));
+        int pedido = ++_pedidosDeEmote;
+        _emotesDe = id;
+        bool Vale() => !_descartado && pedido == _pedidosDeEmote && !encerrou.IsCancellationRequested && Achar(id) != null && faixa is null or { IsDisposed: false, Visible: true };
+        // a página que pediu morreu: o menu dela não fica na tela sem ter a quem responder
+        using var fim = encerrou.Register(() => { if (_dono.Janela is { IsHandleCreated: true, IsDisposed: false } j) j.BeginInvoke(() => { if (pedido == _pedidosDeEmote) _dono.FecharEmotes(); }); });
+        try { return await _dono.EscolherEmoteAsync(id, ancora, () => DevolverTecladoABarra(faixa), Vale); }
+        finally { if (pedido == _pedidosDeEmote) _emotesDe = null; }
+    }
+
+    void DevolverTecladoABarra(FaixaDoPalco? faixa)
+    {
+        if (_descartado) return;
+        if (faixa is { IsDisposed: false, Visible: true }) { faixa.Focar(); return; }
+        if (faixa != null && faixa == _faixaPequena) { _janelaPequena?.Activate(); return; }
+        _dono.Janela.Activate();
+        _dono.FocarAPagina();
+    }
+
     /// <summary>Chegou uma mensagem desta live (ou a minha saiu).</summary>
     internal void Reagiram(Viewer viewer, MensagemDeReacao m, Color cor, AvatarImage? foto)
     {
         if (_descartado || _reserva != null || !_dono.MostrarReacoes || _lives.FirstOrDefault(l => l.Viewer == viewer) is not { } live) return;
-        live.Reacoes ??= new JanelaDeReacoes(sobreOJogo: false, 4);
+        live.Reacoes ??= new JanelaDeReacoes(sobreOJogo: false, 4, () => _dono.AnimarEmotes);
         SeguirReacoes(live, _dono.PalcoAVista);
         live.Reacoes.Acrescentar(m, cor, foto);
         SeguirReacoes(live, _dono.PalcoAVista);
@@ -120,6 +150,6 @@ internal sealed partial class PalcoWeb
     }
 
     /// <summary>Onde estão as mensagens de cada live agora (sandbox e testes).</summary>
-    internal IReadOnlyList<(string Id, Rectangle NaTela, int Quantas, IntPtr Janela)> SituacaoDasReacoes() =>
-        _lives.Where(l => l.Reacoes is { IsDisposed: false }).Select(l => (l.Id, l.Reacoes!.AVista ? l.Reacoes.RetanguloNaTela : Rectangle.Empty, l.Reacoes.NaPilha, l.Reacoes.Handle)).ToList();
+    internal IReadOnlyList<(string Id, Rectangle NaTela, int Quantas, IntPtr Janela, int Pinturas, int Quadros)> SituacaoDasReacoes() =>
+        _lives.Where(l => l.Reacoes is { IsDisposed: false }).Select(l => (l.Id, l.Reacoes!.AVista ? l.Reacoes.RetanguloNaTela : Rectangle.Empty, l.Reacoes.NaPilha, l.Reacoes.Handle, l.Reacoes.Pinturas, l.Reacoes.QuadrosDosEmotes)).ToList();
 }

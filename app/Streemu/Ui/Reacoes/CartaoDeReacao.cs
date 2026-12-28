@@ -7,12 +7,12 @@ using Streemu.Util;
 namespace Streemu.Ui.ReacoesNaTela;
 
 /// <summary>
-/// O desenho de uma mensagem: pílula escura translúcida, a foto (ou a inicial), nome, texto e o ×N. Só emoji aparece grande. Desenhado uma vez, num bitmap; as cores são as da mídia (fundo escuro
+/// O desenho de uma mensagem: pílula escura translúcida, a foto (ou a inicial), nome, texto (com os emotes) e o ×N. Só emoji ou emote aparece grande. Desenhado uma vez, num bitmap (o emote que se mexe é redesenhado por cima, spec 060); as cores são as da mídia (fundo escuro
 /// nos dois temas), porque atrás está um jogo ou um vídeo.
 /// </summary>
 internal static class CartaoDeReacao
 {
-    const float FonteBase = 15, FonteDoEmoji = 34, FotoBase = 24, FolgaX = 9, FolgaY = 6, RaioBase = 13;
+    const float FonteBase = 15, FonteDoEmoji = 34, FotoBase = 24, FolgaX = 9, FolgaY = 6, RaioBase = 13, EmoteNoTexto = 28, EmoteGrande = 56;
     static readonly Color Fundo = Color.FromArgb(166, 18, 12, 26), CorDoTexto = Color.FromArgb(250, 247, 252);
 
     // legíveis no fundo de cada tema e distintas entre si; quem escolheu a cor do nome (spec 042) usa a dele
@@ -28,16 +28,22 @@ internal static class CartaoDeReacao
         return CatalogoDeInsignias.CorDoNome(corEscolhida, claro) ?? (claro ? NoClaro : NoEscuro)[soma % (uint)NoEscuro.Length];
     }
 
-    public static Bitmap Desenhar(MensagemDeReacao m, int vezes, Color corDoNome, AvatarImage? foto, double escala, int larguraMaxima)
+    /// <param name="animados">Com uma lista, os emotes que se mexem ficam fora do desenho e os lugares deles (no cartão) vão para ela; nula, todos saem parados.</param>
+    public static Bitmap Desenhar(MensagemDeReacao m, int vezes, Color corDoNome, AvatarImage? foto, double escala, int larguraMaxima, List<EmoteNoLugar>? animados = null)
     {
         int D(float v) => Math.Max(1, (int)Math.Round(v * escala));
         int lado = D(FotoBase), folgaX = D(FolgaX), folgaY = D(FolgaY);
         float fonte = (float)(FonteBase * escala);
         bool grande = Net.Reacoes.SoEmoji(m.Texto);
         // as marcas isolam a direção: um nome em árabe não inverte a mensagem ao lado
-        var trechos = new List<Trecho> { new($"\u2068{m.Nome}\u2069  ", corDoNome, fonte, Forte: true), new(m.Texto, CorDoTexto, grande ? (float)(FonteDoEmoji * escala) : fonte) };
+        var trechos = new List<Trecho> { new($"\u2068{m.Nome}\u2069  ", corDoNome, fonte, Forte: true) };
+        float fonteDoTexto = grande ? (float)(FonteDoEmoji * escala) : fonte;
+        int ladoDoEmote = D(grande ? EmoteGrande : EmoteNoTexto);
+        foreach (var p in Net.Reacoes.Partir(m.Texto))
+            trechos.Add(p.Emote is { } id ? new("\uFFFC", CorDoTexto, ladoDoEmote, Imagem: ImagensDosEmotes.Imagem(id, ladoDoEmote), Animado: animados != null && Net.Reacoes.Animados.ContainsKey(id) ? id : null) : new(p.Texto, CorDoTexto, fonteDoTexto));
         if (vezes > 1) trechos.Add(new($"  ×{vezes}", corDoNome, fonte, Forte: true));
-        using var texto = TextoColorido.Desenhar(trechos, Math.Max(D(60), larguraMaxima - lado - folgaX * 3)) ?? new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
+        var lugares = animados == null ? null : new List<EmoteNoLugar>();
+        using var texto = TextoColorido.Desenhar(trechos, Math.Max(D(60), larguraMaxima - lado - folgaX * 3), lugares) ?? new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
         int altura = Math.Max(lado, texto.Height) + folgaY * 2, esquerda = folgaX + lado + folgaX;
         var bmp = new Bitmap(esquerda + texto.Width + folgaX, altura, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(bmp);
@@ -47,7 +53,9 @@ internal static class CartaoDeReacao
         // numa mensagem longa a foto fica na altura da primeira linha, e não no meio
         int topoDaFoto = grande || texto.Height <= lado * 1.4 ? (altura - lado) / 2 : folgaY;
         DesenharFoto(g, new Rectangle(folgaX, topoDaFoto, lado, lado), m.Nome, corDoNome, foto);
-        g.DrawImage(texto, new Rectangle(esquerda, (altura - texto.Height) / 2, texto.Width, texto.Height));
+        int topoDoTexto = (altura - texto.Height) / 2;
+        g.DrawImage(texto, new Rectangle(esquerda, topoDoTexto, texto.Width, texto.Height));
+        if (lugares != null) foreach (var l in lugares) animados!.Add(l with { Onde = l.Onde with { X = l.Onde.X + esquerda, Y = l.Onde.Y + topoDoTexto } });
         return bmp;
     }
 

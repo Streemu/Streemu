@@ -61,6 +61,8 @@ public sealed partial class MainForm
         if (!Automated) _state.Save();
         if (_animacoesLeves.Checked != leves) _animacoesLeves.Checked = leves;
         NotificarConfigWeb();
+        AvisarModulo(ModuloReacoes); // os emotes que se mexem param ou voltam na hora
+        AvisarModulo(Streemu.Ui.Web.PalcoDaPonte.Modulo);
     }
 
     // ------------------------------------------------------------------ o aviso discreto

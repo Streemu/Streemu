@@ -13,7 +13,7 @@ internal sealed record ItemDeMenu(string Id, string Rotulo, Action? Fazer = null
 }
 
 /// <summary>De que lado do item clicado o menu abre.</summary>
-internal enum LadoDoMenu { Direita, Abaixo }
+internal enum LadoDoMenu { Direita, Abaixo, Acima }
 
 /// <summary>O que o app faz com o que a janela da página manda. Tudo já validado pelo módulo.</summary>
 internal sealed record FonteDaJanela(
@@ -40,6 +40,9 @@ internal static class MenuDaPonte
     {
         ["seq"] = seq, ["tipo"] = "menu", ["titulo"] = titulo, ["itens"] = Itens(itens),
     };
+
+    /// <summary>O menu de emotes da Mumu (spec 060): a página tem a grade; daqui só vai se eles podem se mexer. A escolha volta como em qualquer menu, com o id do emote.</summary>
+    public static JsonObject DeEmotes(int seq, bool animar) => new() { ["seq"] = seq, ["tipo"] = "emotes", ["animar"] = animar };
 
     static JsonArray Itens(IReadOnlyList<ItemDeMenu> itens) => new(itens.Select(i =>
     {
@@ -79,7 +82,7 @@ internal static class MenuDaPonte
         return null;
     }
 
-    /// <summary>O canto do menu: ao lado (ou embaixo) do item clicado; sem espaço, do outro lado; sempre dentro da área de trabalho.</summary>
+    /// <summary>O canto do menu: ao lado (embaixo, ou em cima) do item clicado; sem espaço, do outro lado; sempre dentro da área de trabalho.</summary>
     public static Point Posicionar(Rectangle ancora, Size tamanho, Rectangle area, LadoDoMenu lado)
     {
         int x, y;
@@ -88,6 +91,12 @@ internal static class MenuDaPonte
             x = ancora.Right + Folga;
             if (x + tamanho.Width > area.Right && ancora.Left - Folga - tamanho.Width >= area.Left) x = ancora.Left - Folga - tamanho.Width;
             y = ancora.Top;
+        }
+        else if (lado == LadoDoMenu.Acima)
+        {
+            x = ancora.Left;
+            y = ancora.Top - Folga - tamanho.Height;
+            if (y < area.Top && ancora.Bottom + Folga + tamanho.Height <= area.Bottom) y = ancora.Bottom + Folga;
         }
         else
         {

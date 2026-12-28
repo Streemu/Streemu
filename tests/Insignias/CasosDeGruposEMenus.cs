@@ -147,6 +147,8 @@ static class CasosDeGruposEMenus
             Exige(MenuDaPonte.Posicionar(new Rectangle(1800, 100, 100, 40), tamanho, area, LadoDoMenu.Direita) == new Point(1546, 100), "sem espaço, do outro lado");
             Exige(MenuDaPonte.Posicionar(new Rectangle(100, 1000, 100, 30), tamanho, area, LadoDoMenu.Abaixo) == new Point(100, 696), "sem espaço embaixo, sobe");
             Exige(MenuDaPonte.Posicionar(new Rectangle(0, 1000, 260, 40), tamanho, area, LadoDoMenu.Direita) == new Point(264, 740), "nunca passa da área de trabalho");
+            Exige(MenuDaPonte.Posicionar(new Rectangle(100, 1000, 32, 32), tamanho, area, LadoDoMenu.Acima) == new Point(100, 1000 - 4 - tamanho.Height), "acima do botão da barra");
+            Exige(MenuDaPonte.Posicionar(new Rectangle(100, 20, 32, 32), tamanho, area, LadoDoMenu.Acima) == new Point(100, 56), "sem espaço em cima, desce");
             Exige(MenuDaPonte.Dentro(new Point(-50, -50), new Size(3000, 2000), area) == new Point(0, 0), "maior que a tela começa no canto");
         });
 

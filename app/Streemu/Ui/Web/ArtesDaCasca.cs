@@ -21,7 +21,7 @@ internal static partial class ArtesDaCasca
     };
 
     /// <summary>A arte do app que a página pede por endereço, já no tamanho em que aparece (a Mumu do vazio, o logo da barra, o gato dos Arquivos e a Mumu da Entrada): lista fechada. Vai por endereço e não em base64 no pacote, que toda WebView2 carrega.</summary>
-    static readonly Dictionary<string, string> ArteDoApp = new(StringComparer.Ordinal)
+    static readonly Dictionary<string, string> ArteDoApp = ComEmotes(new(StringComparer.Ordinal)
     {
         ["arte/mumu-inicio.png"] = "Streemu.Arte.mumu-inicio.png",
         ["arte/mumu-inicio-claro.png"] = "Streemu.Arte.mumu-inicio-claro.png",
@@ -29,7 +29,15 @@ internal static partial class ArtesDaCasca
         ["arte/logo-barra-claro.png"] = "Streemu.Arte.logo-barra-claro.png",
         ["arte/arquivos-gato.png"] = "Streemu.Arte.arquivos-gato.png",
         ["arte/entrada-mumu.png"] = "Streemu.Arte.entrada-mumu.png",
-    };
+    });
+
+    /// <summary>A página só pede os emotes pequenos (96 px), parados e em tira: o maior que ela mostra tem 40 px CSS.</summary>
+    static Dictionary<string, string> ComEmotes(Dictionary<string, string> artes)
+    {
+        foreach (var id in Net.Reacoes.Emotes) artes[$"arte/emote-{id}-pequeno.png"] = $"Streemu.Arte.emote-{id}-pequeno.png";
+        foreach (var id in Net.Reacoes.Animados.Keys) artes[$"arte/emote-{id}-anim-pequeno.png"] = $"Streemu.Arte.emote-{id}-anim-pequeno.png";
+        return artes;
+    }
 
     /// <summary>Os caminhos da arte do app que a página pode pedir.</summary>
     public static IEnumerable<string> CaminhosDaArte => ArteDoApp.Keys;

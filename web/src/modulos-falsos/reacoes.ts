@@ -11,13 +11,16 @@ export function conversaDeExemplo(caso: string | null = null, agora = Date.now()
   const msg = (n: number, nome: string, texto: string, extra: Partial<MensagemDaConversa> = {}): MensagemDaConversa =>
     ({ n, nome, cor: null, texto, quando: agora - (10 - n) * 4_000, eu: false, vezes: 1, silenciado: false, ...extra });
   const base: ReacoesFalso = {
-    aoVivo: true, permitidas: true, naMinhaTela: true, foraDaTela: null, podem: 2,
+    aoVivo: true, permitidas: true, naMinhaTela: true, foraDaTela: null, podem: 2, animarEmotes: true,
     mensagens: [
       msg(1, "Ana", "boa noite! que mapa é esse?", { cor: "#C09CD0" }),
       msg(2, "Você", "o novo, abriu hoje", { eu: true }),
       msg(3, "Bruno", "🔥", { cor: "#E8A24C", vezes: 3 }),
       msg(4, "Ana", "olha atrás de você, tem um bicho enorme vindo pela esquerda e acho que não vai dar tempo de correr até a porta", { cor: "#C09CD0" }),
       msg(5, "Caio", "spoiler: ele morre no final", { silenciado: true }),
+      msg(6, "Bruno", ":smug:", { cor: "#E8A24C" }),
+      msg(7, "Ana", "que jogada :gigachad: não acredito", { cor: "#C09CD0" }),
+      msg(8, "Caio", ":neko: :rave: :serio:", { quando: agora }),
     ],
     silenciados: [{ id: "c-amigo0000002", nome: "Caio" }],
   };

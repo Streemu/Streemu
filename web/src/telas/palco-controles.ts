@@ -15,7 +15,17 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
   const recusa = el("p", "pl-recusa somente-leitor");
   recusa.setAttribute("role", "alert");
   const comandos = criarComandos(armazem, (f) => { escrever(recusa, f); if (f !== "") barra.avisar(f); barra.volume(); });
-  const barra: Barra = criarBarra(comandos, criarFotos(armazem), {
+  // o menu de emotes é outra janela: enquanto ele está aberto a faixa espera, mesmo com o mouse fora dela
+  const comMenu: typeof comandos = {
+    ...comandos,
+    async emotes(id, ancora) {
+      menusAbertos++;
+      reavaliar();
+      try { return await comandos.emotes(id, ancora); }
+      finally { menusAbertos--; mexeu(); }
+    },
+  };
+  const barra: Barra = criarBarra(comMenu, criarFotos(armazem), {
     focar: () => {}, fixar: () => {}, reagir: () => barra.reagir(),
     // foco num botão segura a faixa à vista: quem terminou de escrever quer o vídeo de volta
     fechouOCampo: () => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); mexeu(); },
@@ -26,6 +36,7 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
 
   let ultimoMovimento = performance.now();
   let emUso = false;
+  let menusAbertos = 0; // um clique novo pode chegar antes de o pedido anterior terminar
   let visivel = true;
   let prazo = 0;
   let ultimoGesto: number | null = null;
@@ -42,7 +53,7 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
 
   function reavaliar(): void {
     clearTimeout(prazo);
-    const falta = faltaParaSumir({ ultimoMovimento, agora: performance.now(), emUso, focoDeTeclado: faixa.querySelector(":focus-visible") !== null });
+    const falta = faltaParaSumir({ ultimoMovimento, agora: performance.now(), emUso: emUso || menusAbertos > 0, focoDeTeclado: faixa.querySelector(":focus-visible") !== null });
     if (falta === null) return;
     if (falta === 0) mostrar(false);
     else prazo = window.setTimeout(reavaliar, falta);
@@ -60,7 +71,7 @@ export async function montarControlesDoPalco(raiz: HTMLElement, motor: Motor, pa
     const live = liveDosControles(e, papel);
     faixa.hidden = live === null;
     if (live === null) return;
-    barra.atualizar(live, { focado: false, fixado: false, podeFocar: false, telaCheia: e.telaCheia === live.id, atalhoPequena: e.atalhoPequena, mostrarReacoes: e.mostrarReacoes });
+    barra.atualizar(live, { focado: false, fixado: false, podeFocar: false, telaCheia: e.telaCheia === live.id, atalhoPequena: e.atalhoPequena, mostrarReacoes: e.mostrarReacoes, animarEmotes: e.animarEmotes });
     if (g.gesto !== null && g.gesto.id === live.id) {
       mexeu(); // primeiro: a faixa precisa estar à vista para o campo receber o foco
       if (g.gesto.tipo === "reagir") barra.reagir();

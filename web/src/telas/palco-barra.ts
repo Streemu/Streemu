@@ -1,5 +1,5 @@
 // A barra de controles de uma peça (CONTRATO-INTERFACE 3.22): a mesma embaixo de cada vídeo no palco e na faixa solta da tela cheia e da janela pequena (`palco-controles`).
-// Nenhum menu nem lista: o que cairia sobre o vídeo não apareceria. Quando a barra é estreita, o "Mais" troca o conteúdo da própria linha.
+// Nenhum menu nem lista da página: o que cairia sobre o vídeo não apareceria (o de emotes é uma janelinha do app). Quando a barra é estreita, o "Mais" troca o conteúdo da própria linha.
 
 import { com, el } from "../dom";
 import { icone } from "../icones";
@@ -19,6 +19,9 @@ export const atributo = (no: Element, nome: string, valor: string): void => { if
 
 // ---------------------------------------------------------------- pedidos (os mesmos no palco e na faixa)
 
+/** Um pouco mais que o prazo do app: quem desiste primeiro é ele, fechando o menu. */
+const PRAZO_DO_MENU_MS = 330_000;
+
 export interface Comandos {
   /** Falso = o app recusou (a frase já foi mostrada). */
   agir(acao: string, dados?: object): Promise<boolean>;
@@ -29,6 +32,8 @@ export interface Comandos {
   volumeDe(live: LiveDoPalco): number;
   /** Nulo = foi; senão a frase da recusa, que fica junto do campo (e não no topo, como as outras). */
   reagir(id: string, texto: string): Promise<string | null>;
+  /** O menu de emotes, por cima do vídeo (uma janelinha do app). Nulo = fechou sem escolher. */
+  emotes(id: string, ancora: DOMRect): Promise<string | null>;
   /** O campo de reagir abriu: o botão deixa de ser novidade. */
   abriuReagir(id: string): void;
 }
@@ -54,6 +59,11 @@ export function criarComandos(armazem: Modulo<EstadoDoPalcoWeb>, falhou: (frase:
     async reagir(id, texto) {
       try { await armazem.acao("reagir", { id, texto }); return null; }
       catch (e) { return e instanceof ErroDaPonte ? e.frase : "Não consegui falar com o app. Tente de novo."; }
+    },
+    async emotes(id, a) {
+      const dados = { id, x: Math.round(a.x), y: Math.round(a.y), largura: Math.round(a.width), altura: Math.round(a.height) };
+      try { return (await armazem.acao<{ emote: string | null }>("emotes", dados, { prazoMs: PRAZO_DO_MENU_MS })).emote; }
+      catch { return null; }
     },
     // sem frase se falhar: a novidade só fica à vista mais um pouco
     abriuReagir: (id) => void armazem.acao("abriuReagir", { id }).catch(() => {}),
@@ -130,6 +140,7 @@ export interface ContextoDaBarra {
   readonly atalhoPequena: string | null;
   /** As mensagens sobre os vídeos estão à vista (o olho do campo de reagir). */
   readonly mostrarReacoes: boolean;
+  readonly animarEmotes: boolean;
 }
 
 export interface AcoesDaBarra {
@@ -157,7 +168,7 @@ const DICA_DE_REAGIR_NOVO = "Reagir (R): mande um emoji ou uma mensagem";
 
 export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra): Barra {
   let atual: LiveDoPalco | null = null;
-  let contexto: ContextoDaBarra = { focado: false, fixado: false, podeFocar: false, telaCheia: false, atalhoPequena: null, mostrarReacoes: true };
+  let contexto: ContextoDaBarra = { focado: false, fixado: false, podeFocar: false, telaCheia: false, atalhoPequena: null, mostrarReacoes: true, animarEmotes: true };
   let sobre: HTMLElement | null = null;
   const id = (): string => atual?.id ?? "";
 
@@ -211,6 +222,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   const campo = criarCampoDeReagir({
     enviar: (texto) => comandos.reagir(id(), texto),
     mostrarReacoes: (ligado) => void comandos.agir("mostrarReacoes", { ligado }),
+    escolherEmote: (ancora) => comandos.emotes(id(), ancora),
     fechou: () => { fecharCampo(); if (acoes.fechouOCampo) acoes.fechouOCampo(); else botaoReagir.focus(); },
   });
 
@@ -269,6 +281,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
     botaoReagir.classList.toggle("novo", live.reagirNovo);
     comDica(botaoReagir, live.reagirNovo ? DICA_DE_REAGIR_NOVO : DICA_DE_REAGIR);
     campo.mensagensAVista(ctx.mostrarReacoes);
+    campo.animarEmotes(ctx.animarEmotes);
     atributo(elemento, "aria-label", live.previa ? "Controles da sua prévia" : `Controles da live de ${live.nome}`);
     if (mudouMudo) {
       mudo.replaceChildren(icone(live.mudo ? "semSom" : "som"));

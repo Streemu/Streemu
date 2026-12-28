@@ -318,6 +318,7 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
         telaCheia: telaCheia() === l.id,
         atalhoPequena: estado.atalhoPequena,
         mostrarReacoes: estado.mostrarReacoes,
+        animarEmotes: estado.animarEmotes,
       });
     }
     devolverFoco();

@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
@@ -5,8 +6,14 @@ using Streemu.Util;
 
 namespace Streemu.Ui.ReacoesNaTela;
 
-/// <summary>Um pedaço do texto com a sua cor, tamanho (px) e peso.</summary>
-internal sealed record Trecho(string Texto, Color Cor, float Tamanho, bool Forte = false);
+/// <summary>
+/// Um pedaço do texto com a sua cor, tamanho (px) e peso. Com <paramref name="Imagem"/> (um emote), <paramref name="Tamanho"/> é o lado dela em px e <paramref name="Texto"/>, o caractere que guarda o lugar
+/// (um só, <c>\uFFFC</c>). A imagem é de quem chama. Com <paramref name="Animado"/> (o id do emote) ela não é desenhada: o lugar volta na lista de quem chama, que a redesenha a cada quadro.
+/// </summary>
+internal sealed record Trecho(string Texto, Color Cor, float Tamanho, bool Forte = false, Bitmap? Imagem = null, string? Animado = null);
+
+/// <summary>Um emote que se mexe e o quadrado dele no desenho.</summary>
+internal readonly record struct EmoteNoLugar(string Id, Rectangle Onde);
 
 /// <summary>
 /// Texto com emoji COLORIDO num bitmap transparente. O GDI+ e o <c>TextRenderer</c> só desenham emoji numa cor; quem sabe a cor é o Direct2D. Ele roda em modo software (a GPU é do jogo) e
@@ -22,13 +29,14 @@ internal static class TextoColorido
     public static bool Colorido => !_semDirect2D;
 
     /// <summary>O texto quebrado em <paramref name="larguraMaxima"/> px, num bitmap do tamanho dele (quem chama descarta). Nulo se não há o que desenhar.</summary>
-    public static Bitmap? Desenhar(IReadOnlyList<Trecho> trechos, int larguraMaxima)
+    /// <param name="animados">Recebe os lugares dos trechos com <see cref="Trecho.Animado"/>.</param>
+    public static Bitmap? Desenhar(IReadOnlyList<Trecho> trechos, int larguraMaxima, List<EmoteNoLugar>? animados = null)
     {
-        if (trechos.All(t => t.Texto.Trim().Length == 0) || larguraMaxima < 1) return null;
+        if (trechos.All(t => t.Imagem == null && t.Texto.Trim().Length == 0) || larguraMaxima < 1) return null;
         // duas vezes: o Windows pode pedir para recriar o alvo, e isso não é motivo para ficar sem cor até reabrir o app
         for (int vez = 1; !_semDirect2D; vez++)
         {
-            try { return ComDirect2D(trechos, larguraMaxima); }
+            try { return ComDirect2D(trechos, larguraMaxima, animados); }
             catch (Exception e) // cada HRESULT vira um tipo de exceção: qualquer um deles tem a mesma saída
             {
                 Soltar(ref _alvo);
@@ -37,17 +45,19 @@ internal static class TextoColorido
                 Log.Info($"[reações] o Direct2D não desenhou o texto (0x{e.HResult:X8}); os emojis saem sem cor neste PC.");
             }
         }
-        return ComGdi(trechos, larguraMaxima);
+        return ComGdi(trechos, larguraMaxima, animados);
     }
 
     // ------------------------------------------------------------------ Direct2D
 
-    static Bitmap ComDirect2D(IReadOnlyList<Trecho> trechos, int largura)
+    static Bitmap ComDirect2D(IReadOnlyList<Trecho> trechos, int largura, List<EmoteNoLugar>? animados)
     {
         Preparar();
         string texto = string.Concat(trechos.Select(t => t.Texto));
         IntPtr formato = IntPtr.Zero, layout = IntPtr.Zero;
         var pinceis = new List<IntPtr>();
+        var objetos = new List<IntPtr>();
+        var imagens = new List<(Trecho T, LugarDaImagem Lugar)>();
         try
         {
             Ok(Metodo<CriarFormato>(_dwrite, 15)(_dwrite, Fonte, IntPtr.Zero, 400, 0, 5, trechos[0].Tamanho, "pt-BR", out formato));
@@ -58,9 +68,17 @@ internal static class TextoColorido
             {
                 var faixa = new Faixa { Inicio = inicio, Quantos = t.Texto.Length };
                 inicio += t.Texto.Length;
+                pinceis.Add(Pincel(t.Cor));
+                if (t.Imagem != null)
+                {
+                    var lugar = new LugarDaImagem(t.Tamanho);
+                    objetos.Add(Marshal.GetComInterfaceForObject<LugarDaImagem, IObjetoNaLinha>(lugar));
+                    imagens.Add((t, lugar));
+                    Ok(Metodo<ObjetoNaFaixa>(layout, 39)(layout, objetos[^1], faixa));
+                    continue;
+                }
                 Ok(Metodo<PesoNaFaixa>(layout, 32)(layout, t.Forte ? 700 : 400, faixa));
                 Ok(Metodo<TamanhoNaFaixa>(layout, 35)(layout, t.Tamanho, faixa));
-                pinceis.Add(Pincel(t.Cor));
                 Ok(Metodo<EfeitoNaFaixa>(layout, 38)(layout, pinceis[^1], faixa));
             }
             Ok(Metodo<LerMedidas>(layout, 60)(layout, out var m));
@@ -75,13 +93,31 @@ internal static class TextoColorido
             Metodo<DesenharLayout>(_alvo, 28)(_alvo, new Ponto { X = 1, Y = 1 }, layout, pinceis[0], 4); // 4 = fonte colorida
             int fim = Metodo<Encerrar>(_alvo, 49)(_alvo, IntPtr.Zero, IntPtr.Zero);
             if (fim < 0) { Soltar(ref _alvo); Ok(fim); }
-            return tela.Copiar();
+            var bitmap = tela.Copiar();
+            if (imagens.Count > 0) DesenharImagens(bitmap, imagens, animados);
+            return bitmap;
         }
         finally
         {
             foreach (var p in pinceis) Marshal.Release(p);
             Soltar(ref layout);
             Soltar(ref formato);
+            foreach (var o in objetos) Marshal.Release(o); // depois do layout, que ainda os segura
+        }
+    }
+
+    // por cima, pelo GDI+: levar as imagens ao Direct2D pediria um bitmap do alvo para cada uma, e a redução do GDI+ preserva melhor o contorno
+    static void DesenharImagens(Bitmap bitmap, List<(Trecho T, LugarDaImagem Lugar)> imagens, List<EmoteNoLugar>? animados)
+    {
+        using var g = Graphics.FromImage(bitmap);
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        foreach (var (t, lugar) in imagens)
+        {
+            if (lugar.Onde is not { } onde) continue;
+            var quadrado = new Rectangle((int)Math.Round(onde.X + lugar.Folga / 2), (int)Math.Round(onde.Y), (int)lugar.Lado, (int)lugar.Lado);
+            if (t.Animado is { } id && animados != null) animados.Add(new(id, quadrado));
+            else g.DrawImage(t.Imagem!, quadrado);
         }
     }
 
@@ -113,6 +149,35 @@ internal static class TextoColorido
     [StructLayout(LayoutKind.Sequential)] struct Ponto { public float X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct Faixa { public int Inicio, Quantos; }
     [StructLayout(LayoutKind.Sequential)] struct Medidas { public float Esquerda, Topo, Largura, LarguraComEspaco, Altura, LarguraDoLayout, AlturaDoLayout; public int Bidi, Linhas; }
+    [StructLayout(LayoutKind.Sequential)] struct MedidasDoObjeto { public float Largura, Altura, Base; public int DeLado; }
+    [StructLayout(LayoutKind.Sequential)] struct Sobras { public float Esquerda, Topo, Direita, Baixo; }
+
+    /// <summary>O <c>IDWriteInlineObject</c> do <c>dwrite.h</c>, na ordem dele.</summary>
+    [ComImport, Guid("8339FDE3-106F-47ab-8373-1C6295EB10B3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IObjetoNaLinha
+    {
+        [PreserveSig] int Draw(IntPtr contexto, IntPtr desenhista, float x, float y, int deLado, int daDireita, IntPtr efeito);
+        [PreserveSig] int GetMetrics(out MedidasDoObjeto medidas);
+        [PreserveSig] int GetOverhangMetrics(out Sobras sobras);
+        [PreserveSig] int GetBreakConditions(out int antes, out int depois);
+    }
+
+    /// <summary>O lugar de uma imagem no meio do texto: o DirectWrite a mede e quebra a linha como se fosse uma letra, e o <see cref="Draw"/> só anota onde ela caiu.</summary>
+    [ComVisible(true)]
+    sealed class LugarDaImagem(float lado) : IObjetoNaLinha
+    {
+        public float Lado => lado;
+        /// <summary>Respiro dividido pelos dois lados: dois emotes seguidos não se encostam.</summary>
+        public float Folga { get; } = MathF.Round(lado / 12);
+        /// <summary>O canto de cima à esquerda, ou nulo se o texto não chegou a desenhá-la.</summary>
+        public PointF? Onde { get; private set; }
+
+        public int Draw(IntPtr contexto, IntPtr desenhista, float x, float y, int deLado, int daDireita, IntPtr efeito) { Onde = new(x, y); return 0; }
+        // a linha de base a 0,72 do lado deixa a imagem centrada nas letras (e nos emojis, quando é grande)
+        public int GetMetrics(out MedidasDoObjeto medidas) { medidas = new() { Largura = lado + Folga, Altura = lado, Base = MathF.Round(lado * 0.72f) }; return 0; }
+        public int GetOverhangMetrics(out Sobras sobras) { sobras = default; return 0; }
+        public int GetBreakConditions(out int antes, out int depois) { antes = depois = 0; return 0; } // neutro: quebra como o texto em volta
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CriarAlvo(IntPtr self, ref PropriedadesDoAlvo p, out IntPtr alvo);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int CriarPincel(IntPtr self, ref CorDoD2D cor, IntPtr propriedades, out IntPtr pincel);
@@ -128,6 +193,7 @@ internal static class TextoColorido
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int PesoNaFaixa(IntPtr self, int peso, Faixa faixa);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int TamanhoNaFaixa(IntPtr self, float tamanho, Faixa faixa);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int EfeitoNaFaixa(IntPtr self, IntPtr pincel, Faixa faixa);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ObjetoNaFaixa(IntPtr self, IntPtr objeto, Faixa faixa);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int LerMedidas(IntPtr self, out Medidas medidas);
 
     [DllImport("d2d1.dll")] static extern int D2D1CreateFactory(int tipo, in Guid iid, IntPtr opcoes, out IntPtr fabrica);
@@ -135,17 +201,18 @@ internal static class TextoColorido
 
     // ------------------------------------------------------------------ reserva
 
-    static Bitmap ComGdi(IReadOnlyList<Trecho> trechos, int largura)
+    static Bitmap ComGdi(IReadOnlyList<Trecho> trechos, int largura, List<EmoteNoLugar>? animados)
     {
         using var forma = new StringFormat(StringFormat.GenericTypographic);
         using var medidor = new Bitmap(1, 1);
         using var gm = Graphics.FromImage(medidor);
         // sem a quebra do Direct2D: cada trecho no seu bloco, um embaixo do outro
-        var blocos = new List<(Trecho T, Font F, SizeF Tamanho)>();
+        var blocos = new List<(Trecho T, Font? F, SizeF Tamanho)>();
         try
         {
-            foreach (var t in trechos.Where(t => t.Texto.Trim().Length > 0))
+            foreach (var t in trechos.Where(t => t.Imagem != null || t.Texto.Trim().Length > 0))
             {
+                if (t.Imagem != null) { blocos.Add((t, null, new SizeF(t.Tamanho, t.Tamanho))); continue; }
                 var f = new Font(Fonte, t.Tamanho, t.Forte ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
                 blocos.Add((t, f, gm.MeasureString(t.Texto.Trim(), f, largura, forma)));
             }
@@ -155,13 +222,18 @@ internal static class TextoColorido
             float y = 1;
             foreach (var (t, f, tamanho) in blocos)
             {
-                using var pincel = new SolidBrush(t.Cor);
-                g.DrawString(t.Texto.Trim(), f, pincel, new RectangleF(1, y, largura, tamanho.Height + 1), forma);
+                if (t.Animado is { } id && animados != null) animados.Add(new(id, new Rectangle(1, (int)y, (int)tamanho.Width, (int)tamanho.Height)));
+                else if (t.Imagem != null) g.DrawImage(t.Imagem, new RectangleF(1, y, tamanho.Width, tamanho.Height));
+                else
+                {
+                    using var pincel = new SolidBrush(t.Cor);
+                    g.DrawString(t.Texto.Trim(), f!, pincel, new RectangleF(1, y, largura, tamanho.Height + 1), forma);
+                }
                 y += tamanho.Height;
             }
             return bmp;
         }
-        finally { foreach (var b in blocos) b.F.Dispose(); }
+        finally { foreach (var b in blocos) b.F?.Dispose(); }
     }
 }
 

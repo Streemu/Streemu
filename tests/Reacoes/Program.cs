@@ -43,6 +43,38 @@ Caso("corte-no-caractere", () =>
     Sim(Reacoes.Limpar(new string('x', 5_000_000)).Length == 140, "texto enorme não trava");
 });
 
+Caso("emotes", () =>
+{
+    static string Partes(string t) => string.Join('|', Reacoes.Partir(t).Select(p => p.Emote == null ? p.Texto : $"<{p.Emote}>"));
+    Igual(Partes(""), "", "vazio");
+    Igual(Partes("oi :smug: tudo"), "oi |<smug>| tudo", "no meio da frase");
+    Igual(Partes(":smug::jam:"), "<smug>|<jam>", "colados");
+    Igual(Partes("a:smug:b"), "a|<smug>|b");
+    Igual(Partes(":smug:jam:"), "<smug>|jam:", "os dois-pontos do meio são de um código só");
+    foreach (string t in new[] { ":Smug:", ": smug :", ":smu:", ":smug", "smug:", "::", ":" }) Igual(Partes(t), t, "continua texto");
+    foreach (string t in new[] { "x :wajaja:: :nada: 🔥:nerd:", ":::yesyes:::" }) Igual(string.Concat(Reacoes.Partir(t).Select(p => p.Texto)), t, "juntar devolve o original");
+    foreach (string id in Reacoes.Emotes) Igual(Partes($":{id}:"), $"<{id}>");
+    Igual(Reacoes.Emotes.Distinct().Count(), Reacoes.Emotes.Count, "sem emote repetido");
+    Sim(Reacoes.Animados.All(a => Reacoes.Emotes.Contains(a.Key) && a.Value.Quadros is > 1 and < 40 && a.Value.Ms >= 33), "animados da lista, e não mais rápidos que o relógio da janela");
+
+    foreach (string t in new[] { ":smug:", ":smug: :jam::nerd:", "🔥 :smug:", ":jam::jam::jam::jam::jam::jam:" }) Sim(Reacoes.SoEmoji(t), $"'{t}' é reação grande");
+    foreach (string t in new[] { "oi :smug:", ":Smug:", ":smug::smug::smug::smug::smug::smug::smug:", "🔥🔥🔥:jam::jam::jam::jam:" }) Sim(!Reacoes.SoEmoji(t), $"'{t}' não é reação grande");
+    Sim(PilhaDeReacoes.DuracaoMs(":smug:") == PilhaDeReacoes.DuracaoMs("🔥"), "dura como um emoji");
+
+    // o corte em 140 tira o código partido inteiro, e só ele
+    Igual(Reacoes.Limpar(new string('a', 136) + ":smug:"), new string('a', 136));
+    Igual(Reacoes.Limpar(new string('a', 134) + ":smug:"), new string('a', 134) + ":smug:", "cabe justo");
+    Igual(Reacoes.Limpar(new string('a', 135) + ":smug: fim"), new string('a', 135), "falta só o último dois-pontos");
+    Igual(Reacoes.Limpar(new string('a', 134) + " :smug:"), new string('a', 134), "o espaço que sobra sai");
+    Igual(Reacoes.Limpar(new string('a', 136) + ":nada:"), new string('a', 136) + ":nad", "código desconhecido é texto comum");
+
+    var p = new PilhaDeReacoes(3); var c = new ConversaDeReacoes(); var m = new MensagemDeReacao("ana", "Ana", ":smug:");
+    p.Acrescentar(m, 0); c.Acrescentar(m, 0);
+    Sim(!p.Acrescentar(m, 100) && p.Itens[0].Vezes == 2, "emote repetido vira x2");
+    c.Acrescentar(m, 100);
+    Sim(c.Linhas.Single().Vezes == 2, "também na conversa");
+});
+
 Caso("mensagens", () =>
 {
     JsonObject IdaEVolta(JsonObject o) => (JsonObject)JsonNode.Parse(o.ToJsonString())!;

@@ -1,4 +1,4 @@
-// A janela de página do app (a segunda janelinha, `Ui/Web/JanelaDePagina.cs`): o app diz o que desenhar pelo módulo `menu` (menu, caixa de denúncia, ou "uma pergunta vem aí", que
+// A janela de página do app (a segunda janelinha, `Ui/Web/JanelaDePagina.cs`): o app diz o que desenhar pelo módulo `menu` (menu, menu de emotes, caixa de denúncia, ou "uma pergunta vem aí", que
 // chega pelos diálogos de sempre), a página desenha, diz o tamanho e devolve a escolha. Nada é guardado aqui.
 
 import "./menu.css";
@@ -6,6 +6,7 @@ import type { Motor } from "./contrato";
 import { com, el } from "./dom";
 import { desenharMenu, type ItemDoMenu } from "./menu";
 import { relatar } from "./erros";
+import { criarMenuDeEmotes, type MenuDeEmotes } from "./telas/reacoes-menu";
 
 export interface CategoriaDaDenuncia {
   readonly codigo: string;
@@ -17,6 +18,7 @@ export interface CategoriaDaDenuncia {
 export type EstadoDaJanela =
   | { readonly seq: number; readonly tipo: "nada" | "dialogo" }
   | { readonly seq: number; readonly tipo: "menu"; readonly titulo?: string | null; readonly itens: readonly ItemDoMenu[] }
+  | { readonly seq: number; readonly tipo: "emotes"; readonly animar: boolean }
   | {
     readonly seq: number; readonly tipo: "denuncia"; readonly titulo: string; readonly texto: string; readonly podeCapturar: boolean; readonly textoMax: number;
     readonly categorias: readonly CategoriaDaDenuncia[];
@@ -78,6 +80,7 @@ export async function montarJanelaDePagina(raiz: HTMLElement, motor: Motor): Pro
 
   let atual: EstadoDaJanela = { seq: 0, tipo: "nada" };
   let medida = "";
+  let emotes: MenuDeEmotes | null = null;
   /** O tamanho do que está na tela (a caixa do diálogo mora fora da `.janela`). Só manda quando muda. */
   const medir = (): void => {
     if (atual.tipo === "nada") return;
@@ -94,11 +97,18 @@ export async function montarJanelaDePagina(raiz: HTMLElement, motor: Motor): Pro
   const desenhar = (estado: EstadoDaJanela): void => {
     if (estado.seq === atual.seq && estado.tipo === atual.tipo) return;
     atual = estado;
+    emotes?.animar(false); // escondida, a janela não pode seguir animando
+    emotes = null;
     janela.replaceChildren();
     if (estado.tipo === "menu") {
       const menu = desenharMenu({ titulo: estado.titulo ?? null, itens: estado.itens, aoEscolher: (item) => enviar("escolher", { seq: estado.seq, item }), aoFechar: () => enviar("fechar", { seq: estado.seq }) });
       janela.append(menu.elemento);
       menu.focar();
+    } else if (estado.tipo === "emotes") {
+      emotes = criarMenuDeEmotes({ aoEscolher: (item) => enviar("escolher", { seq: estado.seq, item }), aoFechar: () => enviar("fechar", { seq: estado.seq }) });
+      janela.append(emotes.elemento);
+      emotes.focar();
+      emotes.animar(estado.animar);
     } else if (estado.tipo === "denuncia") {
       const caixa = desenharDenuncia(estado, enviar);
       janela.append(caixa.elemento);

@@ -40,7 +40,8 @@ internal sealed class JanelaDePagina : Form
     Func<IReadOnlyList<ItemDeMenu>>? _montar;
     Rectangle _ancora;
     LadoDoMenu _lado;
-    Action? _aoFecharMenu, _menuSemPagina;
+    Action? _aoFecharMenu, _menuSemPagina, _devolverFoco;
+    bool _semDono;
     string _chaveDoMenu = "", _chaveFechada = "";
     long _fechadoEm;
 
@@ -202,7 +203,7 @@ internal sealed class JanelaDePagina : Form
         }),
         Medido: (seq, largura, altura) => Depois(() => AoMedir(seq, largura, altura)),
         Escolher: (seq, item) => Depois(() => AoEscolher(seq, item)),
-        Fechar: seq => Depois(() => { if (seq == _seq) { Cancelar(); DevolverFoco(); } }),
+        Fechar: seq => Depois(() => { if (seq == _seq) FecharEDevolver(Cancelar); }),
         Enviar: (seq, categoria, texto, anexar) => Depois(() => AoEnviar(seq, categoria, texto, anexar)));
 
     /// <summary>Nada de janela mexendo de dentro do evento do navegador.</summary>
@@ -216,6 +217,8 @@ internal sealed class JanelaDePagina : Form
 
     void Publicar(Modo modo, Func<int, JsonObject> conteudo)
     {
+        _devolverFoco = null; // é do que está aberto agora
+        _semDono = false;
         _modo = modo;
         _conteudo = conteudo(++_seq);
         if (_casca is not { } casca) return;
@@ -227,7 +230,29 @@ internal sealed class JanelaDePagina : Form
     /// Abre um menu ao lado de <paramref name="ancora"/> (tela). <paramref name="montar"/> é chamado agora e de novo na escolha, para o item valer pelo estado daquele momento.
     /// Falso se há pergunta ou denúncia aberta, ou o mesmo menu acabou de fechar pelo clique no próprio botão dele.
     /// </summary>
-    public bool MostrarMenu(string chave, string? titulo, Func<IReadOnlyList<ItemDeMenu>> montar, Rectangle ancora, LadoDoMenu lado, Action aoFechar, Action semPagina)
+    public bool MostrarMenu(string chave, string? titulo, Func<IReadOnlyList<ItemDeMenu>> montar, Rectangle ancora, LadoDoMenu lado, Action aoFechar, Action semPagina) =>
+        Abrir(chave, montar, ancora, lado, aoFechar, semPagina, (seq, itens) => MenuDaPonte.DeMenu(seq, titulo, itens));
+
+    /// <summary>
+    /// O menu de emotes, acima do botão da barra de uma live. Nasce sem dona e por cima de tudo: em tela cheia e na janela pequena o vídeo e a faixa também são "sempre por cima", e com dona
+    /// ele puxaria a janela principal para a frente do jogo. <paramref name="devolverFoco"/>: quem recebe o teclado de volta (a página da barra que o abriu).
+    /// </summary>
+    public bool MostrarEmotes(string chave, Func<IReadOnlyList<ItemDeMenu>> montar, bool animar, Rectangle ancora, Action devolverFoco, Action aoFechar, Action semPagina)
+    {
+        if (!Abrir(chave, montar, ancora, LadoDoMenu.Acima, aoFechar, semPagina, (seq, _) => MenuDaPonte.DeEmotes(seq, animar))) return false;
+        _devolverFoco = devolverFoco;
+        _semDono = true;
+        return true;
+    }
+
+    /// <summary>A live do menu de emotes acabou ou trocou de lugar: ele fecha sem escolher.</summary>
+    public void FecharEmotes()
+    {
+        if (_modo != Modo.Menu || !_semDono) return;
+        if (Form.ActiveForm == this) FecharEDevolver(FecharMenu); else FecharMenu();
+    }
+
+    bool Abrir(string chave, Func<IReadOnlyList<ItemDeMenu>> montar, Rectangle ancora, LadoDoMenu lado, Action aoFechar, Action semPagina, Func<int, IReadOnlyList<ItemDeMenu>, JsonObject> conteudo)
     {
         if (!Pronta) return false;
         if (Ocupada) { TrazerParaFrente(); return false; }
@@ -237,7 +262,7 @@ internal sealed class JanelaDePagina : Form
         _abrindo.Restart();
         _chaveDoMenu = chave; _montar = montar; _ancora = ancora; _lado = lado; _aoFecharMenu = aoFechar; _menuSemPagina = semPagina;
         TopMost = false;
-        Publicar(Modo.Menu, seq => MenuDaPonte.DeMenu(seq, titulo, itens));
+        Publicar(Modo.Menu, seq => conteudo(seq, itens));
         _semMedida.Stop(); _semMedida.Start();
         return true;
     }
@@ -318,7 +343,8 @@ internal sealed class JanelaDePagina : Form
         Bounds = new Rectangle(canto, tamanho);
         if (!primeira) return; // a pergunta cresceu ou o submenu abriu: só o tamanho muda
         _quemAtivaNaoImporta = ForaDaTelaParaTeste;
-        if (!Visible) Show(_dono);
+        if (_semDono) { Owner = null; TopMost = true; if (!Visible) Show(); }
+        else if (!Visible) Show(_dono);
         if (!ForaDaTelaParaTeste) { Activate(); _casca?.Focar(); }
         UltimaAberturaMs = _abrindo.Elapsed.TotalMilliseconds;
     }
@@ -353,8 +379,7 @@ internal sealed class JanelaDePagina : Form
     {
         if (seq != _seq || _modo != Modo.Menu || _montar == null) return;
         var montar = _montar;
-        FecharMenu();
-        DevolverFoco();
+        FecharEDevolver(FecharMenu);
         MenuDaPonte.Achar(montar(), item)?.Fazer!(); // remontado: o que deixou de valer não faz nada
     }
 
@@ -408,6 +433,7 @@ internal sealed class JanelaDePagina : Form
         if (Visible) Hide();
         Location = new Point(-32000, -32000);
         TopMost = false;
+        if (_semDono) { _semDono = false; if (!_dono.IsDisposed) Owner = _dono; }
         if (_casca is { } casca)
         {
             _conteudo = MenuDaPonte.Vazio(++_seq);
@@ -417,9 +443,18 @@ internal sealed class JanelaDePagina : Form
         orfa?.TrySetResult(null);
     }
 
+    /// <summary>Fecha e devolve o teclado. O menu sem dona devolve antes de sumir: escondido com o teclado nele, o Windows o daria a outro programa.</summary>
+    void FecharEDevolver(Action fechar)
+    {
+        if (_semDono) { DevolverFoco(); fechar(); }
+        else { fechar(); DevolverFoco(); }
+    }
+
     /// <summary>A janela fechou por uma ação da pessoa nela (não por clicar em outro programa): o foco volta ao app.</summary>
     void DevolverFoco()
     {
+        if (ForaDaTelaParaTeste) return; // o teste não mexe no teclado de ninguém
+        if (_devolverFoco is { } devolver) { _devolverFoco = null; devolver(); return; }
         if (!_dono.IsDisposed && _dono.Visible && _dono.WindowState != FormWindowState.Minimized) _dono.Activate();
     }
 

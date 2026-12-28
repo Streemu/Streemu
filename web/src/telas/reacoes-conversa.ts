@@ -6,7 +6,11 @@ import { com, el } from "../dom";
 import type { Modulo } from "../modulo";
 import { ErroDaPonte } from "../ponte";
 import { cartao } from "./base";
-import { DICA_DOS_EMOJIS, estaNoFim, fraseDeConversaVazia, limitarTexto, textoParaEnviar, type EstadoDasReacoes, type MensagemDaConversa } from "./reacoes-modelo";
+import { criarMenuDeEmotes } from "./reacoes-menu";
+import { animarComOMouse, animarEmote, escolherEmote, escreverComEmotes, imagemDoEmote, pararEmote, ROTULO_DOS_EMOTES } from "./reacoes-emotes";
+import {
+  ANIMAR_NA_CHEGADA_MS, DICA_DOS_EMOJIS, estaNoFim, fraseDeConversaVazia, limitarTexto, partirEmEmotes, textoParaEnviar, type EstadoDasReacoes, type MensagemDaConversa,
+} from "./reacoes-modelo";
 
 export interface Conversa {
   readonly elemento: HTMLElement;
@@ -14,7 +18,7 @@ export interface Conversa {
   desmontar(): void;
 }
 
-interface Linha { readonly no: HTMLElement; readonly nome: HTMLElement; readonly texto: HTMLElement; readonly vezes: HTMLElement; readonly calar: HTMLButtonElement }
+interface Linha { readonly no: HTMLElement; readonly nome: HTMLElement; readonly texto: HTMLElement; readonly vezes: HTMLElement; readonly calar: HTMLButtonElement; escrito: string | null; quando: number }
 
 export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
   const linhas = new Map<number, Linha>();
@@ -24,6 +28,39 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
   const erro = com(el("p", "rc-erro"), { role: "alert" });
   const campo = com(el("input", "campo rc-campo"), { type: "text", "aria-label": "Responder na live", "aria-description": DICA_DOS_EMOJIS, autocomplete: "off", enterkeyhint: "send" }) as HTMLInputElement;
   const enviar = com(el("button", "botao", "Enviar"), { type: "button" });
+  let animar = false;
+  const emotesDe = (no: HTMLElement): NodeListOf<HTMLImageElement> => no.querySelectorAll<HTMLImageElement>("img.emote");
+  const emotes = criarMenuDeEmotes({
+    aoEscolher: (id) => {
+      mostrarEmotes(false);
+      campo.focus();
+      erro.hidden = true;
+      escolherEmote(campo, id, (texto) => void agir("enviar", { texto }));
+    },
+    aoFechar: () => { mostrarEmotes(false); campo.focus(); },
+  });
+  emotes.elemento.classList.add("emt-suspenso");
+  emotes.elemento.hidden = true;
+  const trocar = com(el("button", "rc-trocar", undefined, [imagemDoEmote("smug")]), { type: "button", "aria-label": ROTULO_DOS_EMOTES, title: ROTULO_DOS_EMOTES, "aria-haspopup": "dialog", "aria-expanded": "false" });
+  trocar.addEventListener("mousedown", (e) => e.preventDefault()); // o clique não tira o foco do campo
+  trocar.addEventListener("click", () => mostrarEmotes(emotes.elemento.hidden));
+  animarComOMouse(trocar, () => trocar.querySelector("img"), () => animar);
+  const cliqueFora = (e: Event): void => { if (!(e.target instanceof Node && (emotes.elemento.contains(e.target) || trocar.contains(e.target)))) mostrarEmotes(false); };
+  const fecharEmotes = (): void => mostrarEmotes(false);
+  function mostrarEmotes(aberto: boolean): void {
+    if (emotes.elemento.hidden !== aberto) return;
+    emotes.elemento.hidden = !aberto;
+    trocar.setAttribute("aria-expanded", String(aberto));
+    emotes.animar(aberto && animar);
+    if (aberto) {
+      document.addEventListener("pointerdown", cliqueFora, true);
+      window.addEventListener("blur", fecharEmotes); // voltou ao jogo: nada fica se mexendo atrás dele
+      emotes.focar();
+    } else {
+      document.removeEventListener("pointerdown", cliqueFora, true);
+      window.removeEventListener("blur", fecharEmotes);
+    }
+  }
   const silenciados = com(el("div", "rc-silenciados"), { role: "group", "aria-label": "Silenciados nesta live" });
 
   const interruptor = (rotulo: string, acao: "permitir" | "mostrar") => {
@@ -38,7 +75,7 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
   const permitir = interruptor("Permitir reações", "permitir");
   const mostrar = interruptor("Mostrar na minha tela", "mostrar");
 
-  const elemento = cartao([el("h2", "t-secao", "Conversa da live"), lista, vazio, el("div", "rc-responder", undefined, [campo, enviar]), erro, silenciados, permitir.linha, mostrar.linha, fora], "rc");
+  const elemento = cartao([el("h2", "t-secao", "Conversa da live"), lista, vazio, el("div", "rc-responder", undefined, [campo, trocar, enviar, emotes.elemento]), erro, silenciados, permitir.linha, mostrar.linha, fora], "rc");
   elemento.hidden = true; // só com a live no ar e o app respondendo
   erro.hidden = true;
 
@@ -83,7 +120,10 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
       campo.focus(); // o botão some: o foco não cai no corpo da página
       void agir("silenciar", { n });
     });
-    return { no: el("div", "rc-msg", undefined, [el("p", "rc-fala", undefined, [nome, texto, vezes]), calar]), nome, texto, vezes, calar };
+    const no = el("div", "rc-msg", undefined, [el("p", "rc-fala", undefined, [nome, texto, vezes]), calar]);
+    no.addEventListener("pointerenter", () => { if (animar) emotesDe(texto).forEach((i) => { pararEmote(i); animarEmote(i); }); });
+    no.addEventListener("pointerleave", () => emotesDe(texto).forEach(pararEmote));
+    return { no, nome, texto, vezes, calar, escrito: null, quando: 0 };
   }
 
   const escrever = (no: HTMLElement, t: string): void => { if (no.textContent !== t) no.textContent = t; };
@@ -92,7 +132,20 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     escrever(l.nome, m.eu ? "Você" : m.nome);
     if (m.cor === null) l.nome.style.removeProperty("--rc-cor");
     else l.nome.style.setProperty("--rc-cor", m.cor);
-    escrever(l.texto, m.texto);
+    if (l.escrito !== m.texto) {
+      l.escrito = m.texto;
+      escreverComEmotes(l.texto, m.texto);
+      l.texto.classList.toggle("so-emotes", partirEmEmotes(m.texto).every((p) => p.emote !== null || p.texto.trim() === ""));
+    }
+    // chegou agora (ou repetiu): os emotes dela se mexem um pouco. Quem abre a tela com a conversa pronta não vê tudo dançar
+    if (l.quando !== m.quando) {
+      l.quando = m.quando;
+      // a conta é feita na hora de desenhar: com a janela coberta o navegador segura o quadro, e as que passaram não dançam todas na volta
+      if (animar) requestAnimationFrame(() => {
+        const resta = m.quando + ANIMAR_NA_CHEGADA_MS - Date.now();
+        if (resta > 0) emotesDe(l.texto).forEach((i) => animarEmote(i, resta));
+      });
+    }
     escrever(l.vezes, m.vezes > 1 ? `×${m.vezes}` : "");
     l.calar.hidden = m.eu || m.silenciado;
     l.calar.setAttribute("aria-label", `Silenciar ${m.nome}`);
@@ -103,8 +156,11 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
   function desenhar(e: EstadoDasReacoes): void {
     const noFim = linhas.size === 0 || estaNoFim(lista.scrollTop, lista.clientHeight, lista.scrollHeight);
     elemento.hidden = !e.aoVivo;
+    if (animar && !e.animarEmotes) emotesDe(elemento).forEach(pararEmote);
+    if (!animar && e.animarEmotes && !emotes.elemento.hidden) emotes.animar(true);
+    animar = e.animarEmotes;
     const presentes = new Set(e.mensagens.map((m) => m.n));
-    for (const [n, l] of linhas) if (!presentes.has(n)) { l.no.remove(); linhas.delete(n); }
+    for (const [n, l] of linhas) if (!presentes.has(n)) { emotesDe(l.texto).forEach(pararEmote); l.no.remove(); linhas.delete(n); }
     let mudou = false;
     [...e.mensagens].sort((a, b) => a.n - b.n).forEach((m, i) => {
       let l = linhas.get(m.n);
@@ -117,7 +173,8 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     escrever(vazio, fraseDeConversaVazia(e));
     if (mudou && noFim) lista.scrollTop = lista.scrollHeight;
 
-    campo.disabled = enviar.disabled = !e.permitidas;
+    campo.disabled = enviar.disabled = trocar.disabled = !e.permitidas;
+    if (!e.permitidas || !e.aoVivo) mostrarEmotes(false);
     campo.placeholder = e.permitidas ? "Responder" : "Reações desligadas";
     permitir.chave.setAttribute("aria-checked", String(e.permitidas));
     mostrar.chave.setAttribute("aria-checked", String(e.naMinhaTela));
@@ -147,6 +204,7 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
       } catch { elemento.hidden = true; /* sem o módulo (app desligou as reações): o cartão não existe */ }
     },
     desmontar() {
+      mostrarEmotes(false);
       soltar?.();
       soltar = null;
     },

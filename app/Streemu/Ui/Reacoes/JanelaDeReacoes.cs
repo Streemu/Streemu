@@ -12,17 +12,17 @@ public enum LugarDasReacoes { EsquerdaCima, EsquerdaMeio, EsquerdaBaixo, Direita
 /// <summary>
 /// As mensagens da live por cima do jogo (host) ou do vídeo (quem assiste). O que ela garante a quem joga (spec 041, seção 3): nunca é ativada nem recebe clique ou tecla, fica fora da captura
 /// (<c>WDA_EXCLUDEFROMCAPTURE</c>), tem o tamanho das mensagens e não o da tela, e sem mensagem não está na tela nem gasta relógio. Janela em camadas desenhada na CPU: nada de GPU por cima do
-/// jogo. Thread da tela.
+/// jogo. Os emotes que se mexem (spec 060) só animam sobre o vídeo: sobre o jogo, cada quadro a mais seria uma composição a mais, e o efeito no FPS não foi medido. Thread da tela.
 /// </summary>
 internal sealed class JanelaDeReacoes : Form
 {
-    const int QuadroMs = 33, SubirMs = 250, VerTelaCheiaMs = 1000;
+    const int QuadroMs = 33, SubirMs = 250, VerTelaCheiaMs = 1000, MinimizadaMs = 500;
     const int WsExNoActivate = 0x08000000, WsExToolWindow = 0x80, WsExTransparent = 0x20, WsExLayered = 0x80000, WsExTopMost = 0x8;
     const int WmShowWindow = 0x18, WmMouseActivate = 0x21, WmNcHitTest = 0x84, WmDpiChanged = 0x2E0;
     const int DonaVoltando = 3; // SW_PARENTOPENING
     const uint SemMexerNaDona = 0x200, Aparecer = 0x40, Sumir = 0x80; // SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SWP_HIDEWINDOW
 
-    sealed record Desenho(Bitmap Imagem, int Vezes);
+    sealed record Desenho(Bitmap Imagem, int Vezes, List<EmoteNoLugar> Emotes);
 
     readonly bool _sobreOJogo;
     readonly PilhaDeReacoes _pilha;
@@ -36,6 +36,18 @@ internal sealed class JanelaDeReacoes : Form
     int _largura = 340, _alturaMaxima = int.MaxValue;
     bool _foraDaCaptura, _exclusiva, _mostrada, _falhouAoDesenhar;
     long _conferiuExclusiva = long.MinValue / 2;
+    /// <summary>Em quantos ms o próximo quadro de um emote; nulo = nada se mexe.</summary>
+    int? _proximoQuadro;
+
+    readonly Func<bool>? _podeAnimar;
+    /// <summary>Os cartões que estão inteiros na <see cref="_tela"/> e onde; nulo se algum entrava ou saía.</summary>
+    List<(Desenho Desenho, Point Canto)>? _naTela;
+    /// <summary>Quantas vezes já desenhou (para a prova de que o emote anima sobre o vídeo e não sobre o jogo).</summary>
+    internal int Pinturas { get; private set; }
+    /// <summary>Em quantos desenhos algum emote mudou de quadro de verdade, com a tira pronta: redesenhar o parado não conta.</summary>
+    internal int QuadrosDosEmotes { get; private set; }
+    int _quadros, _quadrosAntes;
+    bool _comTira;
 
     /// <summary>As que chegaram com o jogo em tela cheia exclusiva, onde nada aparece por cima.</summary>
     public int Perdidas { get; private set; }
@@ -46,8 +58,10 @@ internal sealed class JanelaDeReacoes : Form
 
     /// <param name="sobreOJogo">A do host: sempre no topo, e só aparece se o Windows a deixar fora da captura (senão sairia na live).</param>
     /// <param name="maximo">Quantas mensagens cabem ao mesmo tempo.</param>
-    public JanelaDeReacoes(bool sobreOJogo, int maximo)
+    /// <param name="podeAnimar">Se os emotes podem se mexer agora (a preferência da pessoa); só vale sobre o vídeo.</param>
+    public JanelaDeReacoes(bool sobreOJogo, int maximo, Func<bool>? podeAnimar = null)
     {
+        _podeAnimar = podeAnimar;
         _sobreOJogo = sobreOJogo;
         _pilha = new PilhaDeReacoes(maximo);
         AutoScaleMode = AutoScaleMode.None;
@@ -187,7 +201,10 @@ internal sealed class JanelaDeReacoes : Form
             Esconder();
         }
         if (_pilha.Itens.Count == 0) { _relogio.Stop(); return; } // não deu para desenhar
-        _relogio.Interval = espera == 0 ? QuadroMs : espera.Value;
+        int proximo = espera == 0 ? QuadroMs : espera.Value;
+        // com a janela do vídeo minimizada não há o que animar, só esperar ela voltar
+        if (_proximoQuadro is { } q) proximo = Math.Min(proximo, AVista ? Math.Max(QuadroMs, q) : MinimizadaMs);
+        _relogio.Interval = proximo;
         _relogio.Start();
     }
 
@@ -217,33 +234,71 @@ internal sealed class JanelaDeReacoes : Form
         Native.SetWindowPos(Handle, noTopo ? Native.HWND_TOPMOST : Native.HWND_NOTOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | SemMexerNaDona);
     }
 
-    Bitmap Imagem(PilhaDeReacoes.Item i)
+    Desenho DesenhoDe(PilhaDeReacoes.Item i)
     {
         if (_desenhos.TryGetValue(i, out var d))
         {
-            if (d.Vezes == i.Vezes) return d.Imagem;
+            if (d.Vezes == i.Vezes) return d;
             d.Imagem.Dispose();
         }
         var (cor, foto) = _quem.TryGetValue(i, out var q) ? q : (Color.White, null);
-        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura);
-        _desenhos[i] = new(nova, i.Vezes);
-        return nova;
+        var emotes = new List<EmoteNoLugar>();
+        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura, _sobreOJogo ? null : emotes);
+        return _desenhos[i] = new(nova, i.Vezes, emotes);
+    }
+
+    void RefazerEmotes(Graphics g, Desenho d, Point canto, long idade, bool anima)
+    {
+        if (d.Emotes.Count == 0) return;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.InterpolationMode = InterpolationMode.NearestNeighbor;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        foreach (var (_, onde) in d.Emotes) g.DrawImage(d.Imagem, onde with { X = onde.X + canto.X, Y = onde.Y + canto.Y }, onde, GraphicsUnit.Pixel);
+        g.CompositingMode = CompositingMode.SourceOver;
+        DesenharEmotes(g, d, canto, idade, anima, null);
+    }
+
+    /// <summary>O quadro deste instante de cada emote do cartão, por cima dele; parado enquanto a tira não carrega e quando a pessoa pediu menos animação.</summary>
+    void DesenharEmotes(Graphics g, Desenho d, Point canto, long idade, bool anima, ImageAttributes? alfa)
+    {
+        foreach (var (id, onde) in d.Emotes)
+        {
+            var alvo = onde with { X = onde.X + canto.X, Y = onde.Y + canto.Y };
+            var (quadros, ms) = Net.Reacoes.Animados[id];
+            var tira = anima ? ImagensDosEmotes.Tira(id, onde.Width) : null;
+            if (anima && !ImagensDosEmotes.NaoVem(id, onde.Width)) _proximoQuadro = Math.Min(_proximoQuadro ?? int.MaxValue, ms - (int)(idade % ms));
+            var imagem = tira ?? ImagensDosEmotes.Imagem(id, onde.Width);
+            int quadro = tira == null ? -1 : (int)(idade / ms % quadros);
+            _quadros = HashCode.Combine(_quadros, quadro);
+            _comTira |= tira != null;
+            var pedaco = tira == null ? new Rectangle(Point.Empty, imagem.Size) : new Rectangle(quadro * onde.Width, 0, onde.Width, onde.Width);
+            g.InterpolationMode = tira == null ? InterpolationMode.HighQualityBicubic : InterpolationMode.NearestNeighbor; // a tira já está no tamanho
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(imagem, alvo, pedaco.X, pedaco.Y, pedaco.Width, pedaco.Height, GraphicsUnit.Pixel, alfa);
+            g.InterpolationMode = InterpolationMode.Default;
+            g.PixelOffsetMode = PixelOffsetMode.Default;
+        }
     }
 
     void Pintar()
     {
         long agora = Environment.TickCount64;
         int vao = Math.Max(2, (int)Math.Round(6 * _escala)), largura = 1, altura = 0;
-        var linhas = new List<(Bitmap Imagem, double Presenca, int Altura)>();
+        var linhas = new List<(Desenho Desenho, double Presenca, int Altura, long Idade)>();
+        bool anima = !_sobreOJogo && _podeAnimar?.Invoke() != false;
+        _proximoQuadro = null;
+        Pinturas++;
+        (_quadros, _comTira) = (0, false);
         // da mais nova para a mais antiga: o que não couber na altura é o mais antigo
         for (int n = _pilha.Itens.Count - 1; n >= 0; n--)
         {
             var item = _pilha.Itens[n];
-            var imagem = Imagem(item);
+            var desenho = DesenhoDe(item);
+            var imagem = desenho.Imagem;
             double suave = 1 - Math.Pow(1 - item.Presenca(agora), 3);
             int ocupa = (int)Math.Round((imagem.Height + vao) * suave);
             if (linhas.Count > 0 && altura + ocupa > _alturaMaxima) break;
-            linhas.Add((imagem, suave, ocupa));
+            linhas.Add((desenho, suave, ocupa, agora - item.Nasceu));
             largura = Math.Max(largura, imagem.Width);
             altura += ocupa;
         }
@@ -257,29 +312,50 @@ internal sealed class JanelaDeReacoes : Form
             _tela?.Dispose();
             _tela = null;
             _tela = new TelaDeMemoria(tamanho);
+            _naTela = null;
         }
         bool direita = _lugar >= LugarDasReacoes.DireitaCima;
+        List<(Desenho Desenho, Point Canto)>? inteiros = null;
+        if (linhas.TrueForAll(l => l.Presenca >= 1))
+        {
+            int topo = 0;
+            inteiros = [];
+            foreach (var l in linhas) { inteiros.Add((l.Desenho, new Point(direita ? largura - l.Desenho.Imagem.Width : 0, topo))); topo += l.Altura; }
+        }
+        // nada mudou de lugar desde o último desenho: só o quadrado de cada emote é refeito
+        bool soEmotes = inteiros != null && _naTela != null && inteiros.Count == _naTela.Count && inteiros.Zip(_naTela).All(p => ReferenceEquals(p.First.Desenho, p.Second.Desenho) && p.First.Canto == p.Second.Canto);
+        _naTela = null; // se o desenho falhar no meio, o próximo é inteiro
         using (var alvo = _tela.Imagem())
         using (var g = Graphics.FromImage(alvo))
         {
-            g.Clear(Color.Transparent);
-            int y = 0;
-            foreach (var (imagem, presenca, ocupa) in linhas)
+            if (soEmotes)
+                for (int i = 0; i < linhas.Count; i++) RefazerEmotes(g, linhas[i].Desenho, inteiros![i].Canto, linhas[i].Idade, anima);
+            else
             {
-                // entra e sai pela borda de baixo do lugar dela: a pilha desliza em vez de pular
-                var onde = new Rectangle(direita ? largura - imagem.Width : 0, y, imagem.Width, imagem.Height);
-                if (presenca >= 1) g.DrawImage(imagem, onde);
-                else if (ocupa > 0)
+                g.Clear(Color.Transparent);
+                int y = 0;
+                foreach (var (desenho, presenca, ocupa, idade) in linhas)
                 {
-                    using var alfa = new ImageAttributes();
-                    alfa.SetColorMatrix(new ColorMatrix { Matrix33 = (float)presenca });
-                    g.SetClip(new Rectangle(0, y, largura, ocupa));
-                    g.DrawImage(imagem, onde, 0, 0, imagem.Width, imagem.Height, GraphicsUnit.Pixel, alfa);
-                    g.ResetClip();
+                    var imagem = desenho.Imagem;
+                    // entra e sai pela borda de baixo do lugar dela: a pilha desliza em vez de pular
+                    var onde = new Rectangle(direita ? largura - imagem.Width : 0, y, imagem.Width, imagem.Height);
+                    if (presenca >= 1) { g.DrawImage(imagem, onde); DesenharEmotes(g, desenho, onde.Location, idade, anima, null); }
+                    else if (ocupa > 0)
+                    {
+                        using var alfa = new ImageAttributes();
+                        alfa.SetColorMatrix(new ColorMatrix { Matrix33 = (float)presenca });
+                        g.SetClip(new Rectangle(0, y, largura, ocupa));
+                        g.DrawImage(imagem, onde, 0, 0, imagem.Width, imagem.Height, GraphicsUnit.Pixel, alfa);
+                        DesenharEmotes(g, desenho, onde.Location, idade, anima, alfa);
+                        g.ResetClip();
+                    }
+                    y += ocupa;
                 }
-                y += ocupa;
             }
         }
+        _naTela = inteiros;
+        if (_comTira && _quadros != _quadrosAntes) QuadrosDosEmotes++;
+        _quadrosAntes = _quadros;
 
         var destino = new Point(direita ? _area.Right - largura : _area.Left, _lugar switch
         {

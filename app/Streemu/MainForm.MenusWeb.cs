@@ -1,3 +1,4 @@
+using Streemu.Net;
 using Streemu.Ui;
 using Streemu.Ui.Web;
 using Streemu.Util;
@@ -71,6 +72,47 @@ public sealed partial class MainForm
         catch (Exception e) { Log.Info($"Interface web: o menu não abriu ({e.GetType().Name})."); LiberarBarraFlutuante(); }
     }
 
+    /// <summary>Depois disto o menu de emotes esquecido aberto fecha sozinho. Menor que o prazo da ação <c>palco.emotes</c>.</summary>
+    static readonly TimeSpan EsperaDoEmote = TimeSpan.FromMinutes(4);
+
+    /// <summary>O menu de emotes acima de <paramref name="ancora"/> (na tela). O emote escolhido, ou nulo (fechou, não abriu ou a live acabou).</summary>
+    /// <param name="aindaVale">Conferido depois do preparo, que pode levar segundos: a live pode ter acabado nesse meio.</param>
+    async Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale)
+    {
+        var escolha = new TaskCompletionSource<string?>();
+        bool noDoWindows = false;
+        // o menu fecha antes de executar a escolha: o "não escolheu" espera a vez dela. Se a página caiu e o menu do Windows assumiu, quem responde é ele
+        void Terminar() { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => escolha.TrySetResult(null)); else escolha.TrySetResult(null); }
+        void Fechou() { LiberarBarraFlutuante(); if (IsHandleCreated && !IsDisposed) BeginInvoke(() => { if (!noDoWindows) Terminar(); }); else Terminar(); }
+        IReadOnlyList<ItemDeMenu> Itens() => [.. Reacoes.Emotes.Select(id => new ItemDeMenu(id, $":{id}:", () => escolha.TrySetResult(id)))];
+        void Nativo()
+        {
+            noDoWindows = true;
+            if (IsDisposed || !aindaVale()) { escolha.TrySetResult(null); return; }
+            var menu = _emotesDoWindows = MostrarMenuNativo("Emotes da Mumu", Itens(), ancora, LadoDoMenu.Acima);
+            menu.Closed += (_, _) => { if (_emotesDoWindows == menu) _emotesDoWindows = null; Terminar(); }; // o clique no item só roda depois deste aviso
+        }
+
+        if (!MenuNaPagina || !await Janela().PrepararAsync()) Nativo();
+        else
+        {
+            if (IsDisposed || !aindaVale() || !Janela().MostrarEmotes("emotes:" + live, Itens, AnimarEmotes, ancora, devolverFoco, Fechou, Nativo)) return null;
+            _menuDaBarraAberto = true;
+            HideFlyoutNow();
+        }
+        if (await Task.WhenAny(escolha.Task, Task.Delay(EsperaDoEmote)) == escolha.Task) return await escolha.Task;
+        FecharEmotes();
+        return null;
+    }
+
+    ContextMenuStrip? _emotesDoWindows;
+
+    void FecharEmotes()
+    {
+        _janelaDePagina?.FecharEmotes();
+        _emotesDoWindows?.Close();
+    }
+
     ContextMenuStrip MostrarMenuNativo(string? titulo, IReadOnlyList<ItemDeMenu> itens, Rectangle ancora, LadoDoMenu lado)
     {
         var menu = new ContextMenuStrip();
@@ -79,7 +121,8 @@ public sealed partial class MainForm
         foreach (var item in ItensNativos(itens)) menu.Items.Add(item);
         menu.Closed += (_, _) => menu.BeginInvoke(menu.Dispose);
         SegurarBarraFlutuante(menu); // MainForm.Janela.cs: a barra flutuante não abre por cima do menu
-        menu.Show(lado == LadoDoMenu.Direita ? new Point(ancora.Right + 4, ancora.Top) : new Point(ancora.Left, ancora.Bottom));
+        if (lado == LadoDoMenu.Acima) menu.Show(ancora.Location, ToolStripDropDownDirection.AboveRight);
+        else menu.Show(lado == LadoDoMenu.Direita ? new Point(ancora.Right + 4, ancora.Top) : new Point(ancora.Left, ancora.Bottom));
         return menu;
     }
 

@@ -24,7 +24,7 @@ internal sealed record LiveNoPalco(string Id, string Nome, string Jogo, DateTime
 /// <param name="N">Só cresce: a página reage uma vez a cada um.</param>
 internal sealed record GestoNoPalco(long N, string Id, TipoDeGesto Tipo, int X, int Y, string? Alvo = null);
 
-internal sealed record EstadoDoPalco(IReadOnlyList<LiveNoPalco> Lives, string? TelaCheia, bool SomSegueFoco, string? AtalhoPequena, GestoNoPalco? Gesto, string? Aviso = null, bool MostrarReacoes = true);
+internal sealed record EstadoDoPalco(IReadOnlyList<LiveNoPalco> Lives, string? TelaCheia, bool SomSegueFoco, string? AtalhoPequena, GestoNoPalco? Gesto, string? Aviso = null, bool MostrarReacoes = true, bool AnimarEmotes = true);
 
 /// <summary>Uma peça que a página quer com vídeo, já em pixels físicos, relativa à área da casca.</summary>
 internal sealed record PecaPedida(string Id, Rectangle Onde, bool Pequena);
@@ -109,6 +109,7 @@ internal static partial class PalcoDaPonte
             ["telaCheia"] = e.TelaCheia != null && ids.Contains(e.TelaCheia) ? e.TelaCheia : null,
             ["somSegueFoco"] = e.SomSegueFoco,
             ["mostrarReacoes"] = e.MostrarReacoes,
+            ["animarEmotes"] = e.AnimarEmotes,
             ["aviso"] = e.Aviso is null ? null : Limpo(e.Aviso),
             ["atalhoPequena"] = e.AtalhoPequena is null ? null : Limpo(e.AtalhoPequena, 40),
             ["gesto"] = e.Gesto is not { } g || !ids.Contains(g.Id) ? null : new JsonObject
@@ -136,6 +137,9 @@ internal static partial class PalcoDaPonte
 
     /// <summary><c>volume {id, valor}</c>, na escala do <c>PlayerAudio</c> (0 a 100).</summary>
     public static (string Id, int Valor) LerVolume(LeitorDeDados d, IReadOnlyCollection<string> vivas) => (LerId(d, vivas), d.Inteiro("valor", 0, 100));
+
+    /// <summary>O retângulo do botão na página que pediu, em px CSS (<c>emotes {id, x, y, largura, altura}</c>).</summary>
+    public static Rectangle LerAncora(LeitorDeDados d) => new(d.Inteiro("x", -100, 20_000), d.Inteiro("y", -100, 20_000), d.Inteiro("largura", 0, 1000), d.Inteiro("altura", 0, 1000));
 
     /// <summary><c>tecla {id, tecla}</c>: lista fechada. F, M e as setas a página transforma nas ações próprias.</summary>
     public static (string Id, string Tecla) LerTecla(LeitorDeDados d, IReadOnlyCollection<string> vivas) => (LerId(d, vivas), d.UmDe("tecla", "esc"));

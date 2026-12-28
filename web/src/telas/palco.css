@@ -95,6 +95,8 @@
 .pl-reagir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
 .pl-emojis { display: flex; flex: none; }
 .pl-emoji { padding: 0; font-size: 18px; line-height: 1; }
+.pl-emotes { padding: 0 2px; }
+.pl-emotes img { width: 28px; height: 28px; }
 .pl-reagir-campo { flex: 1 1 0; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-input); color: var(--text); font: inherit; }
 .pl-reagir-campo::placeholder { color: var(--text-muted); }
 .pl-reagir-campo:focus-visible { outline-offset: -1px; border-color: var(--accent); }

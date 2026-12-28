@@ -14,7 +14,8 @@ import { criarComandos } from "../src/telas/palco-barra";
 import { teclaDoPalco, type EstadoDoPalcoWeb } from "../src/telas/palco-modelo";
 import { alvoDaTecla } from "../src/telas/palco-regras";
 import {
-  EMOJIS_RAPIDOS, MAXIMO_DO_TEXTO, campoNoEstadoNovo, estaNoFim, fraseDeConversaVazia, limitarTexto, ondeReagir, quantosEmojis, textoParaEnviar,
+  EMOJIS_RAPIDOS, ANIMADOS, ANIMAR_NA_CHEGADA_MS, EMOTES, MAXIMO_DO_TEXTO, cabeOBotaoDosEmotes, campoNoEstadoNovo, codigoDoEmote, estaNoFim, fraseDeConversaVazia, inserirEmote, limitarTexto, ondeReagir, partirEmEmotes,
+  quantosEmojis, voltasPara, textoParaEnviar,
 } from "../src/telas/reacoes-modelo";
 
 test("reações: o texto vai até 140 unidades sem partir um emoji composto", () => {
@@ -29,11 +30,54 @@ test("reações: o texto vai até 140 unidades sem partir um emoji composto", ()
   assert.equal(textoParaEnviar("  oi  "), "oi");
 });
 
+test("reações: só o código exato vira emote, e juntar os pedaços devolve o texto", () => {
+  const partes = (t: string): string => partirEmEmotes(t).map((p) => (p.emote === null ? p.texto : `<${p.emote}>`)).join("|");
+  assert.equal(partes(""), "");
+  assert.equal(partes("oi :smug: tudo"), "oi |<smug>| tudo");
+  assert.equal(partes(":smug::jam:"), "<smug>|<jam>");
+  assert.equal(partes("a:smug:b"), "a|<smug>|b");
+  assert.equal(partes(":smug:jam:"), "<smug>|jam:");
+  for (const t of [":Smug:", ": smug :", ":smu:", ":smug", "::"]) assert.equal(partes(t), t, "continua texto");
+  for (const id of EMOTES) assert.equal(partes(codigoDoEmote(id)), `<${id}>`);
+  const torto = "x :wajaja:: :nada: 🔥:nerd:";
+  assert.equal(partirEmEmotes(torto).map((p) => p.texto).join(""), torto);
+});
+
+test("reações: a animação de um emote dá voltas inteiras e cobre o tempo pedido", () => {
+  for (const [id, [quadros, ms]] of Object.entries(ANIMADOS)) {
+    assert.ok(EMOTES.includes(id), id);
+    const v = voltasPara(id, ANIMAR_NA_CHEGADA_MS);
+    assert.ok(Number.isInteger(v) && v * quadros * ms >= ANIMAR_NA_CHEGADA_MS && (v - 1) * quadros * ms < ANIMAR_NA_CHEGADA_MS, `${id}: ${v}`);
+  }
+  assert.equal(voltasPara("smug", 1), 1);
+  assert.equal(voltasPara("nerd", 5_000), 0, "o que não se mexe");
+});
+
+test("reações: o corte em 140 tira o código partido inteiro", () => {
+  assert.equal(limitarTexto("a".repeat(136) + ":smug:"), "a".repeat(136));
+  assert.equal(limitarTexto("a".repeat(134) + ":smug:"), "a".repeat(134) + ":smug:", "cabe justo");
+  assert.equal(limitarTexto("a".repeat(135) + ":smug: fim"), "a".repeat(135));
+  assert.equal(limitarTexto("a".repeat(136) + ":nada:"), "a".repeat(136) + ":nad", "código desconhecido é texto comum");
+});
+
+test("reações: o emote entra no cursor com espaço em volta, ou não entra", () => {
+  assert.deepEqual(inserirEmote("oi", 2, 2, "jam"), { texto: "oi :jam:", cursor: 8 });
+  assert.deepEqual(inserirEmote("oi", 0, 0, "jam"), { texto: ":jam: oi", cursor: 6 });
+  assert.deepEqual(inserirEmote("oi tudo", 3, 3, "jam"), { texto: "oi :jam: tudo", cursor: 9 });
+  assert.deepEqual(inserirEmote("boa XX demais", 4, 6, "jam"), { texto: "boa :jam: demais", cursor: 9 }, "troca a seleção");
+  assert.equal(inserirEmote("a".repeat(134), 134, 134, "jam")?.texto.length, MAXIMO_DO_TEXTO);
+  assert.equal(inserirEmote("a".repeat(135), 135, 135, "jam"), null);
+});
+
 test("reações: os emojis de um clique diminuem com a barra e nunca passam dos seis", () => {
   assert.equal(quantosEmojis(704), EMOJIS_RAPIDOS.length, "a faixa solta leva todos");
   assert.ok(quantosEmojis(400) > 0 && quantosEmojis(400) < 6);
   assert.equal(quantosEmojis(250), 0);
   assert.equal(quantosEmojis(Number.NaN), 0);
+  assert.equal(cabeOBotaoDosEmotes(296), true);
+  assert.equal(cabeOBotaoDosEmotes(295), false, "nem o botão cabe");
+  assert.equal(quantosEmojis(329), 0, "o botão conta na largura");
+  assert.equal(quantosEmojis(330), 1);
 });
 
 test("reações: estado novo do palco mantém o que foi digitado; só outra live apaga", () => {

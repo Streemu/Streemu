@@ -38,7 +38,11 @@ static class Program
             ("acesso-perdido-escolha-da-captura", EscolhaDaCaptura),
             ("acesso-perdido-troca-espera-o-monitor-voltar", TrocaEsperaOMonitor),
             ("acesso-perdido-keepold-deixa-a-troca-pendente", TrocaPendente),
-            ("acesso-perdido-gfxcapture-ruim-ddagrab-bom-volta-uma-vez", VoltaUmaVez),
+            ("acesso-perdido-gfxcapture-ruim-ddagrab-bom-volta-e-espera", VoltaEEspera),
+            ("acesso-perdido-gfxcapture-que-durou-troca-de-novo", VoltaDepoisDeDurarTrocaDeNovo),
+            ("acesso-perdido-espera-dobra-e-zera", EsperaDobraEZera),
+            ("acesso-perdido-duracao-conta-da-abertura", DuracaoContaDaAbertura),
+            ("acesso-perdido-vigia-que-desistiu-ainda-sonda-o-gfxcapture-parado", DesistiuAindaSondaOGfxcaptureParado),
             ("acesso-perdido-gfxcapture-ruim-ddagrab-tambem-ruim-fica", DdagrabTambemRuimFica),
             ("acesso-perdido-gfxcapture-acima-do-piso-fica", GfxcaptureAcimaDoPisoFica),
             ("acesso-perdido-so-volta-com-a-captura-da-troca", SoVoltaComACapturaDaTroca),
@@ -186,6 +190,7 @@ static class Program
         var r = new TrocaPorAcessoPerdido();
         Queda(r, 0, chave: chave); Queda(r, 1, chave: chave);
         Exigir(Queda(r, 2, chave: chave), "a 3ª queda decide");
+        r.Abriu(T0.AddSeconds(2));
         return r;
     }
 
@@ -257,7 +262,7 @@ static class Program
         Exigir(!Queda(r, 3) && !Queda(r, 4), "e a contagem recomeça do zero");
         // também depois da volta ao ddagrab: live nova, regra nova
         var v = NoGfxcapture();
-        v.Volta();
+        v.Volta(T0.AddSeconds(10));
         v.Reiniciar();
         Exigir(!Queda(v, 0) && !Queda(v, 1) && Queda(v, 2), "depois da volta, uma live nova troca de novo");
     }
@@ -315,18 +320,86 @@ static class Program
         for (int i = 0; i < 5; i++) { Queda(r, 20 + i); Exigir(r.QuerGfxcapture(M1), $"queda {i + 1} depois: ainda pendente, até o gfxcapture abrir"); }
     }
 
-    // gfxcapture a ~1/s (RoR2, 2026-11-12) e ddagrab pegando bem mais: volta ao ddagrab, uma vez só
-    static void VoltaUmaVez()
+    // gfxcapture a ~1/s desde o começo (RoR2, 2026-11-12) e ddagrab pegando bem mais: volta ao ddagrab e só tenta de novo depois da espera
+    static void VoltaEEspera()
     {
         var r = NoGfxcapture();
         Exigir(r.PodeVoltar(capturaEhGfxcapture: true, fps: 60, gfxSonda: 1, gfxNaLive: 2, ddagrabSonda: 58), "gfxcapture a ~1/s e ddagrab a 58/s: pode voltar");
-        Exigir(r.Volta(), "volta");
+        Exigir(r.Volta(T0.AddSeconds(12)), "volta");
+        Exigir(r.Espera == TrocaPorAcessoPerdido.EsperaInicial, "o gfxcapture durou 10 s: espera 10 min");
         Exigir(r.Estado == EstadoDaTroca.VoltouAoDdagrab && r.PermiteDdagrab && !r.QuerGfxcapture(M1), "depois da volta o ddagrab é permitido e a regra não quer mais o gfxcapture");
         Exigir(TrocaPorAcessoPerdido.ProximaCaptura(true, false, false, r.QuerGfxcapture(M1)) == MetodoDaCaptura.Ddagrab, "a abertura seguinte é o ddagrab");
-        // o 887a0026 volta: nada de contar, nada de trocar, por mais que caia (congelar 2 s a cada 20 s é melhor que vaivém)
-        for (int i = 0; i < 50; i++) Exigir(!Queda(r, 100 + i * 10), "só uma volta: nunca mais troca");
-        Exigir(r.Estado == EstadoDaTroca.VoltouAoDdagrab && !r.QuerGfxcapture(M1), "continua no ddagrab até o fim da live");
-        Exigir(!r.PodeVoltar(true, 60, 1, 1, 58) && !r.Volta(), "e não há uma segunda volta");
+        // o 887a0026 volta: na espera nada conta, por mais que caia (congelar 2 s a cada 20 s é melhor que vaivém)
+        for (double t = 20; t < 612; t += 10) Exigir(!Queda(r, t), "durante a espera não troca");
+        Exigir(r.Estado == EstadoDaTroca.VoltouAoDdagrab && !r.QuerGfxcapture(M1), "continua no ddagrab");
+        Exigir(!r.PodeVoltar(true, 60, 1, 1, 58) && !r.Volta(T0.AddSeconds(611)), "no ddagrab não há o que voltar");
+        Exigir(!Queda(r, 612) && !Queda(r, 622) && Queda(r, 632), "passada a espera, 3 quedas novas trocam (as da espera não contam)");
+        Exigir(r.QuerGfxcapture(M1), "e a próxima abertura é o gfxcapture");
+    }
+
+    // a live de 2026-12-27 (RTX 3060 Ti, tela cheia exclusiva): 2h22 bem no gfxcapture, a volta às 02:22:11 e as primeiras quedas depois dela, com os horários do log
+    static void VoltaDepoisDeDurarTrocaDeNovo()
+    {
+        var r = NoGfxcapture();
+        double volta = 2 * 3600 + 22 * 60;
+        Exigir(r.Volta(T0.AddSeconds(volta)), "volta");
+        Exigir(r.Espera == TimeSpan.Zero, "o gfxcapture durou 2h22: sem espera");
+        Exigir(!Queda(r, volta + 291) && !Queda(r, volta + 297), "02:27:02 e 02:27:08 ainda reabrem pelo ddagrab");
+        Exigir(Queda(r, volta + 341), "02:27:52: a 3ª em 120 s troca de novo, e não 141 quedas depois");
+        Exigir(r.QuerGfxcapture(M1), "a próxima abertura é o gfxcapture");
+        // o limite da duração
+        var no = NoGfxcapture(); no.Volta(T0.AddSeconds(2 + 300));
+        Exigir(no.Espera == TimeSpan.Zero, "5 min exatos já valeram");
+        var antes = NoGfxcapture(); antes.Volta(T0.AddSeconds(2 + 299));
+        Exigir(antes.Espera == TrocaPorAcessoPerdido.EsperaInicial, "4 min e 59 s não");
+    }
+
+    // a troca decidida às 0:02 só abre o gfxcapture 30 min depois (tela 0x0, encoder): esses 30 min foram no ddagrab
+    static void DuracaoContaDaAbertura()
+    {
+        var r = new TrocaPorAcessoPerdido();
+        r.Abriu(T0); // sem troca decidida não marca nada
+        Queda(r, 0); Queda(r, 1); Exigir(Queda(r, 2), "decide");
+        r.Abriu(T0.AddSeconds(1800));
+        r.Volta(T0.AddSeconds(1810));
+        Exigir(r.Espera == TrocaPorAcessoPerdido.EsperaInicial, "o gfxcapture durou 10 s, não 30 min: espera");
+        var v = NoGfxcapture();
+        v.Abriu(T0.AddSeconds(400)); // o vigia reabriu o mesmo gfxcapture
+        v.Volta(T0.AddSeconds(410));
+        Exigir(v.Espera == TimeSpan.Zero, "reabrir o gfxcapture não recomeça a conta: durou quase 7 min");
+    }
+
+    // o vigia desistiu de reabrir (duas sem ganho): só a live parada no gfxcapture da troca ainda é sondada, para poder voltar ao ddagrab
+    static void DesistiuAindaSondaOGfxcaptureParado()
+    {
+        Exigir(TrocaPorAcessoPerdido.SondaMesmoDesistindo(true, 0, 60) && TrocaPorAcessoPerdido.SondaMesmoDesistindo(true, 9, 60), "parado no gfxcapture da troca: sonda");
+        Exigir(!TrocaPorAcessoPerdido.SondaMesmoDesistindo(true, 10, 60), "no piso não sonda: não haveria volta");
+        Exigir(!TrocaPorAcessoPerdido.SondaMesmoDesistindo(true, 9, 30), "a 30 fps o piso é 9/s");
+        Exigir(!TrocaPorAcessoPerdido.SondaMesmoDesistindo(true, 36, 60), "a parada passou durante a sonda e a live voltou aos ~36/s do PC fraco: não age");
+        Exigir(!TrocaPorAcessoPerdido.SondaMesmoDesistindo(false, 0, 60), "no ddagrab, ou no gfxcapture do vigia, a desistência vale como sempre");
+    }
+
+    static void EsperaDobraEZera()
+    {
+        var r = new TrocaPorAcessoPerdido();
+        double t = 0;
+        void Troca() { Queda(r, t); Queda(r, t + 1); Exigir(Queda(r, t + 2), "troca"); t += 2; r.Abriu(T0.AddSeconds(t)); }
+        foreach (int min in new[] { 10, 20, 40, 40 })
+        {
+            Troca();
+            t += 10; r.Volta(T0.AddSeconds(t));
+            Exigir(r.Espera == TimeSpan.FromMinutes(min), $"durou pouco de novo: espera {min} min");
+            Exigir(!Queda(r, t + min * 60 - 1), "ainda na espera");
+            t += min * 60;
+        }
+        Troca();
+        t += 600; r.Volta(T0.AddSeconds(t));
+        Exigir(r.Espera == TimeSpan.Zero, "durou 10 min: a espera zera");
+        Troca();
+        t += 10; r.Volta(T0.AddSeconds(t));
+        Exigir(r.Espera == TrocaPorAcessoPerdido.EsperaInicial, "e a seguinte recomeça em 10 min");
+        // outro monitor não herda a espera
+        Exigir(!Queda(r, t + 1, chave: M2) && !Queda(r, t + 2, chave: M2) && Queda(r, t + 3, chave: M2), "outro monitor começa do zero");
     }
 
     static void DdagrabTambemRuimFica()
@@ -353,7 +426,7 @@ static class Program
         Exigir(!pendente.PodeVoltar(capturaEhGfxcapture: false, 60, 1, 1, 58), "a troca pendente (a captura ainda é o ddagrab): nada para medir, não volta");
         var semTroca = new TrocaPorAcessoPerdido();
         Exigir(!semTroca.PodeVoltar(true, 60, 1, 1, 58), "sem troca por 887a0026 o vigia usa a regra de sempre, não esta volta");
-        Exigir(!semTroca.Volta() && semTroca.Estado == EstadoDaTroca.Ddagrab, "Volta sem troca não muda nada");
+        Exigir(!semTroca.Volta(T0) && semTroca.Estado == EstadoDaTroca.Ddagrab, "Volta sem troca não muda nada");
     }
 
     static void PisoAcompanhaAMeta()
@@ -392,8 +465,8 @@ static class Program
         // janela
         var j = NoGfxcapture(M1);
         Exigir(j.Fonte(TrocaPorAcessoPerdido.Chave(true, null)) && !j.NoGfxcapture, "uma janela reinicia");
-        // depois da volta ao ddagrab também: outro monitor não herda o "não troca mais"
-        var v = NoGfxcapture(M1); v.Volta();
+        // depois da volta ao ddagrab também: outro monitor não herda a espera
+        var v = NoGfxcapture(M1); v.Volta(T0.AddSeconds(10));
         v.Fonte(M2);
         Exigir(!Queda(v, 0, chave: M2) && !Queda(v, 1, chave: M2) && Queda(v, 2, chave: M2), "outro monitor depois da volta: a regra vale de novo");
     }

@@ -2049,6 +2049,8 @@ static partial class Casos
         Exigir(r.Desistiu, "2 inúteis seguidas: desistiu");
         t += 5000;
         Exigir(r.Desistiu && !r.NoLimite(t), "SemGanho é permanente: a janela vazia não faz o vigia voltar");
+        r.Reabriu(t, 2, 60); Passar(20, 58);
+        Exigir(r.Desistiu, "a reabertura do gfxcapture parado (exceção da desistência) deu ganho, mas não rearma o vigia");
 
         // (d) Reiniciar (nova live) zera o limite e a desistência
         r = new Streemu.Media.ReaberturaInutil(); t = 0;

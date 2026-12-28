@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "dea98ab322cdec86dcedffb511ebcce4ce6937c5",
-    "notas":  "- Fecha o menu de emotes quando quem o abriu sai de cena\n- Devolve o teclado à barra antes de fechar o menu de emotes\n- Troca a faixa de emotes por um menu com todos se mexendo\n- Mede no sandbox que o emote fica parado sobre o jogo\n- Anima os emotes da Mumu na conversa e sobre o vídeo\n- Corrige a recusa que escondia os emotes na barra estreita\n- Adiciona os emotes da Mumu às reações na live",
+    "privado":  "ca1b7da36d81adf5a4f90baaa5738b77141dbae0",
+    "notas":  "- Esquece a trava do gfxcapture ao voltar ao ddagrab pelo laço\n- Impede a sonda de reabrir em série num PC fraco\n- Volta ao ddagrab quando o gfxcapture morre ao abrir\n- Mede o gfxcapture desde a abertura e não deixa a live presa nele\n- Volta a trocar a captura quando o Windows derruba o ddagrab de novo",
     "obrigatoria":  false
 }

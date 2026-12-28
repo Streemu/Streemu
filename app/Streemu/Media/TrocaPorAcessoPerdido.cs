@@ -7,7 +7,7 @@ enum EstadoDaTroca
     Ddagrab,
     /// <summary>A 3ª queda decidiu: o monitor passa a abrir pelo gfxcapture. Vale desde a decisão, mesmo que a abertura ainda não tenha dado certo (pendente).</summary>
     NoGfxcapture,
-    /// <summary>O gfxcapture rendeu quase nada e o ddagrab muito mais: voltou UMA vez e esta regra não troca mais nesta live (sem vaivém).</summary>
+    /// <summary>O gfxcapture rendeu quase nada e o ddagrab muito mais: voltou. As quedas voltam a contar, depois de uma espera se o gfxcapture durou pouco.</summary>
     VoltouAoDdagrab,
 }
 
@@ -24,9 +24,11 @@ enum MetodoDaCaptura { Padrao, Ddagrab, Janela, GfxcaptureMonitor }
 /// mesmo monitor funcionou no mesmo PC (a sonda abriu).
 /// Borda amarela: no Windows 10 (o PC da LIV-151 é 19045) o gfxcapture desenha a borda na tela de quem transmite, e ela não vai para a stream. Não há
 /// como tirá-la ali: <c>IsBorderRequired</c> só existe a partir do Windows 11 (22000), e o ffmpeg já a usa quando existe. É o preço aceito para parar de congelar.
-/// Três estados (<see cref="EstadoDaTroca"/>): ddagrab contando quedas, gfxcapture, e "voltou ao ddagrab" (uma vez só). O gfxcapture do monitor com jogo em
-/// tela cheia já entregou ~1 quadro/s (2026-11-12, RoR2 em 4K): por isso o vigia pode devolver a live ao ddagrab, mas uma vez: congelar 2 s a cada ~20 s
-/// é melhor que um slideshow contínuo, e vaivém é pior que os dois. A regra vale para UM monitor (<see cref="Chave"/>): outro monitor ou uma janela a reinicia.
+/// Três estados (<see cref="EstadoDaTroca"/>): ddagrab contando quedas, gfxcapture, e "voltou ao ddagrab". O gfxcapture do monitor com jogo em
+/// tela cheia já entregou ~1 quadro/s (2026-11-12, RoR2 em 4K): por isso o vigia pode devolver a live ao ddagrab: congelar 2 s a cada ~20 s
+/// é melhor que um slideshow contínuo. A volta já foi única, e isso saiu caro (campo 2026-12-27, RTX 3060 Ti, jogo em tela cheia exclusiva): o gfxcapture
+/// serviu por 2h22, parou, a live voltou ao ddagrab e caiu mais 141 vezes em 3h30, sem a regra poder agir. Agora ela troca de novo; contra o vaivém,
+/// um gfxcapture que durou menos que <see cref="DuracaoQueValeu"/> só é tentado de novo depois de uma espera que dobra. A regra vale para UM monitor (<see cref="Chave"/>): outro monitor ou uma janela a reinicia.
 /// Testado em tests/VoltaDaCaptura.
 /// </summary>
 sealed class TrocaPorAcessoPerdido
@@ -43,10 +45,23 @@ sealed class TrocaPorAcessoPerdido
     /// </summary>
     public const double PisoGfxcapture = 10;
 
+    /// <summary>
+    /// Quanto o gfxcapture precisa durar para a ida ter valido a pena. Ida e volta custam uns 15 s de imagem ruim (perceber, sondar e reabrir duas vezes);
+    /// o ddagrab que cai 3 vezes em 120 s já congela ~7 s a cada 2 min. Em 5 min no gfxcapture a troca se paga.
+    /// É tempo desde que ele abriu, não de imagem boa: um load longo ou uma pausa no meio também contam, e no pior caso isso custa uma ida e volta a mais.
+    /// </summary>
+    public static readonly TimeSpan DuracaoQueValeu = TimeSpan.FromMinutes(5);
+
+    /// <summary>Espera depois de um gfxcapture que durou pouco, antes de as quedas voltarem a contar: 10, 20 e no máximo 40 min (dobra a cada vez seguida).</summary>
+    public static readonly TimeSpan EsperaInicial = TimeSpan.FromMinutes(10), EsperaMaxima = TimeSpan.FromMinutes(40);
+
     readonly object _gate = new();
     readonly Queue<DateTime> _quedas = new();
     EstadoDaTroca _estado;
     string? _fonte;
+    DateTime _contaDesde;
+    DateTime? _abriuEm;
+    TimeSpan _espera;
     (int Quedas, double Segundos) _ultimaTroca;
 
     public EstadoDaTroca Estado { get { lock (_gate) return _estado; } }
@@ -60,8 +75,17 @@ sealed class TrocaPorAcessoPerdido
     /// <summary>Quantas quedas e em quantos segundos (da primeira à última) fizeram a troca; só vale depois dela.</summary>
     public (int Quedas, double Segundos) UltimaTroca { get { lock (_gate) return _ultimaTroca; } }
 
+    /// <summary>A espera inteira que a última volta impôs antes de as quedas contarem de novo (zero: contam na hora).</summary>
+    public TimeSpan Espera { get { lock (_gate) return _espera; } }
+
     /// <summary>Nova live: zera tudo.</summary>
-    public void Reiniciar() { lock (_gate) { _quedas.Clear(); _estado = EstadoDaTroca.Ddagrab; _ultimaTroca = default; _fonte = null; } }
+    public void Reiniciar() { lock (_gate) { Zera(); _fonte = null; } }
+
+    void Zera()
+    {
+        _quedas.Clear(); _estado = EstadoDaTroca.Ddagrab; _ultimaTroca = default;
+        _abriuEm = null; _contaDesde = default; _espera = default;
+    }
 
     /// <summary>
     /// Identifica a fonte onde a regra vale: o monitor (pelo nome do dispositivo, que sobrevive à troca de identificador) ou "janela". O estado é de UM
@@ -81,7 +105,7 @@ sealed class TrocaPorAcessoPerdido
             if (_fonte != null && _fonte != chave)
             {
                 descartou = _estado != EstadoDaTroca.Ddagrab || _quedas.Count > 0;
-                _quedas.Clear(); _estado = EstadoDaTroca.Ddagrab; _ultimaTroca = default;
+                Zera();
             }
             _fonte = chave;
             return descartou;
@@ -92,28 +116,41 @@ sealed class TrocaPorAcessoPerdido
     public bool QuerGfxcapture(string chave) { lock (_gate) return _estado == EstadoDaTroca.NoGfxcapture && _fonte == chave; }
 
     /// <summary>
-    /// A captura acabou de cair. Devolve true UMA vez, na queda que completa <see cref="QuedasParaTrocar"/> dentro da janela. Só conta queda de
+    /// A captura acabou de cair. Devolve true uma vez por troca, na queda que completa <see cref="QuedasParaTrocar"/> dentro da janela. Só conta queda de
     /// monitor no ddagrab (<paramref name="monitorNoDdagrab"/>; janela e gfxcapture ficam de fora) e que trouxe <c>887a0026</c> no stderr
-    /// (<paramref name="acessoPerdido"/>; uma queda por outro motivo não conta nem zera a contagem). Depois da decisão (e depois da volta ao ddagrab)
-    /// não conta mais: a abertura pelo gfxcapture que ficou pendente se repete sozinha a cada reabertura, por <see cref="QuerGfxcapture"/>.
+    /// (<paramref name="acessoPerdido"/>; uma queda por outro motivo não conta nem zera a contagem). Depois da decisão
+    /// não conta mais; depois da volta ao ddagrab conta de novo, passada a <see cref="Espera"/>: a abertura pelo gfxcapture que ficou pendente se repete sozinha a cada reabertura, por <see cref="QuerGfxcapture"/>.
     /// </summary>
     public bool Registra(DateTime agora, bool monitorNoDdagrab, bool acessoPerdido, string chave)
     {
         lock (_gate)
         {
             if (!monitorNoDdagrab || !acessoPerdido) return false;
-            if (_fonte != null && _fonte != chave) { _quedas.Clear(); _estado = EstadoDaTroca.Ddagrab; _ultimaTroca = default; }
+            if (_fonte != null && _fonte != chave) Zera();
             _fonte = chave;
-            if (_estado != EstadoDaTroca.Ddagrab) return false;
+            if (_estado == EstadoDaTroca.NoGfxcapture || agora < _contaDesde) return false;
             while (_quedas.Count > 0 && (agora - _quedas.Peek()).TotalSeconds > JanelaSegundos) _quedas.Dequeue();
             _quedas.Enqueue(agora);
             if (_quedas.Count < QuedasParaTrocar) return false;
             _estado = EstadoDaTroca.NoGfxcapture;
+            _abriuEm = null;
             _ultimaTroca = (_quedas.Count, (agora - _quedas.Peek()).TotalSeconds);
             _quedas.Clear();
             return true;
         }
     }
+
+    /// <summary>
+    /// O gfxcapture do monitor abriu de verdade. Só a primeira abertura depois da decisão marca a hora: a troca pode ficar pendente muito tempo com a live
+    /// ainda no ddagrab, e esse tempo não é do gfxcapture; reabri-lo depois também não recomeça a conta.
+    /// </summary>
+    public void Abriu(DateTime agora) { lock (_gate) if (_estado == EstadoDaTroca.NoGfxcapture) _abriuEm ??= agora; }
+
+    /// <summary>
+    /// O vigia que já desistiu de reabrir (<see cref="ReaberturaInutil.Desistiu"/>) ainda sonda, e age depois da sonda? Só com a live no gfxcapture desta troca e abaixo do piso:
+    /// a volta ao ddagrab sai da sonda, e sem ela a live ficaria parada no gfxcapture até o fim (o ddagrab que cai ao menos reabre sozinho).
+    /// </summary>
+    public static bool SondaMesmoDesistindo(bool capturaDaTroca, int quadrosNovos, int fps) => capturaDaTroca && quadrosNovos < Math.Min(PisoGfxcapture, fps * 0.3);
 
     /// <summary>
     /// O vigia mediu o gfxcapture que a troca abriu e a sonda do ddagrab: devolve a live ao ddagrab? Só se (1) a regra está no gfxcapture e a captura
@@ -127,13 +164,20 @@ sealed class TrocaPorAcessoPerdido
         return Math.Max(gfxSonda, gfxNaLive) < piso && OutroPegaBemMais(fps, gfxSonda, ddagrabSonda);
     }
 
-    /// <summary>Fez a volta ao ddagrab: a regra não troca mais nesta live. Só tem efeito no gfxcapture da troca.</summary>
-    public bool Volta()
+    /// <summary>
+    /// Fez a volta ao ddagrab. O gfxcapture que durou <see cref="DuracaoQueValeu"/> pode ser tentado de novo já nas próximas 3 quedas; o que durou menos
+    /// espera (e a espera dobra a cada vez seguida). Só tem efeito no gfxcapture da troca.
+    /// </summary>
+    public bool Volta(DateTime agora)
     {
         lock (_gate)
         {
             if (_estado != EstadoDaTroca.NoGfxcapture) return false;
             _estado = EstadoDaTroca.VoltouAoDdagrab;
+            _espera = _abriuEm is { } abriu && agora - abriu >= DuracaoQueValeu ? TimeSpan.Zero
+                : _espera == TimeSpan.Zero ? EsperaInicial
+                : _espera * 2 < EsperaMaxima ? _espera * 2 : EsperaMaxima;
+            _contaDesde = agora + _espera;
             return true;
         }
     }

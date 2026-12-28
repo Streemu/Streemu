@@ -142,7 +142,7 @@ public sealed class StreamSender : IDisposable
     // depois dela o ffmpeg ainda escreve a falha do filtro. Volta a falso a cada abertura da captura.
     volatile bool _acessoPerdido;
     // quedas do ddagrab do monitor por 887a0026: na 3ª em 120 s a live passa para o gfxcapture; se ele render quase nada e o ddagrab muito mais,
-    // volta ao ddagrab uma vez (LIV-151, 2026-11-24). A regra vale para um monitor só.
+    // volta ao ddagrab (LIV-151, 2026-11-24). A regra vale para um monitor só.
     readonly TrocaPorAcessoPerdido _acesso = new();
     // número da abertura do ffmpeg principal: o stderr de um processo antigo que chega depois de o novo abrir é ignorado (ver ParseStats)
     int _geracaoCaptura;
@@ -1034,6 +1034,18 @@ public sealed class StreamSender : IDisposable
                     // com a tela ainda sem voltar (reset do driver, LIV-141 22:18), a queda do ddagrab antigo não conta por até 10 s
                     captureFailures = VoltaDaCaptura.ContaQueda(JanelaMinimizada.ContaQueda(hidden, (DateTime.Now - _captureStartedAt).TotalSeconds), VaziaHaMs)
                         ? captureFailures + 1 : 0;
+                    // o gfxcapture da troca por 887a0026 sai sozinho logo ao abrir: a volta de sempre depende da sonda, que precisa dele vivo. O ddagrab
+                    // que cai de vez em quando é melhor que encerrar a live; a contagem recomeça, então se ele também não abrir a live para como sempre
+                    if (captureFailures >= 5 && CaptureUsed?.Name == "gfxcapture-monitor" && _acesso.Volta(DateTime.Now))
+                    {
+                        string volta = "o gfxcapture (que entrou no lugar do ddagrab por causa do 887a0026) saiu sozinho logo ao abrir. Volto ao ddagrab em vez de encerrar a live" +
+                                       (_acesso.Espera > TimeSpan.Zero ? $"; só tento o gfxcapture outra vez daqui a {_acesso.Espera.TotalMinutes:0} min." : ".");
+                        Log.Info("[captura] " + volta);
+                        lock (_diagnoses) { _diagnoses.Add($"{DateTime.Now:HH:mm:ss} {volta}"); if (_diagnoses.Count > 20) _diagnoses.RemoveAt(0); }
+                        _preferDda = true;
+                        _staleConfirmed = false; // a trava confirmada era do gfxcapture
+                        captureFailures = 0;
+                    }
                     if (captureFailures >= 5)
                     {
                         Log.Info("A captura caiu 5 vezes seguidas logo ao abrir. Parando a transmissão: o ffmpeg não consegue capturar essa fonte (detalhes nas linhas acima).");
@@ -1464,6 +1476,7 @@ public sealed class StreamSender : IDisposable
         var p = Tools.Start(Tools.Ffmpeg, args, "ffmpeg",
             redirectStdin: true, onStderr: linha => ParseStats(linha, geracao), binaryStdout: true);
         _captureStartedAt = DateTime.Now;
+        if (CaptureUsed!.Name == "gfxcapture-monitor") _acesso.Abriu(_captureStartedAt); // só com o ffmpeg no ar: na pausa o gfxcapture ainda não abriu
         _pedido.Apagar(); Volatile.Write(ref _relogioPerdeuEm, 0); // o ffmpeg novo conta áudio e vídeo do zero: já volta alinhado
         lock (_observeGate) { _detectorPreso.Zerar(); _imagemPresa = null; }
         _stuckSeconds = 0; _lowSeconds = 0; _healthySeconds = 0; _lowCaptureSeconds = 0; _lastUnique = -1;
@@ -1590,7 +1603,7 @@ public sealed class StreamSender : IDisposable
             if (gfxPorAcesso && eraDdagrab)
             {
                 if (!keepOld && cap.Name == "gfxcapture-monitor")
-                    Log.Info($"[captura] gfxcapture aberto no monitor {_monitorNome ?? "?"} ({cap.Width}x{cap.Height}): a troca por 887a0026 está feita. Se ele render quase nada e o ddagrab muito mais, o vigia volta ao ddagrab uma vez.");
+                    Log.Info($"[captura] gfxcapture aberto no monitor {_monitorNome ?? "?"} ({cap.Width}x{cap.Height}): a troca por 887a0026 está feita. Se ele render quase nada e o ddagrab muito mais, o vigia volta ao ddagrab.");
                 else gfxNaoAbriu = keepOld && empty
                     ? $"a tela ainda não voltou (a fonte veio {cap.Width}x{cap.Height})"
                     : keepOld ? $"a captura viu um tamanho pequeno ({cap.Width}x{cap.Height})" : $"a captura escolhida foi {cap.Name}";
@@ -1628,7 +1641,7 @@ public sealed class StreamSender : IDisposable
         if (!_acesso.Registra(DateTime.Now, monitorNoDdagrab, acessoPerdido, ChaveDoMonitorAberto(Current!.Source))) return;
         var (quedas, segundos) = _acesso.UltimaTroca;
         string msg = $"A captura da tela caiu {quedas} vezes em {segundos:0} s (o Windows tirou o acesso do ddagrab, 887a0026). Passando a capturar este monitor pelo gfxcapture; " +
-                     "se ele render quase nada e o ddagrab muito mais, volto ao ddagrab uma vez.";
+                     "se ele render quase nada e o ddagrab muito mais, volto ao ddagrab.";
         Log.Info("[captura] " + msg);
         lock (_diagnoses) { _diagnoses.Add($"{DateTime.Now:HH:mm:ss} {msg}"); if (_diagnoses.Count > 20) _diagnoses.RemoveAt(0); }
         _staleConfirmed = false;
@@ -1723,14 +1736,16 @@ public sealed class StreamSender : IDisposable
             return;
         }
         _healthySeconds = 0;
-        if (_inutil.Desistiu) return; // duas reaberturas sem ganho: o limite é do PC, e cada reabertura ainda congela a imagem de quem assiste
+        // duas reaberturas sem ganho: o limite é do PC, e cada reabertura ainda congela a imagem de quem assiste. Exceção: o gfxcapture da troca por 887a0026 parado
+        bool desistiu = _inutil.Desistiu;
+        if (desistiu && !TrocaPorAcessoPerdido.SondaMesmoDesistindo(_acesso.NoGfxcapture && CaptureUsed?.Name == "gfxcapture-monitor", unique, fps)) { _stuckSeconds = 0; _lowSeconds = 0; return; }
         // abaixo de 75%: conta como "ruim" até de 30% para cima. Antes só abaixo de 30% contava, e uma captura entregando 20–40 de 60 (a da janela num
         // jogo em tela cheia dá ~17–37/s, campo 2026-11-08 e capture-test de um PC do grupo) nunca passava pela sonda: quem assistia via a live engasgada até o fim
         _lowSeconds++;
         _stuckSeconds = unique >= fps * 0.3 ? 0 : _stuckSeconds + 1;
         // Janela cheia (4 reaberturas do vigia em 10 min, ver ReaberturaInutil): só a reabertura rápida, que age sem conferir, espera. O fluxo segue para a sonda, que só
         // reabre ou troca quando CONFIRMA a trava (as pausas de 1–3 s da LIV-161 voltam sozinhas durante ela), então uma trava de verdade não fica congelada até a janela esvaziar.
-        if (_stuckSeconds > 0 && !_diagnosing && _restartPending == null
+        if (!desistiu && _stuckSeconds > 0 && !_diagnosing && _restartPending == null
             && CanFastReopen(_staleConfirmed, _stuckSeconds, (now - _captureStartedAt).TotalSeconds, (now - _fastReopenAt).TotalSeconds, _inutil.NoLimite(Environment.TickCount64 / 1000.0)))
         {
             _fastReopenAt = now;
@@ -1747,7 +1762,7 @@ public sealed class StreamSender : IDisposable
         int geracao = Volatile.Read(ref _geracaoCaptura), trocas = Volatile.Read(ref _trocasIniciadas);
         _ = Task.Run(() =>
         {
-            try { Diagnose(fps, geracao, trocas); }
+            try { Diagnose(fps, geracao, trocas, desistiu); }
             catch (Exception e) { Log.Info("[captura] diagnóstico falhou: " + e.Message); }
             finally { _diagnosing = false; }
         });
@@ -1759,7 +1774,7 @@ public sealed class StreamSender : IDisposable
     /// </summary>
     const double ProbeSeconds = 2;
 
-    void Diagnose(int fps, int geracao, int trocas)
+    void Diagnose(int fps, int geracao, int trocas, bool desistiu)
     {
         var s = Current!;
         var cap = CaptureUsed!;
@@ -1791,7 +1806,7 @@ public sealed class StreamSender : IDisposable
             alt = cap.Dda ? Capture.Monitor(s.Source.Handle, fps, s.Source.ParaLog) : Capture.Dda(s.Source.Handle, fps, s.Source.ParaLog, fpsCaptura);
             if (alt != null && alt.Name == cap.Name) alt = null; // cor avançada: o Dda devolve o próprio gfxcapture
             // o Windows já tirou a tela do ddagrab várias vezes (LIV-151) e a live está no gfxcapture por causa disso: o ddagrab só volta pela regra de
-            // PodeVoltar (gfxcapture quase parado e ddagrab bem melhor, uma vez só); senão a live vai e volta e cada troca congela a imagem.
+            // PodeVoltar (gfxcapture quase parado e ddagrab bem melhor); senão a live vai e volta e cada troca congela a imagem.
             // Com a troca ainda pendente (a captura é o ddagrab) não há o que medir no gfxcapture e a sonda do vigia nem testa o ddagrab.
             if (alt is { Dda: true } && !_acesso.PermiteDdagrab && !capturaDaTroca)
             {
@@ -1812,6 +1827,9 @@ public sealed class StreamSender : IDisposable
         // o mesmo método numa captura nova também pega pouco: o outro método já foi testado junto
         double altFps = !voltou && !travada && altProbe != null ? altProbe.GetAwaiter().GetResult() : -1;
         if (!MesmaCaptura()) return; // a espera pela outra sonda também leva segundos
+        // o vigia já desistiu de reabrir e a parada passou durante a sonda (a live voltou ao ritmo do PC, mesmo abaixo dos 75%): reabrir agora seria a
+        // reabertura em série que a desistência evita (2026-11-22). Só a live ainda abaixo do piso segue
+        if (desistiu && !TrocaPorAcessoPerdido.SondaMesmoDesistindo(capturaDaTroca, now, fps)) { _nextDiagnosisAt = DateTime.Now + _backoff; return; }
         int? monitorHz = Display.RefreshHz(s.Source.IsWindow ? Display.MonitorOf(s.Source.Handle) : s.Source.Handle) ?? _monitorHz;
         int pedido = Math.Max(fps, fpsCaptura);
         bool impossivel = !voltou && (SondaImpossivel(probe, monitorHz, pedido) || SondaImpossivel(altFps, monitorHz, pedido));
@@ -1860,16 +1878,18 @@ public sealed class StreamSender : IDisposable
             // fonte monitor: as duas capturas são do monitor inteiro, então "a janela cobre o monitor" não se aplica
             bool sameImage = !s.Source.IsWindow || (alt?.CapturesMonitor == true && s.Source.CoversMonitorNow());
             bool trocar = alt != null && ShouldSwitchMethod(fps, probe, altFps, alt.CapturesMonitor, sameImage);
-            // gfxcapture da troca por 887a0026 → ddagrab: só abaixo do piso (e uma vez só); acima dele o gfxcapture, mesmo ruim, fica
+            // gfxcapture da troca por 887a0026 → ddagrab: só abaixo do piso; acima dele o gfxcapture, mesmo ruim, fica
             bool voltaAoDdagrab = trocar && alt!.Dda && capturaDaTroca;
             bool fica = voltaAoDdagrab && !_acesso.PodeVoltar(true, fps, probe, now, altFps);
             if (trocar && !fica)
             {
                 if (voltaAoDdagrab)
                 {
-                    _acesso.Volta();
+                    _acesso.Volta(DateTime.Now);
+                    var espera = _acesso.Espera;
                     msg = $"o gfxcapture (que entrou no lugar do ddagrab por causa do 887a0026) entrega só ~{Math.Max(probe, now):0} quadros/s e o ddagrab ~{altFps:0}/s. " +
-                          "Volto ao ddagrab, uma vez só: se o Windows tirar a tela dele de novo, reabro pelo ddagrab e não troco mais por esse motivo nesta live.";
+                          "Volto ao ddagrab; se o Windows tirar a tela dele várias vezes de novo, " +
+                          (espera > TimeSpan.Zero ? $"só tento o gfxcapture outra vez daqui a {espera.TotalMinutes:0} min (ele durou pouco)." : "tento o gfxcapture outra vez.");
                 }
                 else
                     msg = $"pelo {cap.Name} chegam só ~{probe:0} quadros/s, mas pelo {alt!.Name} chegam ~{altFps:0}/s. Trocando a captura para {alt.Name}" +

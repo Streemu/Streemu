@@ -68,6 +68,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Filme: aviso quando o anfitrião some:** se o anfitrião ficar sem sinal, aparece um aviso e o filme continua. Passando de 30 segundos, o filme pausa e avisa que ele caiu.
 
 ### Correções
+- **Live com jogo em tela cheia trava menos:** quando o Windows derruba a captura da tela várias vezes, o app volta a trocar o jeito de capturar em vez de congelar a imagem até o fim da live.
 - **Barra lateral de volta depois da tela cheia:** na interface nova ela podia ficar vazia ao sair da tela cheia.
 - **A imagem não para mais à toa para quem assiste:** quando quem transmitia também assistia a várias lives, a imagem deixava de se mexer por alguns segundos sem motivo.
 - **Janela no tamanho certo depois da tela cheia:** ela volta como estava e não aparece sozinha se a live acabar com o app minimizado. Minimizou em tela cheia? Abrindo pela bandeja, ela volta ocupando o monitor.

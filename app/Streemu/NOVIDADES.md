@@ -9,6 +9,13 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ## Não lançado
 
+## 1.0.1 — 2026-12-29
+Quem instala o Streemu agora já começa na interface nova.
+
+### Novo
+- **Interface nova desde o começo:** quem acabou de instalar já abre nela. Se você já escolheu a sua interface, nada muda. Para trocar: Configurações > Sistema.
+- **WebView2 pelo instalador:** se faltar esse componente gratuito da Microsoft, que a interface nova usa, o instalador já oferece instalar.
+
 ## 1.0.0 — 2026-12-29
 Interface nova, insígnias e fichário, reações e emotes na live, link da live e lives que se recuperam sozinhas.
 

@@ -43,9 +43,9 @@ SUA CONTA STREEMU
     entrar depois, a conta nova começa vazia.
 
 INTERFACE NOVA
-- O Streemu tem uma interface nova, com fichário de insígnias, nível, reações e emotes na live. O app convida você a experimentar;
-  para ligar ou voltar à antiga, use Configurações > Sistema. Ela usa o WebView2, da Microsoft: se faltar no seu PC, o convite
-  oferece instalar.
+- O Streemu tem uma interface nova, com fichário de insígnias, nível, reações e emotes na live. Quem acabou de
+  instalar já abre nela; quem usava a antiga recebe um convite. Para ligar ou voltar à antiga, use Configurações > Sistema.
+  Ela usa o WebView2, da Microsoft: se faltar no seu PC, o instalador e o convite oferecem instalar.
 - Seu perfil: clique no seu nome na barra lateral. "Ver fichário" abre as suas insígnias e "Editar perfil" muda a fonte, o efeito
   e a placa do seu nome.
 

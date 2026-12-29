@@ -358,7 +358,7 @@ static class CasosDaWeb
                     ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste();
                     var um = new AppState();
                     var solta = ChaveInterfaceWeb.Ligar(um, s => s.Save());
-                    Exige(!ChaveInterfaceWeb.Ligada, "instalação nova: interface de sempre");
+                    Exige(!ChaveInterfaceWeb.Ligada, "PC sem nada lembrado: interface de sempre");
                     ChaveInterfaceWeb.DefinirDaConta(true);
                     ChaveInterfaceWeb.Zerar();
                     solta();
@@ -404,6 +404,97 @@ static class CasosDaWeb
                 });
             }
             finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); AppState.ArquivoParaTeste = anterior; try { Directory.Delete(pasta, true); } catch { } }
+        });
+        caso("web-casca-instalacao-nova-comeca-na-interface-nova", () =>
+        {
+            // spec 053, 4.12: PC sem estado salvo abre na nova e aceita por quem nunca escolheu; quem já usava, recusou ou não tem o runtime segue como antes
+            var pasta = Directory.CreateTempSubdirectory("streemu-nova-").FullName;
+            var anterior = AppState.ArquivoParaTeste;
+            var telemetria = CascaWeb.Telemetria;
+            var soltar = new List<Action>();
+            string arquivo = Path.Combine(pasta, "estado.json");
+            Streemu.Net.ResultadoVisual Conta(bool liberada, bool convite, bool escolheu) => new(Streemu.Net.FalhaDoVisual.Nenhuma, Itens: [], InterfaceWeb: liberada, InterfaceNova: new(convite, liberada, escolheu));
+            AppState Abrir(bool runtime)
+            {
+                foreach (var s in soltar) s();
+                soltar.Clear();
+                ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste();
+                var e = AppState.Load();
+                soltar.Add(ChaveInterfaceWeb.Ligar(e, x => x.Save(), () => runtime));
+                return e;
+            }
+            // o que o VisualDoPerfil faz com a leitura: só a resposta boa é aplicada
+            (int Lidas, int Aceites, bool Aplicou) Entrar(Streemu.Net.ResultadoVisual antes, bool grava = true, bool mesmaConta = true)
+            {
+                int lidas = 0, aceites = 0;
+                var r = InterfaceNovaPadrao.LerAsync(
+                    () => { lidas++; return Task.FromResult(aceites > 0 && grava ? Conta(true, false, true) : antes); },
+                    () => { aceites++; return Task.FromResult(new Streemu.Net.ResultadoVisual(grava ? Streemu.Net.FalhaDoVisual.Nenhuma : Streemu.Net.FalhaDoVisual.SemRede)); },
+                    () => mesmaConta).GetAwaiter().GetResult();
+                bool aplica = r.Ok && r.Itens != null && mesmaConta;
+                if (aplica) ChaveInterfaceWeb.DefinirDaConta(r.InterfaceWeb, r.InterfaceNova);
+                return (lidas, aceites, aplica);
+            }
+            void Zerado() { if (File.Exists(arquivo)) File.Delete(arquivo); }
+            try
+            {
+                AppState.ArquivoParaTeste = arquivo;
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (t, d) => eventos.Add(t + d.ToJsonString());
+                ComVariaveis([("STREEMU_UI", null)], () =>
+                {
+                    var e = Abrir(runtime: true);
+                    Exige(ChaveInterfaceWeb.Ligada && e.InstalacaoNova, "instalação nova com o runtime: já abre na interface nova, antes da conta");
+                    Exige(Abrir(runtime: true).InstalacaoNova && ChaveInterfaceWeb.Ligada, "fechou antes de entrar na conta: a segunda abertura continua sendo a primeira vez");
+                    int apagou = 0;
+                    void Ouvir() { if (!ChaveInterfaceWeb.Ligada) apagou++; }
+                    ChaveInterfaceWeb.Mudou += Ouvir;
+                    try
+                    {
+                        Exige(Entrar(Conta(false, true, false), grava: false) == (1, 1, false) && ChaveInterfaceWeb.Ligada && AppState.Load().InstalacaoNova, "o aceite não gravou: fica na nova e tenta depois");
+                        Exige(Entrar(Conta(false, true, false), mesmaConta: false) == (1, 0, false), "saiu da conta no meio da leitura: não aceita por ela");
+                        Exige(Entrar(Conta(false, true, false)) == (2, 1, true) && ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.InterfaceNova.Aceita && apagou == 0, "conta nova: aceita, relê e a casca não apaga no caminho");
+                    }
+                    finally { ChaveInterfaceWeb.Mudou -= Ouvir; }
+                    Exige(eventos.SequenceEqual(["interface_escolha{\"acao\":\"padrao\",\"origem\":\"instalacao\",\"gravou\":false}", "interface_escolha{\"acao\":\"padrao\",\"origem\":\"instalacao\",\"gravou\":true}"]), "telemetria: " + string.Join("|", eventos));
+                    Exige(!AppState.Load().InstalacaoNova && AppState.Load().InterfaceWebLembrada, "decidido: vira um PC como os outros, na interface nova");
+                    Exige(Entrar(Conta(false, true, false)).Aceites == 0 && !ChaveInterfaceWeb.Ligada, "outra conta depois disso recebe o convite de sempre");
+
+                    foreach (var (qual, conta) in new[] { ("recusou", Conta(false, false, true)), ("recusou antes da rodada", Conta(false, true, true)), ("sem convite", Conta(false, false, false)) })
+                    {
+                        Zerado(); Abrir(runtime: true);
+                        Exige(Entrar(conta) == (1, 0, true) && !ChaveInterfaceWeb.Ligada && !AppState.Load().InstalacaoNova && !AppState.Load().InterfaceWebLembrada, qual + ": vale o que o servidor diz, e a próxima abertura não volta para a nova");
+                    }
+
+                    // as duas leituras juntas (Perfil e começo da sessão): a que leu antes do aceite não pode desligar a casca depois
+                    Zerado(); Abrir(runtime: true);
+                    bool aceita = false; int aceites = 0;
+                    var porta = new TaskCompletionSource();
+                    async Task Ler(bool primeira)
+                    {
+                        var r = await InterfaceNovaPadrao.LerAsync(
+                            async () => { var antes = aceita ? Conta(true, false, true) : Conta(false, true, false); if (!primeira) await porta.Task; return antes; },
+                            () => { aceites++; aceita = true; return Task.FromResult(Conta(false, false, true)); }, () => true);
+                        ChaveInterfaceWeb.DefinirDaConta(r.InterfaceWeb, r.InterfaceNova);
+                    }
+                    var juntas = new[] { Ler(true), Ler(false) };
+                    porta.SetResult();
+                    Task.WhenAll(juntas).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                    Exige(aceites == 1 && ChaveInterfaceWeb.Ligada, "duas leituras juntas: um aceite só, e a casca fica");
+
+                    Zerado(); Abrir(runtime: false);
+                    Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)) == (1, 0, true) && !ChaveInterfaceWeb.Ligada, "sem o WebView2: a de sempre, com o convite que instala");
+
+                    Zerado(); new AppState().Save(); Abrir(runtime: true);
+                    Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)).Aceites == 0, "quem já usava o app não muda");
+                    File.WriteAllText(arquivo, "{ estragado"); Abrir(runtime: true);
+                    Exige(!ChaveInterfaceWeb.Ligada, "arquivo que não abre não é instalação nova");
+
+                    Zerado(); Environment.SetEnvironmentVariable("STREEMU_UI", "winforms"); Abrir(runtime: true);
+                    Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)).Aceites == 0, "STREEMU_UI=winforms vence e não aceita nada");
+                });
+            }
+            finally { foreach (var s in soltar) s(); CascaWeb.Telemetria = telemetria; FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); AppState.ArquivoParaTeste = anterior; try { Directory.Delete(pasta, true); } catch { } }
         });
         caso("web-casca-tres-falhas-seguidas-deixam-o-pc-na-winforms", () =>
         {

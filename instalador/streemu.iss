@@ -101,6 +101,7 @@ InfoBeforeClickLabel=Dá para ler de novo no app, em Configurações > Diagnóst
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
 Name: "inicio"; Description: "Iniciar o {#Nome} com o Windows (fica na bandeja, perto do relógio)"; GroupDescription: "Ao ligar o PC:"
 Name: "firewall"; Description: "Liberar o {#Nome} no Firewall do Windows (o Windows pede permissão de administrador uma vez)"; GroupDescription: "Rede:"
+Name: "webview2"; Description: "Instalar o WebView2, componente gratuito da Microsoft (a interface nova precisa dele)"; GroupDescription: "Falta neste PC:"; Check: FaltaWebView2
 
 [Files]
 Source: "{#Origem}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -113,6 +114,8 @@ Name: "{autodesktop}\{#Nome}"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; Ta
 Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#RunValor}"; ValueData: """{app}\{#Exe}"" --inicio"; Tasks: inicio; Flags: uninsdeletevalue
 
 [Run]
+; quem baixa da Microsoft, confere a assinatura e instala é o próprio app (Ui/Web/InstaladorDoWebView2.cs); se falhar, a instalação segue e o app oferece de novo
+Filename: "{app}\{#Exe}"; Parameters: "--instalar-webview2"; StatusMsg: "Instalando o WebView2, da Microsoft (pode levar alguns minutos)..."; Flags: runhidden waituntilterminated; Tasks: webview2
 Filename: "{app}\{#Exe}"; Parameters: "--atualizar"; StatusMsg: "Trazendo a versão mais nova do {#Nome} (sem internet, ele se atualiza sozinho ao abrir)..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#Exe}"; Description: "Abrir o {#Nome} agora"; Flags: nowait postinstall skipifsilent
 
@@ -121,6 +124,21 @@ Filename: "{app}\{#Exe}"; Description: "Abrir o {#Nome} agora"; Flags: nowait po
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+{ O WebView2 Runtime existe? As chaves da documentação da Microsoft (por PC e por usuário); vazio ou 0.0.0.0 = não instalado. }
+function VersaoWebView2(const Raiz: Integer; const Chave: String): Boolean;
+var
+  V: String;
+begin
+  Result := RegQueryStringValue(Raiz, Chave + '\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V) and (V <> '') and (V <> '0.0.0.0');
+end;
+
+function FaltaWebView2(): Boolean;
+begin
+  Result := not (VersaoWebView2(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients')
+    or VersaoWebView2(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients')
+    or VersaoWebView2(HKCU, 'Software\Microsoft\EdgeUpdate\Clients'));
+end;
+
 { Na desinstalação, apaga do registro o que o próprio app grava (Run, streemu://, discord-<id>://), mas só quando
   aponta para ESTA pasta: um Streemu de zip em outra pasta continua funcionando. }
 function PointsHere(const Value: String): Boolean;

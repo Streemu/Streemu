@@ -184,7 +184,7 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
         _visualLeitura = LeituraDoVisual.Carregando;
         _visualUltimaLeitura = DateTime.UtcNow;
         if (primeira) _menuVisual.Carregando();
-        var r = await conta.ObterVisualAsync();
+        var r = await LerContaAsync(conta, () => !_ligar.Encerrado() && daConta == _visualDaConta);
         if (_ligar.Encerrado() || daConta != _visualDaConta) return; // saiu da conta (ou trocou) durante a leitura: o ZerarVisual já cuidou de tudo
         if (r.Ok && r.Itens != null)
         {
@@ -219,6 +219,10 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
 
     // ------------------------------------------------------------------ a chave por conta das insígnias da 0.7.0 (Ui/Insignias/Insignias07.cs)
 
+    /// <summary>A leitura da conta; numa instalação nova, já com o aceite da interface nova gravado (spec 053, 4.12).</summary>
+    static Task<ResultadoVisual> LerContaAsync(Conta conta, Func<bool> valeAinda) =>
+        Streemu.Ui.Web.InterfaceNovaPadrao.LerAsync(conta.ObterVisualAsync, () => conta.DefinirInterfaceNovaAsync(true), valeAinda);
+
     string? _insignias07Conta;
     bool _insignias07Lido, _insignias07Lendo;
 
@@ -247,7 +251,7 @@ public sealed class VisualDoPerfil(VisualDoPerfil.Ligacoes ligar)
         _insignias07Lendo = true;
         try
         {
-            var r = await conta.ObterVisualAsync();
+            var r = await LerContaAsync(conta, () => !_ligar.Encerrado() && daConta == _insignias07Conta);
             if (_ligar.Encerrado() || daConta != _insignias07Conta) return; // saiu da conta (ou trocou) durante a leitura
             if (r.Ok && r.Itens != null)
             {

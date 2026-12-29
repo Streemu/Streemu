@@ -14,12 +14,14 @@ namespace Streemu.Ui.Web;
 /// A chave da interface web (spec 048, 3.1): quem decide se a casca WebView2 abre. <c>STREEMU_UI=web</c> liga e <c>STREEMU_UI=winforms</c> força desligado, em qualquer build (sem opção visível);
 /// sem a variável vale a chave da conta (campo <c>interfaceWeb</c> da resposta de <c>GET /conta/insignia</c>, lido junto com o <c>insignias07</c>; ausente = falso).
 /// Desde 2026-12-23 o PC LEMBRA a última resposta confirmada do servidor (<c>AppState.InterfaceWebLembrada</c>): sem resposta, com erro, sem conta ou em conta trocada vale a lembrada, e o app já abre
-/// (e mostra a entrada) na interface nova. "Não liberado" explícito apaga a lembrança e desliga na hora. Instalação nova, sem nada lembrado, continua desligada.
+/// (e mostra a entrada) na interface nova. "Não liberado" explícito apaga a lembrança e desliga na hora. Desde a 1.0.1, instalação nova com o WebView2 nasce ligada (spec 053, 4.12).
 /// </summary>
 internal static class ChaveInterfaceWeb
 {
     static bool? _doServidor; // o que o servidor disse da conta de agora; nulo = ainda não disse (vale o lembrado)
     static bool _lembrada;
+    static bool _instalacaoNova; // spec 053, 4.12: até a primeira resposta definitiva do servidor
+    static Action? _aoDecidirInstalacao;
     static bool _ultima;
     static readonly object _trava = new();
 
@@ -93,13 +95,36 @@ internal static class ChaveInterfaceWeb
     /// Liga a lembrança ao estado salvo: lê o que está lá (sem contar como a decisão do servidor) e grava cada mudança por <paramref name="salvar"/>. Devolve quem desfaz a ligação.
     /// Como o <see cref="FalhasDaCasca.Ligar"/>: chame antes de qualquer casca nascer; <paramref name="salvar"/> pode ser chamado de qualquer thread.
     /// </summary>
-    public static Action Ligar(AppState estado, Action<AppState> salvar)
+    /// <param name="temRuntime">O WebView2 existe neste PC? Só os testes trocam.</param>
+    public static Action Ligar(AppState estado, Action<AppState> salvar, Func<bool>? temRuntime = null)
     {
-        lock (_trava) _lembrada = estado.InterfaceWebLembrada;
+        lock (_trava) { _lembrada = estado.InterfaceWebLembrada; _instalacaoNova = estado.InstalacaoNova; }
         Avisar();
         void Gravar(bool v) { estado.InterfaceWebLembrada = v; salvar(estado); }
+        void Decidiu() { estado.InstalacaoNova = false; salvar(estado); }
         LembradaMudou += Gravar;
-        return () => LembradaMudou -= Gravar;
+        _aoDecidirInstalacao = Decidiu;
+        if (estado.InstalacaoNova && (temRuntime ?? AmbienteWeb.Disponivel)()) { Lembrar(true); Avisar(); } // sem o runtime fica na de sempre, e o convite oferece instalar
+        return () => { LembradaMudou -= Gravar; if (_aoDecidirInstalacao == Decidiu) _aoDecidirInstalacao = null; };
+    }
+
+    /// <summary>
+    /// Instalação nova já aberta na interface nova, com uma conta convidada que nunca escolheu: o app aceita por ela (spec 053, 4.12; <see cref="InterfaceNovaPadrao"/>). Quem recusou, desligou ou não
+    /// está convidado segue o que o servidor diz.
+    /// </summary>
+    public static bool AceitaPorPadrao(InterfaceNovaDaConta conta)
+    {
+        return InstalacaoNova && LigadaNaChave && conta is { Convite: true, Aceita: false, Escolheu: false };
+    }
+
+    /// <summary>Instalação nova, e o servidor ainda não deu a resposta definitiva de nenhuma conta.</summary>
+    public static bool InstalacaoNova { get { lock (_trava) return _instalacaoNova; } }
+
+    static void DecidirInstalacao()
+    {
+        lock (_trava) { if (!_instalacaoNova) return; _instalacaoNova = false; }
+        try { _aoDecidirInstalacao?.Invoke(); }
+        catch (Exception e) { Log.Info($"Interface web: não consegui guardar a escolha deste PC ({e.GetType().Name})."); }
     }
 
     static void Lembrar(bool valor)
@@ -131,6 +156,7 @@ internal static class ChaveInterfaceWeb
     {
         lock (_trava) { _doServidor = liberado; _interfaceNova = interfaceNova; }
         Lembrar(liberado);
+        DecidirInstalacao();
         Avisar();
         lock (_trava) _decidida = true;
     }
@@ -152,7 +178,8 @@ internal static class ChaveInterfaceWeb
     internal static void ReiniciarParaTeste()
     {
         LembradaMudou = null;
-        lock (_trava) _lembrada = false;
+        _aoDecidirInstalacao = null;
+        lock (_trava) _lembrada = _instalacaoNova = false;
         ZerarParadoParaTeste();
         Zerar();
     }
@@ -394,7 +421,7 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="estadoProprio">Estado de queda e fallback só desta WebView2 (a barra); nulo = o da sessão (as telas da casca).</param>
     /// <param name="telaIdAtual">De quem é o fichário à vista (F7b); nulo nas outras telas.</param>
     /// <param name="nomeAcessivel">O nome que o leitor de tela diz do navegador.</param>
-    /// <param name="prazoLongo">A primeira criação da casca ou da barra logo depois de uma atualização (quem cria é que sabe); a tentativa nova já o tem.</param>
+    /// <param name="prazoLongo">A primeira criação da casca ou da barra logo depois de uma atualização ou numa instalação nova (quem cria é que sabe); a tentativa nova já o tem.</param>
     /// <param name="deProva">Nova tentativa da casca das telas com a WinForms à vista (<see cref="TentativasDaCasca"/>): estado próprio até <see cref="Promover"/>, para uma falha dela não somar no PC nem contar como tela web.</param>
     public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null, FonteDePerfil? perfil = null,
         FonteDeBarra? barra = null, EstadoDaCasca? estadoProprio = null, string nomeAcessivel = "Interface do Streemu", Func<string?>? telaIdAtual = null, bool deProva = false, bool prazoLongo = false)

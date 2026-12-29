@@ -1,6 +1,6 @@
 {
-    "versao":  "1.0.0",
-    "privado":  "1f62ca515c12603a65732b3393ad0b315441c110",
-    "notas":  "- Lança a versão 1.0.0\n- Adiciona o botão \"Editar perfil\" no cartão da própria pessoa",
+    "versao":  "1.0.1",
+    "privado":  "c53a1a6dbf1228a0b39010394d86a14873442961",
+    "notas":  "- Evita que uma leitura atrasada desligue a interface nova recém-aceita\n- Lança a versão 1.0.1: instalação nova já abre na interface nova",
     "obrigatoria":  false
 }

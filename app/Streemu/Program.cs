@@ -4,7 +4,7 @@ namespace Streemu;
 
 static class Program
 {
-    public const string Version = "1.0.0";
+    public const string Version = "1.0.1";
 
     [STAThread]
     static void Main(string[] args)
@@ -141,6 +141,13 @@ static class Program
         if (ti >= 0 && args.Length >= ti + 4)
         {
             Environment.ExitCode = TurnSelfTest(args[ti + 1], args[ti + 2], args[ti + 3]).GetAwaiter().GetResult();
+            return;
+        }
+        // O instalador roda isto quando falta o WebView2 e a caixa ficou marcada (spec 053, 4.12), sem janela: 0 = o runtime está no PC, 1 = não deu (o motivo vai para o log; o app oferece de novo no convite)
+        if (args.Any(a => a.Equals("--instalar-webview2", StringComparison.OrdinalIgnoreCase)))
+        {
+            var instalacao = Ui.Web.InstaladorDoWebView2.DeVerdade().InstalarAsync(null, CancellationToken.None).GetAwaiter().GetResult();
+            Environment.ExitCode = instalacao == Ui.Web.ResultadoDaInstalacao.Instalado ? 0 : 1;
             return;
         }
         // O instalador roda isto no fim para a pasta instalada já ficar na última versão da main (spec 004, seção 7): --atualizar

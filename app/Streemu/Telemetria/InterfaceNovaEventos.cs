@@ -9,7 +9,7 @@ namespace Streemu.Telemetria;
 /// </summary>
 public static class InterfaceNovaEventos
 {
-    /// <summary>Alguém escolheu (convite ou Configurações).</summary>
+    /// <summary>Alguém escolheu (convite ou Configurações), ou o app escolheu por uma instalação nova.</summary>
     public const string TipoEscolha = "interface_escolha";
     /// <summary>A casca das telas voltou numa nova tentativa da mesma sessão.</summary>
     public const string TipoRecuperada = "interface_web_recuperada";
@@ -27,6 +27,9 @@ public static class InterfaceNovaEventos
         if (peloConvite && jaTinhaEscolhido) o["de_novo"] = true;
         return o;
     }
+
+    /// <summary>Instalação nova: o app aceitou por quem nunca escolheu (spec 053, 4.12).</summary>
+    public static JsonObject PorPadrao(bool gravou) => new() { ["acao"] = "padrao", ["origem"] = "instalacao", ["gravou"] = gravou };
 
     /// <summary><c>como</c>: <c>automatica</c> ou <c>botao</c>; <c>tentativa</c>: qual da sessão deu certo; <c>ms</c>: do começo dela até a casca voltar.</summary>
     public static JsonObject Recuperada(bool peloBotao, int tentativa, double ms) => new()

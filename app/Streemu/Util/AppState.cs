@@ -100,6 +100,8 @@ public sealed class AppState
     public int CascaFalhasSeguidas { get; set; }
     /// <summary>A última resposta confirmada do servidor sobre a interface nova nesta conta (<c>ChaveInterfaceWeb</c>): o PC já abre nela antes de ler a conta, sem conta ou sem rede.</summary>
     public bool InterfaceWebLembrada { get; set; }
+    /// <summary>Este PC nasceu sem estado salvo e nenhuma conta foi lida ainda (spec 053, 4.12): o app abre na interface nova e aceita por quem nunca escolheu. Cai na primeira resposta definitiva do servidor.</summary>
+    public bool InstalacaoNova { get; set; }
     /// <summary>Id desta instalação na sala do grupo (não expira: é como os amigos acham você).</summary>
     public string? InstallId { get; set; }
     /// <summary>Última escolha da janela Transmitir: altura (0 = Fonte), FPS, modo de áudio e o processo da janela.</summary>
@@ -276,7 +278,8 @@ public sealed class AppState
         if (Disabled && ArquivoParaTeste == null) return new AppState();
         try
         {
-            if (File.Exists(FilePath))
+            if (!File.Exists(FilePath)) return new AppState { InstalacaoNova = true }; // arquivo que existe e não abre não é instalação nova
+            else
             {
                 var s = JsonSerializer.Deserialize<AppState>(File.ReadAllText(FilePath));
                 if (s != null)

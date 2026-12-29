@@ -1,6 +1,7 @@
 // O que a barra lateral da casca mostra, sem DOM (testável em Node): os itens, a ordem da lista de amigos (ao vivo, online, offline), a contagem do "Offline — N", a etiqueta "Nv N", o ponto da engrenagem e o
 // estado lembrado (recolhida). Spec 047, seções 3 e 3.1; plano 048, F8a. A tela (barra-tela.ts) só desenha o que sai daqui.
 
+import { COPIAR_LINK_DA_LIVE } from "./telas/palco-modelo";
 import type { EstadoDaBarra, PessoaDoPerfil } from "./contrato";
 import { nomeDoSelo, textoDoSelo } from "./fichario-revelacao-modelo";
 import type { NomeDeIcone } from "./icones";
@@ -88,6 +89,13 @@ export function detalheDaTransmissao(t: NonNullable<EstadoDaBarra["suaTransmissa
   const n = Math.max(0, Math.trunc(t.espectadores));
   const quem = n === 0 ? "ninguém assistindo" : n === 1 ? "1 assistindo" : `${n} assistindo`;
   return t.jogo !== "" ? `${t.jogo} · ${quem}` : quem;
+}
+
+/** O botão do link: o rótulo de sempre ou, por alguns segundos, se copiou. A barra aparece também onde não há aviso flutuante. */
+export function botaoDoLink(t: NonNullable<EstadoDaBarra["suaTransmissao"]>): { readonly rotulo: string; readonly icone: "link" | "ok" | "aviso" } {
+  if (t.linkCopiado === true) return { rotulo: "Link copiado", icone: "ok" };
+  if (t.linkCopiado === false) return { rotulo: "O link não foi copiado", icone: "aviso" };
+  return { rotulo: COPIAR_LINK_DA_LIVE, icone: "link" };
 }
 
 /** O cabeçalho do seletor de grupo: "Amigos · Todos os grupos". Sem seletor (um grupo só), só "Amigos". */

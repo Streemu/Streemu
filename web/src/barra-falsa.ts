@@ -18,7 +18,7 @@ export function criarBarraFalsa(cenario: string | null = null, novas: string | n
   let estado: EstadoDaBarra = estadoPadraoDaBarra();
   if (cenario === "ao-vivo") {
     estado = {
-      ...estado, suaTransmissao: { jogo: "Jogo de teste", espectadores: 2, minhaLiveAberta: false }, assistindo: 2, selos: { arquivos: 3, mumu: true, insignias: 0 }, filtroGrupo: "Todos os grupos",
+      ...estado, suaTransmissao: { jogo: "Jogo de teste", espectadores: 2, minhaLiveAberta: false, linkDaLive: true }, assistindo: 2, selos: { arquivos: 3, mumu: true, insignias: 0 }, filtroGrupo: "Todos os grupos",
       avisos: { silenciado: true, texto: "Silenciadas até 15:30", atividadeNova: true }, atualizacao: true, engrenagem: "novidade",
     };
   }

@@ -6,7 +6,7 @@
 // o recolhido (`barra.recolher`), o hover por cima do conteúdo (o app vê o mouse) e a vista marcada; a página só desenha o estado que o app manda e pede o espaço do cartão (`barra.hover`).
 
 import {
-  acoesDoCartao, agruparAmigos, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
+  acoesDoCartao, agruparAmigos, botaoDoLink, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
   percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, temSeloNasInsignias, descricaoDoProprio, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
 } from "./barra-modelo";
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
@@ -21,6 +21,7 @@ import { chavesNovas } from "./novidades-tela";
 import type { ArmazemDoPerfil } from "./perfil-estado";
 import { cliqueNoCartao, destinoDaAncora, insigniaEmUso, temNivelDaConta } from "./perfil-modelo";
 import { avatarComMoldura, insigniaComMoldura } from "./perfil-pecas";
+import { DICA_DO_LINK } from "./telas/palco-modelo";
 
 /** Para onde a barra leva na tela do navegador (a casca de prova): um item da barra ou a engrenagem. */
 export type DestinoDaBarra = ItemDaBarra | "configuracoes";
@@ -270,7 +271,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     return b;
   }
 
-  /** Sua transmissão: o item e, logo abaixo, a linha do jogo e dos espectadores com "Minha live" (a prévia) e "Encerrar live". */
+  /** Sua transmissão: o item e, logo abaixo, a linha do jogo e dos espectadores com "Minha live" (a prévia) e "Encerrar live"; embaixo, na linha inteira, "Copiar link da live" (três não cabem lado a lado). */
   function blocoDaTransmissao(item: HTMLElement): HTMLElement {
     const t = est.suaTransmissao;
     if (t === null) return item;
@@ -282,7 +283,17 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     const encerrar = com(el("button", "barra-mini perigo", undefined, [icone("falha", 16), el("span", "barra-mini-rotulo", "Encerrar live")]), { type: "button", "aria-label": "Encerrar a sua live", "data-foco": "encerrar-live" });
     dicaNoTrilho(encerrar, "Encerrar a sua live");
     encerrar.addEventListener("click", () => ir("encerrarLive"));
-    return el("div", "barra-transmissao", undefined, [item, el("p", "barra-detalhe t-apoio", detalheDaTransmissao(t)), el("div", "barra-minis", undefined, [minha, encerrar])]);
+    const minis = [minha, encerrar];
+    if (t.linkDaLive === true) {
+      // a dica fica também com a barra aberta: ela não repete o rótulo, diz que quem abrir entra no grupo
+      const b = botaoDoLink(t);
+      const link = com(el("button", "barra-mini link", undefined, [icone(b.icone, 16), el("span", "barra-mini-rotulo", b.rotulo)]), {
+        type: "button", "aria-label": `${b.rotulo}. ${DICA_DO_LINK}`, title: aberta() ? DICA_DO_LINK : `${b.rotulo}. ${DICA_DO_LINK}`, "data-foco": "copiar-link",
+      });
+      link.addEventListener("click", () => ir("copiarLink", { retangulo: retanguloDe(link) }));
+      minis.push(link);
+    }
+    return el("div", "barra-transmissao", undefined, [item, el("p", "barra-detalhe t-apoio", detalheDaTransmissao(t)), el("div", "barra-minis", undefined, minis)]);
   }
 
   function itens(): HTMLElement {

@@ -410,7 +410,7 @@ public sealed partial class MainForm
         };
         return new EstadoDaBarraParaAPagina(
             Vista: vista, Recolhida: _side.Collapsed, Hover: _barraPorHover, HoverPermitido: PodeAbrirPorCima(),
-            Sua: self == null ? null : new SuaTransmissaoParaAPagina(self.Game, self.Watching, self.Previewing), Assistindo: _playerStage?.Count ?? 0,
+            Sua: self == null ? null : new SuaTransmissaoParaAPagina(self.Game, self.Watching, self.Previewing, PodeCopiarLinkDaLive, RespostaDoLinkNaBarra), Assistindo: _playerStage?.Count ?? 0,
             Cinema: _side.FilmeVisivel, Arquivos: _side.ArquivosVisivel, Mumu: _side.MumuVisivel, Grupos: _side.GruposVisivel, RotuloCinema: _side.FilmeTexto,
             SeloArquivos: _side.ArquivosPendentes, SeloMumu: _side.MumuNovo || Ponte.AtelieEhNovidade(_perfilDaCasca?.TemAtelie == true, _state.FicharioDicasVistas), FiltroGrupo: _side.GroupFilterText,
             Silenciado: silenciado, TextoAvisos: textoSino, AtividadeNova: _side.AtividadeNovaNaBarra, Atualizacao: _side.EstadoDaAtualizacao == UpdateState.Available,
@@ -589,6 +589,12 @@ public sealed partial class MainForm
                     break;
                 case "encerrarLive": HideFlyout(); EncerrarLive("barra lateral"); break;
                 case "minhaLive": HideFlyout(); ToggleMyLive(); break; // MainForm.MinhaLive.cs
+                case "copiarLink":
+                    // com um grupo só não há menu nem troca de tela: a barra aberta pelo mouse fica, e o próprio botão diz se copiou
+                    var ancoraDoLink = AncoraAoLadoDaBarra(p);
+                    if (_conta?.Grupos.Count > 1) HideFlyout();
+                    PedirLinkDaLive(ancoraDoLink, opcoes: false, LadoDoMenu.Direita); // MainForm.LinkDaLive.cs
+                    break;
                 case "atualizar": HideFlyout(); _ = AtualizarPelaBarraAsync(); break; // MainForm.Atualizacao.cs
                 case "marcarProblema": HideFlyout(); MarcarProblema(pedirNota: true); break; // MainForm.Telemetria.cs
                 case "avisos": if (!AbrirCentralDeAvisos()) MostrarMenuAvisos(RetanguloDaBarraNaTela(p)); break;
@@ -658,6 +664,14 @@ public sealed partial class MainForm
             : null;
     }
 
+    /// <summary>O retângulo clicado sem passar da borda da barra de verdade: a aberta pelo mouse fecha quando o menu abre, e ele nasce ao lado do trilho.</summary>
+    Rectangle AncoraAoLadoDaBarra(PedidoDeIr p)
+    {
+        var linha = RetanguloDaBarraNaTela(p);
+        int borda = _barraHost.PointToScreen(Point.Empty).X + _side.Width;
+        return Rectangle.FromLTRB(Math.Min(linha.Left, borda - 1), linha.Top, Math.Min(linha.Right, borda), linha.Bottom);
+    }
+
     /// <summary>
     /// O menu da foto (Assistir, Convidar, Enviar arquivo, apelido, silenciar): pelo botão direito ou a tecla de menu na linha do amigo, e quando a barra não pode abrir por cima para o cartão (vídeo na tela).
     /// Com o retângulo da linha ele abre ao lado dela (ao lado da barra, sem passar da régua); sem ele, no mouse.
@@ -665,14 +679,7 @@ public sealed partial class MainForm
     void MostrarMenuAmigoDaBarra(PedidoDeIr p)
     {
         if (p.Id == null || AmigoDaBarra(p.Id) is not { } amigo) return;
-        Rectangle ancora;
-        if (p.X != null)
-        {
-            var linha = RetanguloDaBarraNaTela(p);
-            int borda = _barraHost.PointToScreen(Point.Empty).X + _side.Width; // a barra fecha ao abrir o menu: ele nasce ao lado dela
-            ancora = Rectangle.FromLTRB(Math.Min(linha.Left, borda - 1), linha.Top, Math.Min(linha.Right, borda), linha.Bottom);
-        }
-        else ancora = new Rectangle(Cursor.Position.X, Cursor.Position.Y, 1, 1);
+        var ancora = p.X != null ? AncoraAoLadoDaBarra(p) : new Rectangle(Cursor.Position.X, Cursor.Position.Y, 1, 1);
         HideFlyoutNow();
         MostrarMenuAmigo(amigo, ancora);
     }

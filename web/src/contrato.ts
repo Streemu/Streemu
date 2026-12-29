@@ -140,7 +140,7 @@ export interface PessoaDoPerfil {
 /** Para onde a barra pode levar (lista fechada do `barra.ir`). */
 export type DestinoDoApp =
   | "inicio" | "transmitir" | "assistindo" | "cinema" | "arquivos" | "mumu" | "grupos" | "configuracoes"
-  | "encerrarLive" | "minhaLive" | "atualizar" | "marcarProblema" | "avisos" | "filtroGrupo" | "menuAmigo" | "fichario";
+  | "encerrarLive" | "minhaLive" | "copiarLink" | "atualizar" | "marcarProblema" | "avisos" | "filtroGrupo" | "menuAmigo" | "fichario";
 
 /** A vista que está à frente (marca o item da barra); nulo quando a tela não é um item da barra. */
 export type VistaDaBarra = "inicio" | "transmitir" | "assistindo" | "cinema" | "arquivos" | "mumu" | "grupos" | "configuracoes";
@@ -156,7 +156,7 @@ export interface EstadoDaBarra {
   /** O app deu à janelinha da barra o espaço do cartão de perfil (vale enquanto o `barra.hover` aberto vale). Quando volta a falso (menu aberto, vídeo...), a página fecha o cartão. */
   readonly cartao: boolean;
   /** A própria live no ar: o item Transmitir vira "Sua transmissão". Nulo = sem live. */
-  readonly suaTransmissao: { readonly jogo: string; readonly espectadores: number; readonly minhaLiveAberta: boolean } | null;
+  readonly suaTransmissao: { readonly jogo: string; readonly espectadores: number; readonly minhaLiveAberta: boolean; /** O link da live pode ser copiado agora (spec 059). */ readonly linkDaLive?: boolean; /** A última cópia deu certo? Vale por alguns segundos; nulo = nada a dizer. */ readonly linkCopiado?: boolean | null } | null;
   /** Quantas lives estão abertas no palco (o item "Assistindo (N)" só existe com N > 0). */
   readonly assistindo: number;
   readonly itens: { readonly cinema: boolean; readonly arquivos: boolean; readonly mumu: boolean; readonly grupos: boolean };

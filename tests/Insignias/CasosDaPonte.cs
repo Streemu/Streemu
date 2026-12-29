@@ -2562,12 +2562,12 @@ static partial class CasosDaPonte
             var (ponte, f) = ComBarra();
             f.Estado = f.Estado with
             {
-                Vista = "assistindo", Sua = new SuaTransmissaoParaAPagina("Jogo de teste", 2, true), Assistindo = 2, SeloArquivos = 3, SeloMumu = true, SeloInsignias = 120, FiltroGrupo = "Todos os grupos", Silenciado = true,
+                Vista = "assistindo", Sua = new SuaTransmissaoParaAPagina("Jogo de teste", 2, true, true, true), Assistindo = 2, SeloArquivos = 3, SeloMumu = true, SeloInsignias = 120, FiltroGrupo = "Todos os grupos", Silenciado = true,
                 TextoAvisos = "Silenciadas até 15:30", AtividadeNova = true, Atualizacao = true, Engrenagem = "falha", Convite = null,
             };
             var r = Resp(ponte.Receber(Origem, Cmd("barra.obter", "c1", "{}")));
             var d = (JsonObject)r["dados"]!;
-            Exige((bool)r["ok"]! && (string)d["vista"]! == "assistindo" && (string)d["suaTransmissao"]!["jogo"]! == "Jogo de teste" && (int)d["suaTransmissao"]!["espectadores"]! == 2 && (bool)d["suaTransmissao"]!["minhaLiveAberta"]!, "a própria live vai no estado");
+            Exige((bool)r["ok"]! && (string)d["vista"]! == "assistindo" && (string)d["suaTransmissao"]!["jogo"]! == "Jogo de teste" && (int)d["suaTransmissao"]!["espectadores"]! == 2 && (bool)d["suaTransmissao"]!["minhaLiveAberta"]! && (bool)d["suaTransmissao"]!["linkDaLive"]! && (bool)d["suaTransmissao"]!["linkCopiado"]!, "a própria live vai no estado");
             Exige((int)d["assistindo"]! == 2 && (int)d["selos"]!["arquivos"]! == 3 && (bool)d["selos"]!["mumu"]! && (int)d["selos"]!["insignias"]! == 99 && (string)d["filtroGrupo"]! == "Todos os grupos" && (bool)d["atualizacao"]! && (string)d["engrenagem"]! == "falha" && d["convite"] == null, "itens, selos, filtro, atualização, engrenagem e convite");
             Exige((bool)d["avisos"]!["silenciado"]! && (string)d["avisos"]!["texto"]! == "Silenciadas até 15:30" && (bool)d["avisos"]!["atividadeNova"]!, "avisos: sino e atividade juntos");
             f.Estado = f.Estado with { Vista = "fora-da-lista", Engrenagem = "x", Convite = "y", Assistindo = 500 };
@@ -2579,6 +2579,7 @@ static partial class CasosDaPonte
             f.Estado = f.Estado with { Sua = new SuaTransmissaoParaAPagina(longo, 1, false), TextoAvisos = longo, FiltroGrupo = longo };
             var d3 = (JsonObject)Resp(ponte.Receber(Origem, Cmd("barra.obter", "c3", "{}")))["dados"]!;
             Exige(((string)d3["suaTransmissao"]!["jogo"]!).Length == 80 && ((string)d3["avisos"]!["texto"]!).Length == 80 && ((string)d3["filtroGrupo"]!).Length == 60, "os textos têm teto");
+            Exige(!(bool)d3["suaTransmissao"]!["linkDaLive"]! && d3["suaTransmissao"]!["linkCopiado"] == null, "sem link para copiar, o botão não aparece");
             f.Estado = f.Estado with { Sua = new SuaTransmissaoParaAPagina("Jogo em 192.168.0.10", 1, false) };
             ExigeErro(ponte.Receber(Origem, Cmd("barra.obter", "c4", "{}")), "dado_recusado", "c4");
         });
@@ -2597,6 +2598,8 @@ static partial class CasosDaPonte
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":\"2\",\"altura\":2}}")), "requisicao_invalida");
             Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"avisos\",\"retangulo\":{\"x\":4,\"y\":5,\"largura\":32,\"altura\":32}}")))["ok"]!, "avisos com o retângulo vale");
             Exige(f.Pedidos[^1] is { Destino: "avisos", X: 4, Y: 5, Largura: 32, Altura: 32 }, "o retângulo chega em px CSS");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"copiarLink\"}")), "requisicao_invalida"); // o menu de grupos se apoia no botão
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"copiarLink\",\"retangulo\":{\"x\":8,\"y\":90,\"largura\":216,\"altura\":28}}")))["ok"]! && f.Pedidos[^1] is { Destino: "copiarLink", Y: 90 }, "copiarLink com o retângulo vale");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\"}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"menuAmigo\",\"id\":\"c-ABC\"}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"inicio\",\"id\":\"c-bbbbbbbbbbbb\"}")), "requisicao_invalida");

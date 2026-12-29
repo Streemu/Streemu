@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "38ba3a8186e5e56eb4efed78c128497d32869de3",
-    "notas":  "- Espera a pergunta do link da live antes de trocar a interface sozinho\n- Segura a volta da interface nova com live começando e segunda queda\n- Corrige os pontos da revisão na volta da interface nova\n- Faz a interface nova voltar quando não abre a tempo",
+    "privado":  "2a082e05796bb1d232be1c96e10e9dcb714ed81d",
+    "notas":  "- Limpa a confirmação antiga ao copiar outro link da live\n- Ajusta o botão do link no trilho e na barra aberta pelo mouse\n- Confirma no botão da barra se o link foi copiado\n- Põe o \"Copiar link da live\" na barra lateral",
     "obrigatoria":  false
 }

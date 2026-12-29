@@ -12,7 +12,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ### Novo
 - **A interface nova volta sozinha:** se ela não abrir, o app avisa, tenta de novo quando você não está em live e tem o botão "Tentar de novo", também em Configurações > Sistema.
 - **A ordem das insígnias na sua conta:** o que você arrumar no fichário vale em qualquer PC onde você entrar. Só na interface nova.
-- **Link da sua live:** copie no Início ou em Transmitir e mande para quem quiser. Quem abre entra no grupo e assiste no app ou no navegador. Vale durante a live e 10 minutos depois. Copiar é só na interface nova.
+- **Link da sua live:** copie na barra lateral, no Início ou em Transmitir e mande para quem quiser. Quem abre entra no grupo e assiste no app ou no navegador. Vale durante a live e 10 minutos depois. Copiar é só na interface nova.
 - **Emotes novos sem atualizar o app:** quando um emote for publicado, ele aparece sozinho no menu e nas mensagens das reações. Durante a live o app baixa só o mínimo. Só na interface nova.
 - **Emotes da Mumu nas reações:** o botão com a carinha dela abre um menu com vinte e um emotes, que aparecem no vídeo, no jogo de quem transmite e na conversa. A maioria se mexe no vídeo e na conversa. Só na interface nova.
 - **Reações na live:** mande texto ou emoji pelo botão Reagir (ou R). Aparece sobre o vídeo e sobre o jogo de quem transmite, sem tirar o foco nem entrar na transmissão. Só na interface nova.

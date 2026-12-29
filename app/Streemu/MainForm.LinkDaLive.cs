@@ -185,12 +185,13 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>O link passou a valer ou deixou de valer: os botões (prévia, Início e Transmitir) somem ou aparecem sem esperar o relógio.</summary>
+    /// <summary>O link passou a valer ou deixou de valer: os botões (prévia, Início, Transmitir e barra lateral) somem ou aparecem sem esperar o relógio.</summary>
     void ConferirBotoesDoLink()
     {
         PalcoDaCasca?.ConferirLink();
         AvisarInicio();
         AvisarModulo(ModuloTransmitir);
+        AtualizarBarraWeb();
     }
 
     /// <summary>Um retângulo da página da casca (px CSS) na tela do Windows, para o menu se apoiar no botão clicado.</summary>
@@ -200,10 +201,11 @@ public sealed partial class MainForm
         return _cascaHost.RectangleToScreen(new((int)Math.Round(css.X * e), (int)Math.Round(css.Y * e), (int)Math.Round(css.Width * e), (int)Math.Round(css.Height * e)));
     }
 
-    /// <summary>O clique num dos botões (prévia, Início ou Transmitir). Com mais de um grupo, o menu pergunta qual antes de copiar.</summary>
+    /// <summary>O clique num dos botões (prévia, Início, Transmitir ou barra lateral). Com mais de um grupo, o menu pergunta qual antes de copiar.</summary>
     /// <param name="ancora">O botão, na tela.</param>
     /// <param name="opcoes">O menu do botão (cancelar), e não copiar.</param>
-    void PedirLinkDaLive(Rectangle ancora, bool opcoes)
+    /// <param name="lado">Para onde o menu de grupos abre: na barra lateral, à direita dela.</param>
+    void PedirLinkDaLive(Rectangle ancora, bool opcoes, LadoDoMenu lado = LadoDoMenu.Acima)
     {
         if (!PodeCopiarLinkDaLive || _conta is not { } conta) { AvisarDoLink(LinkDaLive.SoNoArEPublica, passageiro: true); return; }
         var grupos = conta.Grupos.ToList();
@@ -215,7 +217,18 @@ public sealed partial class MainForm
         }
         if (grupos.Count == 1) { _ = CopiarMeuLinkAsync(grupos[0].Id, grupos[0].Nome); return; }
         AbrirMenuDoApp("link-da-live", "Link para qual grupo?", () => conta.Grupos.Select(g => new ItemDeMenu("g:" + g.Id,
-            g.Nome.Length > 0 ? g.Nome : "(sem nome)", () => _ = CopiarMeuLinkAsync(g.Id, g.Nome))).ToList(), ancora, LadoDoMenu.Acima);
+            g.Nome.Length > 0 ? g.Nome : "(sem nome)", () => _ = CopiarMeuLinkAsync(g.Id, g.Nome))).ToList(), ancora, lado);
+    }
+
+    (bool Copiou, long Quando)? _respostaDoLink;
+
+    /// <summary>O botão da barra diz por alguns segundos se copiou: ela aparece em toda tela, também onde não há aviso flutuante nem palco (o filme, uma tela de sempre). O tique de 1 s da barra a apaga.</summary>
+    bool? RespostaDoLinkNaBarra => _respostaDoLink is { } r && Environment.TickCount64 - r.Quando < 4000 ? r.Copiou : null;
+
+    void ResponderNaBarra(bool copiou)
+    {
+        _respostaDoLink = (copiou, Environment.TickCount64);
+        AtualizarBarraWeb();
     }
 
     async Task CopiarMeuLinkAsync(string grupoId, string nome)
@@ -224,10 +237,12 @@ public sealed partial class MainForm
         _mexendoNoLink = true;
         try
         {
+            _respostaDoLink = null; // "Link copiado" do grupo anterior, com a cópia nova no ar, faria colar o convite errado
+            AtualizarBarraWeb();
             AvisarDoLink("Copiando o link...", passageiro: true); // responde no clique; a rede vem depois
             var r = await conta.CriarLinkDaLiveAsync(grupoId);
             if (IsDisposed) return;
-            if (!r.Ok) { Log.Info($"Link da live: não criou ({r.Erro})."); ConferirBotoesDoLink(); AvisarDoLink(r.Texto ?? "Não deu certo. Clique de novo.", passageiro: true); return; }
+            if (!r.Ok) { Log.Info($"Link da live: não criou ({r.Erro})."); ConferirBotoesDoLink(); ResponderNaBarra(false); AvisarDoLink(r.Texto ?? "Não deu certo. Clique de novo.", passageiro: true); return; }
             if (_contaDosMeusLinks != conta.ContaId) _meusLinks.Clear();
             _contaDosMeusLinks = conta.ContaId;
             _meusLinks[grupoId] = LinkDaLive.DaRede(nome, 40, "sem nome"); // já existe no servidor, mesmo que a cópia falhe
@@ -237,10 +252,12 @@ public sealed partial class MainForm
             catch (Exception e)
             {
                 Log.Info($"Link da live: não consegui copiar ({e.GetType().Name}).");
+                ResponderNaBarra(false);
                 AvisarDoLink("Não consegui copiar: outro programa está usando a área de transferência. Clique de novo.", passageiro: true);
                 return;
             }
             Log.Info("Link da live copiado.");
+            ResponderNaBarra(true);
             AvisarDoLink(LinkDaLive.Copiado(LinkDaLive.DaRede(nome, 40, "do link")), passageiro: true);
         }
         finally { _mexendoNoLink = false; }

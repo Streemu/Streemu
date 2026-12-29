@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ITENS, acoesDoCartao, descricaoDoProprio, cabecalhoDeAmigos, devePiscarOSelo, deveFecharOCartao, naLive, quantasInsigniasNovas, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
+  ITENS, acoesDoCartao, botaoDoLink, descricaoDoProprio, cabecalhoDeAmigos, devePiscarOSelo, deveFecharOCartao, naLive, quantasInsigniasNovas, intencaoDoChip, detalheDaTransmissao, estadoPadraoDaBarra, itensVisiveis, mesmoEstado, rotuloDosAvisos, agruparAmigos, descricaoDoAmigo, gravarRecolhida, lembrancaEmMemoria, lerHover, lerRecolhida, percentualDeXp, pontoDaEngrenagem, rotuloDaEngrenagem, rotuloNv, tituloDoOffline,
 } from "../src/barra-modelo";
 import { criarBarraFalsa } from "../src/barra-falsa";
 import type { PessoaDoPerfil } from "../src/contrato";
@@ -129,6 +129,15 @@ test("o estado igual não redesenha; a barra falsa avisa quando muda e registra 
   assert.deepEqual(barra.chamadas, ["recolher:true", "ir:minhaLive"]);
   const vivo = await criarBarraFalsa("ao-vivo").barraObter();
   assert.ok(vivo.suaTransmissao !== null && vivo.atualizacao && vivo.assistindo > 0);
+  assert.equal(mesmoEstado(vivo, { ...vivo, suaTransmissao: { ...vivo.suaTransmissao!, linkDaLive: false } }), false, "o link deixou de valer: a barra se redesenha");
+});
+
+test("o rótulo e o ícone do botão do link: copiou, não copiou e nada a dizer", () => {
+  const t = { jogo: "J", espectadores: 0, minhaLiveAberta: false, linkDaLive: true };
+  assert.deepEqual(botaoDoLink(t), { rotulo: "Copiar link da live", icone: "link" });
+  assert.deepEqual(botaoDoLink({ ...t, linkCopiado: true }), { rotulo: "Link copiado", icone: "ok" });
+  assert.deepEqual(botaoDoLink({ ...t, linkCopiado: false }), { rotulo: "O link não foi copiado", icone: "aviso" });
+  assert.deepEqual(botaoDoLink({ ...t, linkCopiado: null }), { rotulo: "Copiar link da live", icone: "link" });
 });
 
 test("a lista de amigos: ao vivo primeiro, depois online, depois offline, cada grupo por nome; a própria pessoa não entra", () => {

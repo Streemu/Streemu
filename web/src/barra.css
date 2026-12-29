@@ -132,11 +132,12 @@
 .casca-trilho[data-estado="recolhida"] .barra-item.ao-vivo::after { content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; margin: 0; padding: 0; border-radius: 50%; }
 .barra-transmissao { display: flex; flex-direction: column; gap: 4px; }
 .barra .barra-detalhe { margin: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tipo-note); color: var(--barra-texto-suave); }
-.barra-minis { display: flex; gap: 4px; }
+.barra-minis { display: flex; flex-wrap: wrap; gap: 4px; }
 .barra-mini { display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--barra-linha); border-radius: var(--raio-controle); background: none; color: var(--barra-texto); font-size: var(--tipo-note); cursor: pointer; }
 .barra-mini:hover { background: var(--barra-fundo-hover); }
 .barra-mini[aria-pressed="true"] { background: var(--barra-ativo); border-color: var(--barra-realce); }
 .barra-mini.perigo { color: var(--barra-perigo); }
+.barra-mini.link { flex: 1 0 100%; } /* a linha inteira, embaixo dos outros dois */
 .barra-mini-rotulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .barra-amigos-cab { display: flex; align-items: center; gap: 4px; }
@@ -161,12 +162,21 @@
 
 /* trilho: só ícones (a fileira e os botões da live empilham; o texto, o detalhe e o seletor somem) */
 .casca-trilho[data-estado="recolhida"] :is(.barra-detalhe, .barra-mini-rotulo, .barra-selo, .barra-seletor-texto, .barra-amigos-cab .barra-secao) { display: none; }
-.casca-trilho[data-estado="recolhida"] .barra-minis { flex-direction: column; }
+.casca-trilho[data-estado="recolhida"] .barra-minis { flex-direction: column; flex-wrap: nowrap; }
+.casca-trilho[data-estado="recolhida"] .barra-mini { flex: none; }
 .casca-trilho[data-estado="recolhida"] .barra-fileira { flex-direction: column; }
 .casca-trilho[data-estado="recolhida"] .barra-fileira .barra-icone { flex: none; width: 32px; }
 .casca-trilho[data-estado="recolhida"] .barra-amigos { overflow: hidden; } /* sem altura de sobra, o cabeçalho se corta em vez de cair por cima da fileira */
 .casca-trilho[data-estado="recolhida"] .barra-amigos-cab { flex-direction: column; }
 .casca-trilho[data-estado="recolhida"] .barra-seletor { justify-content: center; padding: 0; flex: none; width: 32px; }
+
+/* no trilho com a live no ar, "Assistindo" e "Atualizar", o ícone do link tirava o último avatar da lista abaixo de ~790 px (medido). O copiar continua na barra aberta, no Início e em Transmitir */
+@media (max-height: 620px) {
+  .barra-mini.link { display: none; } /* também na barra aberta, que não rola: a linha a mais jogava o perfil para fora da janela */
+}
+@media (max-height: 800px) {
+  .casca-trilho[data-estado="recolhida"] .barra-mini.link { display: none; }
+}
 
 /* janela baixa (notebook com o app em 1100x700): o trilho se compacta (sem o gato do topo, itens de 32 px, vãos menores) para sobrar lugar para a lista de amigos; sem isso ela ficava com uma fresta de avatar */
 @media (max-height: 640px) {

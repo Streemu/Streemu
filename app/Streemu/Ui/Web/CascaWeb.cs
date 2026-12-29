@@ -23,6 +23,9 @@ internal static class ChaveInterfaceWeb
     static bool _ultima;
     static readonly object _trava = new();
 
+    /// <summary>A conta já foi lida nesta sessão (há resposta do servidor valendo)? Só para a telemetria dizer por que o PC está na interface antiga.</summary>
+    internal static bool ServidorRespondeu { get { lock (_trava) return _doServidor != null; } }
+
     /// <summary>A resposta do servidor, ou, sem ela, a lembrada.</summary>
     static bool ChaveDoPc { get { lock (_trava) return _doServidor ?? _lembrada; } }
 
@@ -39,6 +42,19 @@ internal static class ChaveInterfaceWeb
 
     /// <summary>O mesmo que <see cref="Ligada"/> sem a trava da live e sem mexer em nada: só para a telemetria ler de outra thread.</summary>
     internal static bool LigadaNaChave => Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), ChaveDoPc, FalhasDaCasca.PcDesistiu);
+
+    /// <summary>
+    /// A pessoa quer a interface nova (a chave da conta ou <c>STREEMU_UI</c>), com ou sem a desistência do PC: o aviso de falha e a nova tentativa perguntam isto. Quem desligou nas Configurações
+    /// e ainda não reiniciou não quer.
+    /// </summary>
+    internal static bool QueridaNaConta
+    {
+        get
+        {
+            string? variavel = Environment.GetEnvironmentVariable("STREEMU_UI");
+            return Efetiva(variavel, ChaveDoPc) && (variavel?.Trim().ToLowerInvariant() == "web" || InterfaceNova is not { Escolheu: true, Aceita: false });
+        }
+    }
 
     /// <summary>Verdadeiro se a interface web está ligada para esta conta e este PC (a chave; não diz se a casca está de pé: veja <see cref="CascaWeb.Sessao"/>).</summary>
     public static bool Ligada
@@ -186,9 +202,12 @@ internal sealed class EstadoDaCasca
 
     public int Quedas { get; private set; }
     /// <summary>Duas quedas na sessão: a casca não abre mais até o app ser reaberto (nem a troca da chave a traz de volta).</summary>
-    public bool Pegajoso => Quedas >= 2;
-    /// <summary>O último motivo de fallback da sessão (nulo se nunca houve).</summary>
-    public MotivoDoFallbackWeb? Fallback { get; private set; }
+    public bool Pegajoso => FicariaPegajoso(0);
+    /// <summary>Com as quedas de uma tentativa nova somadas (<see cref="Herdar"/>), a sessão fica pegajosa? Então a tentativa não pode virar a casca das telas.</summary>
+    public bool FicariaPegajoso(int quedasDaTentativa) => Quedas + quedasDaTentativa >= 2;
+    /// <summary>O último motivo de fallback da sessão (nulo se nunca houve ou se a casca se recuperou). Lido também pela thread da telemetria.</summary>
+    public MotivoDoFallbackWeb? Fallback => _fallback < 0 ? null : (MotivoDoFallbackWeb)_fallback;
+    volatile int _fallback = -1;
     bool _aguardaSair, _recarregando;
 
     /// <summary>A primeira página da casca das telas carregou nesta sessão (só marca; ver <see cref="FalhasDaCasca.AoFecharSessao"/>).</summary>
@@ -204,7 +223,8 @@ internal sealed class EstadoDaCasca
 
     /// <summary>
     /// A casca pode abrir? Só queda de processo se perdoa, e uma vez (spec 048, 3.2): com uma queda, a próxima entrada numa tela migrada tenta de novo; com duas, pegajoso até reabrir o app.
-    /// <c>runtime_ausente</c>, <c>criar_falhou</c> e <c>criar_demorou</c> NÃO se tentam de novo na sessão: o runtime não aparece sozinho, e cada tentativa que demora custaria outros 10 s de espera na cara da pessoa.
+    /// Aqui <c>runtime_ausente</c>, <c>criar_falhou</c> e <c>criar_demorou</c> não reabrem a casca ao trocar de tela: a tela ficaria esperando outra vez na cara da pessoa. As duas de criação são
+    /// tentadas de novo por fora, com a WinForms à vista (<see cref="TentativasDaCasca"/>); quando dá certo, <see cref="Recuperar"/>.
     /// </summary>
     public bool PodeAbrir => !Pegajoso && Fallback is null or MotivoDoFallbackWeb.ProcessoCaiu;
 
@@ -231,8 +251,25 @@ internal sealed class EstadoDaCasca
         return DecisaoDaQueda.Recarregar;
     }
 
+    /// <summary>Uma tentativa largada ou que falhou teve queda de processo: a sessão não fecha como boa (<see cref="FalhasDaCasca.AoFecharSessao"/>). Não soma às quedas, para não trancar a tentativa seguinte.</summary>
+    public bool CaiuEmTentativa { get; private set; }
+    public void AnotarQuedaEmTentativa() => CaiuEmTentativa = true;
+
+    /// <summary>A tentativa virou a casca da sessão: as quedas dela (e o recarregamento em curso) passam a ser da sessão.</summary>
+    public void Herdar(EstadoDaCasca tentativa) { Quedas += tentativa.Quedas; _recarregando = tentativa._recarregando; }
+
     /// <summary>A casca voltou ao WinForms (runtime, criação ou queda). As quedas já foram contadas em <see cref="AoCair"/>.</summary>
-    public void RegistrarFalha(MotivoDoFallbackWeb motivo) { Fallback = motivo; _aguardaSair = true; _recarregando = false; }
+    public void RegistrarFalha(MotivoDoFallbackWeb motivo) { _fallback = (int)motivo; _aguardaSair = true; _recarregando = false; }
+
+    /// <summary>
+    /// Uma nova tentativa abriu a casca: a falha de criação desta sessão deixa de valer (e, sem queda, a sessão fecha como boa e zera as falhas seguidas do PC, <see cref="FalhasDaCasca.AoFecharSessao"/>).
+    /// As quedas de processo não se perdoam aqui, e o contador do PC já somado não muda (uma sessão soma uma só).
+    /// </summary>
+    public void Recuperar()
+    {
+        if (!TentativasDaCasca.SeTenta(Fallback)) return;
+        _fallback = -1; _aguardaSair = false; _recarregando = false;
+    }
 
     /// <summary>O sinal da telemetria sai uma vez por motivo na sessão (queda de processo, no máximo 2 mesmo): uma tela que tenta abrir de novo não pode encher a fila.</summary>
     public bool DeveRelatar(MotivoDoFallbackWeb motivo) => motivo == MotivoDoFallbackWeb.ProcessoCaiu || _relatados.Add(motivo);
@@ -290,8 +327,18 @@ internal sealed class CascaWeb : IDisposable
     /// <summary>O endereço de mentira da casca (nunca resolve na rede).</summary>
     public const string HostDeMentira = "interface.streemu.invalid";
 
-    /// <summary>O prazo da criação (spec 048, 3.2). Só os testes encurtam.</summary>
-    public static TimeSpan LimiteDeCriacao { get; set; } = TimeSpan.FromSeconds(10);
+    /// <summary>
+    /// O prazo da criação (spec 048, 3.2). O longo vale onde o PC está reconhecidamente ocupado ou onde esperar não trava ninguém: a primeira criação da casca e da barra na abertura logo após uma
+    /// atualização (<c>--atualizado</c>: antivírus e disco ainda no exe novo; em campo passou de 10 s e a pessoa ficou horas na interface antiga) e a tentativa nova, que corre atrás da WinForms.
+    /// </summary>
+    internal static TimeSpan PrazoDaCriacao(bool longo) => TimeSpan.FromSeconds(longo ? 20 : 10);
+
+    static TimeSpan? _limiteDeCriacaoDoTeste;
+    /// <summary>O prazo comum. Só os testes atribuem (encurtam), e aí vale para todas as cascas, também as de prazo longo.</summary>
+    public static TimeSpan LimiteDeCriacao { get => _limiteDeCriacaoDoTeste ?? PrazoDaCriacao(false); set => _limiteDeCriacaoDoTeste = value; }
+    readonly bool _prazoLongo;
+    /// <summary>O prazo desta casca.</summary>
+    internal TimeSpan Prazo => _limiteDeCriacaoDoTeste ?? PrazoDaCriacao(_prazoLongo);
 
     /// <summary>O estado da sessão: quedas, fallback em vigor, sinais já mandados. Um por processo.</summary>
     public static EstadoDaCasca Sessao { get; private set; } = new();
@@ -314,14 +361,14 @@ internal sealed class CascaWeb : IDisposable
         Sessao = estado ?? new EstadoDaCasca();
         FalhasDaCasca.ZerarParaTeste();
         Telemetria = null;
-        LimiteDeCriacao = TimeSpan.FromSeconds(10);
+        _limiteDeCriacaoDoTeste = null;
         PrazoDoInicio = TimeSpan.FromSeconds(15);
         LerRecurso = _ => null;
     }
 
-    readonly Control _host;
+    Control _host; // muda uma vez, quando uma casca de prova é promovida (Promover)
     /// <summary>Só a segunda WebView2 (a barra lateral, F8b) tem o seu próprio estado de queda e fallback: a barra cair não pode trancar a casca das telas, nem o contrário. Nulo = o estado da sessão.</summary>
-    readonly EstadoDaCasca? _estadoProprio;
+    EstadoDaCasca? _estadoProprio;
     readonly string _nomeAcessivel;
     EstadoDaCasca Estado => _estadoProprio ?? Sessao;
     readonly Func<string> _pagina;
@@ -347,15 +394,19 @@ internal sealed class CascaWeb : IDisposable
     /// <param name="estadoProprio">Estado de queda e fallback só desta WebView2 (a barra); nulo = o da sessão (as telas da casca).</param>
     /// <param name="telaIdAtual">De quem é o fichário à vista (F7b); nulo nas outras telas.</param>
     /// <param name="nomeAcessivel">O nome que o leitor de tela diz do navegador.</param>
+    /// <param name="prazoLongo">A primeira criação da casca ou da barra logo depois de uma atualização (quem cria é que sabe); a tentativa nova já o tem.</param>
+    /// <param name="deProva">Nova tentativa da casca das telas com a WinForms à vista (<see cref="TentativasDaCasca"/>): estado próprio até <see cref="Promover"/>, para uma falha dela não somar no PC nem contar como tela web.</param>
     public CascaWeb(Control host, Func<string> pagina, Func<double> escala, Color fundo, FonteDeNovidades? novidades = null, FonteDeConfig? config = null, Func<string?>? telaAtual = null, FonteDeDiagnostico? diagnostico = null, FonteDePerfil? perfil = null,
-        FonteDeBarra? barra = null, EstadoDaCasca? estadoProprio = null, string nomeAcessivel = "Interface do Streemu", Func<string?>? telaIdAtual = null)
+        FonteDeBarra? barra = null, EstadoDaCasca? estadoProprio = null, string nomeAcessivel = "Interface do Streemu", Func<string?>? telaIdAtual = null, bool deProva = false, bool prazoLongo = false)
     {
-        _host = host; _pagina = pagina; _escala = escala; _fundo = fundo; _estadoProprio = estadoProprio; _nomeAcessivel = nomeAcessivel;
+        _prazoLongo = prazoLongo || deProva;
+        _host = host; _pagina = pagina; _escala = escala; _fundo = fundo; _estadoProprio = deProva ? new EstadoDaCasca() : estadoProprio; _nomeAcessivel = nomeAcessivel;
+        EmProva = deProva;
         _servidor = new ServidorDeRecursos(HostDeMentira, "", c => LerRecurso(c), TipoDe);
         _ponte = new Ponte(_servidor.Origem, () => PaginaEntregue, () => Theme.IsLight ? "claro" : "escuro", Program.Version, Log.Info, novidades, config) { TelaAtual = telaAtual, Diagnostico = diagnostico, Perfil = perfil, Barra = barra, TelaIdAtual = telaIdAtual,
             Superficie = barra != null ? "barra" : estadoProprio != null ? "janela" : "casca" };
         _ehBarra = barra != null;
-        _principal = _ehBarra || estadoProprio == null;
+        _principal = !deProva && (_ehBarra || estadoProprio == null);
         _ponte.Iniciada = AoIniciarAPagina;
         _ponte.Enviar = json => Adiar(() => Postar(json)); // a resposta de uma ação assíncrona, sempre na thread da tela
         _ponte.Adiar = Adiar; // e a ação começa fora do WebMessageReceived
@@ -363,7 +414,7 @@ internal sealed class CascaWeb : IDisposable
 
     readonly Ponte _ponte;
     /// <summary>A casca das telas ou a barra (não as janelas de menu e da faixa): são elas que dizem se a interface em uso é a web.</summary>
-    readonly bool _principal;
+    bool _principal;
     readonly bool _ehBarra;
     bool _contadaEmPe;
     /// <summary>Depois de carregada e à vista, quanto a página tem para pedir o <c>app.iniciar</c> antes de virar <c>sem_inicio</c> na telemetria. Só observa.</summary>
@@ -393,6 +444,38 @@ internal sealed class CascaWeb : IDisposable
     public Func<bool>? AoEsc { get; set; }
 
     public bool EmPe => _web?.CoreWebView2 != null && !_caiu && !_descartada;
+    /// <summary>Ainda é a tentativa nova, atrás da WinForms (não é a casca das telas).</summary>
+    internal bool EmProva { get; private set; }
+    /// <summary>A primeira navegação terminou bem.</summary>
+    internal bool Carregou => _carregou;
+    /// <summary>A página pediu o <c>app.iniciar</c> (é quando ela existe de verdade).</summary>
+    internal bool Iniciou => _iniciou;
+    /// <summary>O <c>app.iniciar</c> foi atendido.</summary>
+    public event Action? PaginaIniciada;
+
+    /// <summary>
+    /// A tentativa nova deu certo: o navegador passa para o painel da casca das telas (a mesma página, sem recarregar) e ela vira a casca da sessão, que deixa de estar em falha.
+    /// </summary>
+    internal bool Promover(Control destino)
+    {
+        if (!EmProva || !EmPe || _web == null) return false;
+        _ = destino.Handle; // o navegador precisa de um pai com janela, mesmo com o painel ainda escondido
+        destino.Controls.Add(_web); // o que pode lançar vem antes de mudar o estado
+        _web.TabStop = true;
+        var daTentativa = _estadoProprio!;
+        _host = destino;
+        EmProva = false;
+        _estadoProprio = null;
+        _principal = true;
+        _contadaEmPe = true;
+        WebCusto.Entrou(false);
+        Sessao.Recuperar();
+        Sessao.Herdar(daTentativa); // uma queda do renderizador durante a tentativa conta na sessão: ela não fecha como "sem queda"
+        Sessao.RegistrarAberturaBoa();
+        return true;
+    }
+    /// <summary>Quedas de processo da tentativa nova, antes de virar a casca das telas.</summary>
+    internal int QuedasDaTentativa => EmProva ? Estado.Quedas : 0;
     public bool Suspensa => _politica?.Suspensa == true;
     internal WebView2? Navegador => _web;
 
@@ -410,7 +493,7 @@ internal sealed class CascaWeb : IDisposable
             AmbienteWeb.Reservar(); // ANTES do ambiente: a pasta temporária do teste não pode ser apagada no meio da criação
             _reservou = true;
             _criacaoComecou = System.Diagnostics.Stopwatch.GetTimestamp();
-            var (resultado, erro) = await CriacaoComLimite.ExecutarAsync(CriarAsync, LimiteDeCriacao);
+            var (resultado, erro) = await CriacaoComLimite.ExecutarAsync(CriarAsync, Prazo);
             if (resultado == ResultadoDaCriacao.Demorou) { Falhar(MotivoDoFallbackWeb.CriarDemorou); return false; }
             if (resultado == ResultadoDaCriacao.Falhou) { Falhar(MotivoDoFallbackWeb.CriarFalhou, erro?.GetType().Name); return false; }
             return EmPe;
@@ -437,10 +520,11 @@ internal sealed class CascaWeb : IDisposable
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "falha" && Binarios.SubstituicaoLiberada) throw new InvalidOperationException("falha de teste"); // o caminho de volta com a janela já aberta
         var ambiente = await AmbienteWeb.ObterAsync();
         if (Abandonada) return;
-        var web = _web = new WebView2 { DefaultBackgroundColor = _fundo, AccessibleName = _nomeAcessivel, TabStop = true, Dock = DockStyle.Fill };
+        // na prova o navegador fica fora do Tab: o TabStop = false do painel não tira o filho da ordem, e o foco cairia numa página que ninguém vê
+        var web = _web = new WebView2 { DefaultBackgroundColor = _fundo, AccessibleName = _nomeAcessivel, TabStop = !EmProva, Dock = DockStyle.Fill };
         _host.Controls.Add(web);
         await web.EnsureCoreWebView2Async(ambiente);
-        if (Abandonada) { LimparNavegador(); return; } // a criação passou do prazo e só agora voltou: o fallback já foi dado
+        if (Abandonada) return; // a criação passou do prazo e só agora voltou: o fallback já foi dado e o controle, descartado (LimparNavegador)
         Configurar(web);
         AcompanharProcessos(ambiente);
         _html = _servidor.PaginaComEndereco(_pagina());
@@ -516,6 +600,7 @@ internal sealed class CascaWeb : IDisposable
         _iniciou = true;
         CancelarPrazoDoInicio();
         if (_principal && _estadoProprio == null) WebCusto.Abriu(System.Diagnostics.Stopwatch.GetElapsedTime(_criacaoComecou).TotalMilliseconds);
+        PaginaIniciada?.Invoke();
     }
 
     void ArmarPrazoDoInicio()
@@ -707,10 +792,10 @@ internal sealed class CascaWeb : IDisposable
         if (contou) FalhasDaCasca.RegistrarFalha();
         bool pcDesistiu = contou && FalhasDaCasca.PcDesistiu;
         if (motivo is MotivoDoFallbackWeb.CriarFalhou or MotivoDoFallbackWeb.CriarDemorou) AmbienteWeb.Esquecer(); // um ambiente velho pode travar em vez de lançar: a próxima tentativa recria
-        Log.Info($"Interface web: voltei para a interface de sempre ({InterfaceWebFallback.Codigo(motivo)}{(detalhe == null ? "" : ", " + detalhe)}). A conta, a live e o player não dependem da página.");
-        if (Estado.DeveRelatar(motivo))
+        Log.Info($"Interface web: {(EmProva ? "a nova tentativa não deu" : "voltei para a interface de sempre")} ({InterfaceWebFallback.Codigo(motivo)}{(detalhe == null ? "" : ", " + detalhe)}). A conta, a live e o player não dependem da página.");
+        if ((EmProva ? Sessao : Estado).DeveRelatar(motivo)) // a tentativa nova é a mesma casca das telas: um sinal por motivo na sessão
         {
-            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Estado.Quedas, _estadoProprio != null ? SuperficieWeb.Barra : SuperficieWeb.Casca, pcDesistiu)); } // só a barra tem estado próprio
+            try { Telemetria?.Invoke(InterfaceWebFallback.Tipo, InterfaceWebFallback.Evento(motivo, Estado.Quedas, _estadoProprio != null && !EmProva ? SuperficieWeb.Barra : SuperficieWeb.Casca, pcDesistiu)); } // fora a tentativa nova, só a barra tem estado próprio
             catch (Exception) { /* telemetria nunca vira erro para a pessoa */ }
         }
         Soltar();

@@ -93,9 +93,12 @@ public sealed partial class MainForm
     /// <summary>Os testes da casca (<c>STREEMU_TEST_CASCA_PAGINA</c>) contam navegadores e ambientes: a barra web só entra neles se pedida (<c>STREEMU_TEST_BARRA_WEB=1</c>).</summary>
     static bool BarraWebPermitidaNoTeste => !PaginaDeTesteDaCasca || Environment.GetEnvironmentVariable("STREEMU_TEST_BARRA_WEB") == "1";
 
+    bool _barraJaCriada; // a primeira criação logo depois de uma atualização ganha o prazo longo
+
     void IniciarBarraWeb()
     {
-        var casca = _barraWeb = new CascaWeb(_barraHost, PaginaDaBarra, () => UiScale.Factor(this), Theme.Surface, perfil: FonteDePerfilDaBarra(), barra: FonteDaBarraWeb(), estadoProprio: _barraSessao, nomeAcessivel: "Barra lateral do Streemu");
+        var casca = _barraWeb = new CascaWeb(_barraHost, PaginaDaBarra, () => UiScale.Factor(this), Theme.Surface, perfil: FonteDePerfilDaBarra(), barra: FonteDaBarraWeb(), estadoProprio: _barraSessao, nomeAcessivel: "Barra lateral do Streemu", prazoLongo: JustUpdated && !_barraJaCriada);
+        _barraJaCriada = true;
         // as mesmas teclas do app valem com o foco na barra (escala e o Esc da tela cheia do palco, como na casca); sem tela cheia o Esc segue para a página (fecha o cartão)
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };
         casca.AoEscalaPadrao = () => { if (Form.ActiveForm == this) ApplyUserScale(1, save: true); };

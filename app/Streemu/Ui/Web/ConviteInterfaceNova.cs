@@ -77,7 +77,8 @@ internal static class ConviteInterfaceNova
 /// <param name="Gravar"><c>Conta.DefinirInterfaceNovaAsync</c>.</param>
 /// <param name="Religar"><c>FalhasDaCasca.Religar</c>.</param>
 /// <param name="Reiniciar">Pede o reinício; quem passa adia para a fila da janela (nunca dentro do evento da WebView2).</param>
-internal sealed record EscolhaDaInterface(Func<bool, Task<ResultadoVisual>> Gravar, Action Religar, Action Reiniciar)
+/// <param name="Registrar">A telemetria da escolha (<c>nova</c>, <c>gravou</c>), antes do reinício.</param>
+internal sealed record EscolhaDaInterface(Func<bool, Task<ResultadoVisual>> Gravar, Action Religar, Action Reiniciar, Action<bool, bool>? Registrar = null)
 {
     public const string SemResposta = "O servidor não gravou a escolha. Tente de novo em instantes.";
 
@@ -85,12 +86,19 @@ internal sealed record EscolhaDaInterface(Func<bool, Task<ResultadoVisual>> Grav
     {
         ResultadoVisual r;
         try { r = await Gravar(nova); }
-        catch { return SemResposta; }
+        catch { Anotar(nova, false); return SemResposta; }
+        Anotar(nova, r.Ok);
         if (!r.Ok) return string.IsNullOrWhiteSpace(r.Texto) ? SemResposta : r.Texto;
         ChaveInterfaceWeb.DefinirConvite(r.InterfaceNova); // a chave da casca segue a de antes até o reinício
         if (!nova) ChaveInterfaceWeb.Esquecer();
         if (nova) Religar();
         if (reiniciar) Reiniciar();
         return null;
+    }
+
+    void Anotar(bool nova, bool gravou)
+    {
+        try { Registrar?.Invoke(nova, gravou); }
+        catch { /* telemetria nunca muda o que a escolha faz */ }
     }
 }

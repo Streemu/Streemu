@@ -48,6 +48,9 @@ internal static class AmbienteWeb
         return _runtimeDisponivel ??= PerguntarAoPc();
     }
 
+    /// <summary>Já se sabe que falta o runtime? Só lê o que foi perguntado antes, sem perguntar nem guardar nada (a telemetria lê de outra thread).</summary>
+    internal static bool SemRuntimeConhecido => FingeQueFalta || _runtimeDisponivel == false;
+
     /// <summary>
     /// Esquece a resposta guardada e pergunta de novo ao PC (spec 053, 4.10: o runtime acabou de ser instalado com o app aberto). Chame da thread da tela, com o app parado.
     /// </summary>

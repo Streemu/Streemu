@@ -54,7 +54,7 @@ internal static class FalhasDaCasca
     /// </summary>
     public static void AoFecharSessao(EstadoDaCasca sessao)
     {
-        if (sessao.AbriuBem && sessao.Fallback == null && sessao.Quedas == 0) Mudar(_ => 0);
+        if (sessao.AbriuBem && sessao.Fallback == null && sessao.Quedas == 0 && !sessao.CaiuEmTentativa) Mudar(_ => 0);
     }
 
     /// <summary>A pessoa religou a interface nova pelas Configurações: zera e o PC volta a tentar. A fatia 4 chama antes de reiniciar o app.</summary>

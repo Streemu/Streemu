@@ -527,6 +527,253 @@ static class CasosDaWeb
                 finally { ChaveInterfaceWeb.Mudou -= Ouvir; ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste(); }
             });
         });
+        caso("web-casca-prazo-maior-logo-depois-de-atualizar", () =>
+        {
+            Exige(CascaWeb.PrazoDaCriacao(false) == TimeSpan.FromSeconds(10) && CascaWeb.PrazoDaCriacao(true) == TimeSpan.FromSeconds(20), "10 s no normal, 20 s na abertura depois de atualizar");
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                using var painel = new Panel();
+                using var comum = new CascaWeb(painel, () => "", () => 1, Color.Black);
+                using var aposAtualizar = new CascaWeb(painel, () => "", () => 1, Color.Black, prazoLongo: true);
+                using var prova = new CascaWeb(painel, () => "", () => 1, Color.Black, deProva: true);
+                Exige(CascaWeb.LimiteDeCriacao == TimeSpan.FromSeconds(10) && comum.Prazo == TimeSpan.FromSeconds(10), "quem não pede o longo fica com 10 s");
+                Exige(aposAtualizar.Prazo == TimeSpan.FromSeconds(20) && prova.Prazo == TimeSpan.FromSeconds(20), "20 s na primeira depois de atualizar e na tentativa nova");
+                CascaWeb.LimiteDeCriacao = TimeSpan.FromMilliseconds(250);
+                Exige(comum.Prazo == TimeSpan.FromMilliseconds(250) && aposAtualizar.Prazo == comum.Prazo && prova.Prazo == comum.Prazo, "o teste encurta todas");
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-tentativas-na-mesma-sessao", () =>
+        {
+            var agora = TimeSpan.Zero;
+            var t = new TentativasDaCasca(() => agora);
+            Exige(!t.Devida && !t.ComecarManual(), "sem falha não há o que tentar");
+            foreach (var motivo in new[] { MotivoDoFallbackWeb.RuntimeAusente, MotivoDoFallbackWeb.ProcessoCaiu, MotivoDoFallbackWeb.SemPronta })
+            {
+                t.Falhou(motivo);
+                agora += TimeSpan.FromHours(1);
+                Exige(!t.Devida && !t.ComecarManual(), $"{motivo} não se tenta de novo");
+            }
+            agora = TimeSpan.Zero;
+            t.Falhou(MotivoDoFallbackWeb.CriarDemorou);
+            agora = TimeSpan.FromSeconds(29);
+            Exige(!t.Devida && !t.ComecarAutomatica(), "antes dos 30 s não");
+            agora = TimeSpan.FromSeconds(30);
+            Exige(t.Devida && t.Devida && t.Tentativa == 0, "esperar o momento servir não gasta a tentativa");
+            agora = TimeSpan.FromHours(1);
+            Exige(t.ComecarAutomatica() && t.EmCurso && t.Tentativa == 1 && !t.Devida && !t.ComecarManual(), "uma por vez");
+            t.Descartar();
+            Exige(!t.EmCurso && t.Tentativa == 0, "largada no meio (a live começou): devolvida");
+            agora += TentativasDaCasca.EsperaDepoisDeLargar;
+            Exige(t.ComecarAutomatica(), "e vale de novo depois da espera");
+            t.Falhou(MotivoDoFallbackWeb.CriarFalhou);
+            agora += TimeSpan.FromSeconds(299);
+            Exige(!t.Devida, "a segunda só 5 min depois da falha");
+            agora += TimeSpan.FromSeconds(1);
+            Exige(t.ComecarAutomatica() && t.Tentativa == 2, "a segunda");
+            t.Falhou(MotivoDoFallbackWeb.CriarDemorou);
+            agora += TimeSpan.FromHours(3);
+            Exige(!t.Devida, "duas sozinhas por sessão");
+            Exige(t.ComecarManual() && t.Tentativa == 3, "o botão não conta nesse teto");
+            t.Descartar();
+            Exige(t.ComecarManual(), "e largada volta a valer");
+            t.Recuperou();
+            Exige(!t.EmCurso && !t.Devida && !t.ComecarManual(), "recuperada, acabou");
+        });
+        caso("web-casca-tentativa-largada-espera-30s", () =>
+        {
+            var agora = TimeSpan.Zero;
+            var t = new TentativasDaCasca(() => agora);
+            t.Falhou(MotivoDoFallbackWeb.CriarDemorou);
+            for (int i = 0; i < 5; i++) // a condição oscila: nenhuma largada gasta o teto, e nenhuma sozinha sai antes dos 30 s
+            {
+                agora += TentativasDaCasca.EsperaDepoisDeLargar;
+                Exige(t.ComecarAutomatica() && t.Tentativa == 1, $"volta {i}: passada a espera, vale e é a primeira");
+                t.Descartar();
+                Exige(!t.Devida && !t.ComecarAutomatica(), "recém-largada não recomeça");
+                agora += TentativasDaCasca.EsperaDepoisDeLargar - TimeSpan.FromSeconds(1);
+                Exige(!t.Devida, "aos 29 s ainda espera");
+                agora -= TentativasDaCasca.EsperaDepoisDeLargar - TimeSpan.FromSeconds(1);
+            }
+            Exige(t.ComecarManual(), "o botão não espera");
+        });
+        caso("web-casca-tentativa-que-falha-segue-tentavel", () =>
+        {
+            // o motivo com que a tentativa acaba (até a queda do navegador dela) não entra na conta: o botão não pode virar enfeite
+            var agora = TimeSpan.Zero;
+            var t = new TentativasDaCasca(() => agora);
+            t.Falhou(MotivoDoFallbackWeb.CriarDemorou);
+            agora = TimeSpan.FromSeconds(30);
+            Exige(t.ComecarAutomatica(), "a primeira sozinha");
+            t.FalhouATentativa();
+            Exige(!t.EmCurso && !t.Devida, "a próxima sozinha espera a vez");
+            Exige(t.ComecarManual(), "o botão continua valendo");
+            t.FalhouATentativa();
+            agora += TentativasDaCasca.Esperas[1];
+            Exige(t.ComecarAutomatica(), "a segunda sozinha");
+            t.FalhouATentativa();
+            agora += TimeSpan.FromHours(3);
+            Exige(!t.Devida && !t.ComecarAutomatica(), "o teto de duas sozinhas continua");
+            Exige(t.ComecarManual(), "e o botão também");
+        });
+        caso("web-casca-nota-de-queda-nao-manda-tentar-de-novo", () =>
+        {
+            Exige(AvisoDaCasca.Nota(MotivoDoFallbackWeb.ProcessoCaiu) == AvisoDaCasca.NotaCaiu, "queda de processo tem nota própria");
+            Exige(AvisoDaCasca.NotaCaiu.Contains("Reabra") && !AvisoDaCasca.NotaCaiu.Contains("Tente") && !TentativasDaCasca.SeTenta(MotivoDoFallbackWeb.ProcessoCaiu), "manda reabrir, porque não há botão: " + AvisoDaCasca.NotaCaiu);
+            foreach (var motivo in new[] { MotivoDoFallbackWeb.CriarFalhou, MotivoDoFallbackWeb.CriarDemorou })
+                Exige(AvisoDaCasca.Nota(motivo) == AvisoDaCasca.NotaFalhou && TentativasDaCasca.SeTenta(motivo), $"{motivo}: a nota manda tentar de novo e o botão existe");
+        });
+        caso("web-casca-quedas-da-tentativa-ficam-na-sessao", () =>
+        {
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                FalhasDaCasca.RegistrarFalha();
+                var tentativa = new EstadoDaCasca();
+                Exige(tentativa.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited) == DecisaoDaQueda.Recarregar, "o renderizador caiu uma vez na tentativa");
+                tentativa.PaginaRecarregada();
+                var promovida = new EstadoDaCasca();
+                promovida.RegistrarFalha(MotivoDoFallbackWeb.CriarDemorou);
+                promovida.Recuperar(); promovida.Herdar(tentativa); promovida.RegistrarAberturaBoa();
+                FalhasDaCasca.AoFecharSessao(promovida);
+                Exige(promovida.Quedas == 1 && FalhasDaCasca.Seguidas == 1, "a queda da tentativa promovida conta: a sessão não fecha como sem queda");
+
+                var largada = new EstadoDaCasca();
+                largada.RegistrarAberturaBoa();
+                largada.AnotarQuedaEmTentativa();
+                FalhasDaCasca.AoFecharSessao(largada);
+                Exige(largada.Quedas == 0 && FalhasDaCasca.Seguidas == 1, "tentativa largada com queda: não soma quedas, mas a sessão não fecha como boa");
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-tentativa-com-a-segunda-queda-nao-promove", () =>
+        {
+            var sessao = new EstadoDaCasca();
+            Exige(!sessao.FicariaPegajoso(0) && !sessao.FicariaPegajoso(1) && sessao.FicariaPegajoso(2), "sem queda na sessão, uma na tentativa ainda promove");
+            sessao.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+            Exige(!sessao.Pegajoso && !sessao.FicariaPegajoso(0) && sessao.FicariaPegajoso(1), "com uma na sessão, a queda da tentativa é a segunda: não promove");
+            sessao.PaginaRecarregada();
+            sessao.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+            Exige(sessao.Pegajoso && sessao.FicariaPegajoso(0), "com duas, pegajosa");
+        });
+        caso("web-casca-recuperada-fecha-como-sessao-boa", () =>
+        {
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                var sessao = new EstadoDaCasca();
+                sessao.RegistrarFalha(MotivoDoFallbackWeb.CriarDemorou);
+                if (sessao.ContarNoPc()) FalhasDaCasca.RegistrarFalha();
+                sessao.Recuperar();
+                Exige(sessao.Fallback == null && sessao.PodeAbrir && sessao.PodeEntrar(true), "a casca volta a poder entrar na hora");
+                sessao.RegistrarAberturaBoa();
+                Exige(FalhasDaCasca.Seguidas == 1 && !sessao.ContarNoPc(), "a sessão soma uma só, mesmo se falhar de novo");
+                FalhasDaCasca.AoFecharSessao(sessao);
+                Exige(FalhasDaCasca.Seguidas == 0, "recuperada e sem queda: fecha como boa e zera");
+
+                foreach (var motivo in new[] { MotivoDoFallbackWeb.RuntimeAusente, MotivoDoFallbackWeb.ProcessoCaiu })
+                {
+                    var outra = new EstadoDaCasca();
+                    outra.RegistrarFalha(motivo);
+                    outra.Recuperar();
+                    Exige(outra.Fallback == motivo, $"{motivo} não se apaga com tentativa nova");
+                }
+                var caiu = new EstadoDaCasca();
+                caiu.AoCair(CoreWebView2ProcessFailedKind.BrowserProcessExited);
+                caiu.RegistrarFalha(MotivoDoFallbackWeb.CriarFalhou);
+                FalhasDaCasca.RegistrarFalha();
+                caiu.Recuperar(); caiu.RegistrarAberturaBoa();
+                FalhasDaCasca.AoFecharSessao(caiu);
+                Exige(FalhasDaCasca.Seguidas == 1, "com queda de processo na sessão não zera");
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-tentativa-nova-que-falha-nao-soma", () =>
+        {
+            try
+            {
+                CascaWeb.ReiniciarParaTeste();
+                var eventos = new List<string>();
+                CascaWeb.Telemetria = (tipo, d) => eventos.Add(tipo + " " + d.ToJsonString());
+                AmbienteWeb.ReiniciarParaTeste(_ => throw new InvalidOperationException("falha de teste"));
+                for (int i = 0; i < 2; i++)
+                {
+                    using var painel = new Panel();
+                    using var prova = new CascaWeb(painel, () => "", () => 1, Color.Black, deProva: true);
+                    Exige(prova.EmProva && !Esperar(() => prova.IniciarAsync()) && !prova.Promover(painel), "a tentativa nova falha e não é promovida");
+                }
+                Exige(FalhasDaCasca.Seguidas == 0 && CascaWeb.Sessao.Fallback == null, "tentativa nova não soma no PC nem mexe no estado da sessão");
+                Exige(eventos.SequenceEqual(["interface_web_fallback {\"motivo\":\"criar_falhou\",\"quedas\":0,\"superficie\":\"casca\"}"]), "um sinal por motivo, da casca das telas: " + string.Join(" | ", eventos));
+            }
+            finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); }
+        });
+        caso("web-casca-motivo-de-estar-na-antiga", () =>
+        {
+            var sem = default(Streemu.Net.InterfaceNovaDaConta);
+            var convidada = new Streemu.Net.InterfaceNovaDaConta(true, false);
+            var aceita = new Streemu.Net.InterfaceNovaDaConta(false, true, true);
+            var recusou = new Streemu.Net.InterfaceNovaDaConta(false, false, true);
+            static string M(Streemu.Net.InterfaceNovaDaConta conta, string? variavel = null, bool desistiu = false, MotivoDoFallbackWeb? falha = null, bool ligada = false, bool semRuntime = false, bool respondeu = true) =>
+                InterfaceNovaEventos.MotivoDaAntiga(variavel, desistiu, falha, ligada, semRuntime, conta, respondeu);
+            var casos = new (string Esperado, string Veio, string Nome)[]
+            {
+                ("variavel", M(recusou, " WinForms ", true, MotivoDoFallbackWeb.CriarDemorou, semRuntime: true), "a variável vence tudo"),
+                ("pc_desistiu", M(recusou, desistiu: true, falha: MotivoDoFallbackWeb.CriarDemorou, semRuntime: true), "depois o PC desistido"),
+                ("nao_quis", M(recusou, falha: MotivoDoFallbackWeb.CriarFalhou), "recusou vence a falha"),
+                ("nao_quis", M(recusou, semRuntime: true), "recusou num PC sem o runtime"),
+                ("sem_runtime", M(aceita, ligada: true, semRuntime: true), "aceita sem o runtime"),
+                ("sem_runtime", M(convidada, semRuntime: true), "convidada sem o runtime"),
+                ("sem_runtime", M(sem, ligada: true, falha: MotivoDoFallbackWeb.RuntimeAusente), "a casca achou o runtime ausente"),
+                ("falhou", M(aceita, ligada: true, falha: MotivoDoFallbackWeb.CriarDemorou), "não abriu"),
+                ("falhou", M(aceita, ligada: true, falha: MotivoDoFallbackWeb.ProcessoCaiu), "caiu"),
+                ("abrindo", M(aceita, ligada: true), "ligada e ainda não de pé"),
+                ("abrindo", M(sem, ligada: true, respondeu: false), "lembrada no PC, sem resposta ainda"),
+                ("nao_respondeu", M(convidada), "convite pendente"),
+                ("sem_convite", M(sem), "o servidor respondeu sem convite"),
+                ("sem_convite", M(sem, semRuntime: true), "sem convite o runtime não é o motivo"),
+                ("sem_resposta", M(sem, respondeu: false), "conta não lida"),
+                ("abrindo", M(recusou, "web", desistiu: true), "com STREEMU_UI=web a escolha e a desistência não contam"),
+            };
+            foreach (var (esperado, veio, nome) in casos) Exige(veio == esperado, $"{nome}: esperado {esperado}, veio {veio}");
+            ComVariaveis([("STREEMU_UI", "winforms")], () =>
+                Exige((string?)Streemu.Telemetria.WebCusto.Bloco()["motivo_antiga"] == "variavel", "o bloco web leva o motivo quando a interface é a antiga: " + Streemu.Telemetria.WebCusto.Bloco().ToJsonString()));
+        });
+        caso("web-convite-interface-escolha-na-telemetria", () =>
+        {
+            Exige(InterfaceNovaEventos.Escolha(true, peloConvite: true, gravou: true).ToJsonString() == "{\"acao\":\"aceitou\",\"origem\":\"convite\",\"gravou\":true}", "aceitou no convite");
+            Exige(InterfaceNovaEventos.Escolha(false, peloConvite: true, gravou: false).ToJsonString() == "{\"acao\":\"recusou\",\"origem\":\"convite\",\"gravou\":false}", "recusou no convite");
+            Exige(InterfaceNovaEventos.Escolha(true, peloConvite: false, gravou: true).ToJsonString() == "{\"acao\":\"ligou\",\"origem\":\"sistema\",\"gravou\":true}", "ligou em Sistema");
+            Exige(InterfaceNovaEventos.Escolha(false, peloConvite: false, gravou: true).ToJsonString() == "{\"acao\":\"desligou\",\"origem\":\"sistema\",\"gravou\":true}", "desligou em Sistema");
+            Exige(InterfaceNovaEventos.Recuperada(false, 1, 1234.6).ToJsonString() == "{\"como\":\"automatica\",\"tentativa\":1,\"ms\":1234}" && (string?)InterfaceNovaEventos.Recuperada(true, 2, 5)["como"] == "botao", "a recuperação");
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                var anotados = new List<(bool Nova, bool Gravou)>();
+                Streemu.Net.ResultadoVisual resposta = new(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, true, true));
+                int reinicios = 0, anotadosNoReinicio = 0;
+                var escolha = new EscolhaDaInterface(_ => Task.FromResult(resposta), () => { }, () => { reinicios++; anotadosNoReinicio = anotados.Count; }, (nova, gravou) => anotados.Add((nova, gravou)));
+                escolha.Escolher(true, reiniciar: true).GetAwaiter().GetResult();
+                resposta = new(Streemu.Net.FalhaDoVisual.SemRede, "Sem conexão.");
+                escolha.Escolher(false, reiniciar: true).GetAwaiter().GetResult();
+                new EscolhaDaInterface(_ => throw new HttpRequestException("x"), () => { }, () => { }, (nova, gravou) => anotados.Add((nova, gravou))).Escolher(true, reiniciar: false).GetAwaiter().GetResult();
+                Exige(anotados.SequenceEqual([(true, true), (false, false), (true, false)]), "uma anotação por escolha, com o que o servidor disse: " + string.Join(",", anotados));
+                Exige(reinicios == 1 && anotadosNoReinicio == 1, "anota antes de reiniciar");
+                var quebrada = new EscolhaDaInterface(_ => Task.FromResult(new Streemu.Net.ResultadoVisual(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, true, true))), () => { }, () => { }, (_, _) => throw new InvalidOperationException());
+                Exige(quebrada.Escolher(true, reiniciar: false).GetAwaiter().GetResult() == null, "telemetria que quebra não muda a escolha");
+                Exige(ChaveInterfaceWeb.QueridaNaConta == false, "sem chave nem lembrança a pessoa não tem a interface nova");
+                ChaveInterfaceWeb.DefinirDaConta(true, new(false, true, true));
+                for (int i = 0; i < FalhasDaCasca.ParaDesistir; i++) FalhasDaCasca.RegistrarFalha();
+                ComVariaveis([("STREEMU_UI", null)], () =>
+                {
+                    Exige(ChaveInterfaceWeb.QueridaNaConta && !ChaveInterfaceWeb.LigadaNaChave, "PC desistido: a pessoa ainda quer, o PC é que não abre");
+                    ChaveInterfaceWeb.DefinirConvite(new(false, false, true));
+                    Exige(!ChaveInterfaceWeb.QueridaNaConta, "desligou nas Configurações: não quer");
+                });
+                Exige(AvisoDaCasca.Texto(MotivoDoFallbackWeb.CriarDemorou, false).StartsWith("A interface nova não abriu e voltei para a antiga.") && AvisoDaCasca.Texto(MotivoDoFallbackWeb.CriarDemorou, true).Contains("3 vezes"), "o texto do aviso diz o que houve e o que fazer");
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); }
+        });
         caso("web-casca-falha-da-casca-conta-e-a-da-barra-nao", () =>
         {
             try

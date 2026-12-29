@@ -22,7 +22,7 @@ public sealed partial class MainForm
     readonly CheckBox _interfaceNovaOpcao = new Ui.ToggleSwitch { Text = ConviteInterfaceNova.Opcao, AutoSize = true };
     readonly Label _interfaceNovaNota = B.Nota(ConviteInterfaceNova.OpcaoDica);
 
-    EscolhaDaInterface EscolhaDaInterface(bool depoisDeInstalar = false) => new(
+    EscolhaDaInterface EscolhaDaInterface(bool peloConvite, bool depoisDeInstalar = false) => new(
         nova => _conta is { TemConta: true } c ? c.DefinirInterfaceNovaAsync(nova) : Task.FromResult(new Net.ResultadoVisual(Net.FalhaDoVisual.Sessao, "Entre na sua conta para escolher a interface.")),
         FalhasDaCasca.Religar,
         () => BeginInvoke(() => // fora do evento que pediu (clique ou ponte da WebView2)
@@ -30,7 +30,8 @@ public sealed partial class MainForm
             if (IsDisposed) return;
             if (depoisDeInstalar && TransferindoArquivo) { AvisarInterfaceNova(ConviteInterfaceNova.AbreDepois); Notify(ConviteInterfaceNova.AbreDepois); return; } // o arquivo começou durante a gravação: reiniciar o cortaria
             if (ReiniciarSemPacote() is { } motivo) AvisarInterfaceNova(motivo);
-        }));
+        }),
+        (nova, gravou) => CascaWeb.Telemetria?.Invoke(InterfaceNovaEventos.TipoEscolha, InterfaceNovaEventos.Escolha(nova, peloConvite, gravou)));
 
     bool AppParadoParaTrocar => Idle && !_updating;
 
@@ -112,7 +113,7 @@ public sealed partial class MainForm
                 _interfaceNovaMudando = true;
                 texto.Text = ConviteInterfaceNova.Reiniciando;
                 string? erro;
-                try { erro = await EscolhaDaInterface().Escolher(true, reiniciar: true); }
+                try { erro = await EscolhaDaInterface(peloConvite: true).Escolher(true, reiniciar: true); }
                 finally { _interfaceNovaMudando = false; }
                 if (f.IsDisposed) return;
                 if (erro == null) { decidiu = true; _conviteInterfaceRespondido = true; f.Close(); return; } // o reinício já está na fila; se a live o recusar, a conta já aceitou e a próxima abertura vem na interface nova
@@ -136,13 +137,13 @@ public sealed partial class MainForm
     }
 
     void GravarRecusaDaInterfaceNova() =>
-        _ = EscolhaDaInterface().Escolher(false, reiniciar: false).ContinueWith(t => { if (t.IsFaulted || t.Result != null) Log.Info("Interface nova: o 'Agora não' não foi gravado."); }, TaskScheduler.Default);
+        _ = EscolhaDaInterface(peloConvite: true).Escolher(false, reiniciar: false).ContinueWith(t => { if (t.IsFaulted || t.Result != null) Log.Info("Interface nova: o 'Agora não' não foi gravado."); }, TaskScheduler.Default);
 
     /// <summary>O cartão de quem está sem o WebView2: instala e só então grava o aceite (spec 053, 4.10).</summary>
     void MostrarCartaoDoWebView2(OrigemWebView2 origem)
     {
         var instalador = _instaladorWebView2 ??= InstaladorDoWebView2.DeVerdade(); // um por sessão: se o anterior ainda roda, o cartão novo espera por ele
-        var fluxo = new FluxoDoWebView2(instalador, origem, GravarEReiniciarDepoisDeInstalar, () => ParadoParaInstalar, GravarRecusaDaInterfaceNova,
+        var fluxo = new FluxoDoWebView2(instalador, origem, () => GravarEReiniciarDepoisDeInstalar(origem), () => ParadoParaInstalar, GravarRecusaDaInterfaceNova,
             (acao, motivo, duracao) => RegistroDoWebView2.Registrar(acao, origem, motivo, duracao), () => _conta?.ContaId);
         var f = new CartaoDoWebView2(fluxo, UiScale.Dp(this, 360), () => _exiting, CartaoDoWebView2.AbrirNoNavegador);
         f.FormClosed += (_, _) =>
@@ -158,10 +159,10 @@ public sealed partial class MainForm
         RegistroDoWebView2.Registrar(AcaoWebView2.Oferecido, origem);
     }
 
-    async Task<string?> GravarEReiniciarDepoisDeInstalar()
+    async Task<string?> GravarEReiniciarDepoisDeInstalar(OrigemWebView2 origem)
     {
         _interfaceNovaMudando = true;
-        try { return await EscolhaDaInterface(depoisDeInstalar: true).Escolher(true, reiniciar: true); }
+        try { return await EscolhaDaInterface(origem == OrigemWebView2.Convite, depoisDeInstalar: true).Escolher(true, reiniciar: true); }
         finally { _interfaceNovaMudando = false; }
     }
 
@@ -179,7 +180,9 @@ public sealed partial class MainForm
     /// <summary>O cartão "Interface nova" de Sistema (spec 053, 3.4): liga, desliga e reinicia. Só aparece para conta convidada, que aceitou ou que já escolheu (<see cref="ConviteInterfaceNova.OpcaoVisivel"/>); sem WebView2 fica desligada e abre o cartão que instala.</summary>
     Control CartaoDeInterfaceNova()
     {
-        _cartaoInterfaceNova = B.Cartao(B.Legenda("Interface"), _interfaceNovaOpcao, _interfaceNovaNota);
+        _cartaoInterfaceNova = B.Cartao(B.Legenda("Interface"), _interfaceNovaOpcao, _interfaceNovaNota, _interfaceNovaTentar);
+        Theme.StyleButton(_interfaceNovaTentar, false);
+        _interfaceNovaTentar.Click += (_, _) => TentarCascaDeNovo(); // MainForm.RecuperacaoWeb.cs
         _cartaoInterfaceNova.Visible = false;
         AtualizarOpcaoInterfaceNova();
         _interfaceNovaOpcao.CheckedChanged += async (_, _) =>
@@ -212,8 +215,20 @@ public sealed partial class MainForm
         bool runtime = AmbienteWeb.Disponivel();
         bool arquivo = !runtime && TransferindoArquivo;
         if (_interfaceNovaOpcao.Enabled != (livre && !arquivo)) _interfaceNovaOpcao.Enabled = livre && !arquivo;
+        // ligada na conta e não abriu nesta sessão: o interruptor segue ligado (é a escolha dela); a nota diz o que houve
+        bool desistiu = FalhasDaCasca.PcDesistiu && conta.Aceita;
+        bool falhou = !desistiu && conta.Aceita && !_cascaPaginaPronta && CascaWeb.Sessao.Fallback is { } f && f != MotivoDoFallbackWeb.RuntimeAusente;
+        bool tentar = falhou && TentativasDaCasca.SeTenta(CascaWeb.Sessao.Fallback);
+        if (_interfaceNovaTentarNaTela != tentar) { _interfaceNovaTentarNaTela = _interfaceNovaTentar.Visible = tentar; _settingsPage?.RelayoutPage(); } // Visible lido do controle responde falso com a página fora de vista
+        if (tentar)
+        {
+            bool abrindo = _cascaEmProva != null;
+            _interfaceNovaTentar.Text = abrindo ? AvisoDaCasca.Abrindo : AvisoDaCasca.Botao;
+            _interfaceNovaTentar.Enabled = !abrindo && AppParadoParaRecuperar;
+        }
         string nota = _interfaceNovaNotaDeErro && _erroInterfaceNova != null ? _erroInterfaceNova : !livre ? ConviteInterfaceNova.Bloqueada
-            : arquivo ? ConviteInterfaceNova.BloqueadaPorArquivo : runtime ? ConviteInterfaceNova.OpcaoDica : ConviteInterfaceNova.OpcaoDicaSemRuntime;
+            : arquivo ? ConviteInterfaceNova.BloqueadaPorArquivo : desistiu && runtime ? AvisoDaCasca.NotaPcDesistiu : falhou ? AvisoDaCasca.Nota(CascaWeb.Sessao.Fallback!.Value)
+            : runtime ? ConviteInterfaceNova.OpcaoDica : ConviteInterfaceNova.OpcaoDicaSemRuntime;
         if (_interfaceNovaNota.Text != nota) _interfaceNovaNota.Text = nota;
         bool ligada = runtime && ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
         if (_interfaceNovaOpcao.Checked != ligada) { _interfaceNovaSincronizando = true; _interfaceNovaOpcao.Checked = ligada; _interfaceNovaSincronizando = false; }
@@ -248,7 +263,7 @@ public sealed partial class MainForm
         _interfaceNovaNotaDeErro = false;
         _interfaceNovaNota.Text = ConviteInterfaceNova.Reiniciando;
         string? erro;
-        try { erro = await EscolhaDaInterface().Escolher(nova, reiniciar: true); }
+        try { erro = await EscolhaDaInterface(peloConvite: false).Escolher(nova, reiniciar: true); }
         finally { _interfaceNovaMudando = false; }
         if (erro != null) AvisarInterfaceNova(erro);
     }

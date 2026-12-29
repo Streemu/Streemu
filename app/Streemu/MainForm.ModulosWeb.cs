@@ -93,8 +93,8 @@ public sealed partial class MainForm
         casca.Ponte.DialogoAberto = id => Dialogos.Abriu(id);
         casca.Ponte.Perguntando = () => _dialogos?.Perguntando == true;
         // no Início valem as ações do Transmitir: é o painel da direita que as pede, a começar pela que o abre
-        casca.Ponte.NaTela = nome => _modulosWeb.Any(m => m.Modulo.Nome == nome && m.Tela.Rota == _telaNaCasca)
-            || nome == ModuloTransmitir && _telaNaCasca == RotasDaCasca.Inicio;
+        casca.Ponte.NaTela = nome => _modulosWeb.Any(m => m.Modulo.Nome == nome && m.Tela.Rota == TelaDaPagina(casca))
+            || nome == ModuloTransmitir && TelaDaPagina(casca) == RotasDaCasca.Inicio;
     }
 
     /// <summary>A rota da vista de agora, ou nulo quando ela é sempre do WinForms.</summary>

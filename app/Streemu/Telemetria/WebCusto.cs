@@ -38,6 +38,8 @@ internal static class WebCusto
             o["barra"] = Volatile.Read(ref _barra) > 0;
             o["ligada"] = ChaveInterfaceWeb.LigadaNaChave;
             o["desistiu"] = FalhasDaCasca.PcDesistiu;
+            if (!casca) o["motivo_antiga"] = InterfaceNovaEventos.MotivoDaAntiga(Environment.GetEnvironmentVariable("STREEMU_UI"), FalhasDaCasca.PcDesistiu, CascaWeb.Sessao.Fallback,
+                ChaveInterfaceWeb.LigadaNaChave, AmbienteWeb.SemRuntimeConhecido, ChaveInterfaceWeb.InterfaceNova, ChaveInterfaceWeb.ServidorRespondeu);
             int abertura = Volatile.Read(ref _aberturaMs);
             if (abertura >= 0) o["abertura_ms"] = abertura;
             o["erros_pagina"] = ErroWeb.LerPagina();

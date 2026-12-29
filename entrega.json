@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "a9f0a0f66958484c928e3f216736fd75b2322a53",
-    "notas":  "- Impede guardar a ordem do fichário a partir de uma tela sem leitura\n- Mantém no lugar as insígnias que o fichário não mostrou ao arrumar\n- Corrige a ordem do fichário cortada quando o catálogo não carregou\n- Usa no PC a ordem do fichário guardada na conta",
+    "privado":  "38ba3a8186e5e56eb4efed78c128497d32869de3",
+    "notas":  "- Espera a pergunta do link da live antes de trocar a interface sozinho\n- Segura a volta da interface nova com live começando e segunda queda\n- Corrige os pontos da revisão na volta da interface nova\n- Faz a interface nova voltar quando não abre a tempo",
     "obrigatoria":  false
 }

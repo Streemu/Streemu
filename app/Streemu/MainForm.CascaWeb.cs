@@ -15,6 +15,7 @@ public sealed partial class MainForm
     readonly BufferedPanel _cascaHost = new() { Dock = DockStyle.Fill, Visible = false };
     CascaWeb? _cascaWeb;
     bool _cascaNoLugar, _cascaIniciando;
+    bool _cascaJaCriada; // a primeira criação logo depois de uma atualização ganha o prazo longo
     /// <summary>A página real já carregou (para os avisos <c>tela.aberta</c> e <c>novidades.aberta</c> só saírem quando ela existe).</summary>
     bool _cascaPaginaPronta;
     /// <summary>A tela que estava na casca na última sincronização (nulo = nenhuma): para avisar a página só na entrada, não a cada ApplyView.</summary>
@@ -53,7 +54,7 @@ public sealed partial class MainForm
         UiScale.Changed += AtualizarEscalaDaCasca;
         Theme.Changed += AoMudarOTemaDaCasca; // o fundo do host e da WebView2 não é um Theme.Surface: o ThemeSwitch não o troca sozinho
         LigarAvisosDeConfigWeb(); // config.mudou também para as opções de Live, Assistir e Sistema (MainForm.ConfigWeb.cs)
-        Disposed += (_, _) => { _dialogos?.CancelarTudo(); soltarFalhas(); soltarChave?.Invoke(); ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; Theme.Changed -= AoMudarOTemaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
+        Disposed += (_, _) => { LargarProvaDaCasca(); _dialogos?.CancelarTudo(); soltarFalhas(); soltarChave?.Invoke(); ChaveInterfaceWeb.Mudou -= _aoMudarChaveWeb; UiScale.Changed -= AtualizarEscalaDaCasca; Theme.Changed -= AoMudarOTemaDaCasca; DescartarCascaWeb(); CascaWeb.EncerrarSessao(); if (!_cascaNoLugar) _cascaHost.Dispose(); };
         DpiChanged += (_, _) => BeginInvoke(AtualizarEscalaDaCasca); // outro monitor: a compensação de 1,12 (UiScale.Factor) pode mudar
         VisibleChanged += (_, _) => AtualizarOlharDaCasca();
         SizeChanged += (_, _) => AtualizarOlharDaCasca(); // minimizar muda WindowState
@@ -149,7 +150,21 @@ public sealed partial class MainForm
 
     void IniciarCascaWeb()
     {
-        var casca = _cascaWeb = new CascaWeb(_cascaHost, PaginaDaCasca, () => UiScale.Factor(this), FundoDaTelaDaCasca, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => _telaNaCasca, FonteDeDiagnosticoDaCasca(), FonteDePerfilDaCasca(), telaIdAtual: () => _telaNaCasca == "fichario" ? _ficharioDeQuem : null);
+        var casca = _cascaWeb = NovaCascaWeb(_cascaHost, deProva: false, prazoLongo: JustUpdated && !_cascaJaCriada);
+        _cascaJaCriada = true;
+        _cascaIniciando = true;
+        _ = IniciarCascaAsync(casca);
+    }
+
+    /// <summary>A tela que a página de <paramref name="casca"/> mostra: a da casca das telas, ou, numa tentativa nova ainda escondida (MainForm.RecuperacaoWeb.cs), a que ela mostraria ao entrar.</summary>
+    string? TelaDaPagina(CascaWeb casca) => casca.EmProva ? TelaDaCasca() ?? RotasDaCasca.Inicio : _telaNaCasca;
+
+    /// <summary>Monta uma casca das telas (a de sempre ou a tentativa nova) com os módulos e os avisos; quem chama a sobe.</summary>
+    CascaWeb NovaCascaWeb(Control host, bool deProva, bool prazoLongo = false)
+    {
+        CascaWeb casca = null!;
+        casca = new CascaWeb(host, PaginaDaCasca, () => UiScale.Factor(this), FundoDaTelaDaCasca, FonteDeNovidadesDaCasca(), FonteDeConfigDaCasca(), () => TelaDaPagina(casca), FonteDeDiagnosticoDaCasca(), FonteDePerfilDaCasca(),
+            telaIdAtual: () => TelaDaPagina(casca) == "fichario" ? _ficharioDeQuem : null, deProva: deProva, prazoLongo: prazoLongo);
         LigarModulosNaCasca(casca);
         // o mesmo guard do ScaleKeyFilter: a tecla só vale com a janela principal ativa
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };
@@ -168,9 +183,16 @@ public sealed partial class MainForm
                 AvisarModuloDaTelaAtual();
             }
         };
-        casca.CaiuParaWinForms += _ => Ui(() => { if (_cascaWeb == casca) { DescartarCascaWeb(); ApplyView(); } }); // o ApplyView mostra a tela de sempre; o estado do app (conta, live, player) nem foi tocado
-        _cascaIniciando = true;
-        _ = IniciarCascaAsync(casca);
+        casca.CaiuParaWinForms += motivo =>
+        {
+            if (casca.EmProva) { Ui(() => FalhouAProvaDaCasca(casca, motivo)); return; }
+            Ui(() =>
+            {
+                AoFalharACascaDasTelas(motivo); // antes do "é a de agora?": na 3a falha do PC a chave já a descartou a caminho daqui
+                if (_cascaWeb == casca) { DescartarCascaWeb(); ApplyView(); } // o ApplyView mostra a tela de sempre; o estado do app (conta, live, player) nem foi tocado
+            });
+        };
+        return casca;
     }
 
     async Task IniciarCascaAsync(CascaWeb casca)

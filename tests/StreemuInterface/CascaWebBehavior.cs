@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Web.WebView2.Core;
 using Streemu;
 using Streemu.Telemetria;
+using Streemu.Ui;
 using Streemu.Ui.Web;
 using Streemu.Util;
 
@@ -15,6 +16,9 @@ using Streemu.Util;
 /// a tecla chega à página, o Tab sai da página e o foco da janela vai para outro controle nativo, janela minimizada suspende o navegador e a restauração o retoma; (C) o processo do navegador
 /// morto de verdade vira fallback sem janela de erro, com o motivo e a telemetria certos, e o app continua de pé; (D) a fundação das telas na página de verdade, com um módulo de demonstração
 /// que só existe aqui: entrar, sair, trocar de tela, ação, pergunta, minimizar e queda do renderizador; e tudo o que está em TelasMigradasDaCasca() monta e registra.
+/// (E) a criação que passa do prazo (spec 053, 4.5): a WinForms fica, a tentativa nova é largada se um pedido de assistir começa no meio, e a seguinte (sozinha ou pelo botão) traz a casca e a barra
+/// de volta sem reabrir o app; (F) o ambiente ou o controle atrasados não deixam página de navegador; (G) a mesma volta com a página de verdade do pacote, pelo botão nas Configurações e sozinha com a
+/// janela escondida.
 /// O que NÃO dá para provar sem teclado real: que o Windows entrega Ctrl +/-/0 e Esc ao navegador e dele ao KeyDown do controle (o Input.dispatchKeyEvent não passa pelo AcceleratorKeyPressed; aqui o
 /// KeyDown é disparado direto, o que prova a ligação). Isso fica para o roteiro à mão no tests/StreemuInterface/README.md.
 /// </summary>
@@ -30,11 +34,23 @@ static class CascaWebBehavior
         TaskScheduler.UnobservedTaskException += (_, e) => Erros.Add($"exceção sem dono: {e.Exception.GetBaseException().Message}");
         if (!AmbienteWeb.Disponivel()) { Console.WriteLine("PULEI: o runtime da WebView2 não existe neste PC (o fallback sem runtime tem o caso interface-sem-webview2)."); Environment.Exit(2); }
 
+        ControleAtrasado();
+        Pump(300);
         ChaveDesligada();
         Pump(300);
         ChaveLigada();
         Pump(300);
         ModulosDaCasca();
+        Pump(300);
+        Recuperacao(peloBotao: false);
+        Pump(300);
+        Recuperacao(peloBotao: true);
+        Pump(300);
+        SegundaQueda();
+        Pump(300);
+        PaginaReal(escondida: true);
+        Pump(300);
+        PaginaReal(escondida: false);
         GC.Collect(); GC.WaitForPendingFinalizers();
         Pump(200);
         Check(Erros.Count == 0, string.Join(" | ", Erros));
@@ -373,6 +389,404 @@ static class CascaWebBehavior
         await TransmitirWebBehavior.Run(form, Js, Esperar); // por último: derruba a sessão da casca de propósito
         Console.WriteLine("  módulo de demonstração: ação, pergunta, troca, saída, minimizar e queda do renderizador.");
     }
+
+    // ---------------------------------------------------------------- F: o ambiente ou o controle demoram mais que o prazo
+
+    /// <summary>
+    /// A criação que termina depois do prazo não deixa página de navegador de pé. Com o ambiente atrasado nenhum controle chega a nascer; com o controle atrasado, quem diz é a lista de processos do
+    /// ambiente (nenhum <c>Renderer</c>), e um navegador vivo no fim prova que a lista os enxerga. Os outros processos do navegador (o principal, a GPU) não entram na afirmação.
+    /// </summary>
+    static void ControleAtrasado()
+    {
+        CascaWeb.ReiniciarParaTeste();
+        CoreWebView2Environment? tardio = null;
+        AmbienteWeb.ReiniciarParaTeste(async pasta =>
+        {
+            await Task.Delay(3000);
+            return tardio = await CriarAmbiente(pasta);
+        });
+        using var form = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), Size = new Size(600, 400), ShowInTaskbar = false };
+        var painel = new Panel { Dock = DockStyle.Fill };
+        form.Controls.Add(painel);
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try
+            {
+                int criados = 0;
+                painel.ControlAdded += (_, _) => criados++;
+                using (var semAmbiente = new CascaWeb(painel, () => "<!doctype html><p>sem ambiente</p>", () => 1, Color.Black))
+                {
+                    CascaWeb.LimiteDeCriacao = TimeSpan.FromMilliseconds(200);
+                    Check(!await semAmbiente.IniciarAsync() && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou, "o ambiente deveria passar do prazo");
+                    await Ate(() => tardio != null, 30_000, "o ambiente atrasado não terminou de nascer");
+                    await Task.Delay(3000); // o resto da criação antiga teria rodado aqui
+                    Check(criados == 0 && !tardio!.GetProcessInfos().Any(p => p.Kind == CoreWebView2ProcessKind.Renderer), $"com o ambiente atrasado não nasce controle nem página: controles {criados}");
+                }
+                CascaWeb.ReiniciarParaTeste();
+                AmbienteWeb.ReiniciarParaTeste();
+                var ambiente = await AmbienteWeb.ObterAsync();
+                using var casca = new CascaWeb(painel, () => "<!doctype html><p>atrasada</p>", () => 1, Color.Black);
+                CascaWeb.LimiteDeCriacao = TimeSpan.FromMilliseconds(1);
+                Check(!await casca.IniciarAsync() && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou, "o controle deveria passar do prazo");
+                Check(criados == 1 && painel.Controls.Count == 0, $"o atraso tem de ser do controle, que sai do painel: criados {criados}, no painel {painel.Controls.Count}");
+                await Task.Delay(8000); // a criação pendente termina depois
+                string vivos = string.Join(",", ambiente.GetProcessInfos().Select(p => p.Kind.ToString()));
+                Check(!ambiente.GetProcessInfos().Any(p => p.Kind == CoreWebView2ProcessKind.Renderer), "sobrou página de um navegador solto: " + vivos);
+                // a medida serve? Com um navegador vivo a lista tem de mostrar a página dele
+                CascaWeb.ReiniciarParaTeste();
+                var deNovo = await AmbienteWeb.ObterAsync();
+                using var viva = new CascaWeb(painel, () => "<!doctype html><p>viva</p>", () => 1, Color.Black);
+                Check(await viva.IniciarAsync(), "a segunda criação deveria abrir");
+                await Ate(() => deNovo.GetProcessInfos().Any(p => p.Kind == CoreWebView2ProcessKind.Renderer), 10_000, "um navegador vivo não aparece na lista do ambiente: a medida acima não provaria nada");
+                Console.WriteLine($"  ambiente e controle fora do prazo: nenhuma página de navegador sobrou (processos do ambiente do controle: {(vivos.Length == 0 ? "nenhum" : vivos)}).");
+            }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        try
+        {
+            Application.Run(form);
+            if (falha != null) throw falha;
+        }
+        finally { CascaWeb.ReiniciarParaTeste(); AmbienteWeb.ReiniciarParaTeste(); }
+    }
+
+    // ---------------------------------------------------------------- E: a criação passa do prazo e a casca volta na mesma sessão
+
+    static void Recuperacao(bool peloBotao)
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", "1");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_BARRA_WEB", "1");
+        CascaWeb.ReiniciarParaTeste();
+        CascaWeb.LerRecurso = CascaWeb.LerRecursoPadrao; // a barra é a página de verdade
+        ChaveInterfaceWeb.ReiniciarParaTeste();
+        PrimeiroAmbienteLento();
+        using var form = NovaJanela();
+        var eventos = new List<string>();
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosDaRecuperacao(form, eventos, peloBotao); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        try
+        {
+            Application.Run(form);
+            if (falha != null) throw falha;
+        }
+        finally
+        {
+            AmbienteWeb.ReiniciarParaTeste();
+            ChaveInterfaceWeb.ReiniciarParaTeste();
+            FalhasDaCasca.ZerarParaTeste();
+            Environment.SetEnvironmentVariable("STREEMU_TEST_BARRA_WEB", null);
+            Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
+        }
+    }
+
+    /// <summary>Uma queda na sessão e outra na tentativa: ela fica pronta e não é promovida (seria escondida na hora, por pegajosa).</summary>
+    static void SegundaQueda()
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", "1");
+        CascaWeb.ReiniciarParaTeste();
+        ChaveInterfaceWeb.ReiniciarParaTeste();
+        PrimeiroAmbienteLento();
+        using var form = NovaJanela();
+        var eventos = new List<string>();
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosDaSegundaQueda(form, eventos); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        try
+        {
+            Application.Run(form);
+            if (falha != null) throw falha;
+        }
+        finally
+        {
+            AmbienteWeb.ReiniciarParaTeste();
+            ChaveInterfaceWeb.ReiniciarParaTeste();
+            FalhasDaCasca.ZerarParaTeste();
+            Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
+        }
+    }
+
+    static async Task PassosDaSegundaQueda(MainForm form, List<string> eventos)
+    {
+        object? Chamar(string metodo, params object?[] args) => form.GetType().GetMethod(metodo, Hidden)!.Invoke(form, args);
+        T Ler<T>(string campo) => Campo<T>(form, campo);
+        CascaWeb.Telemetria = (t, d) => { lock (eventos) eventos.Add(t); };
+        var relogio = TimeSpan.Zero;
+        var tentativas = new TentativasDaCasca(() => relogio);
+        form.GetType().GetField("_tentativasDaCasca", Hidden)!.SetValue(form, tentativas);
+
+        await Ate(() => CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") != null, 20_000, "a primeira criação deveria passar do prazo"); // a janela só anota a falha num passo seguinte da fila dela: antes disso a tentativa não vale
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(30);
+        CascaWeb.Sessao.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        Chamar("TentarCascaDeNovo");
+        var prova = Ler<CascaWeb?>("_cascaEmProva");
+        Check(prova != null, "a tentativa deveria começar");
+        prova!.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
+        await Ate(() => Ler<CascaWeb?>("_cascaEmProva") == null, 40_000, "a tentativa com a segunda queda não acabou");
+        Check(Ler<CascaWeb?>("_cascaWeb") == null && !Ler<Control>("_cascaHost").Visible && Navegadores(form) == 0, "com a segunda queda a tentativa não é promovida");
+        lock (eventos) Check(!eventos.Contains(InterfaceNovaEventos.TipoRecuperada), "nem a telemetria diz que recuperou: " + string.Join(" | ", eventos));
+        Check(CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou && CascaWeb.Sessao.Quedas == 1 && CascaWeb.Sessao.CaiuEmTentativa && !tentativas.EmCurso && tentativas.Tentativa == 1,
+            "conta como tentativa que falhou: o motivo fica e a sessão não fecha como boa");
+        Console.WriteLine("  segunda queda na tentativa: nada é promovido.");
+    }
+
+    // ---------------------------------------------------------------- G: a volta com a página de verdade do pacote
+
+    /// <summary>A mesma volta, sem a página de teste: a tentativa só vale depois do <c>app.iniciar</c>, carregada fora da tela (<paramref name="escondida"/>: com a janela na bandeja).</summary>
+    static void PaginaReal(bool escondida)
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
+        CascaWeb.ReiniciarParaTeste();
+        CascaWeb.LerRecurso = CascaWeb.LerRecursoPadrao;
+        ChaveInterfaceWeb.ReiniciarParaTeste();
+        PrimeiroAmbienteLento();
+        using var form = NovaJanela();
+        ContaDeMentira(form);
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosDaPaginaReal(form, escondida); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        try
+        {
+            Application.Run(form);
+            if (falha != null) throw falha;
+        }
+        finally
+        {
+            AmbienteWeb.ReiniciarParaTeste();
+            ChaveInterfaceWeb.ReiniciarParaTeste();
+            FalhasDaCasca.ZerarParaTeste();
+        }
+    }
+
+    /// <summary>Sem conta a Início é a do WinForms e a casca nem é pedida na abertura. Esta só existe na memória (servidor inalcançável, nada no estado salvo): a instância de teste não liga a conta.</summary>
+    static void ContaDeMentira(MainForm form) => form.GetType().GetField("_conta", Hidden)!.SetValue(form,
+        new Streemu.Net.Conta("http://127.0.0.1:1", new AppState { DispositivoId = "teste", ContaSegredoProtegido = Cofre.Proteger("teste") }, () => { }));
+
+    static async Task PassosDaPaginaReal(MainForm form, bool escondida)
+    {
+        object? Chamar(string metodo, params object?[] args) => form.GetType().GetMethod(metodo, Hidden)!.Invoke(form, args);
+        T Ler<T>(string campo) => Campo<T>(form, campo);
+        var relogio = TimeSpan.Zero;
+        form.GetType().GetField("_tentativasDaCasca", Hidden)!.SetValue(form, new TentativasDaCasca(() => relogio));
+        var host = Ler<Control>("_cascaHost");
+
+        await Ate(() => CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") != null, 20_000, "a primeira criação deveria passar do prazo"); // a janela só anota a falha num passo seguinte da fila dela: antes disso a tentativa não vale
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(30);
+        relogio = TimeSpan.FromSeconds(31);
+        string tela = ".ini-pg";
+        if (escondida) { form.Hide(); Chamar("AvancarRecuperacao"); }
+        else
+        {
+            tela = ".config-pagina";
+            Chamar("IrParaRota", "configuracoes", null);
+            Chamar("TentarCascaDeNovo");
+        }
+        var prova = Ler<CascaWeb?>("_cascaEmProva");
+        Check(prova != null, "a tentativa deveria começar");
+        await Ate(() => Ler<CascaWeb?>("_cascaEmProva") == null, 60_000, "a tentativa com a página de verdade não acabou");
+        var casca = Ler<CascaWeb?>("_cascaWeb");
+        Check(casca == prova && casca!.Iniciou && CascaWeb.Sessao.Fallback == null,
+            $"a página de verdade deveria iniciar fora da tela e a tentativa virar a casca: carregada {prova!.Carregou}, iniciada {prova.Iniciou}, motivo {CascaWeb.Sessao.Fallback}");
+        string Visivel() => "(() => { const e = document.querySelector('" + tela + "'); return !!e && e.getClientRects().length > 0; })()";
+        if (escondida)
+        {
+            await Ate(() => casca!.Suspensa, 20_000, "com a janela na bandeja a casca recuperada deveria ser suspensa");
+            form.Show();
+            await Ate(() => !casca!.Suspensa, 10_000, "ao voltar a casca deveria ser retomada");
+        }
+        Check(host.Visible && casca!.Navegador!.Parent == host, "a casca recuperada cobre a janela");
+        await Ate(async () => await casca!.ExecutarAsync(Visivel()) == "true", 20_000, $"depois da troca a página deveria estar na tela {tela}");
+        Console.WriteLine($"  página de verdade: voltou {(escondida ? "com a janela na bandeja, na Início" : "pelo botão, nas Configurações")}.");
+    }
+
+    /// <summary>O PC lento da abertura: só a primeira criação do ambiente demora mais que o prazo (encurtado aqui).</summary>
+    static void PrimeiroAmbienteLento()
+    {
+        bool primeira = true;
+        AmbienteWeb.ReiniciarParaTeste(async pasta =>
+        {
+            if (primeira) { primeira = false; await Task.Delay(6000); }
+            return await CriarAmbiente(pasta);
+        });
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(3);
+    }
+
+    static Task<CoreWebView2Environment> CriarAmbiente(string pasta) =>
+        CoreWebView2Environment.CreateAsync(null, pasta, new CoreWebView2EnvironmentOptions { Language = AmbienteWeb.Idioma, AdditionalBrowserArguments = AmbienteWeb.ArgumentosDoNavegador });
+
+    static async Task PassosDaRecuperacao(MainForm form, List<string> eventos, bool peloBotao)
+    {
+        object? Chamar(string metodo, params object?[] args) => form.GetType().GetMethod(metodo, Hidden)!.Invoke(form, args);
+        void Definir(string campo, object? valor) => form.GetType().GetField(campo, Hidden)!.SetValue(form, valor);
+        T Ler<T>(string campo) => Campo<T>(form, campo);
+        CascaWeb.Telemetria = (t, d) =>
+        {
+            lock (eventos) eventos.Add(t + " " + d.ToJsonString());
+            if (t == InterfaceNovaEventos.TipoRecuperada) throw new InvalidOperationException("falha de teste"); // depois da troca, um erro não pode desfazer nada
+        };
+        var relogio = TimeSpan.Zero;
+        var tentativas = new TentativasDaCasca(() => relogio);
+        Definir("_tentativasDaCasca", tentativas);
+        var host = Ler<Control>("_cascaHost");
+        var faixa = Ler<Control>("_faixaDaCasca");
+
+        await Ate(() => CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou && Ler<bool>("_barraDesistiu"), 20_000, "a primeira criação deveria passar do prazo na casca e na barra");
+        Check(Ler<CascaWeb?>("_cascaWeb") == null && !host.Visible, "a WinForms fica à vista depois do prazo");
+        Check(FalhasDaCasca.Seguidas == 1, $"a sessão soma uma falha, somou {FalhasDaCasca.Seguidas}");
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(30);
+
+        // o aviso e a opção de Sistema de quem aceitou
+        ChaveInterfaceWeb.DefinirConvite(new(Convite: false, Aceita: true, Escolheu: true));
+        Chamar("AvancarRecuperacao");
+        Check(faixa.Visible && faixa.Parent == form, "o aviso de falha aparece");
+        Chamar("AtualizarOpcaoInterfaceNova");
+        Check(Ler<CheckBox>("_interfaceNovaOpcao").Checked && Ler<Label>("_interfaceNovaNota").Text == AvisoDaCasca.NotaFalhou && Ler<bool>("_interfaceNovaTentarNaTela"),
+            "em Sistema a opção segue ligada, diz que não abriu e tem o Tentar de novo");
+
+        // nada antes da hora, e nada com um pedido de assistir pendente
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null, "antes dos 30 s não há tentativa sozinha");
+        relogio = TimeSpan.FromSeconds(31);
+        Definir("_pendingWatch", "alguem");
+        Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null && tentativas.Tentativa == 0 && !faixa.Visible, "com um pedido pendente não tenta, não gasta a tentativa e o aviso some");
+        Definir("_pendingWatch", null);
+
+        // sem conta a janela é a entrada: sozinha não começa, nem com a janela escondida
+        Definir("_entradaPedida", true);
+        Chamar("AvancarRecuperacao");
+        form.Hide();
+        Chamar("AvancarRecuperacao");
+        form.Show();
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null && tentativas.Tentativa == 0, "na entrada a tentativa sozinha não começa, com a janela à vista ou não");
+        Definir("_entradaPedida", false);
+
+        // o pedido de assistir começa no meio da tentativa: larga, sem trocar a tela e sem gastar
+        if (peloBotao) Chamar("TentarCascaDeNovo"); else Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") != null && Ler<CascaWeb?>("_cascaWeb") == null && !host.Visible, "a tentativa sobe com a WinForms à vista");
+        Definir("_pendingWatch", "alguem");
+        Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null && Ler<CascaWeb?>("_cascaWeb") == null && !host.Visible && tentativas.Tentativa == 0 && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou,
+            "com o pedido no meio a tela não troca e a tentativa não é gasta");
+        Definir("_pendingWatch", null);
+        Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null, "largada, a próxima sozinha espera 30 s");
+        relogio += TentativasDaCasca.EsperaDepoisDeLargar;
+
+        // live ou assistir começando (o Idle ainda não vê): não começa, e a que está em curso é largada sem gastar
+        foreach (var (campo, ligado, desligado) in new (string, object, object)[] { ("_liveComecando", 1, 0), ("_preparationBusy", true, false) })
+        {
+            void Tentar() => Chamar(peloBotao ? "TentarCascaDeNovo" : "AvancarRecuperacao");
+            Definir(campo, ligado);
+            Tentar();
+            Check(Ler<CascaWeb?>("_cascaEmProva") == null && tentativas.Tentativa == 0, $"com {campo} a tentativa não começa");
+            Definir(campo, desligado);
+            Tentar();
+            Check(Ler<CascaWeb?>("_cascaEmProva") != null, $"sem {campo} a tentativa começa");
+            Definir(campo, ligado);
+            Chamar("AvancarRecuperacao");
+            Check(Ler<CascaWeb?>("_cascaEmProva") == null && Ler<CascaWeb?>("_cascaWeb") == null && tentativas.Tentativa == 0, $"com {campo} a tentativa em curso é largada sem gastar");
+            Definir(campo, desligado);
+            relogio += TentativasDaCasca.EsperaDepoisDeLargar;
+        }
+
+        if (!peloBotao)
+        {
+            // sozinha só na tela inicial: nas Configurações espera
+            Chamar("IrParaRota", "configuracoes", null);
+            Chamar("AvancarRecuperacao");
+            Check(Ler<CascaWeb?>("_cascaEmProva") == null, "fora da tela inicial a tentativa sozinha espera");
+            Chamar("IrParaRota", "inicio", null);
+            Chamar("AvancarRecuperacao");
+            Check(Ler<CascaWeb?>("_cascaEmProva") != null, "parado no Início a tentativa sozinha começa");
+            Definir("_entradaPedida", true); // o app pediu a entrada no meio: larga, sem trocar
+            Chamar("AvancarRecuperacao");
+            Check(Ler<CascaWeb?>("_cascaEmProva") == null && Ler<CascaWeb?>("_cascaWeb") == null && tentativas.Tentativa == 0, "na entrada a tentativa sozinha não promove");
+            Definir("_entradaPedida", false);
+            relogio += TentativasDaCasca.EsperaDepoisDeLargar;
+            Chamar("AvancarRecuperacao");
+        }
+        else
+        {
+            Chamar("IrParaRota", "configuracoes", null); // o botão de Sistema: a pessoa está nas Configurações
+            var painelBom = host;
+            var painelQuebrado = new BufferedPanel();
+            painelQuebrado.Dispose();
+            Definir("_cascaHost", painelQuebrado); // a troca lança no meio: a tentativa tem de acabar limpa, sem ficar em "Abrindo..."
+            Chamar("TentarCascaDeNovo");
+            await Ate(() => Ler<CascaWeb?>("_cascaEmProva") == null, 40_000, "a tentativa que quebrou ficou pendurada");
+            Definir("_cascaHost", painelBom);
+            Check(Ler<object?>("_hostDaProva") == null && Ler<CascaWeb?>("_cascaWeb") == null && CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarDemorou, "troca quebrada: nada fica para trás e a sessão segue em falha");
+            Check(Navegadores(form) == 0 && faixa.Visible && Ler<Button>("_faixaDaCascaTentar") is { Visible: true, Enabled: true }, "sem navegador solto, e o botão segue valendo");
+            Definir("_entradaPedida", true); // o botão vale mesmo com a entrada pedida
+            Ler<Button>("_faixaDaCascaTentar").PerformClick();
+            Check(Ler<CascaWeb?>("_cascaEmProva") != null, "pelo botão a tentativa começa");
+            Definir("_entradaPedida", false);
+        }
+        Check(Ler<CascaWeb?>("_cascaEmProva") != null && !host.Visible, "a nova tentativa começou, ainda com a WinForms");
+        // o que a casca põe na fila do painel da prova antes da troca tem de rodar, e o navegador invisível fica fora do Tab
+        var prova = Ler<CascaWeb>("_cascaEmProva");
+        var painelDaProva = Ler<Control>("_hostDaProva");
+        bool tabNaProva = true, filaAndou = false;
+        prova.PaginaPronta += () => // depois do aviso da MainForm na lista: a troca já está na fila da janela e roda antes disto
+        {
+            tabNaProva = prova.Navegador!.TabStop;
+            painelDaProva.BeginInvoke(() => filaAndou = prova == Ler<CascaWeb?>("_cascaWeb") && painelDaProva.Parent == null && !painelDaProva.IsDisposed);
+        };
+
+        await Ate(() => Ler<CascaWeb?>("_cascaWeb") is { EmPe: true }, 40_000, "a nova tentativa não trouxe a casca");
+        var casca = Ler<CascaWeb>("_cascaWeb");
+        await Ate(() => painelDaProva.IsDisposed, 10_000, "o painel da prova não foi descartado");
+        Check(filaAndou, "o que estava na fila do painel da prova roda depois da troca, antes do descarte");
+        Check(!tabNaProva && casca.Navegador!.TabStop, "o navegador fica fora do Tab na prova e volta na troca");
+        Check(host.Visible && casca.Navegador!.Parent == host && casca.Navegador.Size == host.ClientSize, $"o navegador passou para o painel da casca e o ocupa: {casca.Navegador!.Bounds} em {host.ClientSize}");
+        Check(Ler<CascaWeb?>("_cascaEmProva") == null && Ler<object?>("_hostDaProva") == null && Ler<bool>("_cascaPaginaPronta"), "nada da tentativa fica para trás");
+        await Ate(async () => await casca.ExecutarAsync("document.getElementById('c') ? 'sim' : 'nao'") == "\"sim\"", 10_000, "a página trocada de painel deveria seguir respondendo");
+        Check(CascaWeb.Sessao.Fallback == null && CascaWeb.Sessao.AbriuBem && !casca.EmProva, "a sessão deixa de estar em falha");
+        Check(!faixa.Visible && !Ler<bool>("_interfaceNovaTentarNaTela"), "o aviso e o Tentar de novo somem");
+        await Ate(() => !Ler<bool>("_barraDesistiu") && Ler<CascaWeb?>("_barraWeb") is { EmPe: true }, 30_000, "a barra lateral deveria voltar junto");
+        Check((string?)WebCusto.Bloco()["interface"] == "web" && WebCusto.Bloco()["motivo_antiga"] == null, "o bloco web volta a dizer web: " + WebCusto.Bloco().ToJsonString());
+        lock (eventos)
+        {
+            string como = peloBotao ? "botao" : "automatica";
+            int tentativa = peloBotao ? 2 : 1; // pelo botão, a primeira foi a que quebrou na troca
+            Check(eventos.Count(e => e.StartsWith("interface_web_recuperada {\"como\":\"" + como + "\",\"tentativa\":" + tentativa + ",\"ms\":")) == 1, "evento da recuperação: " + string.Join(" | ", eventos));
+            Check(eventos.Count(e => e.StartsWith("interface_web_fallback") && e.Contains("\"superficie\":\"casca\"")) == 1, "um só sinal de falha da casca: " + string.Join(" | ", eventos));
+        }
+
+        // a criação antiga termina depois: não disputa com a nova (na janela ficam só os dois; navegador solto fora dela quem mede é o ControleAtrasado)
+        await Task.Delay(4000);
+        Check(Navegadores(form) == 2, $"na janela, só os controles da casca e da barra, há {Navegadores(form)}");
+        Check(Ler<CascaWeb>("_cascaWeb") == casca && casca.EmPe, "a casca recuperada segue de pé");
+        FalhasDaCasca.AoFecharSessao(CascaWeb.Sessao);
+        Check(FalhasDaCasca.Seguidas == 0, "sessão recuperada e sem queda zera as falhas do PC");
+
+        // caída depois disso, a nota de Sistema manda reabrir, sem "Tentar de novo"
+        CascaWeb.Sessao.RegistrarFalha(MotivoDoFallbackWeb.ProcessoCaiu);
+        Definir("_cascaPaginaPronta", false);
+        Chamar("AtualizarOpcaoInterfaceNova");
+        Check(Ler<Label>("_interfaceNovaNota").Text == AvisoDaCasca.NotaCaiu && !Ler<bool>("_interfaceNovaTentarNaTela"), "nota da queda: " + Ler<Label>("_interfaceNovaNota").Text);
+        Definir("_cascaPaginaPronta", true);
+        Console.WriteLine($"  criação fora do prazo: casca e barra voltaram na mesma sessão ({(peloBotao ? "pelo botão" : "sozinha")}).");
+    }
+
+    static int Navegadores(Control c) => (c is Microsoft.Web.WebView2.WinForms.WebView2 ? 1 : 0) + c.Controls.Cast<Control>().Sum(Navegadores);
 
     static MainForm NovaJanela() => new(true) { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), Size = new Size(1100, 700), ShowInTaskbar = false, WindowState = FormWindowState.Normal };
 

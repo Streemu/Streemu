@@ -279,6 +279,7 @@ public sealed partial class MainForm : Form
             (EncoderChoice)_encoder.SelectedIndex,
             LatencyMs);
         SetTransmitInputs(false);
+        _liveComecando++; // MainForm.RecuperacaoWeb.cs: até o envio ficar de pé o app não pode parecer parado
         try
         {
             await _sender.StartAsync(settings);
@@ -292,6 +293,7 @@ public sealed partial class MainForm : Form
             Log.Info("Falha ao iniciar a transmissão: " + e.Message);
             SetTransmitInputs(true);
         }
+        finally { _liveComecando--; }
     }
 
     // ------------------------------------------------------------------ teste automático (variáveis STREEMU_TEST_*)

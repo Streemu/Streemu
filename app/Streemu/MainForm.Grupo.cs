@@ -496,8 +496,10 @@ public sealed partial class MainForm
         string sid = RandomId(12);
         _groupStatus.Text = $"Preparando a conexão com {NomeNaTela(m)}...";
         PeerLink link;
+        _liveComecando++; // MainForm.RecuperacaoWeb.cs: até o AddLink (logo abaixo, sem await no meio) o app não pode parecer parado
         try { link = await PeerLink.CreateAsync(sid, m.Id, m.Nick, iAmSender: false, _localMode, Nick, CarrierIp, LinkRelay, m.Live.StreamId); }
         catch (Exception e) { Notify($"Não deu para preparar a conexão com {NomeNaTela(m)}: {e.Message}"); return; }
+        finally { _liveComecando--; }
         AddLink(link);
         Log.Info($"Pedindo para assistir {m.Nick} ({m.Live.Quality}) pelo {origem}.");
         await _room.SendTo(m.Id, new JsonObject { ["tipo"] = "quero_assistir", ["sessao"] = sid, ["sala"] = m.Live.StreamId, ["codigo"] = link.MyCode, ["codigo_convite"] = CodigoConviteDe(m.Id, m.Live.StreamId) });

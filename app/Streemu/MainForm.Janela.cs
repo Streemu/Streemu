@@ -124,8 +124,8 @@ public sealed partial class MainForm : IStageHost
             || FaixasDoTopo.Any(f => f.Parent == this && f.Visible && Controls.GetChildIndex(f) < side);
     }
 
-    /// <summary>As faixas de largura toda no topo (atualização e diagnóstico): encaixam antes da barra lateral, em cima dela.</summary>
-    Control[] FaixasDoTopo => [_updateBar, _faixaDiagnostico];
+    /// <summary>As faixas de largura toda no topo (atualização, diagnóstico e a casca que não abriu): encaixam antes da barra lateral, em cima dela.</summary>
+    Control[] FaixasDoTopo => [_updateBar, _faixaDiagnostico, _faixaDaCasca];
 
     int _correcoesSeguidas;
     long _ultimaCorrecao;
@@ -165,7 +165,7 @@ public sealed partial class MainForm : IStageHost
 
     /// <summary>Os filhos na ordem do encaixe, só com o tipo e as marcas (/F = Fill, /oculto, /semhandle): vai para o log quando a ordem não assenta.</summary>
     string DescreverEncaixe() => string.Join(" ", Controls.Cast<Control>().Select(c =>
-        (c == _side ? "barra" : c == _updateBar ? "faixa-atualizacao" : c == _faixaDiagnostico ? "faixa-diagnostico" : c.GetType().Name)
+        (c == _side ? "barra" : c == _updateBar ? "faixa-atualizacao" : c == _faixaDiagnostico ? "faixa-diagnostico" : c == _faixaDaCasca ? "faixa-casca" : c.GetType().Name)
         + (c.Dock == DockStyle.Fill ? "/F" : "") + (c.Visible ? "" : "/oculto") + (c.IsHandleCreated ? "" : "/semhandle")));
 
     void VigiarOrdemDoEncaixe() => Layout += (_, _) =>

@@ -9,7 +9,7 @@ public enum MotivoDoFallbackWeb
     RuntimeAusente,
     /// <summary>A criação do ambiente ou do navegador lançou exceção.</summary>
     CriarFalhou,
-    /// <summary>A criação passou de 10 s.</summary>
+    /// <summary>A criação passou do prazo (10 s; 20 s na abertura depois de uma atualização e na tentativa nova).</summary>
     CriarDemorou,
     /// <summary>O processo do navegador (ou o do renderizador, pela segunda vez) caiu com a página aberta.</summary>
     ProcessoCaiu,

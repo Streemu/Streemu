@@ -79,7 +79,7 @@ public sealed partial class MainForm
         _teleMarcar.Click += (_, _) => MarcarProblema(pedirNota: true);
         _side.ProblemClicked += () => MarcarProblema(pedirNota: true);
         _side.DiagClicked += () => ShowSettingsAt("Diagnóstico"); // o detalhe do sinal está lá
-        _teleTimer.Tick += (_, _) => { _vigia?.Batimento(); TickTelemetria(); TalvezMostrarAvisoDiagnostico(); TalvezMostrarConvitePesquisa(); TalvezConvidarInterfaceNova(); TalvezPerguntarMarcacaoPendente(); }; // o batimento prova que a interface está respondendo
+        _teleTimer.Tick += (_, _) => { _vigia?.Batimento(); TickTelemetria(); TalvezMostrarAvisoDiagnostico(); TalvezMostrarConvitePesquisa(); TalvezConvidarInterfaceNova(); TickDaRecuperacao(); TalvezPerguntarMarcacaoPendente(); }; // o batimento prova que a interface está respondendo
         _teleTimer.Start(); // roda mesmo sem envio: o indicador precisa dizer por que não está enviando
 
         string? url = Environment.GetEnvironmentVariable("STREEMU_TELEMETRIA_URL");

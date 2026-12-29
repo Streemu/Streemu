@@ -13,8 +13,9 @@ Configurações > Sistema, ou no botão direito do ícone da bandeja). Para desi
 "O Windows protegeu o computador" também aparece no instalador: "Mais informações" > "Executar
 assim mesmo".
 Se o PC não servir (Windows 10 anterior à versão 2004, Windows de 32 bits ou processador ARM com
-Windows 10) ou a instalação parar no meio, o instalador mostra o motivo, o que fazer e um relatório
-para copiar e mandar no grupo.
+Windows 10), a instalação parar no meio ou o Streemu não abrir depois de copiado, o instalador
+mostra o motivo, o que fazer e um relatório para copiar e mandar no grupo. Se o Streemu não abriu,
+atualize o Windows (Windows Update), reinicie o PC e abra o instalador de novo.
 
 Pelo zip (sem instalar):
 1. Extraia o .zip INTEIRO numa pasta (ex.: C:\Streemu). A pasta "ffmpeg" precisa ficar

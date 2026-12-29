@@ -114,10 +114,12 @@ Name: "{autodesktop}\{#Nome}"; Filename: "{app}\{#Exe}"; WorkingDir: "{app}"; Ta
 Root: HKCU; Subkey: "{#RunKey}"; ValueType: string; ValueName: "{#RunValor}"; ValueData: """{app}\{#Exe}"" --inicio"; Tasks: inicio; Flags: uninsdeletevalue
 
 [Run]
+; Check: AppAbre confere, antes da primeira entrada, se o app recém-copiado abre neste PC (no [Code]). Se não abre, nenhuma destas roda e o relatório de falha aparece.
+; O código de saída de --instalar-webview2 e --atualizar não serve de sinal: eles também falham sem internet.
 ; quem baixa da Microsoft, confere a assinatura e instala é o próprio app (Ui/Web/InstaladorDoWebView2.cs); se falhar, a instalação segue e o app oferece de novo
-Filename: "{app}\{#Exe}"; Parameters: "--instalar-webview2"; StatusMsg: "Instalando o WebView2, da Microsoft (pode levar alguns minutos)..."; Flags: runhidden waituntilterminated; Tasks: webview2
-Filename: "{app}\{#Exe}"; Parameters: "--atualizar"; StatusMsg: "Trazendo a versão mais nova do {#Nome} (sem internet, ele se atualiza sozinho ao abrir)..."; Flags: runhidden waituntilterminated
-Filename: "{app}\{#Exe}"; Description: "Abrir o {#Nome} agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Parameters: "--instalar-webview2"; StatusMsg: "Instalando o WebView2, da Microsoft (pode levar alguns minutos)..."; Flags: runhidden waituntilterminated; Tasks: webview2; Check: AppAbre
+Filename: "{app}\{#Exe}"; Parameters: "--atualizar"; StatusMsg: "Trazendo a versão mais nova do {#Nome} (sem internet, ele se atualiza sozinho ao abrir)..."; Flags: runhidden waituntilterminated; Check: AppAbre
+Filename: "{app}\{#Exe}"; Description: "Abrir o {#Nome} agora"; Flags: nowait postinstall skipifsilent; Check: AppAbre
 
 [UninstallDelete]
 ; o que o app cria ao lado do exe (relay-check.txt, discord-check.txt, exe antigo da atualização)
@@ -173,8 +175,8 @@ begin
 end;
 
 { ---------- Relatório de falha ----------
-  Quando o PC não serve (Windows anterior ao 10 2004, ou sem x64) ou a instalação para no meio, o instalador mostra o que
-  aconteceu e um relatório pronto para a pessoa mandar à equipe ou ao amigo que passou o Streemu:
+  Quando o PC não serve (Windows anterior ao 10 2004, ou sem x64), a instalação para no meio ou o app copiado não abre, o
+  instalador mostra o que aconteceu e um relatório pronto para a pessoa mandar à equipe ou ao amigo que passou o Streemu:
   - Enviar para a equipe: POST {#Servidor}/telemetria/instalador (relay/telemetria.js), só com os campos do relatório. Só sai
     quando a pessoa clica: nada é enviado sozinho. O servidor confere cada campo, filtra o log e não guarda IP.
   - Copiar (cola no WhatsApp/Discord) e Salvar (arquivo .txt na Área de Trabalho), para quem prefere mandar por conta própria
@@ -195,6 +197,9 @@ var
   { o que vai para o servidor, guardado quando o relatório é montado }
   EnvioMotivo, EnvioLog: String;
   Instalando, Concluido, Cancelado: Boolean;
+  { resultado do AppAbre: conferido uma vez só; FalhaAoAbrir vazio = abre }
+  AberturaConferida: Boolean;
+  FalhaAoAbrir: String;
 
 function RaizWinNT(): Integer;
 begin
@@ -426,7 +431,7 @@ begin
 end;
 
 { Motivo: o texto que a pessoa lê no relatório. MotivoCodigo: o que vai para o servidor (windows_antigo, sem_x64, parou_no_meio,
-  separados por vírgula). }
+  app_nao_abre, separados por vírgula; o servidor descarta motivo que não conhece). }
 procedure MostrarRelatorio(const Titulo, Explicacao, Motivo, MotivoCodigo: String; const ComLog: Boolean);
 var
   Form: TSetupForm;
@@ -584,13 +589,66 @@ begin
       'A instalação parou no meio', 'parou_no_meio', True);
 end;
 
+{ O app que acabou de ser copiado abre neste PC? Roda "Streemu.exe --checar-abertura" (sem janela nem rede; não cria o estado.json, então o
+  app continua se vendo como instalação nova). Descoberta de 2026-12-29: num Windows 10 22H2 sem atualizações o exe caía antes do Main
+  (0x80131506) e o instalador terminava com a tela de sucesso.
+  É Check das entradas de [Run], e não ssPostInstall: o Inno processa o [Run] ANTES do ssPostInstall. O Check da primeira entrada roda
+  com os arquivos já copiados; as outras usam o resultado guardado. }
+function AppAbre(): Boolean;
+var
+  Codigo, Tentativa: Integer;
+  Rodou: Boolean;
+begin
+  if not AberturaConferida then
+  begin
+    AberturaConferida := True;
+    WizardForm.StatusLabel.Caption := 'Conferindo se o {#Nome} abre neste PC...';
+    { o antivírus pode segurar o exe recém-copiado por alguns segundos (5 = acesso negado, 32 e 33 = arquivo em uso): tenta de novo a cada
+      2 s, por até 30 s, como o guarda da atualização (Util/GuardaDaAtualizacao.cs). Outro erro, ou exe que rodou e falhou, não se repete. }
+    Tentativa := 0;
+    repeat
+      if Tentativa > 0 then Sleep(2000);
+      Tentativa := Tentativa + 1;
+      Rodou := Exec(ExpandConstant('{app}\{#Exe}'), '--checar-abertura', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo);
+    until Rodou or not ((Codigo = 5) or (Codigo = 32) or (Codigo = 33)) or (Tentativa > 15);
+    if Tentativa > 1 then Log('Abertura do app: ' + IntToStr(Tentativa) + ' tentativas (o exe estava preso)');
+    if not Rodou then
+    begin
+      FalhaAoAbrir := 'o Windows não deixou abrir: ' + SysErrorMessage(Codigo);
+      { várias mensagens do Windows trazem %1 no lugar do nome do programa }
+      StringChangeEx(FalhaAoAbrir, '%1', '{#Exe}', True);
+    end
+    else if Codigo <> 0 then
+      FalhaAoAbrir := 'código ' + Format('0x%.8x', [Codigo]);
+    if FalhaAoAbrir = '' then Log('Abertura do app: ok')
+    else Log('Abertura do app: falhou (' + FalhaAoAbrir + ')');
+  end;
+  Result := FalhaAoAbrir = '';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  { sem isto a última página diria que deu certo, logo depois do relatório }
+  if (CurPageID = wpFinished) and not AppAbre() then
+  begin
+    WizardForm.FinishedHeadingLabel.Caption := 'O {#Nome} não abriu neste PC';
+    WizardForm.FinishedLabel.Caption := 'Os arquivos foram copiados, mas o {#Nome} ainda não funciona aqui.' + #13#10#13#10 +
+      'Atualize o Windows pelo Windows Update, reinicie o PC e abra este instalador de novo.';
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then Instalando := True;
   if CurStep = ssPostInstall then
   begin
     Concluido := True;
-    if WizardIsTaskSelected('firewall') then
+    if not AppAbre() then
+      MostrarRelatorio('{#Nome}: o app não abriu neste PC',
+        'O {#Nome} foi copiado, mas não abriu neste PC. Costuma ser falta de atualização do Windows. Abra o Windows Update, instale ' +
+        'tudo o que aparecer, reinicie o PC e abra este instalador de novo. Se continuar, pode ser o antivírus: mande o relatório.',
+        'O app não abre depois de instalado (' + FalhaAoAbrir + ')', 'app_nao_abre', False)
+    else if WizardIsTaskSelected('firewall') then
       AllowFirewall();
   end;
 end;

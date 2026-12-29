@@ -1,6 +1,6 @@
 {
-    "versao":  "1.0.1",
-    "privado":  "c53a1a6dbf1228a0b39010394d86a14873442961",
-    "notas":  "- Evita que uma leitura atrasada desligue a interface nova recém-aceita\n- Lança a versão 1.0.1: instalação nova já abre na interface nova",
+    "versao":  "1.0.2",
+    "privado":  "2c8d5170bcf2fdf6c7b2a14ebe4b711ff1fedb42",
+    "notas":  "- Lança a versão 1.0.2: o app abre no Windows 10 sem atualizações",
     "obrigatoria":  false
 }

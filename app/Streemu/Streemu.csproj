@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Streemu</AssemblyName>
     <RootNamespace>Streemu</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <!-- nome que o Windows mostra (Gerenciador de Tarefas, notificações da bandeja): o nome do produto, Streemu -->
     <Product>Streemu</Product>
     <AssemblyTitle>Streemu</AssemblyTitle>
@@ -19,6 +19,9 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <!-- Desde o .NET 9 o exe sai marcado para usar o CET (pilha protegida pelo processador). Num Windows 10 sem as atualizações e com processador que tem CET, o .NET fecha o app antes de abrir,
+         sem mensagem ("Your Windows doesn't fully support CET"): visto em 2026-12-29 num Windows 10 22H2 limpo (19045.2965), onde nem o instalador do WebView2 rodava. -->
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <!--

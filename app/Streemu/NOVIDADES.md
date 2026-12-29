@@ -9,6 +9,12 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ## Não lançado
 
+## 1.0.2 — 2026-12-29
+O Streemu agora abre também em PCs com o Windows 10 desatualizado.
+
+### Correções
+- **Streemu abre no Windows 10 desatualizado:** em alguns PCs sem as atualizações do Windows, o app instalava e não abria. Se aconteceu com alguém que você conhece, é só baixar o instalador de novo no site.
+
 ## 1.0.1 — 2026-12-29
 Quem instala o Streemu agora já começa na interface nova.
 

@@ -59,11 +59,13 @@ public readonly record struct InterfaceNovaDaConta(bool Convite, bool Aceita, bo
 /// <see cref="Destaque"/> (spec 042, 7.8; campo <c>destaque</c>): as até 3 insígnias que a pessoa pôs em destaque, na ordem; nulo = servidor sem o campo ou sem escolha (o cartão mostra as 3 de maior nível).
 /// <see cref="FicharioVisual"/> (spec 042, 7.9; campo <c>visual</c>): tipo, cor e nome do fichário que a pessoa escolheu; nulo = servidor sem o campo ou sem escolha (couro, a cor do tema, sem nome).
 /// <see cref="InterfaceNova"/> (spec 053, 4.2; campo <c>interfaceNova</c>): o convite da interface nova e a escolha da conta; campo ausente ou torto = <c>default</c> (sem convite e não aceita). Também vem na resposta de <c>POST /conta/interface</c>.
+/// <see cref="OrdemNaConta"/> e <see cref="Ordem"/> (campo <c>ordem</c>, a ordem do fichário): ausente = <c>false</c> (servidor antigo ou conta não liberada); <c>null</c> = <c>true</c> e nulo (a conta nunca guardou); lista, até vazia = a ordem da conta. Também vem na resposta de <c>POST /conta/fichario-ordem</c>.
 /// </summary>
 public sealed record ResultadoVisual(FalhaDoVisual Falha, string? Texto = null, IReadOnlyList<string>? Itens = null, string? Insignia = null, string? Cor = null, bool Esconder = false, bool Insignias07 = false, IReadOnlyList<string>? Novas = null, bool InterfaceWeb = false,
     IReadOnlyDictionary<string, int>? Niveis = null, int? NivelConta = null, double? FracaoConta = null, IReadOnlyDictionary<string, int>? Copias = null, IReadOnlyDictionary<string, int>? Molduras = null,
     IReadOnlyDictionary<string, DateTimeOffset>? Desde = null, ProgressoDeNivel? Progresso = null, IReadOnlyList<string>? Destaque = null, VisualDoFichario? FicharioVisual = null,
-    InterfaceNovaDaConta InterfaceNova = default, bool Navegador = false, AtelieDaConta? Atelie = null)
+    InterfaceNovaDaConta InterfaceNova = default, bool Navegador = false, AtelieDaConta? Atelie = null,
+    bool OrdemNaConta = false, IReadOnlyList<string>? Ordem = null)
 {
     public bool Ok => Falha == FalhaDoVisual.Nenhuma;
 }
@@ -445,8 +447,9 @@ public sealed partial class Conta : IDisposable
         {
             var itens = j["itens"] is JsonArray lista ? lista.Select(x => TextoDoJson(x)).OfType<string>().ToList() : null;
             if (metodo == HttpMethod.Get && itens == null) return new(FalhaDoVisual.Outra, "O servidor respondeu algo que o app não entendeu. Tente de novo em instantes.");
+            var (ordemNaConta, ordem) = OrdemDoJson(j); // ContaFicharioOrdem.cs
             return new(FalhaDoVisual.Nenhuma, null, itens, TextoDoJson(j["insignia"]), TextoDoJson(j["cor"]), j["esconder"] is JsonValue e && e.TryGetValue<bool>(out var esconder) && esconder, BoolDoJson(j["insignias07"]), NovasDoJson(j["novas"]), BoolDoJson(j["interfaceWeb"]),
-                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), InterfaceNovaDoJson(j["interfaceNova"]), BoolDoJson(j["navegador"]), metodo == HttpMethod.Get ? AtelieDaConta.DoJson(j["atelie"]) : null); // navegador: a chave por conta de atender quem assiste pelo navegador (spec 045, B7)
+                InteirosPorIdDoJson(j["niveis"]), InteiroDoJson(j["nivel_conta"]), FracaoDoJson(j["fracao_conta"]), InteirosPorIdDoJson(j["copias"]), InteirosPorIdDoJson(j["molduras"]), DatasPorIdDoJson(j["desde"]), metodo == HttpMethod.Get ? ProgressoDeNivel.DoJson(j) : null, DestaqueDoJson(j["destaque"]), VisualDoFichario.DoJson(j["visual"]), InterfaceNovaDoJson(j["interfaceNova"]), BoolDoJson(j["navegador"]), metodo == HttpMethod.Get ? AtelieDaConta.DoJson(j["atelie"]) : null, ordemNaConta, ordem); // navegador: a chave por conta de atender quem assiste pelo navegador (spec 045, B7)
         }
         var erro = TextoDoJson(r.Json?["erro"]);
         if (r.Status == HttpStatusCode.Unauthorized)

@@ -368,7 +368,7 @@ static partial class Casos
                 Nick = segredos[0], ContaNome = segredos[1], DiscordNome = segredos[2], DiscordId = segredos[3], ContaId = segredos[4], DispositivoId = segredos[5], InstallId = segredos[6],
                 TelemetriaIdAnonimo = segredos[7], AltEndpoint = segredos[8], Grupos = { new Streemu.Util.GrupoSalvo { Id = "g-secreto", Nome = segredos[9] } },
                 ApelidosLocais = { ["amigo1"] = segredos[10] }, AmigosSilenciados = { segredos[11] },
-                FicharioOrdem = { [segredos[4]] = [segredos[12]] },
+                FicharioOrdem = { [segredos[4]] = [segredos[12]] }, FicharioOrdemPendente = { segredos[4] },
                 TemaClaro = true, InterfaceScale = 1.25, PlayerVolumePercent = 42,
             };
             e.Save();
@@ -381,6 +381,7 @@ static partial class Casos
                    && v.DispositivoId == segredos[5] && v.InstallId == segredos[6] && v.TelemetriaIdAnonimo == segredos[7] && v.AltEndpoint == segredos[8], "a identidade não voltou depois de reiniciar");
             Exigir(v.Grupos.Count == 1 && v.Grupos[0].Nome == segredos[9] && v.ApelidosLocais["amigo1"] == segredos[10] && v.AmigosSilenciados.SequenceEqual(new[] { segredos[11] }), "grupos, apelidos ou silenciados não voltaram");
             Exigir(v.FicharioOrdem[segredos[4]].SequenceEqual(new[] { segredos[12] }), "a ordem do fichário web (cifrada com a identidade) não voltou");
+            Exigir(v.FicharioOrdemPendente.SequenceEqual(new[] { segredos[4] }), "a pendência da ordem do fichário (cifrada com a identidade) não voltou");
             Exigir(v.TemaClaro && v.InterfaceScale == 1.25 && v.PlayerVolumePercent == 42, "as preferências não voltaram");
 
             // estado de antes da A8: lido em claro e regravado cifrado, e a RelaySenha antiga vai embora

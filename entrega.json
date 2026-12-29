@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "06e3108d80566c7e6ae211d8a3e155fd9039371b",
-    "notas":  "- Tira da linha de status a frase antiga do link ao copiar\n- Mantém o foco e os avisos do link da live no lugar\n- Põe o \"Copiar link da live\" no Início e em Transmitir",
+    "privado":  "a9f0a0f66958484c928e3f216736fd75b2322a53",
+    "notas":  "- Impede guardar a ordem do fichário a partir de uma tela sem leitura\n- Mantém no lugar as insígnias que o fichário não mostrou ao arrumar\n- Corrige a ordem do fichário cortada quando o catálogo não carregou\n- Usa no PC a ordem do fichário guardada na conta",
     "obrigatoria":  false
 }

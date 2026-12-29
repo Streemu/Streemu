@@ -27,6 +27,14 @@ export function ordenarObtidas<T extends Pick<InsigniaDoPerfil, "id">>(obtidas: 
 /** Os ids de uma lista, para mandar ao app. */
 export const idsDe = (lista: readonly Pick<InsigniaDoPerfil, "id">[]): string[] => lista.map((i) => i.id);
 
+/** Tira `id` de onde está e o põe junto de `vizinha`, antes ou depois dela. Se uma das duas não está na lista, devolve uma cópia sem mudar. */
+export function moverJunto(ids: readonly string[], id: string, vizinha: string, depois: boolean): string[] {
+  if (id === vizinha || !ids.includes(id) || !ids.includes(vizinha)) return [...ids];
+  const copia = ids.filter((i) => i !== id);
+  copia.splice(copia.indexOf(vizinha) + (depois ? 1 : 0), 0, id);
+  return copia;
+}
+
 /** Tira `id` de onde está e o põe na posição `para` (0 a n-1) da lista que sobra. Fora da lista ou posição igual: devolve uma cópia sem mudar. */
 export function moverPara(ids: readonly string[], id: string, para: number): string[] {
   const de = ids.indexOf(id);

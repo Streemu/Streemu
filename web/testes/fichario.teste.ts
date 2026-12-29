@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { InsigniaQueFalta } from "../src/contrato";
 import {
-  TEXTO_SEM_DATA, TEXTO_SEM_DICA, dicaDaFalta, filtrarFaltando, fraseDoEstojoVazio, frasePosicao, nomeDaFalta, rotuloDeRaridadeDaFalta, requisitoDaFalta, idsDe, mesmaOrdem, moverPara, moverPasso, ordenarObtidas, resumoDoFichario, rotuloDoSlot, temDica, textoCopias, textoDesde, textoDica,
+  TEXTO_SEM_DATA, TEXTO_SEM_DICA, dicaDaFalta, filtrarFaltando, fraseDoEstojoVazio, frasePosicao, nomeDaFalta, rotuloDeRaridadeDaFalta, requisitoDaFalta, idsDe, mesmaOrdem, moverJunto, moverPara, moverPasso, ordenarObtidas, resumoDoFichario, rotuloDoSlot, temDica, textoCopias, textoDesde, textoDica,
 } from "../src/fichario-modelo";
 import { criarMotorPonte } from "../src/motor-ponte";
 import { criarPerfilFalso } from "../src/perfil-falso";
@@ -50,6 +50,11 @@ test("mover tira o item de onde está e o põe na posição pedida; as pontas e 
   assert.deepEqual(moverPara(ids, "b", 99), ["a", "c", "d", "b"], "além do fim vale o fim");
   assert.deepEqual(moverPara(ids, "b", -5), ["b", "a", "c", "d"], "antes do começo vale o começo");
   assert.deepEqual(moverPara(ids, "z", 1), ids);
+  assert.deepEqual(moverJunto(ids, "a", "c", true), moverPara(ids, "a", 2), "para a frente: depois da vizinha, o mesmo que soltar no bolso dela");
+  assert.deepEqual(moverJunto(ids, "d", "b", false), moverPara(ids, "d", 1), "para trás: antes da vizinha");
+  assert.deepEqual(moverJunto(["c", "m", "s", "x"], "c", "x", true), ["m", "s", "x", "c"], "uma insígnia que chegou no meio do arrasto não muda onde a carta cai");
+  assert.deepEqual(moverJunto(ids, "a", "z", true), ids, "vizinha que saiu da lista: nada muda");
+  assert.deepEqual(moverJunto(ids, "a", "a", true), ids);
   assert.deepEqual(moverPasso(ids, "b", 1), ["a", "c", "b", "d"]);
   assert.deepEqual(moverPasso(ids, "b", -1), ["b", "a", "c", "d"]);
   assert.deepEqual(moverPasso(ids, "a", -1), ids, "no começo, um passo para antes não muda");

@@ -32,12 +32,14 @@ public sealed partial class MainForm
         Agora: () => DateTime.UtcNow,
         Encerrado: () => IsDisposed,
         OrdemDe: id => _state.FicharioOrdem.TryGetValue(id, out var o) ? o : [],
-        GuardarOrdem: GuardarOrdemDoFichario, // F7b: a ordem do fichário, só neste PC (STREEMU_NOSTATE: AppState.Save não grava)
+        GuardarOrdem: GuardarOrdemDoFichario, // F7b: a cópia local da ordem do fichário (STREEMU_NOSTATE: AppState.Save não grava); a da conta vai pelo PerfilDaCasca
         XpDeTeste: () => Binarios.SubstituicaoLiberada ? Environment.GetEnvironmentVariable("STREEMU_TEST_XP") : null, // só Debug ou teste (mesma regra do STREEMU_TEST_INSIGNIAS07)
-        NovasMudaram: novas => AplicarNovas(novas))); // spec 054: a leitura da casca e a marcação como vista mexem no selo da barra e no pontinho sem esperar a releitura da WinForms
+        NovasMudaram: novas => AplicarNovas(novas), // spec 054: a leitura da casca e a marcação como vista mexem no selo da barra e no pontinho sem esperar a releitura da WinForms
+        OrdemPendente: id => _state.FicharioOrdemPendente.Contains(id),
+        MarcarOrdemPendente: MarcarOrdemDoFicharioPendente));
 
     System.Windows.Forms.Timer? _ordemTimer;
-    bool _ordemPendente;
+    bool _ordemPorGravar;
 
     // ------------------------------------------------------------------ o XP anda depois do pulso de uso
 
@@ -77,7 +79,20 @@ public sealed partial class MainForm
     void GuardarOrdemDoFichario(string id, IReadOnlyList<string> ordem)
     {
         _state.FicharioOrdem[id] = [.. ordem];
-        _ordemPendente = true;
+        AgendarGravacaoDaOrdem();
+    }
+
+    /// <summary>A ordem local desta conta ainda não foi confirmada pelo servidor (ou acabou de ser): grava junto da ordem, para o reenvio valer depois de reiniciar o app.</summary>
+    void MarcarOrdemDoFicharioPendente(string id, bool pendente)
+    {
+        if (_state.FicharioOrdemPendente.Contains(id) == pendente) return;
+        if (pendente) _state.FicharioOrdemPendente.Add(id); else _state.FicharioOrdemPendente.Remove(id);
+        AgendarGravacaoDaOrdem();
+    }
+
+    void AgendarGravacaoDaOrdem()
+    {
+        _ordemPorGravar = true;
         if (_ordemTimer == null)
         {
             _ordemTimer = new System.Windows.Forms.Timer { Interval = 500 };
@@ -91,8 +106,8 @@ public sealed partial class MainForm
     void GravarOrdemPendente()
     {
         _ordemTimer?.Stop();
-        if (!_ordemPendente) return;
-        _ordemPendente = false;
+        if (!_ordemPorGravar) return;
+        _ordemPorGravar = false;
         _state.Save();
     }
 

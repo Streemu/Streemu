@@ -881,6 +881,48 @@ Caso("destaque-post-leva-a-lista-e-le-o-que-o-servidor-guardou", async () =>
     Exige(Conta.DestaqueDoJson(new JsonArray("a", "b", "c", "d")) is { Count: 3 }, "o teto são 3");
 });
 
+Caso("fichario-ordem-le-os-tres-estados-e-ignora-tipo-torto", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    async Task<ResultadoVisual> Ler(Action<JsonObject> mexer)
+    {
+        f.Rota = (m, p, b) => (200, new JsonObject { ["ok"] = true, ["itens"] = new JsonArray("mumu-shiny") }.Also(mexer));
+        return await c.ObterVisualAsync();
+    }
+    var r = await Ler(_ => { });
+    Exige(r.Ok && !r.OrdemNaConta && r.Ordem == null, "sem a chave (relay antigo ou conta não liberada)");
+    r = await Ler(j => j["ordem"] = null);
+    Exige(r.OrdemNaConta && r.Ordem == null, "null: a conta nunca guardou");
+    r = await Ler(j => j["ordem"] = new JsonArray());
+    Exige(r.OrdemNaConta && r.Ordem is { Count: 0 }, "lista vazia é uma ordem");
+    r = await Ler(j => j["ordem"] = new JsonArray("c-d", 7, "Ruim Id", "a-b", "c-d", null));
+    Exige(r.OrdemNaConta && r.Ordem!.SequenceEqual(["c-d", "a-b"]), "só ids de insígnia, sem repetir, na ordem");
+    r = await Ler(j => j["ordem"] = new JsonArray(Enumerable.Range(0, 600).Select(i => (JsonNode?)JsonValue.Create("i-" + i)).ToArray()));
+    Exige(r.Ordem!.Count == 500, "o teto são 500");
+    foreach (JsonNode torto in new JsonNode[] { JsonValue.Create("a-b"), JsonValue.Create(3), JsonValue.Create(true), new JsonObject() })
+    {
+        r = await Ler(j => j["ordem"] = torto.DeepClone());
+        Exige(r.Ok && !r.OrdemNaConta && r.Ordem == null, "outro tipo conta como ausente: " + torto.ToJsonString());
+    }
+});
+
+Caso("fichario-ordem-post-leva-a-lista-e-cada-erro-tem-o-seu-motivo", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    f.Rota = (m, p, b) => p == "/conta/fichario-ordem" && m == "POST" ? (200, new JsonObject { ["ok"] = true, ["ordem"] = new JsonArray("b-b", "a-a") }) : (404, new JsonObject());
+    var r = await c.DefinirFicharioOrdemAsync(["b-b", "a-a"]);
+    var p = f.Pedidos.Last();
+    Exige(r.Ok && r.OrdemNaConta && r.Ordem!.SequenceEqual(["b-b", "a-a"]), "200: o que o servidor guardou");
+    Exige(p.Metodo == "POST" && p.Path == "/conta/fichario-ordem" && p.Corpo!.ToJsonString() == "{\"ordem\":[\"b-b\",\"a-a\"]}" && p.Cabecalhos["authorization"].StartsWith("Bearer "), "corpo, caminho e token: " + p.Corpo?.ToJsonString());
+    await c.DefinirFicharioOrdemAsync([]);
+    Exige(f.Pedidos.Last().Corpo!.ToJsonString() == "{\"ordem\":[]}", "lista vazia limpa");
+    foreach (var (status, falha) in new[] { (403, FalhaDoVisual.ItemIndisponivel), (404, FalhaDoVisual.SemRota), (400, FalhaDoVisual.Outra), (429, FalhaDoVisual.Outra) })
+    {
+        f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (status, new JsonObject { ["erro"] = "x" });
+        Exige((await c.DefinirFicharioOrdemAsync(["a-a"])).Falha == falha, $"{status}: {falha}");
+    }
+});
+
 Caso("visual-erros-cada-motivo-tem-o-seu", async () =>
 {
     var (c, _, f, _, _, _) = await Entrar();

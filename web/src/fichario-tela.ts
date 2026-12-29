@@ -32,7 +32,7 @@ import { appPedeSilencio, CHAVE_DICAS, dicaPermitida, giroDoAberto, naBordaDoLiv
 import { abrirEnfase, abrirEnfaseDaFalta, type AcoesDaEnfase, type DadosDaEnfase, type Enfase } from "./fichario-enfase";
 import { faceDaCarta, rotuloDaCarta, versoDaCarta } from "./fichario-carta";
 import {
-  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, larguraDoBolso, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverPara, moverPasso, nomeDaFalta, requisitoDaFalta,
+  bolsosDoFichario, dicaDaFalta, destinoDoFoco, filtrarFaltando, folhasDaVista, folhasPorVista, larguraDoBolso, fraseDoEstojoVazio, frasePosicao, idsDe, mesmaOrdem, moverJunto, moverPara, moverPasso, nomeDaFalta, requisitoDaFalta,
   largurasSoltaveis, ordenarObtidas, rotuloDoSlot, resumoDoFichario, tamanhoDaCarta, teclaDeVista, totalDeVistas, vistaDoItem, vistaValida, POR_FOLHA, type Bolso,
 } from "./fichario-modelo";
 import { icone } from "./icones";
@@ -409,6 +409,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   function aplicarOrdem(nova: string[], id: string, seguir = false): void {
     const m = modelo();
     if (!m.eu || mesmaOrdem(nova, idsDe(m.obtidas))) return;
+    if (ficha === null || ficha.erro !== undefined) { // sem a leitura do fichário a tela mostra a ordem do catálogo: guardar a partir dela trocaria a ordem da conta em todos os aparelhos
+      nota = "Ainda não li a ordem do seu fichário. Tente de novo em instantes."; notaDeErro = true;
+      anunciar(nota);
+      desenhar();
+      void ler();
+      return;
+    }
     const insignia = m.obtidas.find((i) => i.id === id);
     ordemLocal = nova;
     if (seguir) vista = vistaDoItem(nova.indexOf(id), folhas); // a carta movida pelo teclado leva a vista junto
@@ -506,9 +513,9 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
       a.no.classList.remove("arrastando", "levantada");
       a.no.style.transform = "";
       conteudo.classList.remove("fich-arrastando");
-      const destino = a.alvo >= 0 ? a.caixas[a.alvo]?.li.dataset["pos"] : undefined;
+      const vizinha = a.alvo >= 0 ? a.caixas[a.alvo]?.li.dataset["bolso"] : undefined; // a insígnia do bolso, e não o número dele: a lista pode ter mudado no meio do arrasto (o catálogo carregou)
       for (const c of a.caixas) delete c.li.dataset["lado"];
-      if (confirmar && destino !== undefined && a.alvo !== a.de) aplicarOrdem(moverPara(idsDe(modelo().obtidas), id, Number(destino)), id);
+      if (confirmar && vizinha !== undefined && a.alvo !== a.de) aplicarOrdem(moverJunto(idsDe(modelo().obtidas), id, vizinha, a.alvo > a.de), id);
       else if (redesenharDepois) desenhar();
       redesenharDepois = false;
       focarSlot(id);

@@ -133,9 +133,11 @@ public sealed class AppState
     public Dictionary<string, int> VolumePorAmigo { get; set; } = new();
     /// <summary>
     /// A ordem que a pessoa deu às próprias insígnias no fichário da interface web (spec 048, F7b): id da conta → ids das insígnias, na ordem escolhida (até 500; só as que a conta tinha ao gravar).
-    /// Por conta, para uma conta nunca herdar a ordem de outra no mesmo PC. Só neste PC (não sincroniza; amigo vê a ordem padrão) e vai cifrada junto da identidade (a chave é o id da conta).
+    /// Por conta, para uma conta nunca herdar a ordem de outra no mesmo PC. É a cópia local: quando o servidor guarda a ordem na conta, a leitura dela substitui esta (amigo vê a ordem padrão). Vai cifrada junto da identidade (a chave é o id da conta).
     /// </summary>
     public Dictionary<string, List<string>> FicharioOrdem { get; set; } = new();
+    /// <summary>Ids das contas cuja ordem local (<see cref="FicharioOrdem"/>) o servidor ainda não confirmou: a próxima leitura da conta a reenvia. Identidade, como a chave de <see cref="FicharioOrdem"/>.</summary>
+    public List<string> FicharioOrdemPendente { get; set; } = new();
     /// <summary>Foto de perfil no servidor (spec 058), por conta: o id cuja cópia está neste PC, ou vazio se a conta já passou pelo primeiro envio (ou removeu). Sem a chave, ainda não.</summary>
     public Dictionary<string, string> FotosDaConta { get; set; } = new();
     /// <summary>A conta que ficou com a pasta de sempre da foto; as outras têm subpasta própria (não herdam a foto).</summary>
@@ -226,6 +228,7 @@ public sealed class AppState
         public Dictionary<string, string>? ApelidosLocais { get; set; }
         public List<string>? AmigosSilenciados { get; set; }
         public Dictionary<string, List<string>>? FicharioOrdem { get; set; }
+        public List<string>? FicharioOrdemPendente { get; set; }
         public Dictionary<string, string>? FotosDaConta { get; set; }
         public string? FotoDono { get; set; }
         public Dictionary<string, string>? FotosPendentes { get; set; }
@@ -235,26 +238,26 @@ public sealed class AppState
     {
         Nick = Nick, ContaNome = ContaNome, DiscordNome = DiscordNome, DiscordId = DiscordId, DiscordAvatar = DiscordAvatar, AltEndpoint = AltEndpoint,
         InstallId = InstallId, ContaId = ContaId, DispositivoId = DispositivoId, TelemetriaIdAnonimo = TelemetriaIdAnonimo,
-        Grupos = Grupos, ApelidosLocais = ApelidosLocais, AmigosSilenciados = AmigosSilenciados, FicharioOrdem = FicharioOrdem,
+        Grupos = Grupos, ApelidosLocais = ApelidosLocais, AmigosSilenciados = AmigosSilenciados, FicharioOrdem = FicharioOrdem, FicharioOrdemPendente = FicharioOrdemPendente,
         FotosDaConta = FotosDaConta, FotoDono = FotoDono, FotosPendentes = FotosPendentes,
     };
 
     void ZerarIdentidade()
     {
         Nick = ContaNome = DiscordNome = DiscordId = DiscordAvatar = AltEndpoint = InstallId = ContaId = DispositivoId = TelemetriaIdAnonimo = null;
-        Grupos = new(); ApelidosLocais = new(); AmigosSilenciados = new(); FicharioOrdem = new();
+        Grupos = new(); ApelidosLocais = new(); AmigosSilenciados = new(); FicharioOrdem = new(); FicharioOrdemPendente = new();
         FotosDaConta = new(); FotoDono = null; FotosPendentes = new();
     }
 
     bool TemIdentidadeEmClaro() =>
         new[] { Nick, ContaNome, DiscordNome, DiscordId, DiscordAvatar, AltEndpoint, InstallId, ContaId, DispositivoId, TelemetriaIdAnonimo }.Any(x => !string.IsNullOrEmpty(x))
-        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0 || FicharioOrdem.Count > 0 || FotosDaConta.Count > 0 || FotoDono != null || FotosPendentes.Count > 0;
+        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0 || FicharioOrdem.Count > 0 || FicharioOrdemPendente.Count > 0 || FotosDaConta.Count > 0 || FotoDono != null || FotosPendentes.Count > 0;
 
     void AplicarIdentidade(CamposDeIdentidade i)
     {
         Nick = i.Nick; ContaNome = i.ContaNome; DiscordNome = i.DiscordNome; DiscordId = i.DiscordId; DiscordAvatar = i.DiscordAvatar; AltEndpoint = i.AltEndpoint;
         InstallId = i.InstallId; ContaId = i.ContaId; DispositivoId = i.DispositivoId; TelemetriaIdAnonimo = i.TelemetriaIdAnonimo;
-        Grupos = i.Grupos ?? new(); ApelidosLocais = i.ApelidosLocais ?? new(); AmigosSilenciados = i.AmigosSilenciados ?? new(); FicharioOrdem = i.FicharioOrdem ?? new();
+        Grupos = i.Grupos ?? new(); ApelidosLocais = i.ApelidosLocais ?? new(); AmigosSilenciados = i.AmigosSilenciados ?? new(); FicharioOrdem = i.FicharioOrdem ?? new(); FicharioOrdemPendente = i.FicharioOrdemPendente ?? new();
         FotosDaConta = i.FotosDaConta ?? new(); FotoDono = i.FotoDono; FotosPendentes = i.FotosPendentes ?? new();
     }
 

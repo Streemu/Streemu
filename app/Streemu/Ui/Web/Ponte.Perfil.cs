@@ -534,7 +534,7 @@ internal sealed partial class Ponte
 
     /// <summary>
     /// F7b (PROPOSTA), <c>fichario.ordem</c>: <c>{ ordem: string[] }</c> → o mesmo de <c>perfil.fichario</c> da própria pessoa, já com a ordem nova. A lista tem até 500 ids no formato de insígnia, sem repetir (senão <c>requisicao_invalida</c>);
-    /// o app guarda só os que a conta tem, neste PC (não sincroniza). Só com o fichário ou as Configurações à vista; sem conta, sem a leitura da conta ainda ou com as insígnias desligadas, <c>valor_invalido</c> com a frase.
+    /// o app guarda só os que a conta tem, na cópia local e, quando o servidor tem o campo, na conta (vale em qualquer aparelho). Só com o fichário ou as Configurações à vista; sem conta, sem a leitura da conta ainda ou com as insígnias desligadas, <c>valor_invalido</c> com a frase.
     /// </summary>
     string FicharioOrdem(string id, JsonElement dados)
     {

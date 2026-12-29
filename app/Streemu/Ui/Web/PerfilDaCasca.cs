@@ -19,6 +19,8 @@ internal interface IContaDoPerfil
     Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids);
     /// <summary><c>POST /conta/atelie</c> (spec 057). Quem não implementa responde que o servidor não tem.</summary>
     Task<ResultadoAtelie> FazerNoAtelieAsync(JsonObject corpo) => Task.FromResult(new ResultadoAtelie(FalhaDoVisual.SemRota, "O servidor ainda não tem o Ateliê. Tente de novo mais tarde."));
+    /// <summary><c>POST /conta/fichario-ordem</c>: guarda a ordem do fichário na conta. Quem não implementa responde que o servidor não tem.</summary>
+    Task<ResultadoVisual> DefinirFicharioOrdemAsync(IReadOnlyList<string> ids) => Task.FromResult(new ResultadoVisual(FalhaDoVisual.SemRota, "O servidor ainda não guarda a ordem do fichário."));
 }
 
 /// <summary>Uma pessoa da sala como o app a conhece: o apelido na tela (já com o apelido local) e o visual que o servidor difunde. <see cref="Online"/> falso = guardada no grupo, com o app fechado.</summary>
@@ -38,8 +40,10 @@ internal sealed class PerfilDaCasca
     /// <param name="Avatar">O avatar como <c>data:</c> PNG de quem tem id (nulo = a própria pessoa), ou nulo se não tem.</param>
     /// <param name="MeuVisualDaSala">O que a sala difunde de mim (traz o <c>nc</c> antes de a leitura da conta voltar).</param>
     /// <param name="Liberado">As insígnias da 0.7.0 estão ligadas para esta conta (<see cref="Insignias07.Ligado"/>); desligado, a página só mostra o cartão sem insígnias.</param>
-    /// <param name="OrdemDe">A ordem que a pessoa deu ao fichário desta conta (fichário web, F7b; guardada no estado do app, só neste PC); nulo = sem ordem guardada.</param>
-    /// <param name="GuardarOrdem">Guarda a ordem da conta (id da conta, ids). Nulo = não guarda.</param>
+    /// <param name="OrdemDe">A ordem que a pessoa deu ao fichário desta conta (fichário web, F7b; a cópia local, guardada no estado do app: a da conta, quando o servidor a tem, chega pela leitura); nulo = sem ordem guardada.</param>
+    /// <param name="GuardarOrdem">Guarda a cópia local da ordem da conta (id da conta, ids). Nulo = não guarda.</param>
+    /// <param name="OrdemPendente">A ordem local desta conta ainda não foi confirmada pelo servidor? Nulo = sem persistir (a pendência fica só em memória).</param>
+    /// <param name="MarcarOrdemPendente">Marca ou desmarca essa pendência (id da conta). Nulo = sem persistir.</param>
     /// <param name="XpDeTeste">O texto de <c>STREEMU_TEST_XP</c> (<c>nível,XP</c> ou <c>sem</c>), só em Debug ou teste: troca o XP lido pelo de mentira, para ver a barra sem o servidor. Nulo ou vazio = o da conta.</param>
     /// <param name="NovasMudaram">O conjunto de insígnias novas mudou (leitura da conta ou marcação como vista); leva a lista crua do servidor. O app a usa para o selo da barra e o pontinho (spec 054).</param>
     /// <param name="Avisar">Manda o <c>perfil.mudou</c> (<c>eu</c>, <c>sala</c> ou <c>fichario</c> com o id).</param>
@@ -47,9 +51,14 @@ internal sealed class PerfilDaCasca
         Func<IContaDoPerfil?> Conta, Func<IReadOnlyList<PessoaDaSala>> Sala, Func<string> MeuApelido, Func<string?, string?> Avatar,
         Func<VisualPublico?> MeuVisualDaSala, Func<bool> Liberado, Action<string, string?> Avisar, Func<DateTime> Agora, Func<bool> Encerrado,
         Func<string, IReadOnlyList<string>>? OrdemDe = null, Action<string, IReadOnlyList<string>>? GuardarOrdem = null,
-        Func<string?>? XpDeTeste = null, Action<IReadOnlyList<string>>? NovasMudaram = null);
+        Func<string?>? XpDeTeste = null, Action<IReadOnlyList<string>>? NovasMudaram = null,
+        Func<string, bool>? OrdemPendente = null, Action<string, bool>? MarcarOrdemPendente = null);
 
     static readonly TimeSpan Reler = TimeSpan.FromSeconds(60), TentarDeNovo = TimeSpan.FromSeconds(15);
+    /// <summary>Ao ABRIR o próprio fichário a conta é relida se a última leitura boa passou disto: a ordem arrumada em outro aparelho aparece sem esperar os 60 s.</summary>
+    static readonly TimeSpan RelerNoFichario = TimeSpan.FromSeconds(5);
+    /// <summary>Espera mínima entre dois envios seguidos da ordem (o primeiro sai na hora): mover com as setas não estoura os 30 pedidos por minuto do servidor. Os testes encurtam.</summary>
+    internal static TimeSpan IntervaloEntreEnviosDaOrdem = TimeSpan.FromSeconds(2);
     const string FraseSemInsignia = "Essa insígnia não está na sua conta. Escolha outra.";
     const string FraseSemMoldura = "Essa moldura ainda não foi alcançada nessa insígnia. Escolha uma já alcançada.";
     const string FraseLendo = "Ainda estou lendo a sua conta. Tente de novo em um instante.";
@@ -77,6 +86,7 @@ internal sealed class PerfilDaCasca
         public Task<ResultadoVisual> DefinirFicharioVisualAsync(VisualDoFichario? visual) => conta.DefinirFicharioVisualAsync(visual);
         public Task<ResultadoVisual> MarcarVistasAsync(IReadOnlyList<string> ids) => conta.MarcarInsigniasVistasAsync(ids);
         public Task<ResultadoAtelie> FazerNoAtelieAsync(JsonObject corpo) => conta.FazerNoAtelieAsync(corpo);
+        public Task<ResultadoVisual> DefinirFicharioOrdemAsync(IReadOnlyList<string> ids) => conta.DefinirFicharioOrdemAsync(ids);
     }
 
     // ------------------------------------------------------------------ o que a conta tem (lido) e o que a pessoa quer (escolhido)
@@ -127,6 +137,7 @@ internal sealed class PerfilDaCasca
         _vistasPendentes.Clear(); _novasAssinatura = ""; _enviandoVistas = false;
         _ficharioVisual = _visualPedido = null; _visualPendente = _definindoVisual = false;
         _atelie = null; _filaDoAtelie = new SemaphoreSlim(1, 1); _noAtelie = 0;
+        _ordemNaConta = _ordemPedida = _enviandoOrdem = _ordemRecusada = false; _ordemEnviadaEm = null;
     }
 
     EstadoDoVisual Estado => new(_itens, _insignia, _cor, _esconder);
@@ -244,9 +255,11 @@ internal sealed class PerfilDaCasca
             _nivelConta = r.NivelConta; _fracao = r.FracaoConta ?? 0; _progresso = r.Progresso;
             _copias = r.Copias ?? new Dictionary<string, int>(); _desde = r.Desde ?? new Dictionary<string, DateTimeOffset>(); // fichário web: do GET /conta/insignia; relay sem o `desde` = sem data
             if (forcar || !_enviando) _nota = null; // o "Salvo" e a frase da falha anterior já cumpriram o papel; a releitura de 60 s as tira
+            bool enviarOrdem = ConferirOrdemDaConta(conta.ContaId, r); // antes do aviso: a ordem da conta já vai na resposta que a página pedir
             _ligar.Avisar("eu", null);
             ConferirNovas();
             if (_vistasPendentes.Count > 0 && !_enviandoVistas) _ = EnviarVistasAsync(); // a marcação que falhou tenta de novo na próxima leitura (spec 054, seção 7)
+            if (enviarOrdem) PedirEnvioDaOrdem();
         }
         finally { if (epoca == _epoca) _lendo = false; }
     }
@@ -456,7 +469,7 @@ internal sealed class PerfilDaCasca
         _geracao++; // uma leitura em voo traz o destaque antigo
         _destaquePedido = ids.ToList();
         if (!_destacando) _ = EnviarDestaqueAsync();
-        return new(Fichario(contaId), null);
+        return new(MontarFichario(contaId), null);
     }
 
     async Task EnviarDestaqueAsync()
@@ -528,7 +541,7 @@ internal sealed class PerfilDaCasca
         _geracao++; // uma leitura em voo traz o visual antigo
         _visualPedido = visual; _visualPendente = true;
         if (!_definindoVisual) _ = EnviarVisualDoFicharioAsync();
-        return new(Fichario(contaId), null);
+        return new(MontarFichario(contaId), null);
     }
 
     async Task EnviarVisualDoFicharioAsync()
@@ -686,11 +699,39 @@ internal sealed class PerfilDaCasca
         catch (Exception) { /* a próxima leitura periódica tenta de novo (_lidoEm já está zerado) */ }
     }
 
-    /// <summary>A ordem guardada desta conta, só com o que ela tem agora e sem repetir.</summary>
-    IReadOnlyList<string> OrdemDaConta(string contaId, IReadOnlyCollection<string> tem) =>
-        (_ligar.OrdemDe?.Invoke(contaId) ?? []).Where(tem.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
+    /// <summary>A ordem guardada desta conta, só com os ids de <paramref name="tem"/> e sem repetir. O que vai à página usa <see cref="Escolheveis"/>; o que vai ao servidor usa <see cref="_itens"/> (ver <see cref="OrdemDaPosse"/>).</summary>
+    IReadOnlyList<string> OrdemDaConta(string contaId, IEnumerable<string> tem)
+    {
+        var set = tem.ToHashSet(StringComparer.Ordinal);
+        return (_ligar.OrdemDe?.Invoke(contaId) ?? []).Where(set.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
+    }
 
-    /// <summary>F7b, <c>fichario.ordem</c>: guarda a ordem das insígnias da própria pessoa (só as que ela tem; neste PC) e devolve o fichário próprio como ficou.</summary>
+    /// <summary>
+    /// A ordem que SOBE para a conta: filtrada pela posse que o servidor disse (<see cref="_itens"/>), nunca pelo que este app sabe mostrar. <see cref="Escolheveis"/> depende do catálogo carregado (ao abrir vale a
+    /// fonte embutida, com 2 insígnias, e o catálogo chega segundos depois ou, em live, nem chega): filtrar por ela mandaria a ordem cortada, ou vazia, e a resposta ainda cortaria a cópia local.
+    /// </summary>
+    IReadOnlyList<string> OrdemDaPosse(string contaId) => OrdemDaConta(contaId, _itens);
+
+    /// <summary>
+    /// A ordem que a página pediu (<paramref name="nova"/>) encaixada na ordem <paramref name="antiga"/> (já filtrada pela posse, <see cref="OrdemDaPosse"/>): cada lugar da antiga cujo id está em <paramref name="nova"/>
+    /// é uma vaga, preenchida em sequência com os ids de <paramref name="nova"/>; quem ela não cita fica no MESMO lugar; o que sobrar vai no fim. A sequência relativa de <paramref name="nova"/> é sempre a pedida.
+    /// A página manda sempre todas as que mostra, então id não citado é id que ela não mostrava. Não se pergunta a <see cref="Escolheveis"/> quem manter: o catálogo pode carregar entre a leitura da página e o arrasto,
+    /// e uma insígnia recém-conhecida sumiria da ordem. As duas listas vêm sem repetir.
+    /// </summary>
+    internal static List<string> EncaixarNaOrdem(IReadOnlyList<string> antiga, IReadOnlyList<string> nova, int teto)
+    {
+        var citadas = nova.ToHashSet(StringComparer.Ordinal);
+        var fila = new Queue<string>(nova);
+        var saida = new List<string>();
+        foreach (var id in antiga) saida.Add(citadas.Contains(id) ? fila.Dequeue() : id);
+        saida.AddRange(fila);
+        return saida.Take(teto).ToList();
+    }
+
+    /// <summary>
+    /// F7b, <c>fichario.ordem</c>: guarda a ordem das insígnias da própria pessoa (só as que ela tem; as que a página não mostra ficam no lugar, <see cref="EncaixarNaOrdem"/>; lista vazia limpa) e devolve o fichário próprio como ficou. A cópia local é gravada e respondida na hora; se o servidor
+    /// guarda a ordem na conta, ela fica pendente e vai em segundo plano (<see cref="EnviarOrdemAsync"/>).
+    /// </summary>
     public ResultadoDaOrdem Ordenar(IReadOnlyList<string> ordem)
     {
         var conta = _ligar.Conta();
@@ -699,12 +740,122 @@ internal sealed class PerfilDaCasca
         if (!_ligar.Liberado()) return new(null, FraseSemInsignia);
         if (!_lido) return new(null, FraseLendo);
         var tem = Escolheveis;
-        var guardar = ordem.Where(tem.Contains).Distinct().Take(Ponte.TetoDaOrdem).ToList();
+        var guardar = ordem.Count == 0 ? new List<string>() : EncaixarNaOrdem(OrdemDaPosse(contaId), ordem.Where(tem.Contains).Distinct().ToList(), Ponte.TetoDaOrdem); // a lista vazia de propósito limpa; qualquer outra nunca apaga o que a conta tem
         _ligar.GuardarOrdem?.Invoke(contaId, guardar);
-        return new(Fichario(contaId), null);
+        if (_ordemNaConta)
+        {
+            MarcarPendente(contaId, true);
+            _geracao++; // uma leitura em voo ainda traz a ordem velha
+            _ordemRecusada = false;
+            PedirEnvioDaOrdem();
+        }
+        return new(MontarFichario(contaId), null);
     }
 
+    // ------------------------------------------------------------------ a ordem do fichário na conta
+
+    /// <summary>A última leitura boa trouxe o campo <c>ordem</c>: o servidor guarda a ordem desta conta.</summary>
+    bool _ordemNaConta;
+    /// <summary><see cref="_ordemPedida"/>: há um envio a fazer (só o último vale, e o que vai é a cópia local da hora). <see cref="_ordemRecusada"/>: o servidor já recusou um id uma vez e a releitura forçada já foi pedida.</summary>
+    bool _ordemPedida, _enviandoOrdem, _ordemRecusada;
+    /// <summary>Quando saiu o último envio (relógio monotônico do Windows), para o intervalo entre dois.</summary>
+    long? _ordemEnviadaEm;
+    readonly HashSet<string> _pendentesNaMemoria = new(StringComparer.Ordinal);
+
+    bool Pendente(string contaId) => _ligar.OrdemPendente?.Invoke(contaId) ?? _pendentesNaMemoria.Contains(contaId);
+
+    void MarcarPendente(string contaId, bool pendente)
+    {
+        if (pendente) _pendentesNaMemoria.Add(contaId); else _pendentesNaMemoria.Remove(contaId);
+        _ligar.MarcarOrdemPendente?.Invoke(contaId, pendente);
+    }
+
+    void PedirEnvioDaOrdem()
+    {
+        _ordemPedida = true;
+        if (!_enviandoOrdem) _ = EnviarOrdemAsync();
+    }
+
+    /// <summary>
+    /// O que a leitura da conta diz sobre a ordem. Campo ausente (servidor antigo ou conta não liberada): nada muda. Com o campo: a mudança local ainda não confirmada vale mais e é reenviada; sem ela, a
+    /// ordem da conta substitui a cópia local; e se a conta nunca guardou (<c>null</c>), a local, se houver, sobe (migração; sem pendência, porque a próxima leitura ainda vê <c>null</c>).
+    /// Devolve se há o que enviar.
+    /// </summary>
+    bool ConferirOrdemDaConta(string? contaId, ResultadoVisual r)
+    {
+        _ordemNaConta = r.OrdemNaConta;
+        if (!r.OrdemNaConta || contaId == null || _enviandoOrdem) return false; // o envio em voo já leva a cópia local
+        if (Pendente(contaId)) return true;
+        if (r.Ordem is not { } daConta) return OrdemDaPosse(contaId).Count > 0;
+        if (!(_ligar.OrdemDe?.Invoke(contaId) ?? []).SequenceEqual(daConta)) _ligar.GuardarOrdem?.Invoke(contaId, daConta);
+        return false;
+    }
+
+    /// <summary>
+    /// Um pedido por vez, só o último: vai a cópia local com o que a conta tem agora (<see cref="OrdemDaPosse"/>). Falha não desfaz nada nem mostra nota: a ordem fica no PC, a pendência também, e a próxima leitura boa reenvia.
+    /// </summary>
+    async Task EnviarOrdemAsync()
+    {
+        var conta = _ligar.Conta();
+        var daConta = _daConta;
+        if (conta?.ContaId is not { } contaId) return;
+        int epoca = _epoca;
+        bool Trocou() => _ligar.Encerrado() || daConta != _daConta || epoca != _epoca;
+        _enviandoOrdem = true;
+        try
+        {
+            while (_ordemPedida)
+            {
+                if (_ordemEnviadaEm is { } ultimo && IntervaloEntreEnviosDaOrdem - TimeSpan.FromMilliseconds(Environment.TickCount64 - ultimo) is var falta && falta > TimeSpan.Zero)
+                {
+                    await Task.Delay(falta);
+                    if (Trocou()) return;
+                }
+                _ordemPedida = false;
+                var enviada = OrdemDaPosse(contaId);
+                _ordemEnviadaEm = Environment.TickCount64;
+                ResultadoVisual r;
+                try { r = await conta.DefinirFicharioOrdemAsync(enviada); }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    Log.Info($"Perfil web: não deu para enviar a ordem do fichário ({e.GetType().Name}).");
+                    r = new ResultadoVisual(FalhaDoVisual.Outra);
+                }
+                if (Trocou()) return;
+                if (!r.Ok)
+                {
+                    _ordemPedida = false;
+                    // algum id não é mais da conta: relê para reenviar filtrada. Uma vez só, senão recusa e releitura se chamariam sem parar; depois disso vale o ritmo das leituras de sempre
+                    if (r.Falha == FalhaDoVisual.ItemIndisponivel && !_ordemRecusada) { _ordemRecusada = true; _lidoEm = default; }
+                    return;
+                }
+                _geracao++; // uma leitura que saiu antes desta conclusão traz a ordem velha
+                _ordemRecusada = false;
+                if (_ordemPedida) continue; // a pessoa arrumou de novo no meio: vale a nova
+                MarcarPendente(contaId, false);
+                if (r.Ordem is not { } guardada) continue;
+                var mostrada = OrdemDaConta(contaId, Escolheveis);
+                if (!(_ligar.OrdemDe?.Invoke(contaId) ?? []).SequenceEqual(guardada)) _ligar.GuardarOrdem?.Invoke(contaId, guardada);
+                if (!mostrada.SequenceEqual(OrdemDaConta(contaId, Escolheveis))) _ligar.Avisar("eu", null);
+            }
+        }
+        finally { if (epoca == _epoca) _enviandoOrdem = false; }
+    }
+
+    /// <summary>
+    /// <c>perfil.fichario</c>. Abrir o PRÓPRIO fichário relê a conta se a última leitura passou de <see cref="RelerNoFichario"/> (a ordem arrumada em outro aparelho aparece); depois de falha segue o prazo do
+    /// <see cref="Obter"/>. Não há laço: a leitura avisa a página, que pede o fichário de novo e já acha a leitura fresca.
+    /// </summary>
     public FicharioParaAPagina Fichario(string id)
+    {
+        var conta = _ligar.Conta();
+        ConferirConta(conta);
+        if (conta is { TemConta: true } && (id == conta.ContaId || id == "eu") && _lido && !_falhou && !_lendo && !_enviando && !_destacando && !_definindoVisual && _ligar.Agora() - _lidoEm > RelerNoFichario) _ = LerAsync();
+        return MontarFichario(id);
+    }
+
+    /// <summary>O fichário com o que há, sem a releitura de quem abre: é o que as respostas de ordenar, destacar e do visual devolvem.</summary>
+    FicharioParaAPagina MontarFichario(string id)
     {
         var conta = _ligar.Conta();
         ConferirConta(conta);

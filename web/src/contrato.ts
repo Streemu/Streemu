@@ -375,7 +375,7 @@ export interface MotorDePerfil {
   /** Quem está no grupo: a própria pessoa primeiro, depois quem está online e quem está offline. */
   salaMembros(): Promise<readonly PessoaDoPerfil[]>;
   perfilFichario(id: string): Promise<RespostaFichario>;
-  /** F2: grava a ordem das insígnias obtidas (só neste PC) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app recusar. */
+  /** F2: grava a ordem das insígnias obtidas (no PC e, quando o servidor tem o campo, na conta) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app recusar. */
   ficharioOrdenar(ordem: readonly string[]): Promise<RespostaFichario>;
   /** Spec 042, 7.8: grava o destaque (até 3 ids da conta, na ordem; lista vazia limpa) e devolve o fichário próprio como ficou. Rejeita com `ErroDaPonte` se o app ou o servidor recusar. */
   perfilDestacar(insignias: readonly string[]): Promise<RespostaFichario>;

@@ -84,6 +84,7 @@ static partial class CasosDaPonte
     {
         RegistrarModulos(caso);
         RegistrarConta(caso); // CasosDaConta.cs
+        RegistrarOrdemNaConta(caso);
         CasosDosAvisos.Registrar(caso);
         CasosDoErroWeb.Registrar(caso);
 
@@ -936,6 +937,19 @@ static partial class CasosDaPonte
             Visual = Visual with { FicharioVisual = visual is { Vazio: false } ? visual : null };
             return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, FicharioVisual: Visual.FicharioVisual));
         }
+        public readonly List<string[]> Ordens = [];
+        public ResultadoVisual? RespostaDaOrdem; // nulo = o servidor aceita e guarda
+        public TaskCompletionSource<ResultadoVisual>? OrdemEmVoo; // se posto, o PRÓXIMO envio da ordem fica esperando por ele
+        public bool OrdemLanca;
+        public Task<ResultadoVisual> DefinirFicharioOrdemAsync(IReadOnlyList<string> ids)
+        {
+            Ordens.Add(ids.ToArray());
+            if (OrdemLanca) throw new InvalidOperationException("falha do caso");
+            if (OrdemEmVoo is { } voo) { OrdemEmVoo = null; return voo.Task; }
+            if (RespostaDaOrdem != null) return Task.FromResult(RespostaDaOrdem);
+            Visual = Visual with { OrdemNaConta = true, Ordem = ids.ToList() };
+            return Task.FromResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, OrdemNaConta: true, Ordem: ids.ToList()));
+        }
     }
 
     /// <summary>Uma fonte de insígnias para o fichário web: duas que a conta de mentira tem, uma sem dona e com dica, e uma secreta.</summary>
@@ -1006,17 +1020,400 @@ static partial class CasosDaPonte
         public readonly List<string> Avisos = [];
         public DateTime Agora = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
         public readonly Dictionary<string, IReadOnlyList<string>> Ordens = new();
+        public readonly HashSet<string> Pendentes = new(StringComparer.Ordinal);
     }
 
     static (PerfilDaCasca Perfil, ContaDoPerfilDoCaso Conta, SalaDoCaso Sala) NovoPerfil(bool liberado = true)
     {
         var conta = new ContaDoPerfilDoCaso();
         var sala = new SalaDoCaso();
-        var perfil = PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", id => id == null ? "data:image/png;base64,AAAA" : null,
-            () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => liberado, (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false,
-            id => sala.Ordens.TryGetValue(id, out var o) ? o : [], (id, o) => sala.Ordens[id] = o));
-        return (perfil, conta, sala);
+        return (PerfilSobre(conta, sala, liberado), conta, sala);
     }
+
+    /// <summary>Um Perfil novo sobre a mesma conta e o mesmo "estado salvo" (a <paramref name="sala"/>): é como o app depois de reiniciar.</summary>
+    static PerfilDaCasca PerfilSobre(ContaDoPerfilDoCaso conta, SalaDoCaso sala, bool liberado = true) =>
+        PerfilDaCasca.Criar(new PerfilDaCasca.Ligacoes(() => conta, () => sala.Pessoas, () => "Mimi", id => id == null ? "data:image/png;base64,AAAA" : null,
+            () => new VisualPublico("mumu-convencida", null, 7, null, 7), () => liberado, (quem, id) => sala.Avisos.Add(quem + ":" + id), () => sala.Agora, () => false,
+            id => sala.Ordens.TryGetValue(id, out var o) ? o : [], (id, o) => sala.Ordens[id] = o,
+            OrdemPendente: sala.Pendentes.Contains, MarcarOrdemPendente: (id, p) => { if (p) sala.Pendentes.Add(id); else sala.Pendentes.Remove(id); }));
+
+    /// <summary>Roda um caso da ordem na conta sem espera entre envios (salvo se o caso pedir) e sem SynchronizationContext, para as continuações não dependerem de um laço de mensagens.</summary>
+    static void CasoDaOrdem(Action corpo, TimeSpan? intervalo = null)
+    {
+        var contexto = SynchronizationContext.Current;
+        var antes = PerfilDaCasca.IntervaloEntreEnviosDaOrdem;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(null);
+            PerfilDaCasca.IntervaloEntreEnviosDaOrdem = intervalo ?? TimeSpan.Zero;
+            corpo();
+        }
+        finally { PerfilDaCasca.IntervaloEntreEnviosDaOrdem = antes; SynchronizationContext.SetSynchronizationContext(contexto); }
+    }
+
+    static void RegistrarOrdemNaConta(Action<string, Action> caso)
+    {
+        string[] Ab = ["mumu-shiny", "mumu-convencida"], Ba = ["mumu-convencida", "mumu-shiny"];
+        void NoServidor(ContaDoPerfilDoCaso c, IReadOnlyList<string>? ordem) => c.Visual = c.Visual with { OrdemNaConta = true, Ordem = ordem };
+        IReadOnlyList<string> NaPagina(PerfilDaCasca p) => p.Fichario("eu").Ordem!;
+        // insígnias que a CONTA tem e a fonte do app não conhece (catálogo que ainda não carregou, app antigo)
+        const string Fora = "insignia-so-do-catalogo", Outra = "outra-so-do-catalogo";
+        void ComForaDaFonte(ContaDoPerfilDoCaso c) => c.Visual = c.Visual with { Itens = ["mumu-convencida", "mumu-shiny", Fora] };
+
+        caso("web-fichario-ordem-encaixa-na-antiga", () =>
+        {
+            void Confere(string[] antiga, string[] nova, string[] esperada, int teto = 500)
+            {
+                var r = PerfilDaCasca.EncaixarNaOrdem(antiga, nova, teto);
+                Exige(r.SequenceEqual(esperada), $"[{string.Join(",", antiga)}] + [{string.Join(",", nova)}] = [{string.Join(",", r)}], esperava [{string.Join(",", esperada)}]");
+            }
+            Confere(["c", "h1", "h2", "s", "h3"], ["s", "c"], ["s", "h1", "h2", "c", "h3"]);
+            Confere(["c", "s"], ["s", "n", "c"], ["s", "n", "c"]); // id que a antiga não tinha: as vagas são preenchidas na sequência e a sobra vai no fim
+            Confere(["h", "a"], ["n", "a"], ["h", "n", "a"]);
+            Confere([], ["a", "b"], ["a", "b"]);
+            Confere(["a", "h", "b"], [], ["a", "h", "b"]);
+            Confere(["a", "b", "c"], ["c", "b", "a"], ["c", "b", "a"]);
+            Confere(["a", "h", "b"], ["b", "a"], ["b", "h"], 2);
+        });
+
+        caso("web-fichario-ordem-catalogo-carrega-antes-do-arrasto", () => CasoDaOrdem(() =>
+        {
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                var (perfil, conta, sala) = NovoPerfil();
+                conta.Visual = conta.Visual with { Itens = ["mumu-convencida", "mumu-shiny", "mumu-miojo"] };
+                NoServidor(conta, ["mumu-convencida", "mumu-miojo", "mumu-shiny"]);
+                perfil.Obter();
+                Exige(NaPagina(perfil).SequenceEqual(Ba), "antes do catálogo a página não mostra a terceira");
+                FonteDeInsignias.Atual = new FonteDoFicharioWeb(); // o catálogo carregou depois de a página ler
+                var r = perfil.Ordenar(Ab).Fichario!; // a página ainda manda só as duas que mostrava
+                string[] esperada = ["mumu-shiny", "mumu-miojo", "mumu-convencida"];
+                Exige(sala.Ordens[MeuId].SequenceEqual(esperada) && conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(esperada), "a recém-conhecida fica no lugar: " + string.Join(",", sala.Ordens[MeuId]));
+                Exige(r.Ordem!.SequenceEqual(esperada), "e a resposta já a mostra");
+                Exige(perfil.Ordenar([]).Fichario!.Ordem!.Count == 0 && sala.Ordens[MeuId].Count == 0 && conta.Ordens[^1].Length == 0, "a lista vazia de propósito continua limpando");
+            }
+            finally { FonteDeInsignias.Atual = original; }
+        }));
+
+        caso("web-fichario-ordem-carta-nova-fica-no-lugar", () => CasoDaOrdem(() =>
+        {
+            var original = FonteDeInsignias.Atual;
+            try
+            {
+                FonteDeInsignias.Atual = new FonteDoFicharioWeb();
+                var (perfil, conta, sala) = NovoPerfil();
+                conta.Visual = conta.Visual with { Itens = ["mumu-convencida", "mumu-shiny", "mumu-miojo"], Novas = ["mumu-miojo"] };
+                NoServidor(conta, ["mumu-miojo", "mumu-convencida", "mumu-shiny"]); // arrumada em outro aparelho, onde ela já foi virada
+                perfil.Obter();
+                var r = perfil.Ordenar(Ab).Fichario!;
+                string[] esperada = ["mumu-miojo", "mumu-shiny", "mumu-convencida"];
+                Exige(r.Ordem!.SequenceEqual(Ab), "a carta ainda não virada não entra na ordem da página");
+                Exige(sala.Ordens[MeuId].SequenceEqual(esperada) && conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(esperada), "e fica no lugar: " + string.Join(",", sala.Ordens[MeuId]));
+            }
+            finally { FonteDeInsignias.Atual = original; }
+        }));
+
+        caso("web-fichario-ordem-conta-migracao-nao-corta-o-que-o-app-nao-mostra", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            ComForaDaFonte(conta);
+            NoServidor(conta, null);
+            string[] local = ["mumu-shiny", Fora, "mumu-convencida"];
+            sala.Ordens[MeuId] = local;
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(local), "a migração leva tudo o que a conta tem: " + string.Join(",", conta.Ordens.SelectMany(o => o)));
+            Exige(sala.Ordens[MeuId].SequenceEqual(local), "a cópia local não é cortada pela resposta");
+            Exige(NaPagina(perfil).SequenceEqual(Ab), "a página só recebe o que mostra");
+        }));
+
+        caso("web-fichario-ordem-conta-pendencia-nao-corta-o-que-o-app-nao-mostra", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            ComForaDaFonte(conta);
+            NoServidor(conta, Ab);
+            string[] local = [Fora, "mumu-convencida", "mumu-shiny"];
+            sala.Ordens[MeuId] = local;
+            sala.Pendentes.Add(MeuId); // ficou de antes de reiniciar
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(local) && sala.Ordens[MeuId].SequenceEqual(local) && sala.Pendentes.Count == 0, "o reenvio leva tudo: " + string.Join(",", conta.Ordens.SelectMany(o => o)));
+        }));
+
+        caso("web-fichario-ordem-conta-arrasto-mantem-o-que-o-app-nao-mostra", () => CasoDaOrdem(() =>
+        {
+            foreach (var antigo in new[] { false, true })
+            {
+                var (perfil, conta, sala) = NovoPerfil();
+                ComForaDaFonte(conta);
+                if (antigo) sala.Ordens[MeuId] = ["mumu-convencida", Fora, "mumu-shiny"]; else NoServidor(conta, ["mumu-convencida", Fora, "mumu-shiny"]);
+                perfil.Obter();
+                var r = perfil.Ordenar(Ab).Fichario!;
+                string[] esperada = ["mumu-shiny", Fora, "mumu-convencida"];
+                Exige(r.Ordem!.SequenceEqual(Ab), "a escondida não vai à página");
+                Exige(sala.Ordens[MeuId].SequenceEqual(esperada), "e fica na cópia local, no mesmo lugar: " + string.Join(",", sala.Ordens[MeuId]));
+                Exige(antigo ? conta.Ordens.Count == 0 : conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(esperada), "no POST vai no mesmo lugar (servidor antigo não recebe nada)");
+            }
+        }));
+
+        caso("web-fichario-ordem-conta-sem-nenhuma-da-fonte-nao-manda-vazio", () => CasoDaOrdem(() =>
+        {
+            string[] local = [Outra, Fora];
+            foreach (var pendente in new[] { true, false })
+            {
+                var (perfil, conta, sala) = NovoPerfil();
+                conta.Visual = conta.Visual with { Itens = [Fora, Outra], Insignia = null };
+                NoServidor(conta, pendente ? [Fora] : null);
+                sala.Ordens[MeuId] = local;
+                if (pendente) sala.Pendentes.Add(MeuId);
+                perfil.Obter();
+                Exige(conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(local) && sala.Ordens[MeuId].SequenceEqual(local), $"pendente={pendente}: vai a ordem inteira, nunca []: {conta.Ordens.Count} envio(s), {string.Join(",", conta.Ordens.SelectMany(o => o))}");
+            }
+        }));
+
+        caso("web-fichario-ordem-conta-servidor-antigo", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            sala.Ordens[MeuId] = Ab;
+            perfil.Obter();
+            Exige(NaPagina(perfil).SequenceEqual(Ab), "sem o campo vale a local");
+            Exige(perfil.Ordenar(Ba).Fichario!.Ordem!.SequenceEqual(Ba), "ordenar responde na hora");
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 0 && sala.Pendentes.Count == 0 && sala.Ordens[MeuId].SequenceEqual(Ba), "servidor antigo: nenhum envio, nenhuma pendência, a local fica");
+        }));
+
+        caso("web-fichario-ordem-conta-migracao", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, null);
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 0, "sem ordem local não há o que migrar");
+
+            (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, null);
+            sala.Ordens[MeuId] = ["mumu-shiny", "nao-tenho-esta", "mumu-convencida"];
+            conta.RespostaDaOrdem = new ResultadoVisual(FalhaDoVisual.SemRede);
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(Ab), "migra a local, só com o que a conta tem");
+            Exige(sala.Pendentes.Count == 0, "a migração não marca pendência");
+            conta.RespostaDaOrdem = null;
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 2, "falhou e o servidor ainda diz null: tenta de novo na leitura seguinte");
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            Exige(conta.Ordens.Count == 2 && sala.Ordens[MeuId].SequenceEqual(Ab), "com a ordem já na conta não migra de novo");
+        }));
+
+        caso("web-fichario-ordem-conta-vale-a-do-servidor", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            sala.Ordens[MeuId] = Ab;
+            NoServidor(conta, Ba);
+            perfil.Obter();
+            Exige(NaPagina(perfil).SequenceEqual(Ba) && sala.Ordens[MeuId].SequenceEqual(Ba) && conta.Ordens.Count == 0, "havendo as duas vale a do servidor, gravada na cópia local");
+            NoServidor(conta, []);
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            Exige(sala.Ordens[MeuId].Count == 0 && NaPagina(perfil).Count == 0 && conta.Ordens.Count == 0, "lista vazia do servidor vale e não migra");
+        }));
+
+        caso("web-fichario-ordem-conta-reordenar-envia", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, []);
+            perfil.Obter();
+            sala.Avisos.Clear();
+            Exige(perfil.Ordenar(Ba).Fichario!.Ordem!.SequenceEqual(Ba), "responde na hora");
+            Exige(conta.Ordens.Count == 1 && conta.Ordens[0].SequenceEqual(Ba) && sala.Pendentes.Count == 0, "enviou e a pendência saiu");
+            Exige(!sala.Avisos.Contains("eu:"), "o servidor guardou o mesmo que a tela mostra: sem aviso");
+            conta.RespostaDaOrdem = new ResultadoVisual(FalhaDoVisual.Nenhuma, OrdemNaConta: true, Ordem: ["mumu-shiny"]);
+            perfil.Ordenar(Ab);
+            Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-shiny"]) && sala.Avisos.Contains("eu:"), "o servidor devolveu outra: vale a dele e a página é avisada");
+        }));
+
+        caso("web-fichario-ordem-conta-varios-arrastos", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, []);
+            perfil.Obter();
+            perfil.Ordenar(Ab);
+            Exige(conta.Ordens.Count == 1, "o primeiro sai na hora");
+            perfil.Ordenar(Ba);
+            perfil.Ordenar(Ab); // diferente do primeiro que esperava: se fosse ele a sair, o caso pega
+            Exige(conta.Ordens.Count == 1 && sala.Pendentes.Contains(MeuId), "os seguintes esperam o intervalo");
+            Exige(SpinWait.SpinUntil(() => !sala.Pendentes.Contains(MeuId), 5000), "o último envio não saiu");
+            Exige(conta.Ordens.Count == 2 && conta.Ordens[1].SequenceEqual(Ab), "vários arrastos viram o primeiro e o último");
+        }, TimeSpan.FromMilliseconds(400)));
+
+        caso("web-fichario-ordem-conta-um-pedido-por-vez", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, []);
+            perfil.Obter();
+            var voo = conta.OrdemEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            perfil.Ordenar(Ab);
+            perfil.Ordenar(Ab);
+            perfil.Ordenar(Ba);
+            Exige(conta.Ordens.Count == 1, "com um envio em voo nada mais sai");
+            voo.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, OrdemNaConta: true, Ordem: Ab));
+            Exige(conta.Ordens.Count == 2 && conta.Ordens[1].SequenceEqual(Ba) && sala.Ordens[MeuId].SequenceEqual(Ba) && sala.Pendentes.Count == 0, "depois sai só o último, e a resposta antiga não passa por cima");
+        }));
+
+        caso("web-fichario-ordem-conta-falha-mantem-e-reenvia", () => CasoDaOrdem(() =>
+        {
+            foreach (var excecao in new[] { false, true })
+            {
+                var (perfil, conta, sala) = NovoPerfil();
+                NoServidor(conta, Ab);
+                perfil.Obter();
+                if (excecao) conta.OrdemLanca = true; else conta.RespostaDaOrdem = new ResultadoVisual(FalhaDoVisual.SemRede, "Sem conexão com o servidor.");
+                perfil.Ordenar(Ba);
+                Exige(sala.Ordens[MeuId].SequenceEqual(Ba) && sala.Pendentes.Contains(MeuId) && perfil.Obter().Nota == null, "a local fica, a pendência fica e não há nota");
+                Exige(conta.Ordens.Count == 1, "sem laço de reenvio");
+                conta.OrdemLanca = false; conta.RespostaDaOrdem = null;
+                sala.Agora += TimeSpan.FromSeconds(61);
+                perfil.Obter();
+                Exige(conta.Ordens.Count == 2 && conta.Ordens[1].SequenceEqual(Ba) && sala.Pendentes.Count == 0 && sala.Ordens[MeuId].SequenceEqual(Ba), "a leitura seguinte reenvia (a do servidor não passa por cima)");
+            }
+        }));
+
+        caso("web-fichario-ordem-conta-pendencia-sobrevive-ao-reinicio", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, Ab);
+            perfil.Obter();
+            conta.RespostaDaOrdem = new ResultadoVisual(FalhaDoVisual.SemRede);
+            perfil.Ordenar(Ba);
+            conta.RespostaDaOrdem = null;
+            var novo = PerfilSobre(conta, sala);
+            novo.Obter();
+            Exige(conta.Ordens.Count == 2 && conta.Ordens[1].SequenceEqual(Ba) && sala.Ordens[MeuId].SequenceEqual(Ba) && sala.Pendentes.Count == 0, "a pendência salva ganha da ordem do servidor");
+        }));
+
+        caso("web-fichario-ordem-conta-leitura-velha-nao-desfaz", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, Ab);
+            perfil.Obter();
+            var velha = conta.Visual;
+            // a leitura sai antes do arrasto e volta depois
+            var leitura = conta.LeituraEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            perfil.Ordenar(Ba);
+            leitura.SetResult(velha);
+            Exige(sala.Ordens[MeuId].SequenceEqual(Ba), "a leitura velha não desfaz o arrasto");
+            // a leitura sai com o envio em voo e volta depois de o envio terminar
+            var envio = conta.OrdemEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            perfil.Ordenar(Ab);
+            velha = conta.Visual;
+            leitura = conta.LeituraEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            sala.Agora += TimeSpan.FromSeconds(61);
+            perfil.Obter();
+            envio.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, OrdemNaConta: true, Ordem: Ab));
+            leitura.SetResult(velha);
+            Exige(sala.Ordens[MeuId].SequenceEqual(Ab) && sala.Pendentes.Count == 0, "a leitura que saiu antes da conclusão do envio é descartada");
+        }));
+
+        caso("web-fichario-ordem-conta-troca-de-conta-no-meio", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, Ab);
+            perfil.Obter();
+            var envio = conta.OrdemEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            perfil.Ordenar(Ba);
+            const string Outra = "c-zzzzzzzzzzzz";
+            conta.ContaId = Outra;
+            NoServidor(conta, ["mumu-shiny"]);
+            perfil.Obter();
+            envio.SetResult(new ResultadoVisual(FalhaDoVisual.Nenhuma, OrdemNaConta: true, Ordem: []));
+            Exige(sala.Ordens[MeuId].SequenceEqual(Ba) && sala.Pendentes.SetEquals([MeuId]), "a resposta da conta antiga não mexe nela: a pendência fica para quando ela voltar");
+            Exige(sala.Ordens[Outra].SequenceEqual(["mumu-shiny"]), "a conta nova fica com a dela");
+            perfil.Ordenar(Ab);
+            Exige(conta.Ordens.Count == 2 && conta.Ordens[1].SequenceEqual(Ab) && sala.Pendentes.SetEquals([MeuId]), "e envia normalmente (a trava da antiga não fica)");
+        }));
+
+        caso("web-fichario-ordem-conta-403-sem-laco", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, Ab);
+            perfil.Obter();
+            conta.RespostaDaOrdem = new ResultadoVisual(FalhaDoVisual.ItemIndisponivel);
+            int leituras = conta.Leituras;
+            perfil.Ordenar(Ba); // com a conta de mentira a recusa já chega dentro do pedido
+            for (int i = 0; i < 5; i++) perfil.Obter(); // a página pedindo de novo
+            Exige(conta.Leituras == leituras + 1 && conta.Ordens.Count == 2, $"uma releitura e um reenvio, e para: {conta.Leituras - leituras} leituras, {conta.Ordens.Count} envios");
+            Exige(sala.Ordens[MeuId].SequenceEqual(Ba) && sala.Pendentes.Contains(MeuId), "a local e a pendência ficam");
+        }));
+
+        caso("web-fichario-abrir-rele-depois-de-5s", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            var ponte = PonteComPerfil(perfil, () => "fichario");
+            JsonNode Abrir(string id = "eu") => Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + id + "\"}")))["dados"]!;
+            NoServidor(conta, Ab);
+            perfil.Obter();
+            sala.Agora += TimeSpan.FromSeconds(4);
+            Abrir();
+            Exige(conta.Leituras == 1, "antes de 5 s não relê");
+            NoServidor(conta, Ba); // arrumada em outro aparelho
+            sala.Agora += TimeSpan.FromSeconds(2);
+            Resp(ponte.Receber(Origem + "/", Cmd("conta.visual.obter", dados: "{}")));
+            Exige(conta.Leituras == 1, "o conta.visual.obter (a barra o pede sempre) segue nos 60 s");
+            perfil.Ordenar(Ab); perfil.Destacar(["mumu-shiny"]); perfil.DefinirVisualDoFichario(null);
+            Exige(conta.Leituras == 1, "as respostas de ordenar, destacar e do visual não disparam leitura");
+            NoServidor(conta, Ba);
+            var r = Abrir(MeuId);
+            Exige(conta.Leituras == 2 && r["ordem"]!.AsArray().Select(x => (string)x!).SequenceEqual(Ba), "abrir o próprio depois de 5 s relê e mostra a ordem da conta: " + r.ToJsonString());
+            sala.Agora += TimeSpan.FromSeconds(10);
+            Abrir(AmigoId);
+            Exige(conta.Leituras == 2, "o fichário de um amigo não relê a minha conta");
+            conta.Visual = new ResultadoVisual(FalhaDoVisual.SemRede);
+            Abrir();
+            sala.Agora += TimeSpan.FromSeconds(10);
+            Abrir();
+            Exige(conta.Leituras == 3, "depois de falha vale o prazo de 15 s");
+        }));
+
+        caso("web-fichario-ordem-conta-sem-laco-de-leituras", () => CasoDaOrdem(() =>
+        {
+            var (perfil, conta, sala) = NovoPerfil();
+            NoServidor(conta, null);
+            sala.Ordens[MeuId] = Ab;
+            // a página: a cada perfil.mudou pede o fichário de novo (depois de a leitura terminar, como na ponte)
+            void Pagina()
+            {
+                for (int voltas = 0; sala.Avisos.Contains("eu:"); voltas++)
+                {
+                    Exige(voltas < 10, $"laço de avisos: {conta.Leituras} leituras, {conta.Ordens.Count} envios");
+                    sala.Avisos.Clear();
+                    perfil.Fichario("eu");
+                }
+            }
+            perfil.Fichario("eu");
+            Pagina();
+            Exige(conta.Leituras == 1 && conta.Ordens.Count == 1, "abrir: uma leitura, um envio (a migração)");
+            NoServidor(conta, Ba);
+            sala.Agora += TimeSpan.FromSeconds(6);
+            perfil.Fichario("eu");
+            Pagina();
+            Exige(conta.Leituras == 2 && conta.Ordens.Count == 1, "reabrir: uma leitura só");
+            // uma leitura descartada pela geração (arrasto no meio) não vira rajada
+            var velha = conta.Visual;
+            var leitura = conta.LeituraEmVoo = new TaskCompletionSource<ResultadoVisual>();
+            sala.Agora += TimeSpan.FromSeconds(6);
+            perfil.Fichario("eu");
+            perfil.Ordenar(Ab);
+            leitura.SetResult(velha);
+            Pagina();
+            Exige(conta.Leituras == 3, "a descartada não se refaz sozinha");
+            perfil.Fichario("eu");
+            Pagina();
+            Exige(conta.Leituras == 4 && sala.Ordens[MeuId].SequenceEqual(Ab), "e quem abre de novo lê uma vez");
+        }));
+    }
+
 
     /// <summary>O modo leve que a ponte de teste informa (o app de verdade usa o <c>IModoLeveDaInsignia</c>).</summary>
     static Func<bool>? ModoLeve;
@@ -1511,10 +1908,10 @@ static partial class CasosDaPonte
             var r = Resp(Ordenar("[\"mumu-shiny\",\"mumu-convencida\"]"))["dados"]!;
             Exige((bool)r["eu"]! && r["ordem"]!.AsArray().Select(x => (string)x!).SequenceEqual(["mumu-shiny", "mumu-convencida"]), "responde o fichário próprio já com a ordem nova: " + r.ToJsonString());
             Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-shiny", "mumu-convencida"]), "e guarda no estado, por conta");
-            r = Resp(Ordenar("[\"mumu-convencida\",\"nao-tenho-esta\"]"))["dados"]!;
-            Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-convencida"]) && r["ordem"]!.AsArray().Count == 1, "só se guardam as insígnias que a conta tem");
+            r = Resp(Ordenar("[\"mumu-convencida\",\"nao-tenho-esta\",\"mumu-shiny\"]"))["dados"]!;
+            Exige(sala.Ordens[MeuId].SequenceEqual(["mumu-convencida", "mumu-shiny"]) && r["ordem"]!.AsArray().Count == 2, "só se guardam as insígnias que a conta tem");
             var proprio = Resp(ponte.Receber(Origem + "/", Cmd("perfil.fichario", dados: "{\"id\":\"" + MeuId + "\"}")))["dados"]!;
-            Exige(proprio["ordem"]!.AsArray().Count == 1, "o perfil.fichario seguinte já traz a ordem guardada");
+            Exige((string)proprio["ordem"]![0]! == "mumu-convencida", "o perfil.fichario seguinte já traz a ordem guardada");
             Exige(Resp(Ordenar("[]"))["dados"]!["ordem"]!.AsArray().Count == 0 && sala.Ordens[MeuId].Count == 0, "lista vazia limpa a ordem");
             var antes = sala.Ordens[MeuId];
             string muitos = "[" + string.Join(",", Enumerable.Range(0, 501).Select(i => "\"ins-" + i + "\"")) + "]";

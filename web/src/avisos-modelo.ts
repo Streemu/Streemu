@@ -10,6 +10,8 @@ export interface LinhaDaAtividade {
   /** Só com mais de um grupo. */
   readonly grupo: string | null;
   readonly novo: boolean;
+  /** Linha que leva a algum lugar: o grupo cujo painel de emotes o "Ver" abre (spec 061). */
+  readonly emotesDe?: string | null;
 }
 
 export interface FaixaDeAtualizacao {
@@ -44,6 +46,7 @@ export function iconeDaAtividade(tipo: string): NomeDeIcone {
     case "live": case "live_fim": return "transmitir";
     case "filme": return "cinema";
     case "assistindo": return "olho";
+    case "emote": return "reagir"; // "Fulano adicionou :festa:" (spec 061), só para o dono do grupo
     default: return "grupos";
   }
 }

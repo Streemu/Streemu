@@ -77,7 +77,7 @@ public sealed partial class MainForm
 
     /// <summary>O menu de emotes acima de <paramref name="ancora"/> (na tela). O emote escolhido, ou nulo (fechou, não abriu ou a live acabou).</summary>
     /// <param name="aindaVale">Conferido depois do preparo, que pode levar segundos: a live pode ter acabado nesse meio.</param>
-    async Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale)
+    async Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale, ConjuntoDeEmotes? daLive)
     {
         var escolha = new TaskCompletionSource<string?>();
         bool noDoWindows = false;
@@ -85,20 +85,22 @@ public sealed partial class MainForm
         void Terminar() { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => escolha.TrySetResult(null)); else escolha.TrySetResult(null); }
         void Fechou() { LiberarBarraFlutuante(); if (IsHandleCreated && !IsDisposed) BeginInvoke(() => { if (!noDoWindows) Terminar(); }); else Terminar(); }
         // o catálogo de agora (MainForm.Emotes.cs); o que ainda não tem imagem passa na frente da fila
-        IReadOnlyList<ItemDeMenu> Itens() => [.. Emotes.Conjunto.Menu.Select(e => new ItemDeMenu(e.Nome, $":{e.Nome}:", () => escolha.TrySetResult(e.Nome)))];
-        Emotes.QuererDoMenu();
+        var grupos = daLive?.Grupos.Select(g => g.Id).ToList(); // numa live, só os grupos em comum (MainForm.EmotesDoGrupo.cs)
+        ConjuntoDeEmotes DaVez() => grupos == null ? Emotes.Conjunto : RegrasDoGrupoDeEmotes.DaLive(Emotes.Conjunto, grupos);
+        IReadOnlyList<ItemDeMenu> Itens() => [.. DaVez().Menu.Select(e => new ItemDeMenu(e.Nome, $":{e.Nome}:", () => escolha.TrySetResult(e.Nome)))];
+        Emotes.QuererDoMenu(DaVez()); // só o que o menu mostra
         void Nativo()
         {
             noDoWindows = true;
             if (IsDisposed || !aindaVale()) { escolha.TrySetResult(null); return; }
-            var menu = _emotesDoWindows = MostrarMenuNativo(Emotes.Conjunto.MenuDosGrupos.Count == 0 ? "Emotes da Mumu" : "Emotes", Itens(), ancora, LadoDoMenu.Acima);
+            var menu = _emotesDoWindows = MostrarMenuNativo(DaVez().MenuDosGrupos.Count == 0 ? "Emotes da Mumu" : "Emotes", Itens(), ancora, LadoDoMenu.Acima);
             menu.Closed += (_, _) => { if (_emotesDoWindows == menu) _emotesDoWindows = null; Terminar(); }; // o clique no item só roda depois deste aviso
         }
 
         if (!MenuNaPagina || !await Janela().PrepararAsync()) Nativo();
         else
         {
-            if (IsDisposed || !aindaVale() || !Janela().MostrarEmotes("emotes:" + live, Itens, AnimarEmotes, ancora, devolverFoco, Fechou, Nativo)) return null;
+            if (IsDisposed || !aindaVale() || !Janela().MostrarEmotes("emotes:" + live, Itens, AnimarEmotes, ancora, devolverFoco, Fechou, Nativo, grupos)) return null;
             _menuDaBarraAberto = true;
             HideFlyoutNow();
         }

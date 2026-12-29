@@ -142,6 +142,7 @@ public sealed partial class MainForm
             lives.Add(new JsonObject
             {
                 ["dono"] = l.PeerNick, ["pode"] = _reacoesPorLigacao.TryGetValue(l.SessionId, out var r) && r.Pode, ["novo"] = _ligacaoDaNovidade == l.SessionId, ["a_vista"] = j.Quantas, ["pinturas"] = j.Pinturas, ["quadros"] = j.Quadros, ["janela"] = Ret(j.NaTela),
+                ["emotes"] = new JsonArray([.. (j.Emotes ?? []).Select(e => (JsonNode)JsonValue.Create(e)!)]),
                 ["video"] = s == null ? null : Ret(s.NaTela),
                 ["dentro_do_video"] = s != null && !j.NaTela.IsEmpty && s.NaTela.Contains(j.NaTela),
                 ["sobre_o_app"] = j.Janela != IntPtr.Zero && SandboxAcima(j.Janela, Handle),

@@ -42,7 +42,9 @@ internal static class MenuDaPonte
     };
 
     /// <summary>O menu de emotes da Mumu (spec 060): a página tem a grade; daqui só vai se eles podem se mexer. A escolha volta como em qualquer menu, com o id do emote.</summary>
-    public static JsonObject DeEmotes(int seq, bool animar) => new() { ["seq"] = seq, ["tipo"] = "emotes", ["animar"] = animar };
+    /// <param name="grupos">Os grupos que o menu mostra (numa live, os em comum); nulo = todos.</param>
+    public static JsonObject DeEmotes(int seq, bool animar, IReadOnlyList<string>? grupos = null) =>
+        new() { ["seq"] = seq, ["tipo"] = "emotes", ["animar"] = animar, ["grupos"] = grupos == null ? null : new JsonArray([.. grupos.Select(g => (JsonNode)JsonValue.Create(g)!)]) };
 
     static JsonArray Itens(IReadOnlyList<ItemDeMenu> itens) => new(itens.Select(i =>
     {

@@ -77,7 +77,9 @@ async function telaNoDomFalso(obter: () => Promise<EstadoDosGrupos>) {
   g["document"] = { activeElement: null, body: null, createElement: (tag: string) => new No(tag), createElementNS: (_: string, tag: string) => new No(tag) };
   const pedidos: string[] = [];
   let aoMudar: (e: EstadoDosGrupos) => void = () => undefined;
-  const motor = { modulo: () => ({ obter, aoMudar: (f: (e: EstadoDosGrupos) => void) => { aoMudar = f; }, acao: async (nome: string) => { pedidos.push(nome); return { ok: true }; } }) };
+  const grupos = { obter, aoMudar: (f: (e: EstadoDosGrupos) => void) => { aoMudar = f; }, acao: async (nome: string) => { pedidos.push(nome); return { ok: true }; } };
+  const semModulo = { obter: () => Promise.reject(new Error("sem módulo")), aoMudar: () => undefined, acao: async () => ({ ok: false }) }; // o `emotesgrupo` tem os testes dele
+  const motor = { modulo: (nome: string) => (nome === "grupos" ? grupos : semModulo) };
   const tela = telaGrupos.criar({ motor } as never);
   const raiz = tela.elemento as unknown as No;
   const um = (classe: string) => raiz.todos().filter((n) => n.className.split(" ").includes(classe));

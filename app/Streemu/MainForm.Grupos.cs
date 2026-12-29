@@ -97,7 +97,12 @@ public sealed partial class MainForm
             }
         }
         finally { _gruposCarregando = false; }
-        Ui(() => { if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(LinhasDeGrupos()); AvisarModulo(GruposDaPonte.Modulo); });
+        Ui(() =>
+        {
+            if (_gruposLista != null && _conta != null) _gruposLista.Mostrar(LinhasDeGrupos());
+            AvisarModulo(GruposDaPonte.Modulo);
+            EmotesDosGruposMudaram(); // os nomes de quem adicionou saem destes detalhes (MainForm.EmotesDoGrupo.cs)
+        });
     }
 
     /// <summary>As linhas da tela: o que o servidor de grupos disse, com a insígnia e a cor de cada membro trocadas pelas que a sala difunde agora (spec 042).</summary>

@@ -4,7 +4,7 @@
 
 import "./reacoes-menu.css";
 import { com, el } from "../dom";
-import { ANDANDO_NO_MENU, buscarNoMenu, MENU_COM_BUSCA, proximoNoMenu, secoesDoMenu, type EmoteDaPagina, type SecaoDoMenu } from "./emotes-modelo";
+import { ANDANDO_NO_MENU, buscarNoMenu, catalogo, catalogoDaLive, MENU_COM_BUSCA, proximoNoMenu, secoesDoMenu, type EmoteDaPagina, type SecaoDoMenu } from "./emotes-modelo";
 import { animarEmote, imagemDoEmote, pararEmote, ROTULO_DOS_EMOTES } from "./reacoes-emotes";
 import { codigoDoEmote } from "./reacoes-modelo";
 
@@ -19,7 +19,7 @@ export interface MenuDeEmotes {
 
 interface Item { readonly botao: HTMLButtonElement; chave: string }
 
-export function criarMenuDeEmotes(acoes: { aoEscolher(nome: string): void; aoFechar(): void }): MenuDeEmotes {
+export function criarMenuDeEmotes(acoes: { aoEscolher(nome: string): void; aoFechar(): void; grupos?: readonly string[] }): MenuDeEmotes {
   const itens = new Map<string, Item>();
   const busca = com(el("input", "campo emt-busca"), { type: "text", placeholder: "Buscar", "aria-label": "Buscar emote", autocomplete: "off", spellcheck: "false" }) as HTMLInputElement;
   const abas = com(el("div", "emt-abas"), { role: "group", "aria-label": "Seções dos emotes" });
@@ -102,7 +102,7 @@ export function criarMenuDeEmotes(acoes: { aoEscolher(nome: string): void; aoFec
   }
 
   function atualizar(): void {
-    const novas = secoesDoMenu();
+    const novas = secoesDoMenu(catalogoDaLive(catalogo(), acoes.grupos));
     const total = novas.reduce((n, s) => n + s.emotes.length, 0);
     const comBusca = total > MENU_COM_BUSCA, comSecoes = novas.length > 1 || comBusca;
     const forma = JSON.stringify([comBusca, novas.map((s) => [s.id, s.nome, s.emotes.map((e) => e.nome)])]);

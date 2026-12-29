@@ -97,6 +97,10 @@ export interface SecaoDoMenu {
 
 export const NOME_DOS_GLOBAIS = "Mumu";
 
+/** O catálogo de uma live: os globais e só os grupos em comum com quem transmite (spec 061, 4.1). Sem a lista, tudo. */
+export const catalogoDaLive = (em: EstadoDosEmotes, grupos?: readonly string[] | null): EstadoDosEmotes =>
+  grupos === undefined || grupos === null ? em : { globais: em.globais, grupos: em.grupos.filter((g) => grupos.includes(g.id)) };
+
 /** As seções do menu: os globais e uma por grupo que tenha o que escolher (nome repetido entre grupos com imagens diferentes fica de fora). */
 export function secoesDoMenu(em: EstadoDosEmotes = atual): SecaoDoMenu[] {
   const ativos = (emotes: readonly EmoteDaPagina[]): EmoteDaPagina[] => emotes.filter((e) => e.estado === "ativo");

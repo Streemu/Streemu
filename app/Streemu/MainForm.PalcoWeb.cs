@@ -107,7 +107,7 @@ public sealed partial class MainForm
 
         public bool MostrarReacoes { get => !app._state.ReacoesDosOutrosEscondidas; set => app.MostrarReacoesDosOutros(value); }
         public bool AnimarEmotes => app.AnimarEmotes;
-        public Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale) => app.EscolherEmoteAsync(live, ancora, devolverFoco, aindaVale);
+        public Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale, Net.ConjuntoDeEmotes? daLive) => app.EscolherEmoteAsync(live, ancora, devolverFoco, aindaVale, daLive);
         public void FecharEmotes() => app.FecharEmotes();
         public void Avisar(string frase) => app.Ui(() => app.Notify(frase));
         public void FocarAPagina() { if (Form.ActiveForm == app) app._cascaWeb?.Focar(); }

@@ -22,6 +22,8 @@
 .central-linha > svg { flex: none; margin-top: 1px; color: var(--accent-soft); }
 .central-linha-texto { min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .central-linha-texto small { font-size: var(--tipo-caption); color: var(--text-muted); }
+.central-linha.leva { cursor: pointer; }
+.central-ver { flex: none; margin-left: auto; align-self: center; }
 @keyframes central-entra { from { opacity: 0; } }
 @keyframes central-desliza { from { opacity: 0; transform: translateX(16px); } }
 @media (prefers-reduced-motion: reduce) { .central-fundo, .central-painel { animation: none; } }

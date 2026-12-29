@@ -230,6 +230,12 @@ public sealed class ServicoDeEmotes : IDisposable
         lock (_trava) return !_bloqueados.Contains(e.Id) && (_idsDaReserva.ContainsKey(e.Id) || _memoria.ContainsKey((e.Id, parte)) || _noDisco.Contains((e.Id, parte)));
     }
 
+    /// <summary>A imagem que eu mesmo acabei de enviar (spec 061, E6): a grade mostra na hora, sem baixar de volta.</summary>
+    public void Semear(string id, ParteDoEmote parte, byte[] bytes, int quadros)
+    {
+        if (RegrasDeEmotes.ConferirPng(bytes, parte, quadros)) Entregar((id, parte), bytes, noDisco: false);
+    }
+
     /// <summary>Alguém vai mostrar: vem antes do que só se adianta.</summary>
     public void Querer(Emote e, ParteDoEmote parte) => Enfileirar(e, parte, antecipado: false);
 
@@ -253,9 +259,10 @@ public sealed class ServicoDeEmotes : IDisposable
     }
 
     /// <summary>O menu abriu: a parada pequena do que ele mostra (na live só ela; fora dela, a animada também).</summary>
-    public void QuererDoMenu()
+    /// <param name="mostrado">O conjunto do menu quando não é o de todos os grupos (numa live, só os em comum).</param>
+    public void QuererDoMenu(ConjuntoDeEmotes? mostrado = null)
     {
-        foreach (var e in Conjunto.Menu)
+        foreach (var e in (mostrado ?? Conjunto).Menu)
         {
             Querer(e, ParteDoEmote.P);
             if (!_aoVivo) Querer(e, ParteDoEmote.Pa);

@@ -241,9 +241,9 @@ internal sealed class JanelaDePagina : Form
     /// O menu de emotes, acima do botão da barra de uma live. Nasce sem dona e por cima de tudo: em tela cheia e na janela pequena o vídeo e a faixa também são "sempre por cima", e com dona
     /// ele puxaria a janela principal para a frente do jogo. <paramref name="devolverFoco"/>: quem recebe o teclado de volta (a página da barra que o abriu).
     /// </summary>
-    public bool MostrarEmotes(string chave, Func<IReadOnlyList<ItemDeMenu>> montar, bool animar, Rectangle ancora, Action devolverFoco, Action aoFechar, Action semPagina)
+    public bool MostrarEmotes(string chave, Func<IReadOnlyList<ItemDeMenu>> montar, bool animar, Rectangle ancora, Action devolverFoco, Action aoFechar, Action semPagina, IReadOnlyList<string>? grupos = null)
     {
-        if (!Abrir(chave, montar, ancora, LadoDoMenu.Acima, aoFechar, semPagina, (seq, _) => MenuDaPonte.DeEmotes(seq, animar))) return false;
+        if (!Abrir(chave, montar, ancora, LadoDoMenu.Acima, aoFechar, semPagina, (seq, _) => MenuDaPonte.DeEmotes(seq, animar, grupos))) return false;
         _devolverFoco = devolverFoco;
         _semDono = true;
         return true;

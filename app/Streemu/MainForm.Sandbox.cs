@@ -90,7 +90,8 @@ public sealed partial class MainForm
 
     async Task<JsonObject> SandboxExecutarAsync(string cmd, string? arg)
     {
-        Log.Info($"Sandbox: comando '{cmd}'{(string.IsNullOrEmpty(arg) ? "" : " " + arg)}.");
+        // o argumento de `emotes` leva o nome do emote, que não vai para log
+        Log.Info($"Sandbox: comando '{cmd}'{(string.IsNullOrEmpty(arg) || cmd == "emotes" ? "" : " " + arg)}.");
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         switch (cmd)
         {
@@ -108,6 +109,7 @@ public sealed partial class MainForm
                 return new JsonObject { ["fechando"] = true };
             case "palco": return await SandboxPalcoAsync(arg); // MainForm.SandboxPalco.cs
             case "reacoes": return await SandboxReacoesAsync(arg); // MainForm.SandboxReacoes.cs
+            case "emotes": return await SandboxEmotesAsync(arg); // MainForm.SandboxEmotes.cs
             case "assistir-live": return await SandboxAssistirLiveAsync(arg);
             case "assistir-estado": return SandboxEstadoAssistir();
             case "assistir-parar": return await SandboxPararAssistirAsync(arg);

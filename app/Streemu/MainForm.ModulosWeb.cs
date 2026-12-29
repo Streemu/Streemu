@@ -31,6 +31,7 @@ public sealed partial class MainForm
         new(RotasDaCasca.Transmitir, ModuloDasReacoes), // a conversa da minha live (MainForm.Reacoes.cs)
         new(null, ModuloDosEmotes), // o catálogo dos emotes (MainForm.Emotes.cs)
         new(RotasDaCasca.Grupos, ModuloDosGrupos), // MainForm.GruposWeb.cs
+        new(RotasDaCasca.Grupos, ModuloDosEmotesDoGrupo), // MainForm.EmotesDoGrupoWeb.cs
         new(RotasDaCasca.Configuracoes, ModuloDaMinhaConta), // o Perfil: nome, avatar e conta (MainForm.ContaWeb.cs)
         new(RotasDaCasca.Entrada, ModuloDaEntrada), // a tela sem conta
         new(RotasDaCasca.Mumu, ModuloDaMumu), // fatia F

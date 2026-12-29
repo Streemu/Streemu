@@ -32,7 +32,7 @@ internal static class CartaoDeReacao
     /// <param name="emotes">Quem resolve os códigos; nulo = o de agora (<see cref="ImagensDosEmotes.Emotes"/>).</param>
     /// <param name="usados">Recebe, pelo id, os emotes dos lugares de <paramref name="animados"/>.</param>
     public static Bitmap Desenhar(MensagemDeReacao m, int vezes, Color corDoNome, AvatarImage? foto, double escala, int larguraMaxima, List<EmoteNoLugar>? animados = null,
-        Net.IResolvedorDeEmotes? emotes = null, Dictionary<string, Net.Emote>? usados = null)
+        Net.IResolvedorDeEmotes? emotes = null, Dictionary<string, Net.Emote>? usados = null, List<string>? comImagem = null)
     {
         emotes ??= ImagensDosEmotes.Emotes;
         int D(float v) => Math.Max(1, (int)Math.Round(v * escala));
@@ -50,6 +50,7 @@ internal static class CartaoDeReacao
             if (emote == null || ImagensDosEmotes.Imagem(emote, ladoDoEmote) is not { } imagem) { trechos.Add(new(pedaco, CorDoTexto, fonteDoTexto)); continue; }
             bool anima = animados != null && emote.Animado;
             if (anima && usados != null) usados[emote.Id] = emote;
+            comImagem?.Add(emote.Nome);
             trechos.Add(new("\uFFFC", CorDoTexto, ladoDoEmote, Imagem: imagem, Animado: anima ? emote.Id : null));
         }
         if (vezes > 1) trechos.Add(new($"  ×{vezes}", corDoNome, fonte, Forte: true));

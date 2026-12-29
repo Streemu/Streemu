@@ -42,7 +42,7 @@ internal interface IDonoDoPalco
     /// <summary>Os emotes que se mexem podem se mexer (a pessoa não pediu menos animação).</summary>
     bool AnimarEmotes => true;
     /// <summary>O menu de emotes acima de <paramref name="ancora"/> (na tela); nulo = não escolheu. <paramref name="devolverFoco"/> põe o teclado de volta em quem o abriu.</summary>
-    Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale) => Task.FromResult<string?>(null);
+    Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale, Net.ConjuntoDeEmotes? daLive) => Task.FromResult<string?>(null);
     void FecharEmotes() { }
 }
 

@@ -49,6 +49,15 @@ public static class Denuncia
         return t;
     }
 
+    /// <summary>Denúncia de um emote do grupo (spec 061, 9): sem captura, a imagem já está no servidor. Nulo = categoria desconhecida.</summary>
+    public static JsonObject? MontarCorpoDeEmote(string grupo, string emote, string categoria, string? texto)
+    {
+        if (!Categorias.Any(c => c.Codigo == categoria)) return null;
+        var corpo = new JsonObject { ["grupo"] = grupo, ["emote"] = emote, ["categoria"] = categoria };
+        if (LimparTexto(texto) is { } t) corpo["texto"] = t;
+        return corpo;
+    }
+
     /// <summary>
     /// O corpo do <c>POST /denuncia</c>: <c>{grupo, live, categoria, texto?, captura?}</c>. <paramref name="texto"/> e <paramref name="captura"/> só entram se existirem;
     /// em abuso infantil a imagem é largada mesmo que venha (o servidor também a descartaria, mas ela nem deve sair do PC).

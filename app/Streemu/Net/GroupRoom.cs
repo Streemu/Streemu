@@ -97,6 +97,8 @@ public sealed class GroupRoom : ISala
     public event Action? EncerrarLive;
     /// <summary>A live desta conta acabou (<c>live_encerrada</c>, spec 029, E5): o id da conta de quem transmitia.</summary>
     public event Action<string>? LiveEncerrada;
+    /// <summary>Os emotes do grupo mudaram (<c>{t:"emotes", versao}</c>, spec 061, 6.5): quem quiser relê a lista.</summary>
+    public event Action<int>? EmotesMudaram;
 
     static readonly System.Text.RegularExpressions.Regex ReConta = new(@"^c-[a-z0-9]{12}\z");
     /// <summary>Id de conta no formato que o servidor sorteia (<c>c-</c> e 12 letras minúsculas ou dígitos). Qualquer outra coisa não fecha player nenhum.</summary>
@@ -448,6 +450,9 @@ public sealed class GroupRoom : ISala
                 }
                 _telemetriaAgoraEm = DateTime.UtcNow;
                 TelemetryNow?.Invoke();
+                break;
+            case "emotes":
+                if ((m["versao"] as JsonValue)?.TryGetValue<int>(out var versaoDosEmotes) == true) EmotesMudaram?.Invoke(versaoDosEmotes);
                 break;
             case "encerrar_live":
                 EncerrarLive?.Invoke();

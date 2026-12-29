@@ -57,6 +57,8 @@ public interface ISala : IDisposable
     event Action? EncerrarLive { add { } remove { } }
     /// <summary>O servidor avisa que a live desta conta (o id) acabou, para quem assiste fechar o player (spec 029, E5). Chega a todos do grupo, inclusive a quem não assiste.</summary>
     event Action<string>? LiveEncerrada { add { } remove { } }
+    /// <summary>Os emotes do grupo mudaram: a versão nova (spec 061). Padrão vazio, como os de cima.</summary>
+    event Action<int>? EmotesMudaram { add { } remove { } }
 }
 
 /// <summary>Membro do grupo que não está conectado agora (só a sala com conta sabe quem são). <paramref name="Visual"/>: a insígnia continua aparecendo, esmaecida, com a pessoa offline (spec 042, 6).</summary>

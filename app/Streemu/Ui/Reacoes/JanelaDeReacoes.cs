@@ -22,7 +22,7 @@ internal sealed class JanelaDeReacoes : Form
     const int DonaVoltando = 3; // SW_PARENTOPENING
     const uint SemMexerNaDona = 0x200, Aparecer = 0x40, Sumir = 0x80; // SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SWP_HIDEWINDOW
 
-    sealed record Desenho(Bitmap Imagem, int Vezes, List<EmoteNoLugar> Emotes, Dictionary<string, Net.Emote> Usados, int Versao);
+    sealed record Desenho(Bitmap Imagem, int Vezes, List<EmoteNoLugar> Emotes, Dictionary<string, Net.Emote> Usados, int Versao, List<string> ComImagem);
 
     readonly bool _sobreOJogo;
     readonly PilhaDeReacoes _pilha;
@@ -43,6 +43,8 @@ internal sealed class JanelaDeReacoes : Form
     readonly Func<Net.IResolvedorDeEmotes> _emotes;
     /// <summary>Os cartões que estão inteiros na <see cref="_tela"/> e onde; nulo se algum entrava ou saía.</summary>
     List<(Desenho Desenho, Point Canto)>? _naTela;
+    /// <summary>Só o sandbox de dev: os emotes que saíram como imagem (e não como código) nos cartões.</summary>
+    internal IEnumerable<string> EmotesDesenhados => _desenhos.Values.SelectMany(d => d.ComImagem).Distinct().Order();
     /// <summary>Quantas vezes já desenhou (para a prova de que o emote anima sobre o vídeo e não sobre o jogo).</summary>
     internal int Pinturas { get; private set; }
     /// <summary>Em quantos desenhos algum emote mudou de quadro de verdade, com a tira pronta: redesenhar o parado não conta.</summary>
@@ -254,9 +256,10 @@ internal sealed class JanelaDeReacoes : Form
         var (cor, foto) = _quem.TryGetValue(i, out var q) ? q : (Color.White, null);
         var lugares = new List<EmoteNoLugar>();
         var usados = new Dictionary<string, Net.Emote>();
+        var comImagem = new List<string>();
         int versao = ImagensDosEmotes.Versao;
-        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura, _sobreOJogo ? null : lugares, _emotes(), usados);
-        return _desenhos[i] = new(nova, i.Vezes, lugares, usados, versao);
+        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura, _sobreOJogo ? null : lugares, _emotes(), usados, comImagem);
+        return _desenhos[i] = new(nova, i.Vezes, lugares, usados, versao, comImagem);
     }
 
     void RefazerEmotes(Graphics g, Desenho d, Point canto, long idade, bool anima)

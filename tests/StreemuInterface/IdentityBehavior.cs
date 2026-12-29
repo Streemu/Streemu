@@ -274,6 +274,7 @@ static class IdentityBehavior
                 ("[DouradoDegrade] = new(Color.FromArgb(164, 66, 0), Color.FromArgb(116, 96, 0), Color.FromArgb(255, 160, 60), Color.FromArgb(250, 230, 100)),", "paradas do degrade dourado das insignias (spec 042)"),
                 ("? (light ?? Theme.IsLight ? Color.FromArgb(118, 64, 214) : Color.FromArgb(184, 150, 255))", "cor do nome Lilas nas variantes clara e escura (spec 042): cor do item, nao do tema"),
             ],
+            ["MainForm.SandboxEmotes.cs"] = [("using (var g = Graphics.FromImage(imagem)) g.Clear(Color.FromArgb(255, semente & 255, (semente >> 8) & 255, (semente >> 16) & 255));", "imagem de teste do sandbox de emotes (spec 061): a cor sai do nome so para os bytes serem diferentes; nao e interface")],
             ["Ui/Insignias/JanelaDeRevelacao.cs"] =
             [
                 ("using (var fundo = new System.Drawing.Drawing2D.PathGradientBrush(caminho) { CenterColor = Color.FromArgb(0x3B, 0x2A, 0x6B), SurroundColors = [Color.FromArgb(0x1A, 0x14, 0x30)] })", "fundo roxo fixo da janela de revelacao de insignia (spec 042, 14): a janela e igual nos dois temas"),

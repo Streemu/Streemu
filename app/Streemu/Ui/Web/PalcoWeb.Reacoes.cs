@@ -6,7 +6,8 @@ using Streemu.Util;
 namespace Streemu.Ui.Web;
 
 /// <summary>As reações de uma live (spec 041): se dá para mandar agora, mandar (a recusa sai como <see cref="RecusaDaPonte"/>), se o botão ainda é novidade nela e o aviso de que o campo abriu.</summary>
-internal sealed record GanchoDeReacoes(Func<bool> Pode, Action<string> Mandar, Func<bool> Novidade, Action AbriuOCampo);
+/// <param name="Emotes">O que vale nesta live (spec 061: os grupos em comum); nulo = o de agora.</param>
+internal sealed record GanchoDeReacoes(Func<bool> Pode, Action<string> Mandar, Func<bool> Novidade, Action AbriuOCampo, Func<Net.ConjuntoDeEmotes>? Emotes = null);
 
 /// <summary>
 /// As mensagens sobre cada vídeo do palco. O vídeo é uma janela nativa por cima da página, então elas também são: uma por live, colada na peça, no canto de baixo à esquerda. Nascem na primeira
@@ -52,7 +53,7 @@ internal sealed partial class PalcoWeb
         bool Vale() => !_descartado && pedido == _pedidosDeEmote && !encerrou.IsCancellationRequested && Achar(id) != null && faixa is null or { IsDisposed: false, Visible: true };
         // a página que pediu morreu: o menu dela não fica na tela sem ter a quem responder
         using var fim = encerrou.Register(() => { if (_dono.Janela is { IsHandleCreated: true, IsDisposed: false } j) j.BeginInvoke(() => { if (pedido == _pedidosDeEmote) _dono.FecharEmotes(); }); });
-        try { return await _dono.EscolherEmoteAsync(id, ancora, () => DevolverTecladoABarra(faixa), Vale); }
+        try { return await _dono.EscolherEmoteAsync(id, ancora, () => DevolverTecladoABarra(faixa), Vale, live.Dados?.Reacoes?.Emotes?.Invoke()); }
         finally { if (pedido == _pedidosDeEmote) _emotesDe = null; }
     }
 
@@ -69,7 +70,8 @@ internal sealed partial class PalcoWeb
     internal void Reagiram(Viewer viewer, MensagemDeReacao m, Color cor, AvatarImage? foto)
     {
         if (_descartado || _reserva != null || !_dono.MostrarReacoes || _lives.FirstOrDefault(l => l.Viewer == viewer) is not { } live) return;
-        live.Reacoes ??= new JanelaDeReacoes(sobreOJogo: false, 4, () => _dono.AnimarEmotes);
+        // cada live desenha só com os emotes que valem nela (os grupos em comum): o que chegar depois, de outro grupo, segue como código (spec 061, 4.1)
+        live.Reacoes ??= new JanelaDeReacoes(sobreOJogo: false, 4, () => _dono.AnimarEmotes, () => live.Dados?.Reacoes?.Emotes?.Invoke() ?? ImagensDosEmotes.Emotes);
         SeguirReacoes(live, _dono.PalcoAVista);
         live.Reacoes.Acrescentar(m, cor, foto);
         SeguirReacoes(live, _dono.PalcoAVista);
@@ -150,6 +152,6 @@ internal sealed partial class PalcoWeb
     }
 
     /// <summary>Onde estão as mensagens de cada live agora (sandbox e testes).</summary>
-    internal IReadOnlyList<(string Id, Rectangle NaTela, int Quantas, IntPtr Janela, int Pinturas, int Quadros)> SituacaoDasReacoes() =>
-        _lives.Where(l => l.Reacoes is { IsDisposed: false }).Select(l => (l.Id, l.Reacoes!.AVista ? l.Reacoes.RetanguloNaTela : Rectangle.Empty, l.Reacoes.NaPilha, l.Reacoes.Handle, l.Reacoes.Pinturas, l.Reacoes.QuadrosDosEmotes)).ToList();
+    internal IReadOnlyList<(string Id, Rectangle NaTela, int Quantas, IntPtr Janela, int Pinturas, int Quadros, string[] Emotes)> SituacaoDasReacoes() =>
+        _lives.Where(l => l.Reacoes is { IsDisposed: false }).Select(l => (l.Id, l.Reacoes!.AVista ? l.Reacoes.RetanguloNaTela : Rectangle.Empty, l.Reacoes.NaPilha, l.Reacoes.Handle, l.Reacoes.Pinturas, l.Reacoes.QuadrosDosEmotes, l.Reacoes.EmotesDesenhados.ToArray())).ToList();
 }

@@ -49,21 +49,14 @@ public sealed partial class MainForm
         FaixaDesligar = DesligarPelaFaixa,
         FaixaSaibaMais = () => BeginInvoke(MostrarSobreDiagnostico),
         FaixaPolitica = () => BeginInvoke(() => Conta.AbrirNavegador(TextoDiagnostico.UrlPolitica)),
+        VerEmotes = VerEmotesDoGrupo, // MainForm.EmotesDoGrupo.cs
     });
 
     EstadoDosAvisos LerAvisos()
     {
         bool silenciado = ModoSilencio.Ativo;
         var linhas = new List<LinhaNaCentral>();
-        if (_centralAberta)
-        {
-            var (atividades, grupos) = LinhasDeAtividade();
-            for (int i = 0; i < atividades.Count; i++)
-            {
-                var a = atividades[i];
-                linhas.Add(new(a.Texto, a.Quando, a.Tipo, grupos?[i], a.Hora > _marcaDaCentral));
-            }
-        }
+        if (_centralAberta) linhas.AddRange(LinhasDoSino(_marcaDaCentral).Select(l => l.Linha));
         var faixaDeAtualizacao = _faixaDeAtualizacaoAberta && _update is { } u
             ? new FaixaDeAtualizacaoNaPagina(TextoDaFaixaDeAtualizacao(u), u.Notas, _updateButton.Text, !_updateButton.Enabled)
             : null;
@@ -76,6 +69,26 @@ public sealed partial class MainForm
         }
         return new(_centralAberta, _telaDaCentral, silenciado, silenciado ? "Silenciadas " + ModoSilencio.Descricao() : "Notificações ligadas",
             Silencio.Prazos.Select(p => p.Texto).ToList(), linhas, FrasesDeAtividade.Vazio, Theme.IsLight, faixaDeAtualizacao, faixaDoDiagnostico);
+    }
+
+    /// <summary>
+    /// As linhas do sino, da mais nova para a mais antiga: a atividade dos grupos e, para o dono, quem adicionou emote (spec 061). A central e o menu do sino (palco e Cinema) usam a mesma
+    /// lista, senão o ponto acenderia por algo que o menu não mostra.
+    /// </summary>
+    IReadOnlyList<(LinhaNaCentral Linha, AvisoDeEmotes? Emote)> LinhasDoSino(long marca)
+    {
+        var (atividades, grupos) = LinhasDeAtividade();
+        var comHora = new List<(long Hora, LinhaNaCentral Linha, AvisoDeEmotes? Emote)>();
+        for (int i = 0; i < atividades.Count; i++)
+        {
+            var a = atividades[i];
+            comHora.Add((a.Hora, new(a.Texto, a.Quando, a.Tipo, grupos?[i], a.Hora > marca), null));
+        }
+        var agora = DateTimeOffset.Now;
+        var meus = _salaUnida?.Grupos;
+        comHora.AddRange(AvisosDosEmotesDoGrupo().Select(a => (a.Hora, new LinhaNaCentral(a.Texto, FrasesDeAtividade.Quando(a.Hora, agora), "emote",
+            meus is { Count: > 1 } ? meus.FirstOrDefault(g => g.Id == a.Grupo).Nome : null, a.Novo, a.Grupo), (AvisoDeEmotes?)a)));
+        return [.. comHora.OrderByDescending(l => l.Hora).Select(l => (l.Linha, l.Emote))];
     }
 
     /// <summary>

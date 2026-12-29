@@ -19,7 +19,7 @@ export interface CategoriaDaDenuncia {
 export type EstadoDaJanela =
   | { readonly seq: number; readonly tipo: "nada" | "dialogo" }
   | { readonly seq: number; readonly tipo: "menu"; readonly titulo?: string | null; readonly itens: readonly ItemDoMenu[] }
-  | { readonly seq: number; readonly tipo: "emotes"; readonly animar: boolean }
+  | { readonly seq: number; readonly tipo: "emotes"; readonly animar: boolean; readonly grupos?: readonly string[] | null }
   | {
     readonly seq: number; readonly tipo: "denuncia"; readonly titulo: string; readonly texto: string; readonly podeCapturar: boolean; readonly textoMax: number;
     readonly categorias: readonly CategoriaDaDenuncia[];
@@ -106,7 +106,7 @@ export async function montarJanelaDePagina(raiz: HTMLElement, motor: Motor): Pro
       janela.append(menu.elemento);
       menu.focar();
     } else if (estado.tipo === "emotes") {
-      emotes = criarMenuDeEmotes({ aoEscolher: (item) => enviar("escolher", { seq: estado.seq, item }), aoFechar: () => enviar("fechar", { seq: estado.seq }) });
+      emotes = criarMenuDeEmotes({ aoEscolher: (item) => enviar("escolher", { seq: estado.seq, item }), aoFechar: () => enviar("fechar", { seq: estado.seq }), grupos: estado.grupos ?? undefined });
       janela.append(emotes.elemento);
       emotes.focar();
       emotes.animar(estado.animar);

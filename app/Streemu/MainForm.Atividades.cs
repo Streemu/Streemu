@@ -1,5 +1,6 @@
 using Streemu.Net;
 using Streemu.Ui;
+using Streemu.Ui.Web;
 
 namespace Streemu;
 
@@ -60,19 +61,26 @@ public sealed partial class MainForm
             aberto.Atualizar(linhas, grupos);
             MarcarAtividadesVistas(); // o que chega com o painel aberto já foi visto
         }
-        if (_centralAberta && _telaDaCentral == _telaNaCasca && JanelaAVista) MarcarAtividadesVistas(); // a central da casca, idem (MainForm.AvisosWeb.cs)
+        if (_centralAberta && _telaDaCentral == _telaNaCasca && JanelaAVista) // a central da casca, idem (MainForm.AvisosWeb.cs)
+        {
+            MarcarAtividadesVistas();
+            // o aviso de emote que aparece agora (a live acabou com a central aberta) é desenhado antes de contar como visto
+            if (MarcarAvisosDeEmoteVistos(AvisosDosEmotesDoGrupo())) AvisarModulo(AvisosDaPonte.Nome);
+        }
         var novas = !_salaDeConta || _room == null ? [] : _room.Atividades.Where(a => a.Hora > _state.AtividadeVista && Relevante(a, _room.MyId)).ToList();
-        string dica = novas.Count switch
+        // o emote não se mede pela atividade mais nova: enquanto a linha dele não for mostrada, o ponto fica (RegrasDoGrupoDeEmotes.Pendente)
+        int quantas = novas.Count + AvisosDosEmotesDoGrupo().Count(a => RegrasDoGrupoDeEmotes.Pendente(a, _state.AvisosDeEmoteVistos));
+        string dica = quantas switch
         {
             0 => "Atividade recente do grupo",
             1 => "1 novidade no grupo. Clique para ver.",
-            _ => $"{novas.Count} novidades no grupo. Clique para ver.",
+            _ => $"{quantas} novidades no grupo. Clique para ver.",
         };
-        string assinatura = $"{novas.Count > 0}|{dica}";
+        string assinatura = $"{quantas > 0}|{dica}";
         if (assinatura == _ultimaAtividade) return;
         _ultimaAtividade = assinatura;
-        _side.SetAtividade(novas.Count > 0, dica);
-        _flyout?.Panel.SetAtividade(novas.Count > 0, dica);
+        _side.SetAtividade(quantas > 0, dica);
+        _flyout?.Panel.SetAtividade(quantas > 0, dica);
     }
 
     void MarcarAtividadesVistas()

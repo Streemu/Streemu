@@ -4,7 +4,9 @@
 .menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; flex: none; padding: 4px 10px 4px 6px; border: 0; border-radius: var(--raio-p); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
 .menu-item:hover, .menu-item:focus { background: var(--neutral-hover); }
 .menu-item:focus-visible { outline-offset: -2px; }
-.menu-item.perigo { color: var(--error); }
+/* puxado para a cor do texto e com fundo próprio no mouse e no teclado: sobre o roxo do tema o vermelho puro não chegava a 4,5:1 */
+.menu-item.perigo { color: color-mix(in srgb, var(--tela-erro-texto) 80%, var(--text)); }
+.menu-item.perigo:hover, .menu-item.perigo:focus { background: color-mix(in srgb, var(--error) 10%, transparent); }
 .menu-item[aria-disabled="true"] { opacity: .5; cursor: default; }
 .menu-marca { display: grid; place-items: center; width: 16px; height: 16px; flex: none; }
 .menu-rotulo { min-width: 0; overflow-wrap: anywhere; }

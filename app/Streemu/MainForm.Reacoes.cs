@@ -157,7 +157,7 @@ public sealed partial class MainForm
                 break;
             case Reacoes.ReacaoDe when Reacoes.LerReacaoDe(msg) is { } r && _reacoesPorLigacao.ContainsKey(link.SessionId):
                 // o nome veio do host; quando conheço a pessoa vale o que eu uso para ela (o apelido local)
-                MostrarSobreOVideo(link, Mensagem(r.De, r.Nome, r.Texto, Reacoes.LerEmotes(msg)));
+                MostrarSobreOVideo(link, Mensagem(r.De, r.Nome, r.Texto, IdsNaLive(link, r.Texto, Reacoes.LerEmotes(msg))));
                 break;
         }
     }
@@ -178,14 +178,15 @@ public sealed partial class MainForm
         () => ReacoesDisponiveis && _reacoesPorLigacao.TryGetValue(link.SessionId, out var l) && l.Pode && link.Connected,
         texto => ReagirNaLive(link, texto),
         () => _ligacaoDaNovidade == link.SessionId,
-        AbriuOCampoDeReagir);
+        AbriuOCampoDeReagir,
+        () => EmotesDaLive(link));
 
     /// <summary>Manda para o host desta live; a recusa sai como a frase que a página mostra.</summary>
     void ReagirNaLive(PeerLink link, string texto)
     {
         if (!_links.ContainsKey(link.SessionId) || !_reacoesPorLigacao.TryGetValue(link.SessionId, out var live) || !live.Pode || !link.Connected)
             throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Esta live não está aceitando reações agora.");
-        var emotes = Emotes.Conjunto;
+        var emotes = EmotesDaLive(link); // só os grupos em comum com quem transmite (MainForm.EmotesDoGrupo.cs)
         texto = Reacoes.Limpar(texto, emotes: emotes);
         if (texto.Length == 0) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Escreva algo antes de enviar.");
         // queda de rede: o túnel só se dá por perdido em 8 s, e o que sai antes disso some depois de a página ter limpado o campo (teste entre PCs de 2026-12-27)
@@ -193,7 +194,7 @@ public sealed partial class MainForm
         if (!live.Balde.Tirar(Environment.TickCount64)) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Espere um instante para mandar outra.");
         var ids = Reacoes.EmotesDoTexto(texto, emotes); // só os de grupo; os globais valem pelo nome
         link.Tunnel.SendControl(Reacoes.MontarReacao(texto, ids));
-        MostrarSobreOVideo(link, Mensagem(_room?.MyId ?? "eu", Nick, texto, ids) with { Nome = "Você", Eu = true }); // na hora, sem esperar a volta: o host não devolve a minha
+        MostrarSobreOVideo(link, Mensagem(_room?.MyId ?? "eu", Nick, texto, IdsNaLive(link, texto, ids)) with { Nome = "Você", Eu = true }); // na hora, sem esperar a volta: o host não devolve a minha
     }
 
     void MostrarSobreOVideo(PeerLink link, MensagemDeReacao m)

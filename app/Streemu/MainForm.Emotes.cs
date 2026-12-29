@@ -34,8 +34,8 @@ public sealed partial class MainForm
     {
         bool aoVivo = FotoAoVivo, entrou = aoVivo && !Emotes.AoVivo;
         Emotes.AoVivo = aoVivo;
-        if (entrou) _ = Emotes.AtualizarAsync();
-        else Emotes.Tique();
+        if (entrou) { _ = Emotes.AtualizarAsync(); _ = _emotesDosGrupos?.LerTodosAsync(); }
+        else { Emotes.Tique(); _emotesDosGrupos?.Tique(); }
     }
 
     /// <summary>Catálogo novo ou imagem que chegou. Os avisos são juntados por quem recebe (uma imagem por vez não vira uma enxurrada na página).</summary>
@@ -43,6 +43,7 @@ public sealed partial class MainForm
     {
         ImagensDosEmotes.Avisar();
         AvisarModulo(EmotesDaPonte.Modulo);
+        AvisarModulo(EmotesDoGrupoDaPonte.Modulo); // as miniaturas do cartão e do painel
         AvisarModulo(ModuloReacoes); // a conversa redesenha as mensagens que ainda mostravam o código
         _janelaDePagina?.EmotesMudaram();
         PalcoDaCasca?.EmotesMudaram();

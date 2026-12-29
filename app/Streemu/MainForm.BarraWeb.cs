@@ -631,8 +631,10 @@ public sealed partial class MainForm
         bool novidade = _side.AtividadeNovaNaBarra;
         IReadOnlyList<(string, string, string?)> Atividades()
         {
-            var (linhas, grupos) = LinhasDeAtividade(); // grupos só vem com mais de um grupo
-            return linhas.Select((l, i) => (l.Texto, l.Quando, grupos?[i])).ToList();
+            var linhas = LinhasDoSino(_state.AtividadeVista).Take(AvisosDaPonte.LinhasNoMenuDoSino).ToList(); // as mesmas da central (MainForm.AvisosWeb.cs)
+            // aqui, e não depois de abrir: com a página ainda subindo, o menu só é montado mais tarde
+            if (MarcarAvisosDeEmoteVistos([.. linhas.Select(l => l.Emote).OfType<Net.AvisoDeEmotes>()])) BeginInvoke(AtualizarAtividades);
+            return linhas.Select(l => (l.Linha.Texto, l.Linha.Quando, l.Linha.Grupo)).ToList();
         }
         AbrirMenuDoApp("avisos", null, () => AvisosDaPonte.MenuDoSino(
             Atividades(), FrasesDeAtividade.Vazio, novidade, ModoSilencio.Ativo, ModoSilencio.Ligar,

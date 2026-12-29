@@ -8,6 +8,7 @@ import { com, el } from "./dom";
 import { criarFaixas } from "./faixas";
 import { icone } from "./icones";
 import { ErroDaPonte } from "./ponte";
+import { pedirPainelDosEmotes } from "./telas/emotes-grupo-pedido";
 
 export interface Central {
   readonly elemento: HTMLElement;
@@ -67,13 +68,24 @@ export function criarCentral(controle: Pick<ControleDosAvisos, "agir" | "fechar"
     const linhas = JSON.stringify(estado.atividades);
     if (linhas !== atividadesFeitas) {
       atividadesFeitas = linhas;
-      lista.replaceChildren(...estado.atividades.map((a) => el("li", a.novo ? "central-linha nova" : "central-linha", undefined, [
-        icone(iconeDaAtividade(a.tipo), 18),
-        el("div", "central-linha-texto", undefined, [
-          el("span", "", a.texto),
-          el("small", "", [a.novo ? "novo" : "", a.quando, a.grupo ?? ""].filter((s) => s !== "").join(" · ")),
-        ]),
-      ])));
+      lista.replaceChildren(...estado.atividades.map((a) => {
+        const linha = el("li", a.novo ? "central-linha nova" : "central-linha", undefined, [
+          icone(iconeDaAtividade(a.tipo), 18),
+          el("div", "central-linha-texto", undefined, [
+            el("span", "", a.texto),
+            el("small", "", [a.novo ? "novo" : "", a.quando, a.grupo ?? ""].filter((s) => s !== "").join(" · ")),
+          ]),
+        ]);
+        const grupo = a.emotesDe;
+        if (typeof grupo === "string") {
+          const ver = botao("Ver", "central-ver", () => { pedirPainelDosEmotes(grupo); controle.agir("verEmotes"); });
+          ver.setAttribute("aria-label", `Ver emotes: ${a.texto}`);
+          linha.classList.add("leva");
+          linha.addEventListener("click", (e) => { if (e.target !== ver) ver.click(); }); // a linha inteira vale; o teclado usa o botão
+          linha.append(ver);
+        }
+        return linha;
+      }));
     }
     lista.hidden = estado.atividades.length === 0;
     vazio.hidden = estado.atividades.length > 0;

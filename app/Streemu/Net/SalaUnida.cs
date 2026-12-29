@@ -35,6 +35,8 @@ public sealed class SalaUnida : ISala
     public event Action? AtividadesMudaram;
     public event Action? EncerrarLive;
     public event Action<string>? LiveEncerrada;
+    /// <summary>Os emotes de um grupo mudaram (spec 061): o id dele, para reler só a lista dele.</summary>
+    public event Action<string>? EmotesDoGrupoMudaram;
     /// <summary>Só o "sessao" (a sessão da conta acabou) sobe como <see cref="Encerrada"/>: vale para todos os grupos. Removido e saiu são de UM grupo: ver <see cref="GrupoEncerrado"/>.</summary>
     public event Action<string>? Encerrada;
     /// <summary>Um grupo acabou para esta pessoa (removido, saiu): (id do grupo, motivo). A sala dele já foi tirada daqui.</summary>
@@ -50,7 +52,13 @@ public sealed class SalaUnida : ISala
     /// <summary>Põe uma sala. A nova já recebe o apelido e a live de agora. Com o mesmo id de grupo, troca a antiga.</summary>
     public void Adicionar(string grupoId, string nome, ISala sala)
     {
-        Action aoMudar = Mudou;
+        var volta = new VoltaDaSala(); // o servidor não repete o aviso dos emotes: a sala que caiu e voltou faz reler
+        volta.Voltou(sala.Connected);
+        Action aoMudar = () =>
+        {
+            if (volta.Voltou(sala.Connected)) EmotesDoGrupoMudaram?.Invoke(grupoId);
+            Mudou();
+        };
         // a mesma conta pode estar em dois grupos: o cx só vale na sala por onde veio, então a mensagem leva o grupo para a resposta voltar pela mesma
         Action<string, string, JsonObject> aoMensagem = (de, ap, msg) => { if (msg.ContainsKey(GroupRoom.ChaveDoCx)) msg[ChaveDoGrupo] = grupoId; Message?.Invoke(de, ap, msg); };
         Action<string, JsonObject?> aoNaoEntregue = (para, msg) => AoNaoEntregue(sala, para, msg);
@@ -59,9 +67,10 @@ public sealed class SalaUnida : ISala
         Action<string> aoEncerrar = motivo => AoEncerrar(grupoId, sala, motivo);
         Action aoEncerrarLive = () => EncerrarLive?.Invoke();
         Action<string> aoLiveEncerrada = conta => LiveEncerrada?.Invoke(conta);
+        Action<int> aoEmotes = _ => EmotesDoGrupoMudaram?.Invoke(grupoId);
         sala.Changed += aoMudar; sala.Message += aoMensagem; sala.Undeliverable += aoNaoEntregue; sala.TelemetryNow += aoTelemetria; sala.Encerrada += aoEncerrar; sala.AtividadesMudaram += aoAtividade;
-        sala.EncerrarLive += aoEncerrarLive; sala.LiveEncerrada += aoLiveEncerrada;
-        Action desligar = () => { sala.Changed -= aoMudar; sala.Message -= aoMensagem; sala.Undeliverable -= aoNaoEntregue; sala.TelemetryNow -= aoTelemetria; sala.Encerrada -= aoEncerrar; sala.AtividadesMudaram -= aoAtividade; sala.EncerrarLive -= aoEncerrarLive; sala.LiveEncerrada -= aoLiveEncerrada; };
+        sala.EncerrarLive += aoEncerrarLive; sala.LiveEncerrada += aoLiveEncerrada; sala.EmotesMudaram += aoEmotes;
+        Action desligar = () => { sala.Changed -= aoMudar; sala.Message -= aoMensagem; sala.Undeliverable -= aoNaoEntregue; sala.TelemetryNow -= aoTelemetria; sala.Encerrada -= aoEncerrar; sala.AtividadesMudaram -= aoAtividade; sala.EncerrarLive -= aoEncerrarLive; sala.LiveEncerrada -= aoLiveEncerrada; sala.EmotesMudaram -= aoEmotes; };
         var nova = new Entrada(grupoId, nome, sala, desligar);
         Entrada? antiga;
         lock (_gate)

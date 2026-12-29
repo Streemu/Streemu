@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "fe0f64049a7c397fc8ad552e05b1b83d7e09b38a",
-    "notas":  "- Segura as paradas pequenas na memória e repete o que falhou nos emotes\n- Corrige os pontos da revisão dos emotes\n- Faz a interface web usar o catálogo de emotes e prepara o menu para grupos\n- Faz o app Windows ler os emotes do catálogo do servidor",
+    "privado":  "9c4e66ada4cd87c7b9174677ed5146c8351fe310",
+    "notas":  "- Marca o aviso de emote só quando a linha aparece\n- Prova no sandbox o emote do grupo sobre o vídeo de quem assiste\n- Corrige os emotes do grupo depois das revisões\n- Melhora o contraste do Remover no menu e usa as classes da conversa na prévia (spec 061, E6)\n- Adiciona o sandbox dos emotes do grupo e documenta o módulo (spec 061, E6)\n- Avisa o dono na central quando alguém adiciona emote no grupo (spec 061, E6)\n- Corrige o painel dos emotes do grupo no estreito e junto do erro (spec 061, E6)\n- Ajusta os emotes do grupo à base nova e testa o modelo da tela (spec 061, E6)\n- Adiciona a tela dos emotes do grupo na interface web (spec 061, E6)\n- Adiciona o módulo emotesgrupo na ponte (spec 061, E6)\n- Adiciona a rede e os modelos dos emotes do grupo no app (spec 061, E6)",
     "obrigatoria":  false
 }

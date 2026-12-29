@@ -262,6 +262,7 @@ public sealed partial class MainForm
             var unida = new SalaUnida(conta.ContaId, Nick);
             unida.GrupoEncerrado += (gid, motivo) => Ui(() => AoGrupoEncerrado(gid, motivo));
             unida.Encerrada += motivo => Ui(() => AoSessaoEncerrada(motivo));
+            unida.EmotesDoGrupoMudaram += gid => Ui(() => EmotesDoGrupoAvisados(gid)); // MainForm.EmotesDoGrupo.cs
             _salaUnida = unida;
             TrocarSala(unida);
             _salaDeConta = true;
@@ -304,6 +305,7 @@ public sealed partial class MainForm
         if (abertas > 0) TeleConta("sala_conta", new JsonObject { ["grupo"] = _contaGrupoId, ["grupos"] = devem.Count });
         AtualizarFiltroGrupos();
         AtualizarGruposUi();
+        SincronizarEmotesDosGrupos();
         OnRoomChanged();
     }
 
@@ -312,6 +314,7 @@ public sealed partial class MainForm
     {
         _salaDeConta = false; _contaGrupoId = null; _salaUnida = null;
         TrocarSala(new SalaUnida("", Nick));
+        EsquecerEmotesDosGrupos();
         AtualizarFiltroGrupos();
         AtualizarGruposUi();
     }

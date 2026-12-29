@@ -60,6 +60,7 @@
     <Compile Include="..\Streemu\Net\TurnClient.cs" Link="Net\TurnClient.cs" />
     <Compile Include="..\Streemu\Net\Upnp.cs" Link="Net\Upnp.cs" />
     <Compile Include="..\Streemu\Net\VisualPublico.cs" Link="Net\VisualPublico.cs" />
+    <Compile Include="..\Streemu\Net\VoltaDaSala.cs" Link="Net\VoltaDaSala.cs" />
     <!-- Media/ inteira, menos o CaptureTest.cs (diagnóstico do app: usa UsoGpu e SystemInfo) -->
     <Compile Include="..\Streemu\Media\*.cs" Exclude="..\Streemu\Media\CaptureTest.cs" Link="Media\%(Filename)%(Extension)" />
     <Compile Include="..\Streemu\Util\AdvancedColor.cs" Link="Util\AdvancedColor.cs" />

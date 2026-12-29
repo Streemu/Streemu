@@ -16,6 +16,8 @@ export const avisosFalso: ModuloFalso<Editavel<EstadoDosAvisos>> = {
       { texto: "Bruno está ao vivo: Stardew Valley", quando: "agora", tipo: "live", grupo: null, novo: true },
       { texto: "Ana começou a assistir você", quando: "há 12 min", tipo: "assistindo", grupo: "Jogatina de sexta", novo: false },
       { texto: "Caio abriu um filme", quando: "ontem", tipo: "filme", grupo: null, novo: false },
+      // ?avisos=emote: a linha do dono, que leva ao painel (spec 061)
+      ...(parametro("avisos") === "emote" ? [{ texto: "Teteu adicionou :festa:", quando: "há 2 h", tipo: "emote", grupo: null, novo: true, emotesDe: "g1" }] : []),
     ],
     vazio: "Nada por aqui ainda. Quando alguém do grupo entrar ao vivo ou abrir um filme, aparece aqui.",
     temaClaro: false,
@@ -32,6 +34,7 @@ export const avisosFalso: ModuloFalso<Editavel<EstadoDosAvisos>> = {
     ligar: (e) => { e.silencio = { ...e.silencio, ativo: false, texto: "Notificações ligadas" }; },
     tema: (e) => { e.temaClaro = !e.temaClaro; },
     fechar: (e) => { e.aberta = false; },
+    verEmotes: (e) => { e.aberta = false; },
     atualizar: (e) => { if (e.atualizacao) e.atualizacao = { ...e.atualizacao, botao: "Baixando 40%...", ocupado: true }; },
     "faixa.ok": (e) => { e.diagnostico = null; },
     "faixa.desligar": (e) => { e.diagnostico = null; },

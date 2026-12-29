@@ -1,0 +1,143 @@
+/* Os emotes do grupo (spec 061): a linha no cartão, o painel e o fluxo de adicionar. Só os tokens do tema; o que se mexe é transform e opacity. */
+
+/* a linha do cartão: um bolso pespontado, baixo, entre o título e as pessoas */
+.eg-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 48px; padding: 6px 8px 6px 12px; border: 1.5px dashed var(--costura); border-radius: var(--raio-controle); }
+.eg-linha[hidden] { display: none; }
+.eg-linha > .botao { margin-left: auto; }
+.eg-frase { flex: 1 1 8ch; min-width: 0; }
+.eg-tira { display: flex; gap: 4px; }
+.eg-tira .emote, .eg-tira .eg-vazio { width: 28px; height: 28px; border-radius: 9px; }
+.eg-conta { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* o ponto de novidade do dono */
+.com-novidade { position: relative; }
+.eg-ver.com-novidade::after, .eg-emote.com-novidade::after { content: ""; position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-soft); box-shadow: 0 0 0 2px var(--surface-raised); }
+.eg-emote.com-novidade::after { top: 6px; right: 10px; }
+
+.eg-vazio { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 16px; background: var(--selection-soft); color: var(--text-muted); }
+.eg-vazio.grande { width: 120px; height: 120px; border-radius: 28px; }
+
+/* o painel */
+.eg-fundo { position: fixed; inset: 0; z-index: 90; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px; background: color-mix(in srgb, var(--title-bar) 72%, transparent); animation: dlg-entra .14s ease-out; }
+.eg-fundo[hidden] { display: none; }
+.eg { position: relative; display: flex; flex-direction: column; width: min(600px, 100%); max-height: 100%; min-height: min(440px, 100%); border: 1px solid var(--card-border); border-radius: var(--raio-g);
+  background: var(--surface-raised); color: var(--text); box-shadow: var(--sombra-cartao); animation: dlg-sobe .16s ease-out; }
+.eg *, .eg *::before, .eg *::after { box-sizing: border-box; }
+.eg::before { content: ""; position: absolute; inset: 5px; border: 1.5px dashed var(--costura); border-radius: calc(var(--raio-g) - 4px); pointer-events: none; }
+.eg.eg-arrastando::before { border-color: var(--accent-soft); border-width: 2px; }
+.eg-topo { display: flex; align-items: center; gap: 10px; padding: 18px 18px 12px 24px; }
+.eg-titulo { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tipo-heading); line-height: 1.3; font-weight: 700; }
+.eg-titulo:focus { outline: none; }
+.eg-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eg-icone { display: grid; place-items: center; flex: none; width: 34px; padding: 0; }
+.eg-icone[hidden], .eg-total[hidden] { display: none; }
+.eg-topo .eg-icone:first-child { margin-left: -8px; }
+.eg-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 16px; scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) transparent; scrollbar-gutter: stable; }
+.eg-erro { margin: 0; padding: 0 24px 8px; }
+.eg-form > .eg-erro { padding: 0; }
+.eg-erro:empty, .eg-erro-campo:empty, .eg-codigo:empty { display: none; }
+.eg-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 24px 20px; border-top: 1.5px dashed var(--costura); margin-inline: 8px; padding-inline: 16px; }
+.eg-pe[hidden] { display: none; }
+.eg-so-eu { display: flex; align-items: center; gap: 10px; min-height: 38px; font-size: var(--tipo-caption); font-weight: 600; }
+.eg-so-eu[hidden] { display: none; }
+.eg-so-eu label { cursor: pointer; }
+.eg-adicionar { margin-left: auto; }
+.eg-adicionar[hidden] { display: none; }
+
+/* a grade */
+.eg-nota { margin: 0 0 12px; }
+.eg-nota[hidden] { display: none; }
+.eg-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.eg-grade[hidden] { display: none; }
+.eg-item { display: flex; min-width: 0; }
+.eg-emote { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 8px 4px 6px; border: 0; border-radius: var(--raio-controle); background: none; color: inherit; font: inherit; cursor: pointer; }
+.eg-emote .emote { width: 56px; height: 56px; transition: transform .14s ease-out; }
+.eg-emote:hover, .eg-emote:focus-visible, .eg-emote[aria-expanded="true"] { background: var(--selection-soft); }
+.eg-emote:hover .emote { transform: scale(1.08); }
+.eg-emote:focus-visible { outline-offset: -2px; }
+.eg-emote.bloqueado .eg-nome, .eg-emote.bloqueado .eg-vazio { opacity: .55; }
+.eg-nome { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--tipo-note); }
+.eg-emote:hover .eg-nome, .eg-emote:focus-visible .eg-nome { color: var(--text); }
+.eg-chegou .eg-emote { animation: eg-pisca 1.2s ease-out 2; }
+@keyframes eg-pisca { 0%, 55% { background: var(--selection); } 100% { background: transparent; } }
+.eg-grade-vazia { margin: 0; padding: 48px 16px; text-align: center; }
+.eg-grade-vazia[hidden] { display: none; }
+.eg-fundo ~ .menu-suspenso, .eg .menu-suspenso { z-index: 5; }
+
+/* impedidos e removidos */
+.eg-extras:not(:empty) { margin-top: 16px; }
+.eg-secao { margin-top: 4px; }
+.eg-dobra { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px 0 2px; border: 0; border-radius: var(--raio-controle); background: none; color: var(--text-muted); font: inherit; font-size: var(--tipo-caption); font-weight: 700; cursor: pointer; }
+.eg-dobra:hover { color: var(--text); }
+.eg-dobra .icone { width: 14px; height: 14px; }
+.eg-lista { margin: 4px 0 0; padding: 0; list-style: none; }
+.eg-lista[hidden] { display: none; }
+.eg-linha-extra { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0 4px 8px; }
+.eg-linha-extra .emote, .eg-linha-extra .eg-vazio { width: 36px; height: 36px; border-radius: 10px; }
+.eg-quem { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; overflow-wrap: anywhere; }
+
+/* formulários (renomear, remover, denunciar, conferir) */
+.eg-form { display: flex; flex-direction: column; gap: 12px; }
+.eg-botoes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.eg-quem-ve { flex: 1 1 12ch; margin: 0; }
+.eg[data-vista="renomear"] .eg-form, .eg[data-vista="remover"] .eg-form, .eg[data-vista="denunciar"] .eg-form { max-width: 420px; margin-inline: auto; }
+.eg-destaque { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.eg-destaque .emote, .eg-destaque .eg-vazio { width: 96px; height: 96px; }
+.eg-texto { margin: 0; color: var(--text-muted); text-align: center; text-wrap: balance; }
+.eg-campo .campo { max-width: none; }
+.eg-erro-campo { margin: 6px 0 0; }
+.eg-codigo { margin: 6px 0 0; overflow-wrap: anywhere; }
+.eg-codigo.atencao { color: var(--text); }
+.eg-codigo.atencao::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); }
+.eg-opcoes { display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0; border: 0; }
+.eg-opcao { display: flex; align-items: center; gap: 10px; min-height: 30px; cursor: pointer; }
+.eg-opcao input { appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border: 1.5px solid var(--border); border-radius: 50%; background: var(--surface-input); cursor: pointer; }
+.eg-opcao input:checked { border: 5px solid var(--accent); background: var(--accent-text); }
+.eg-detalhes { max-width: none; height: auto; padding-block: 8px; resize: vertical; }
+
+/* escolher o arquivo */
+.eg-soltar { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 240px; padding: 24px; border: 2px dashed var(--costura); border-radius: var(--raio-g);
+  background: color-mix(in srgb, var(--selection-soft) 50%, transparent); color: var(--text); font: inherit; cursor: pointer; }
+.eg-soltar:hover, .eg-arrastando .eg-soltar { border-color: var(--accent-soft); background: var(--selection-soft); }
+.eg-soltar strong { font-size: var(--tipo-action); }
+.eg-soltar .icone { width: 28px; height: 28px; color: var(--accent-soft); }
+.eg-soltar > span { color: var(--text-muted); }
+.eg-ao-vivo { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--warn-border); border-radius: var(--raio-controle); background: var(--warn-surface); font-size: var(--tipo-caption); }
+.eg-ao-vivo .icone { width: 16px; height: 16px; margin-top: 1px; }
+.eg-preparando { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 260px; color: var(--text-muted); }
+.eg-preparando .eg-vazio { animation: eg-respira 1.2s ease-in-out infinite alternate; }
+@keyframes eg-respira { from { opacity: .45; } to { opacity: 1; } }
+
+/* conferir: a prévia grande e a conversa de mentira */
+.eg-revisar { display: grid; grid-template-columns: 192px minmax(0, 1fr); gap: 20px; align-items: start; }
+.eg-coluna { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.eg-previa { display: grid; place-items: center; width: 192px; height: 192px; border-radius: var(--raio-g); background: var(--selection-soft); }
+.eg-previa .emote { width: 160px; height: 160px; transition: opacity .12s; }
+.eg-previa.eg-refazendo .emote { opacity: .4; }
+.eg-preencher { display: flex; align-items: center; gap: 10px; font-size: var(--tipo-note); color: var(--text-muted); }
+.eg-preencher label { cursor: pointer; }
+.eg-dados > .rotulo { margin: 2px 0 -6px; }
+.eg-conversas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+/* os dois fundos da conversa são fixos: a prévia mostra o emote no tema de quem recebe, qualquer que seja o meu */
+.eg-conversa { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; border-radius: var(--raio-controle); }
+.eg-conversa.escuro { background: #2A2640; color: #F4F0FA; }
+.eg-conversa.claro { background: #F4F3F8; color: #343144; box-shadow: inset 0 0 0 1px #C9C6D6; }
+
+/* cartão estreito: menos miniaturas, para o botão continuar na mesma linha */
+@container grupo (max-width: 380px) { .eg-tira > :nth-child(n+5) { display: none; } }
+@container grupo (max-width: 340px) { .eg-tira > :nth-child(n+4) { display: none; } }
+
+@media (max-width: 620px) {
+  .eg-fundo { padding: 0; }
+  .eg { width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; }
+  .eg-revisar { grid-template-columns: minmax(0, 1fr); }
+  .eg-coluna:first-child { align-items: center; }
+  .eg-previa { width: 160px; height: 160px; }
+  .eg-previa .emote { width: 132px; height: 132px; }
+  .eg-adicionar { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eg-fundo, .eg, .eg-chegou .eg-emote, .eg-preparando .eg-vazio { animation: none; }
+  .eg-emote .emote, .eg-previa .emote { transition: none; }
+}
+.eg[data-leve="1"], .eg[data-leve="1"] * { animation: none !important; transition: none !important; }
+.eg[data-leve="1"] .eg-chegou .eg-emote { background: var(--selection-soft); }

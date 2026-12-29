@@ -6,7 +6,8 @@ namespace Streemu.Ui.Web;
 /// <summary>Uma linha da atividade do grupo na central de avisos.</summary>
 /// <param name="Grupo">Só com mais de um grupo.</param>
 /// <param name="Novo">Chegou depois da última vez que a pessoa olhou.</param>
-internal sealed record LinhaNaCentral(string Texto, string Quando, string Tipo, string? Grupo, bool Novo);
+/// <param name="EmotesDe">Linha que leva a algum lugar: o grupo cujo painel de emotes o "Ver" abre.</param>
+internal sealed record LinhaNaCentral(string Texto, string Quando, string Tipo, string? Grupo, bool Novo, string? EmotesDe = null);
 
 /// <summary>A faixa "Nova versão" como a casca a desenha (o mesmo texto e botão da faixa de sempre).</summary>
 internal sealed record FaixaDeAtualizacaoNaPagina(string Texto, string Notas, string Botao, bool Ocupado);
@@ -35,6 +36,8 @@ internal sealed class FonteDosAvisos
     public required Action FaixaDesligar { get; init; }
     public required Action FaixaSaibaMais { get; init; }
     public required Action FaixaPolitica { get; init; }
+    /// <summary>"Ver" numa linha de emote: leva à tela Grupos (a página é que abre o painel do grupo).</summary>
+    public Action? VerEmotes { get; init; }
 }
 
 /// <summary>
@@ -90,6 +93,7 @@ internal static class AvisosDaPonte
         ["atividades"] = new JsonArray(e.Atividades.Select(a => (JsonNode?)new JsonObject
         {
             ["texto"] = a.Texto, ["quando"] = a.Quando, ["tipo"] = a.Tipo, ["grupo"] = string.IsNullOrEmpty(a.Grupo) ? null : a.Grupo, ["novo"] = a.Novo,
+            ["emotesDe"] = a.EmotesDe,
         }).ToArray()),
         ["vazio"] = e.Vazio,
         ["temaClaro"] = e.TemaClaro,
@@ -114,6 +118,7 @@ internal static class AvisosDaPonte
             .Acao("ligar", _ => { fonte.Ligar(); return null; })
             .Acao("tema", _ => { fonte.AlternarTema(); return null; })
             .Acao("fechar", _ => { fonte.Fechar(); return null; })
+            .Acao("verEmotes", _ => { fonte.VerEmotes?.Invoke(); return null; })
             .Acao("atualizar", _ =>
             {
                 if (fonte.Ler().Atualizacao is not { Ocupado: false }) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, FraseSemAtualizacao);

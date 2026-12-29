@@ -10,6 +10,7 @@ import { abrirMenuSuspenso } from "../menu";
 import { avatarComMoldura, dataSegura, insigniaComMoldura, type Molduras } from "../perfil-pecas";
 import { ErroDaPonte } from "../ponte";
 import { cartao, criarPagina, erroComTentar, esqueleto, estadoVazio, grade, rodapeComMumu } from "./base";
+import { criarEmotesDoGrupo } from "./emotes-grupo";
 import type { TelaWeb } from "./tipos";
 
 export interface PessoaDoGrupo {
@@ -76,6 +77,7 @@ export const telaGrupos: TelaWeb = {
   criar({ motor }) {
     const pagina = criarPagina({ titulo: "Grupos", icone: "grupos" });
     const modulo = motor.modulo<EstadoDosGrupos>("grupos");
+    const emotes = criarEmotesDoGrupo(motor); // a linha no cartão e o painel: módulo próprio (spec 061)
     let molduras: Molduras = {};
     let ligada = false;
     let ultimo: EstadoDosGrupos | undefined;
@@ -180,6 +182,7 @@ export const telaGrupos: TelaWeb = {
           el("div", "grupos-titulos", undefined, [el("h2", "t-secao", g.nome), el("span", "t-apoio", g.detalhe)]),
           acoes,
         ]),
+        emotes.linha(g.id),
         pessoas,
       ], "grupos-cartao"), { "data-grupo": g.id });
     };
@@ -242,7 +245,9 @@ export const telaGrupos: TelaWeb = {
           void motor.perfil?.perfilMolduras().then((m) => { molduras = m; if (ultimo !== undefined) desenhar(ultimo); }, () => {});
         }
         carregar();
+        emotes.mostrar();
       },
+      sair: () => emotes.esconder(),
     };
   },
 };

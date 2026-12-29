@@ -15,6 +15,7 @@ static void Igual<T>(T veio, T esperado, string que = "") { if (!Equals(veio, es
 static void Sim(bool ok, string que) { if (!ok) throw new Exception(que); }
 
 CasosDoCatalogo.Registrar(Caso);
+CasosDosEmotesDoGrupo.Registrar(Caso);
 
 Caso("texto-limpo", () =>
 {

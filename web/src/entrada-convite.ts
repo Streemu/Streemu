@@ -37,6 +37,30 @@ export function guardarConviteDoEndereco(): void {
   history.replaceState(null, "", location.pathname + location.search);
 }
 
+// O código do link da live (spec 059). Só a página /l/<código> do site o guarda, no clique em "Assistir no navegador"; a interface web só o lê e apaga. Ele NUNCA é
+// aceito pelo endereço: um link pronto para a /app com o código poria a pessoa num grupo sem o aceite que a página /l/ mostra.
+export const CHAVE_DO_LINK_DA_LIVE = "streemu.linklive.pendente"; // a mesma de site/public/link.js, que grava `CODIGO:hora do clique em ms`
+/** Passado isto o clique já não vale como aceite: ninguém deve entrar num grupo por uma aba esquecida no login. */
+export const VALIDADE_DO_LINK_DA_LIVE_MS = 30 * 60_000;
+const FORMATO_DO_LINK_DA_LIVE = /^([ABCDEFGHJKMNPQRSTUVWXYZ23456789]{20}):(\d{1,15})$/;
+
+/** O código guardado há pouco nesta aba pelo clique na página do link, ou "". Velho, sem hora ou fora do formato é descartado. */
+export function linkDaLivePendente(): string {
+  try {
+    const guardado = sessionStorage.getItem(CHAVE_DO_LINK_DA_LIVE);
+    if (guardado === null) return "";
+    const [, codigo = "", hora = ""] = FORMATO_DO_LINK_DA_LIVE.exec(guardado) ?? [];
+    const idade = Date.now() - Number(hora);
+    if (codigo && idade >= -60_000 && idade <= VALIDADE_DO_LINK_DA_LIVE_MS) return codigo;
+    esquecerLinkDaLive();
+    return "";
+  } catch { return ""; }
+}
+
+export function esquecerLinkDaLive(): void {
+  try { sessionStorage.removeItem(CHAVE_DO_LINK_DA_LIVE); } catch { /* sem armazenamento: nada a apagar */ }
+}
+
 // A live que o link "Abrir no navegador" do Discord quer abrir (/app/assistir#live=ID): mesmo caminho do convite (fragmento, sessionStorage na aba, barra limpa).
 // O id é o mesmo que o relay aceita em /assistir/<id>.
 export const CHAVE_DA_LIVE_PENDENTE = "streemu.live.pendente";

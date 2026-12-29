@@ -6,7 +6,7 @@ import { criarCanalFalso } from "../src/modulos-falsos/canal";
 import { criarPalcoFalso, liveDeExemplo, palcoDeExemplo, type PalcoFalso } from "../src/modulos-falsos/palco";
 import {
   ESPERA_DO_VOLUME_MS, SUMIR_DEPOIS_MS, criarEnviadorDeLayout, criarEnvioPorQuadro, criarVolumeLocal, faltaParaSumir, limitarVolume, liveDosControles,
-  novoGesto, teclaDoPalco, temVideo, tempoNoAr, textoNoLugar, type GestoDoPalco,
+  DICA_DO_LINK, mostraLinkDaLive, novoGesto, teclaDoPalco, temVideo, tempoNoAr, textoNoLugar, type GestoDoPalco,
 } from "../src/telas/palco-modelo";
 
 const gesto = (n: number, tipo: GestoDoPalco["tipo"], extra: Partial<GestoDoPalco> = {}): GestoDoPalco => ({ n, id: "p1", tipo, x: 0, y: 0, alvo: null, ...extra });
@@ -136,4 +136,21 @@ test("palco de mentira: os casos da prova e as ações", async () => {
   await palco.acao("parar", { id: "p2" });
   assert.equal(palco.estado?.lives.length, 1);
   await assert.rejects(palco.acao("mudo", { id: "p9" }));
+});
+
+test("palco: o link da live só aparece na própria prévia, com o app dizendo que vale e com quem atenda", () => {
+  const minha = palcoDeExemplo("previa").lives[1]!;
+  assert.equal(mostraLinkDaLive(minha, true), true);
+  assert.equal(mostraLinkDaLive(minha, false), false, "a faixa solta não tem os botões");
+  assert.equal(mostraLinkDaLive({ ...minha, linkDaLive: false }, true), false, "privada, sem navegador ou fora do ar: some");
+  assert.equal(mostraLinkDaLive({ ...liveDeExemplo(0), linkDaLive: true }, true), false, "nunca na live de outra pessoa");
+  assert.ok(DICA_DO_LINK.includes("grupo separado"));
+});
+
+test("palco: o app de mentira só aceita copiar o link de quem o mostra", async () => {
+  const palco = criarModulo<PalcoFalso>(criarCanalFalso({ palco: criarPalcoFalso(() => palcoDeExemplo("previa")) }), "palco");
+  await palco.obter();
+  await palco.acao("copiarLink", { id: "p2", x: 1, y: 2, largura: 3, altura: 4 });
+  await assert.rejects(palco.acao("copiarLink", { id: "p1", x: 1, y: 2, largura: 3, altura: 4 }));
+  await assert.rejects(palco.acao("copiarLink", { id: "p9", x: 1, y: 2, largura: 3, altura: 4 }));
 });

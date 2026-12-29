@@ -500,6 +500,106 @@ Caso("link-de-convite-aceita-hifens-minusculas-e-link-https-e-recusa-o-resto", (
     return Task.CompletedTask;
 });
 
+// ---- link da live (spec 059, F3)
+
+Caso("link-da-live-parser-aceita-hifens-e-minusculas-e-nao-se-confunde-com-os-outros", () =>
+{
+    const string codigo = "ABCD2345EFGHJKMNPQRS";
+    Exige(AppLink.LiveCodeFrom("streemu://live/" + codigo) == codigo, "link simples");
+    Exige(AppLink.LiveCodeFrom("streemu://live/abcd-2345-efgh-jkmn-pqrs/") == codigo, "hífens, minúsculas e barra no fim");
+    Exige(AppLink.LiveCodeFrom("STREEMU://LIVE/" + codigo) == codigo, "esquema em maiúsculas");
+    Exige(AppLink.LiveCodeFrom("streemu://grupo/" + codigo) == null && AppLink.LiveCodeFrom("streemu://assistir/" + codigo) == null, "outro caminho");
+    Exige(AppLink.LiveCodeFrom("streemu://live/ABCD2345EFGHJKMN") == null, "16 letras é o tamanho do convite");
+    Exige(AppLink.LiveCodeFrom("streemu://live/" + codigo + "A") == null && AppLink.LiveCodeFrom("streemu://live/" + codigo[..19] + "1") == null, "tamanho errado ou letra fora do alfabeto");
+    Exige(AppLink.LiveCodeFrom(null) == null && AppLink.LiveCodeFrom(codigo) == null, "nulo e código solto");
+    Exige(AppLink.InviteFrom("streemu://live/" + codigo) == null && AppLink.StreamIdFrom("streemu://live/" + codigo) == null && !AppLink.IsDiscordLaunch("streemu://live/" + codigo), "os outros parsers ignoram o link da live");
+    Exige(LinkDaLive.GrupoDoCodigo(codigo) == "ABCD2345" && LinkDaLive.GrupoDoCodigo("STREEMU2ABCDEFGHJKMN") == "grupo", "grupo do código, com o grupo antigo");
+    return Task.CompletedTask;
+});
+
+Caso("link-da-live-botao-e-pergunta", () =>
+{
+    Exige(LinkDaLive.PodeCopiar(true, true, true, false, true), "tudo certo");
+    Exige(!LinkDaLive.PodeCopiar(false, true, true, false, true) && !LinkDaLive.PodeCopiar(true, false, true, false, true), "servidor desligado ou conta sem navegador");
+    Exige(!LinkDaLive.PodeCopiar(true, true, false, false, true) && !LinkDaLive.PodeCopiar(true, true, true, true, true) && !LinkDaLive.PodeCopiar(true, true, true, false, false), "fora do ar, privada ou sem grupo");
+    var (texto, sim) = LinkDaLive.Pergunta(new("ao_vivo", "Bruno", "Celeste", "Sexta"));
+    Exige(sim == "Entrar e assistir" && texto.Contains("Bruno está ao vivo (Celeste)") && texto.Contains("Entrar no grupo Sexta e assistir?") && texto.Contains("seu nome, sua foto e quando você está online") && texto.Contains("endereço IP"), texto);
+    var (parou, entrar) = LinkDaLive.Pergunta(new("voltando", "Bruno", "", "Sexta"));
+    Exige(entrar == "Entrar no grupo" && parou.Contains("parou agora há pouco") && !parou.Contains("assistir") && parou.Contains("endereço IP"), parou);
+    return Task.CompletedTask;
+});
+
+Caso("link-da-live-prazos-de-quem-recebe-e-de-quem-transmite", () =>
+{
+    const long min = 60_000;
+    Exige(LinkDaLive.EsperaVale(5 * min, 34 * min) && !LinkDaLive.EsperaVale(5 * min, 35 * min), "o link recebido segura a atualização por 30 minutos, não para sempre");
+    Exige(LinkDaLive.ValeDepoisDaLive(null, 99 * min), "live no ar");
+    Exige(LinkDaLive.ValeDepoisDaLive(5 * min, 14 * min) && !LinkDaLive.ValeDepoisDaLive(5 * min, 15 * min), "10 minutos depois da live, como no servidor");
+    return Task.CompletedTask;
+});
+
+Caso("link-da-live-configuracao-liga-e-desliga", async () =>
+{
+    var (c, _, f) = Novo();
+    var corpo = new JsonObject { ["contas"] = true, ["link_live"] = true };
+    f.Rota = (m, p, b) => p == "/conta/config" ? (200, (JsonObject)corpo.DeepClone()) : (404, null);
+    Exige(!c.LinkDaLiveLigado, "nasce desligado");
+    await c.ConfigAsync();
+    Exige(c.LinkDaLiveLigado, "link_live: true liga");
+    corpo.Remove("link_live");
+    await c.ConfigAsync();
+    Exige(!c.LinkDaLiveLigado, "sem o campo, desliga");
+});
+
+Caso("link-da-live-rota-publica-sem-token-limpa-o-que-vem-da-rede", async () =>
+{
+    var (c, _, f) = Novo();
+    int status = 200; JsonObject? corpo = new() { ["estado"] = "ao_vivo", ["nome"] = "Bru\nno" + new string('x', 200), ["jogo"] = "Celeste", ["grupo"] = "Sexta" };
+    f.Rota = (m, p, b) => (status, corpo == null ? null : (JsonObject)corpo.DeepClone());
+    var (info, falha) = await c.VerLinkDaLiveAsync("ABCD2345EFGHJKMNPQRS");
+    Exige(info != null && falha == null && info.Estado == "ao_vivo" && info.Jogo == "Celeste" && info.Grupo == "Sexta", "resposta lida");
+    Exige(info!.Nome.Length <= 25 && !info.Nome.Contains('\n'), "nome curto e sem quebra: " + info.Nome.Length);
+    Exige(f.Pedidos[^1] is { Metodo: "GET", Path: "/link-live/ABCD2345EFGHJKMNPQRS" } && !f.Pedidos[^1].Cabecalhos.ContainsKey("authorization"), "rota pública, sem token");
+    status = 404; corpo = new() { ["erro"] = "link_invalido", ["texto"] = "x" };
+    Exige((await c.VerLinkDaLiveAsync("A")).Texto == LinkDaLive.Acabou, "link_invalido");
+    corpo = new() { ["erro"] = "nao_encontrado" };
+    Exige((await c.VerLinkDaLiveAsync("A")).Texto == LinkDaLive.Acabou, "link desligado no servidor = link que não vale");
+    status = 429; corpo = new() { ["erro"] = "ritmo" };
+    Exige((await c.VerLinkDaLiveAsync("A")).Texto!.Contains("um minuto"), "ritmo");
+    status = -1;
+    Exige((await c.VerLinkDaLiveAsync("A")) is { Info: null, Texto: not null }, "sem rede vira frase");
+});
+
+Caso("link-da-live-entrar-criar-e-cancelar", async () =>
+{
+    var (c, _, f, _, _, _) = await Entrar();
+    const string codigo = "ABCD2345EFGHJKMNPQRS";
+    string recusa = "";
+    f.Rota = (m, p, b) => p switch
+    {
+        "/conta/renovar" => (200, Sessao("sa1.novo.token", Agora() + 3600)),
+        "/link-live/entrar" when recusa == "" => (200, new JsonObject { ["id"] = "ABCD2345", ["nome"] = "Sexta", ["conta"] = "c-dono", ["sala"] = "stream01" }),
+        "/grupos/ABCD2345/link-live" when recusa == "" => (200, new JsonObject { ["link"] = "https://streemu.exemplo/l/" + codigo }),
+        "/grupos/ABCD2345/link-live/cancelar" when recusa == "" => (200, new JsonObject { ["ok"] = true }),
+        _ => (409, new JsonObject { ["erro"] = recusa, ["texto"] = "Texto do servidor." }),
+    };
+    Exige(await c.RelerGruposAsync() == EstadoSessao.Ok, "relê os grupos antes de decidir se pergunta");
+    var e = await c.EntrarPeloLinkAsync(codigo);
+    Exige(e is { Ok: true, GrupoId: "ABCD2345", GrupoNome: "Sexta", Dono: "c-dono", Sala: "stream01" }, "entrou: " + e.Erro);
+    Exige(f.Pedidos.Last(p => p.Path == "/link-live/entrar") is { Metodo: "POST" } pedido && (string?)pedido.Corpo!["codigo"] == codigo && pedido.Cabecalhos.ContainsKey("authorization"), "com o token e o código no corpo");
+    var criado = await c.CriarLinkDaLiveAsync("ABCD2345");
+    Exige(criado.Ok && criado.Link == "https://streemu.exemplo/l/" + codigo, "cria");
+    Exige((await c.CancelarLinkDaLiveAsync("ABCD2345")).Ok, "cancela");
+    recusa = "muitos_grupos";
+    Exige((await c.EntrarPeloLinkAsync(codigo)) is { Ok: false, Erro: "muitos_grupos", Texto: not null }, "10 grupos");
+    recusa = "link_invalido";
+    Exige((await c.EntrarPeloLinkAsync(codigo)).Texto == LinkDaLive.Acabou, "link morto ao entrar");
+    recusa = "sem_live";
+    Exige((await c.CriarLinkDaLiveAsync("ABCD2345")).Texto!.Contains("copie o link de novo"), "sem_live com próxima ação");
+    recusa = "navegador_desligado";
+    Exige((await c.CriarLinkDaLiveAsync("ABCD2345")).Texto!.Contains("convite do grupo"), "navegador_desligado com próxima ação");
+});
+
 // A cota do relay (spec 024): o /turn responde 429/503 com `texto` em português; o app mostra esse texto e, sem ele, os textos de antes.
 Caso("relay-texto-do-servidor", () =>
 {

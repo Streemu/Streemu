@@ -33,6 +33,12 @@ export class SemH264 extends Error {
   constructor() { super(FRASE_SEM_H264); }
 }
 
+/** Na recusa por vagas do navegador (o app só a distingue pela frase, MainForm.Navegador.cs), quem está num computador pode assistir pelo app. */
+export function ofereceBaixarOApp(frase: string, agente: string, toques: number): boolean {
+  const celular = /Android|iPhone|iPad|iPod|Mobi/i.test(agente) || (/Macintosh/.test(agente) && toques > 1); // o iPad se anuncia como Mac
+  return !celular && /máximo de \d+ pessoas assistindo pelo navegador/.test(frase);
+}
+
 /** A oferta pede vídeo e não lista H.264: este navegador não toca as lives. */
 export const ofertaSemH264 = (sdp: string): boolean => /^m=video /m.test(sdp) && !/^a=rtpmap:\d+ H264\//im.test(sdp);
 

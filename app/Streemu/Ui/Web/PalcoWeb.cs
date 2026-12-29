@@ -44,6 +44,10 @@ internal interface IDonoDoPalco
     /// <summary>O menu de emotes acima de <paramref name="ancora"/> (na tela); nulo = não escolheu. <paramref name="devolverFoco"/> põe o teclado de volta em quem o abriu.</summary>
     Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale, Net.ConjuntoDeEmotes? daLive) => Task.FromResult<string?>(null);
     void FecharEmotes() { }
+    /// <summary>A minha live pode ter o link copiado agora (spec 059): o botão aparece só na prévia.</summary>
+    bool PodeCopiarLink => false;
+    /// <summary>Copiar o link da minha live, ou (<paramref name="opcoes"/>) abrir o menu dele, junto do botão (<paramref name="ancora"/>, na tela).</summary>
+    void PedirLink(Rectangle ancora, bool opcoes) { }
 }
 
 /// <summary>O que o palco sabe de uma live além do player: quem, o quê, quem assiste, denúncia e a leitura de rede.</summary>
@@ -533,8 +537,14 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
 
     long _publicadoEm;
 
+    /// <summary>O link da live passou a valer ou deixou de valer (privada, fim da live, navegador): o botão da prévia some ou aparece sem esperar o relógio.</summary>
+    public void ConferirLink()
+    {
+        if (!_descartado && _lives.Count > 0 && Resumo() != _resumo) Publicar(jaJa: true);
+    }
+
     /// <summary>O que, mudando, a página precisa saber sem esperar.</summary>
-    string Resumo() => _cheia + _pequena + AvisoDeAgora + string.Concat(_lives.Select(l =>
+    string Resumo() => _cheia + _pequena + AvisoDeAgora + _dono.PodeCopiarLink + string.Concat(_lives.Select(l =>
         $"|{l.Id}{l.Viewer.VideoSeen}{l.Viewer.Reopening}{l.Viewer.ConsertoAtivo}{l.Viewer.IsPreparingDirect3D}{l.Viewer.Audio.Percent}{l.Viewer.Audio.Muted}{l.Visivel}{l.Qualidade.Estado}{PodeReagir(l)}{ReagirENovo(l)}"));
 
     void Publicar(bool jaJa = false)
@@ -909,7 +919,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
         var quem = (l.Dados?.Quem() ?? []).Select(p => new PessoaNoPalco(p.Nick, p.Avatar is { } a ? Foto(p.Id.Length > 0 ? p.Id : p.Nick, a) : null)).ToList();
         return new(l.Id, sobre.Nome, sobre.Jogo, sobre.Desde, l.Avatar?.Invoke() is { } foto ? Foto(l.Id, foto) : null, v.IsPreview, estado, frase, qualidade,
             v.Audio.Percent, v.Audio.Muted, quem, v.VideoAspect ?? 16d / 9,
-            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade(), PodeReagir(l), ReagirENovo(l));
+            !v.IsPreview && l.Dados?.Denuncia?.Target() != null, !v.IsPreview, l.Id == _pequena, l.Visual?.Invoke()?.Cor, l.Dados?.Qualidade(), PodeReagir(l), ReagirENovo(l), v.IsPreview && _dono.PodeCopiarLink);
     }
 
     // ------------------------------------------------------------------ denúncia
@@ -949,6 +959,15 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
         if (!Seguida(live)) return h => IsChild(janela, h);
         var dono = live.Id == _pequena && _janelaPequena != null ? _janelaPequena.Handle : _dono.Janela.Handle;
         return DenunciaCaptura.PecaSobASeguida(_host.Peca(id), () => Acima(janela, dono), IsChild);
+    }
+
+    /// <summary>Um dos botões do link na barra da prévia (spec 059). <paramref name="botao"/> é o retângulo dele, em px CSS da página do palco.</summary>
+    internal void Link(string id, Rectangle botao, bool opcoes)
+    {
+        if (!Exigir(id).Viewer.IsPreview || !_dono.PodeCopiarLink) throw Recusa("O link só existe com a sua live no ar e pública.");
+        double e = _dono.PxDaPagina;
+        var ancora = _dono.Casca.RectangleToScreen(new((int)Math.Round(botao.X * e), (int)Math.Round(botao.Y * e), (int)Math.Round(botao.Width * e), (int)Math.Round(botao.Height * e)));
+        _dono.Janela.BeginInvoke(() => { if (!_descartado) _dono.PedirLink(ancora, opcoes); }); // o menu não abre de dentro do evento do navegador
     }
 
     // ------------------------------------------------------------------ o módulo
@@ -995,6 +1014,8 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
             // a recusa vai na resposta, para a barra dizer o motivo
             .Acao("pequena", d => ComId(d, (p, id) => { p.ConferirPequena(id); Depois(p, () => p.Pequena(id)); }))
             .Acao("consertar", d => ComId(d, (p, id) => p.Consertar(id)))
+            .Acao("copiarLink", d => ComId(d, (p, id) => p.Link(id, PalcoDaPonte.LerAncora(d), opcoes: false)))
+            .Acao("opcoesDoLink", d => ComId(d, (p, id) => p.Link(id, PalcoDaPonte.LerAncora(d), opcoes: true)))
             .Acao("denunciar", d => ComId(d, (p, id) => p.Denunciar(id)))
             .Acao("parar", d => ComId(d, (p, id) => Depois(p, () => p.Parar(id))))
             .Acao("somSegueFoco", d => { bool ligado = d.Booleano("ligado"); Palco().SomSegueFoco(ligado); return new JsonObject(); })

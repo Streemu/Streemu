@@ -120,6 +120,10 @@ function montar(raiz: HTMLElement, motor: Motor): Vista {
   const acoesDaBarra = {
     focar: (id: string) => { clique.cancelar(); mudar(clicarNaPeca(local, id)); },
     fixar: (id: string) => { clique.cancelar(); mudar(local.fixada === id ? soltar(local) : escolherPreset(fixar(local, id), "foco")); },
+    link: (id: string, a: DOMRect, opcoes: boolean) => {
+      // o app abre o menu (ou copia) e responde pelo aviso do palco; o vídeo está por cima, então nada de lista na página
+      void comandos.agir(opcoes ? "opcoesDoLink" : "copiarLink", { id, x: Math.round(a.x), y: Math.round(a.y), largura: Math.round(a.width), altura: Math.round(a.height) });
+    },
     reagir: (id: string) => {
       const onde = ondeReagir(liveDe(id), telaCheia());
       if (onde === "compor") void comandos.agir("compor", { id });

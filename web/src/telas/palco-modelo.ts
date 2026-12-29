@@ -34,6 +34,8 @@ export interface LiveDoPalco {
   readonly reacoes: boolean;
   /** A primeira live assistida desde que as reações existem: o botão Reagir chama a atenção até o campo abrir. */
   readonly reagirNovo: boolean;
+  /** Só na minha prévia: dá para copiar o link da live agora (spec 059). Quem decide é o app. */
+  readonly linkDaLive: boolean;
 }
 
 export type TipoDeGesto = "clique" | "duploClique" | "arrastoComeco" | "arrastoFim" | "menu" | "moveu" | "reagir";
@@ -63,6 +65,12 @@ export interface EstadoDoPalcoWeb {
 }
 
 export const temVideo = (l: LiveDoPalco): boolean => l.estado === "tocando" && !l.pequena;
+
+/** Os botões do link (spec 059): só na própria prévia, enquanto o app diz que vale, e só onde há quem atenda (a faixa solta não os tem). */
+export const mostraLinkDaLive = (l: LiveDoPalco, temAcao: boolean): boolean => temAcao && l.previa && l.linkDaLive === true;
+
+/** A dica do botão: o limite que a pessoa precisa saber antes de mandar o link para fora (spec 059, seção 6). */
+export const DICA_DO_LINK = "Quem abrir entra no grupo, até 10 minutos depois da live. Para divulgar fora, use um grupo separado.";
 
 /** O gesto a tratar agora, ou nulo. `ultimo` nulo = a tela acabou de montar: o que já estava lá não vale. Devolve também o `n` a lembrar. */
 export function novoGesto(ultimo: number | null, gesto: GestoDoPalco | null): { readonly gesto: GestoDoPalco | null; readonly n: number } {

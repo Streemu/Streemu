@@ -1,11 +1,15 @@
 // Os módulos que o navegador atende (web/src/modulos-web/) e as decisões da casca dele, sem DOM: servidor, sala, relógio e perguntas de mentira.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 
 import { naVez, type Travas } from "../src/aba-unica";
 import { armazemEmMemoria } from "../src/armazem-web";
 import { primeiroPasso, telaDoEndereco } from "../src/casca-navegador-modelo";
 import type { PedidoDeDialogo } from "../src/contrato";
+import { CHAVE_DO_LINK_DA_LIVE, VALIDADE_DO_LINK_DA_LIVE_MS, guardarConviteDoEndereco, guardarLiveDoEndereco, linkDaLivePendente, livePendente } from "../src/entrada-convite";
+import { ESPERA_DA_LIVE_PARADA_MS, PRAZO_DA_SALA_NOVA_MS, TEXTOS_DO_LINK, type TelaDoLink } from "../src/link-da-live";
+import { ofereceBaixarOApp } from "../src/player-modelo";
 import { botoesDaFoto, type EstadoDaMinhaConta } from "../src/perfil-conta-modelo";
 import type { RespostaDeDialogo } from "../src/dialogo";
 import { FRASE_FALHA_DA_PAGINA, FRASE_SO_NO_APP } from "../src/modulos-web/canal";
@@ -59,6 +63,8 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     pedidos: [] as string[],
     foto: null as string | null, fotoInicial: false, erroDaFoto: null as [number, string] | null,
     conta: "c-eu", nome: "Ana",
+    /** O que o relay responde ao link da live: a live atual (nula = parou), quem o criou ou a recusa [status, código, frase]. */
+    salaDoLink: "SALA123456" as string | null, donoDoLink: "c-dono", erroDoLink: null as [number, string, string] | null, codigosDeLink: [] as string[],
     /** Segura a resposta já montada (leitura velha, envio demorado) ou a recusa jogando um erro. */
     segurar: null as ((url: string) => Promise<void> | void) | null,
   };
@@ -87,6 +93,12 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     }
     if (url === "/web/api/conta/foto/remover") { servidor.foto = null; return resposta(200, { foto: null }); }
     if (url === "/web/api/grupos") { const g = grupoFalso("GRUPONOVO", corpo["nome"]!); servidor.grupos.push(g); return resposta(200, { id: g.id, nome: g.nome, convite: CONVITE }); }
+    if (url === "/web/api/link-live/entrar") {
+      servidor.codigosDeLink.push(corpo["codigo"]!);
+      if (servidor.erroDoLink) return resposta(servidor.erroDoLink[0], { erro: servidor.erroDoLink[1], texto: servidor.erroDoLink[2] });
+      if (!servidor.grupos.some((g) => g.id === "GRUPOLINK")) servidor.grupos.push(grupoFalso("GRUPOLINK", "Os de sempre", "membro"));
+      return resposta(200, { id: "GRUPOLINK", nome: "Os de sempre", conta: servidor.donoDoLink, sala: servidor.salaDoLink });
+    }
     if (url === "/web/api/grupos/entrar") { const g = grupoFalso("GRUPOENTR", "Dos amigos", "membro"); servidor.grupos.push(g); return resposta(200, { id: g.id, nome: g.nome }); }
     const [, id = "", acao = ""] = /^\/web\/api\/grupos\/([A-Z]+)(?:\/(\w+))?$/.exec(url) ?? [];
     const g = servidor.grupos.find((x) => x.id === id);
@@ -648,4 +660,231 @@ test("perfil no navegador: o nome aceito é salvo mesmo se as salas não recarre
   assert.deepEqual(await conta.acao("salvarNome", { nome: "Ana Nova" }), { ok: true, texto: "Nome salvo." });
   await m.assentar();
   assert.equal(conta.estado!.nome, "Ana Nova");
+});
+
+// ---------------------------------------------------------------- link da live (spec 059)
+
+const CODIGO_DO_LINK = "ABCDEFGHJKMNPQRSTUVW";
+const cliqueHa = (ms: number): string => `${CODIGO_DO_LINK}:${Date.now() - ms}`;
+
+function abaNova(guardado: Record<string, string> = {}): Map<string, string> {
+  const aba = new Map(Object.entries(guardado));
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: { getItem: (c: string) => aba.get(c) ?? null, setItem: (c: string, v: string) => { aba.set(c, v); }, removeItem: (c: string) => { aba.delete(c); } },
+  });
+  return aba;
+}
+
+/** Aba com o código que a página /l/ guardou, conta carregada e salas abertas. */
+async function comLink() {
+  const aba = abaNova({ [CHAVE_DO_LINK_DA_LIVE]: cliqueHa(0) });
+  const m = montar();
+  await m.ligar();
+  const telas: TelaDoLink[] = [];
+  const usar = async (): Promise<void> => { await m.modulos.entrarPeloLink((t) => { telas.push(t); }); await m.assentar(); };
+  return { ...m, aba, telas, usar };
+}
+
+test("link da live: entra no grupo, abre a sala dele e a live no palco; o código é apagado", async () => {
+  const m = await comLink();
+  await m.usar();
+  assert.deepEqual(m.servidor.codigosDeLink, [CODIGO_DO_LINK]);
+  assert.equal(m.aba.size, 0);
+  assert.deepEqual(m.perguntas, []); // o clique na página do link já foi o aceite
+  assert.deepEqual(m.avisos, ['Você entrou no grupo "Os de sempre".']);
+  const nova = m.sockets.at(-1)!;
+  assert.equal(nova.url, "wss://www.streemu.com.br/web/sala/GRUPOLINK");
+  assert.ok(m.agendados.some((a) => a.vivo && a.ms === PRAZO_DA_SALA_NOVA_MS));
+  assert.equal(m.modulos.grade.quantas(), 0);
+  nova.abrir();
+  nova.membros(membro("c-eu", "Ana"), membro("c-dono", "Dono", { ao_vivo: live("OUTRA12345"), proto: 1 })); // recomeçou a live nesse meio tempo: o link segue a pessoa
+  await m.assentar();
+  assert.deepEqual(m.telas, ["palco"]);
+  assert.deepEqual(m.modulos.grade.pecas().map((p) => [p.conta, p.sala]), [["c-dono", "OUTRA12345"]]);
+  await m.usar(); // nada pendente: não pede de novo
+  assert.equal(m.servidor.codigosDeLink.length, 1);
+});
+
+/** A sala do grupo do link conecta e conta quem está nela. */
+async function salaDoGrupo(m: Awaited<ReturnType<typeof comLink>>, dono: Record<string, unknown> = {}): Promise<void> {
+  const socket = m.sockets.filter((s) => s.url.endsWith("/web/sala/GRUPOLINK")).at(-1)!;
+  if (socket.enviados.length === 0) socket.abrir(); // o ola sai ao abrir
+  socket.membros(membro("c-eu", "Ana"), membro("c-dono", "Dono", { proto: 1, ...dono }), membro("c-bia", "Bia", { ao_vivo: live("BIA1234567"), proto: 1 }));
+  await m.assentar();
+}
+
+/** Link de uma live que parou há pouco; a caixa responde com `botao`. */
+async function parada(botao: string | null) {
+  const m = await comLink();
+  m.servidor.salaDoLink = null;
+  m.cenario.responder = () => ({ botao });
+  await m.usar();
+  return m;
+}
+
+const esperasDaLive = (m: Awaited<ReturnType<typeof comLink>>) => m.agendados.filter((a) => a.vivo && a.ms === ESPERA_DA_LIVE_PARADA_MS).length;
+
+test("link da live: sala nula avisa que parou, espera sem pedir nada à rede e abre quando o dono volta", async () => {
+  const m = await parada("esperar");
+  assert.deepEqual(m.perguntas.map((p) => [p.texto, p.botoes.map((b) => b.rotulo)]), [[TEXTOS_DO_LINK.parou, ["Desistir", "Esperar"]]]);
+  assert.equal(m.aba.size, 0);
+  await salaDoGrupo(m);
+  assert.equal(esperasDaLive(m), 1);
+  assert.deepEqual(m.telas, []);
+  const pedidos = m.servidor.codigosDeLink.length;
+  await salaDoGrupo(m, { ao_vivo: live("VOLTOU1234") });
+  assert.deepEqual(m.telas, ["palco"]);
+  assert.deepEqual(m.modulos.grade.pecas().map((p) => [p.conta, p.sala]), [["c-dono", "VOLTOU1234"]]);
+  assert.equal(esperasDaLive(m), 0);
+  assert.equal(m.servidor.codigosDeLink.length, pedidos);
+});
+
+test("link da live: desistir, abrir outra live ou sair da conta acabam a espera; passados 10 minutos, avisa", async () => {
+  const desiste = await parada("desistir");
+  await salaDoGrupo(desiste, { ao_vivo: live("VOLTOU1234") });
+  assert.deepEqual(desiste.telas, []);
+  assert.equal(esperasDaLive(desiste), 0);
+
+  const outra = await parada(null); // Esc fecha a caixa e a espera segue
+  await salaDoGrupo(outra);
+  assert.equal(esperasDaLive(outra), 1);
+  assert.equal(outra.modulos.grade.assistir({ conta: "c-bia", apelido: "Bia", sala: "BIA1234567", proto: 1, jogo: "" }), "ok");
+  assert.equal(esperasDaLive(outra), 0);
+  await salaDoGrupo(outra, { ao_vivo: live("VOLTOU1234") });
+  assert.deepEqual(outra.modulos.grade.pecas().map((p) => p.conta), ["c-bia"]);
+  assert.deepEqual(outra.telas, []);
+
+  const saiu = await parada("esperar");
+  await salaDoGrupo(saiu);
+  await saiu.modulos.salas.sair();
+  assert.equal(esperasDaLive(saiu), 0);
+
+  const venceu = await parada("esperar");
+  await salaDoGrupo(venceu);
+  const prazo = venceu.agendados.find((a) => a.vivo && a.ms === ESPERA_DA_LIVE_PARADA_MS)!;
+  prazo.acao();
+  assert.equal(venceu.avisos.at(-1), TEXTOS_DO_LINK.naoAchou);
+  await salaDoGrupo(venceu, { ao_vivo: live("VOLTOU1234") });
+  assert.deepEqual(venceu.telas, []);
+});
+
+test("link da live: com o Streemu em outra aba, o prazo só conta depois que esta tem a vez", async () => {
+  abaNova({ [CHAVE_DO_LINK_DA_LIVE]: cliqueHa(0) });
+  const m = montar();
+  await m.modulos.salas.carregar(); // sem `ativar`: outra aba segura a trava
+  const telas: TelaDoLink[] = [];
+  await m.modulos.entrarPeloLink((t) => { telas.push(t); });
+  await m.assentar();
+  const prazos = () => m.agendados.filter((a) => a.vivo && a.ms === PRAZO_DA_SALA_NOVA_MS).length;
+  assert.equal(prazos(), 0);
+  assert.equal(m.avisos.at(-1), FRASE_OUTRA_ABA);
+  m.modulos.salas.ativar(); // a outra fechou
+  await m.assentar();
+  assert.equal(prazos(), 1);
+  const socket = m.sockets.filter((s) => s.url.endsWith("/web/sala/GRUPOLINK")).at(-1)!;
+  socket.abrir();
+  socket.membros(membro("c-eu", "Ana"), membro("c-dono", "Dono", { ao_vivo: live("SALA123456"), proto: 1 }));
+  await m.assentar();
+  assert.deepEqual(telas, ["palco"]);
+  assert.equal(prazos(), 0);
+});
+
+test("link da live: o código guardado vale 30 minutos; velho, sem hora ou inválido é apagado", () => {
+  for (const [guardado, vale] of [
+    [cliqueHa(0), true], [cliqueHa(VALIDADE_DO_LINK_DA_LIVE_MS - 5_000), true], [cliqueHa(VALIDADE_DO_LINK_DA_LIVE_MS + 5_000), false],
+    [cliqueHa(-3_600_000), false], [CODIGO_DO_LINK, false], [`${CODIGO_DO_LINK}:`, false], [`${CODIGO_DO_LINK}:agora`, false], ["curto:1", false],
+  ] as const) {
+    const aba = abaNova({ [CHAVE_DO_LINK_DA_LIVE]: guardado });
+    assert.equal(linkDaLivePendente(), vale ? CODIGO_DO_LINK : "", guardado);
+    assert.equal(aba.size, vale ? 1 : 0, guardado);
+  }
+});
+
+test("recusa por vagas do navegador: no computador oferece baixar o app; a de 16 no total e o celular não", () => {
+  // as frases são as do app: se ele mudar uma, o botão some sem ninguém ver
+  const app = readFileSync("../app/Streemu/MainForm.Navegador.cs", "utf8");
+  assert.ok(app.includes("já tem o máximo de {MaxEspectadoresWeb} pessoas assistindo pelo navegador."));
+  const pc = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36", celular = "Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36";
+  const vagas = "Dono já tem o máximo de 5 pessoas assistindo pelo navegador. Tente quando alguém sair.";
+  assert.equal(ofereceBaixarOApp(vagas, pc, 0), true);
+  assert.equal(ofereceBaixarOApp(vagas, celular, 5), false);
+  assert.equal(ofereceBaixarOApp(vagas, "Mozilla/5.0 (Macintosh) Safari/605", 5), false);
+  assert.equal(ofereceBaixarOApp("Dono já tem o máximo de 16 pessoas assistindo. Tente quando alguém sair.", pc, 0), false);
+});
+
+test("link da live: o próprio link não abre nada", async () => {
+  const meu = await comLink();
+  meu.servidor.donoDoLink = "c-eu";
+  await meu.usar();
+  assert.equal(meu.avisos.at(-1), TEXTOS_DO_LINK.propria);
+  assert.deepEqual(meu.telas, []);
+});
+
+test("link da live: recusa definitiva mostra a frase do relay e apaga o código", async () => {
+  const casos: [[number, string, string], string, TelaDoLink[]][] = [
+    [[409, "grupo_cheio", "Este grupo já tem 50 pessoas."], "Este grupo já tem 50 pessoas.", []],
+    [[409, "muitos_grupos", "Você já está em 10 grupos."], "Você já está em 10 grupos.", ["grupos"]],
+    [[404, "link_invalido", "texto do relay"], TEXTOS_DO_LINK.acabou, []],
+    [[404, "nao_encontrado", "Não encontrado."], TEXTOS_DO_LINK.acabou, []],
+  ];
+  for (const [erro, frase, telas] of casos) {
+    const m = await comLink();
+    m.servidor.erroDoLink = erro;
+    await m.usar();
+    assert.deepEqual(m.perguntas.map((p) => p.texto), [frase]);
+    assert.deepEqual(m.telas, telas);
+    assert.equal(m.aba.size, 0, erro[1]);
+  }
+});
+
+test("link da live: falha passageira oferece tentar de novo; desistir apaga o código", async () => {
+  const m = await comLink();
+  m.servidor.erroDoLink = [503, "servidor_indisponivel", "Indisponível."];
+  m.cenario.responder = () => { m.servidor.erroDoLink = null; return { botao: "tentar" }; };
+  await m.usar();
+  assert.equal(m.servidor.codigosDeLink.length, 2);
+  assert.equal(m.aba.size, 0);
+  const desiste = await comLink();
+  desiste.servidor.erroDoLink = [429, "muitas_tentativas", "Espere uns minutos."];
+  desiste.cenario.responder = () => ({ botao: null }); // Esc
+  await desiste.usar();
+  assert.equal(desiste.servidor.codigosDeLink.length, 1);
+  assert.equal(desiste.aba.size, 0);
+});
+
+test("link da live: sessão vencida ou conta não carregada guardam o código para depois do login", async () => {
+  const vencida = await comLink();
+  vencida.servidor.erroDoLink = [401, "conta_invalida", "Entre de novo."];
+  await vencida.usar();
+  assert.equal(linkDaLivePendente(), CODIGO_DO_LINK);
+  assert.deepEqual(vencida.perguntas, []);
+  abaNova({ [CHAVE_DO_LINK_DA_LIVE]: cliqueHa(0) });
+  const semConta = montar({ logada: false });
+  await semConta.modulos.salas.carregar();
+  await semConta.modulos.entrarPeloLink(() => {});
+  assert.deepEqual(semConta.servidor.codigosDeLink, []);
+  assert.equal(linkDaLivePendente(), CODIGO_DO_LINK);
+});
+
+test("link da live: o código NUNCA é aceito pelo endereço da interface web", async () => {
+  for (const [hash, search] of [
+    ["#linklive=" + CODIGO_DO_LINK, ""], ["#link=" + CODIGO_DO_LINK, ""], ["#l=" + CODIGO_DO_LINK, ""], ["#live=" + CODIGO_DO_LINK, ""], ["#convite=" + CODIGO_DO_LINK, ""],
+    ["#" + CHAVE_DO_LINK_DA_LIVE + "=" + CODIGO_DO_LINK, ""], ["", "?codigo=" + CODIGO_DO_LINK], ["", "?" + CHAVE_DO_LINK_DA_LIVE + "=" + CODIGO_DO_LINK],
+  ] as const) {
+    const aba = abaNova();
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { hash, search, pathname: "/app/assistir" } });
+    Object.defineProperty(globalThis, "history", { configurable: true, value: { replaceState: () => {} } });
+    guardarConviteDoEndereco();
+    guardarLiveDoEndereco();
+    assert.equal(aba.get(CHAVE_DO_LINK_DA_LIVE) ?? "", "", hash + search);
+    assert.equal(linkDaLivePendente(), "");
+    const m = montar();
+    await m.ligar();
+    await m.modulos.entrarPeloLink(() => {});
+    assert.deepEqual(m.servidor.codigosDeLink, [], hash + search);
+  }
+  abaNova({ [CHAVE_DO_LINK_DA_LIVE]: "curto" });
+  assert.equal(linkDaLivePendente(), "");
+  assert.equal(livePendente(), "");
 });

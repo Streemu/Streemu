@@ -341,26 +341,31 @@ export interface OpcoesDoLink {
   readonly grade: Pick<Grade, "assistir">;
   /** O id da live do link. */
   readonly live: string;
+  /** A conta de quem transmite, quando o link é o da live (spec 059): vale a live que ela tiver agora, porque recomeçar muda o id e o link segue valendo. */
+  readonly dono?: string;
   readonly eu: string;
   readonly agendar: (acao: () => void, ms: number) => () => void;
   readonly naoAchou: () => void;
+  readonly prazoMs?: number;
+  /** Esta aba tem a vez das salas? Sem ela não há o que procurar, e o prazo só começa a contar quando ela chegar. */
+  readonly temAVez?: () => boolean;
 }
 
 /** Espera a live do link aparecer em alguma sala e a abre. Devolve como desistir da espera. */
-export function abrirLiveDoLink({ salas, grade, live, eu, agendar, naoAchou }: OpcoesDoLink): () => void {
+export function abrirLiveDoLink({ salas, grade, live, dono, eu, agendar, naoAchou, prazoMs = PRAZO_DO_LINK_MS, temAVez = () => true }: OpcoesDoLink): () => void {
   let acabou = false;
   let soltar = (): void => {};
-  let cancelar = (): void => {};
-  const parar = (): void => { acabou = true; soltar(); cancelar(); };
+  let cancelar: (() => void) | null = null;
+  const parar = (): void => { acabou = true; soltar(); cancelar?.(); };
   const procurar = (): void => {
     if (acabou) return;
-    const m = salas.membros().find((x) => x.id !== eu && x.ao_vivo?.sala === live);
+    if (cancelar === null && temAVez()) cancelar = agendar(() => { parar(); naoAchou(); }, prazoMs);
+    const m = salas.membros().find((x) => x.id !== eu && (dono === undefined ? x.ao_vivo?.sala === live : x.id === dono));
     if (!m?.ao_vivo) return;
     parar();
-    grade.assistir({ conta: m.id, apelido: m.apelido, sala: live, proto: m.proto, jogo: m.ao_vivo.jogo });
+    grade.assistir({ conta: m.id, apelido: m.apelido, sala: m.ao_vivo.sala, proto: m.proto, jogo: m.ao_vivo.jogo });
   };
   soltar = salas.aoMudar(procurar);
-  cancelar = agendar(() => { parar(); naoAchou(); }, PRAZO_DO_LINK_MS);
   procurar();
   return parar;
 }

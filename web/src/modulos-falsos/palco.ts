@@ -16,7 +16,7 @@ export function liveDeExemplo(i: number, estado: EstadoDaLive = "tocando", agora
     id: `p${i + 1}`, nome: NOMES[i % NOMES.length]!, jogo: JOGOS[i % JOGOS.length]!, desde: agora - (i + 1) * 7 * 60_000, foto: null, previa: false, estado, frase: null,
     qualidade: estado === "tocando" ? (i === 1 ? { nivel: "alerta", frase: "Sua conexão oscilou agora há pouco." } : { nivel: "boa", frase: "Chegando bem." }) : null,
     volume: 100, mudo: false, quem: NOMES.slice(1, 2 + (i % 4)).map((nome) => ({ nome, foto: null })), proporcao: 16 / 9,
-    podeDenunciar: true, podeConsertar: true, pequena: false, cor: i === 1 ? "lilas" : null, anunciada: "1080p 60 FPS", reacoes: i !== 1, reagirNovo: i === 0 && parametro("reacoes") === "nova",
+    podeDenunciar: true, podeConsertar: true, pequena: false, cor: i === 1 ? "lilas" : null, anunciada: "1080p 60 FPS", reacoes: i !== 1, reagirNovo: i === 0 && parametro("reacoes") === "nova", linkDaLive: false,
   };
 }
 
@@ -32,7 +32,7 @@ export function palcoDeExemplo(caso: string | null = "2"): PalcoFalso {
   // a faixa solta mostra a segunda live: nestes dois casos ela aceita reações, para o botão aparecer
   if (caso === "pequena" || caso === "telacheia") lives[1] = { ...lives[1]!, reacoes: true };
   if (caso === "pequena") lives[1] = { ...lives[1]!, pequena: true };
-  if (caso === "previa") lives[1] = { ...lives[1]!, nome: "Sua prévia", previa: true, podeDenunciar: false, quem: [], reacoes: false, reagirNovo: false };
+  if (caso === "previa") lives[1] = { ...lives[1]!, nome: "Sua prévia", previa: true, podeDenunciar: false, quem: [], reacoes: false, reagirNovo: false, linkDaLive: true };
   if (typeof location !== "undefined" && new URLSearchParams(location.search).get("sozinha") === "1") lives.splice(0, 1);
   return { lives, telaCheia: caso === "telacheia" ? "p2" : null, somSegueFoco: false, atalhoPequena: "Ctrl+Alt+M", gesto: null, aviso: null, mostrarReacoes: true, animarEmotes: true };
 }
@@ -93,6 +93,9 @@ export function criarPalcoFalso(estado: () => PalcoFalso = () => palcoDeExemplo(
       pequena: (e, d) => mudar(e, d["id"], (l) => ({ pequena: !l.pequena })),
       consertar: (e, d) => mudar(e, d["id"], () => ({ estado: "tocando", frase: null })),
       denunciar: (e, d) => { achar(e, d["id"]); },
+      // o link da live (spec 059): copiar e o menu são do app; aqui só se confere que o pedido veio de uma prévia que o mostra
+      copiarLink: (e, d) => { if (!e.lives[achar(e, d["id"])]!.linkDaLive) throw new ErroDaPonte("valor_invalido", "O link só existe com a sua live no ar e pública."); },
+      opcoesDoLink: (e, d) => { achar(e, d["id"]); },
       parar: (e, d) => { e.lives.splice(achar(e, d["id"]), 1); if (e.telaCheia === d["id"]) e.telaCheia = null; },
       somSegueFoco: (e, d) => { e.somSegueFoco = d["ligado"] === true; },
       imagem: () => ({ imagem: null }),

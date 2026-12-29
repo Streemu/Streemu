@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "9c4e66ada4cd87c7b9174677ed5146c8351fe310",
-    "notas":  "- Marca o aviso de emote só quando a linha aparece\n- Prova no sandbox o emote do grupo sobre o vídeo de quem assiste\n- Corrige os emotes do grupo depois das revisões\n- Melhora o contraste do Remover no menu e usa as classes da conversa na prévia (spec 061, E6)\n- Adiciona o sandbox dos emotes do grupo e documenta o módulo (spec 061, E6)\n- Avisa o dono na central quando alguém adiciona emote no grupo (spec 061, E6)\n- Corrige o painel dos emotes do grupo no estreito e junto do erro (spec 061, E6)\n- Ajusta os emotes do grupo à base nova e testa o modelo da tela (spec 061, E6)\n- Adiciona a tela dos emotes do grupo na interface web (spec 061, E6)\n- Adiciona o módulo emotesgrupo na ponte (spec 061, E6)\n- Adiciona a rede e os modelos dos emotes do grupo no app (spec 061, E6)",
+    "privado":  "5193031d7df62ed181afdef5e35f6fd8d5fb63a6",
+    "notas":  "- Devolve o foco assim que a instância do sandbox abre\n- Não abre a live do link se a conta mudou com o pedido no ar\n- Segura o convite da interface nova enquanto há um link da live em espera\n- Ajusta os avisos e o segundo clique do link da live\n- Deixa trocar de interface com um link da live ainda valendo\n- Prova no sandbox o link da live no app (spec 059, F4)\n- Corrige o link da live depois da revisão independente\n- Avisa quando o link da live venceu ou foi cancelado pela bandeja\n- Corrige o link da live no app depois da revisão\n- Abre, copia e cancela o link da live no app do Windows (spec 059, F3)\n- Corrige a espera e o prazo da entrada pelo link da live\n- Adiciona a página do link da live e a entrada por ele no navegador",
     "obrigatoria":  false
 }

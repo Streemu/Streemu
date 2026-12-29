@@ -38,6 +38,19 @@ public static partial class AppLink
         return t.Length == 16 && t.All(c => AlfabetoConvite.Contains(c)) ? t : null;
     }
 
+    // link da live (spec 059): 20 letras (8 do grupo e 12 sorteadas). Os hífens entram na conta do regex e saem na conferência; o tamanho é o que o separa do convite (16)
+    [GeneratedRegex(@"^streemu://live/([A-Za-z0-9-]{20,40})/?$", RegexOptions.IgnoreCase)]
+    private static partial Regex LiveRegex();
+
+    /// <summary>Código (20 letras e números, maiúsculo, sem hífens) de um link streemu://live/&lt;código&gt;, ou null. Aceita hífens e minúsculas, como o relay. O código é credencial de entrada no grupo: nunca vai para log.</summary>
+    public static string? LiveCodeFrom(string? arg)
+    {
+        var m = LiveRegex().Match(arg?.Trim() ?? "");
+        if (!m.Success) return null;
+        var t = m.Groups[1].Value.Replace("-", "").ToUpperInvariant();
+        return t.Length == 20 && t.All(c => AlfabetoConvite.Contains(c)) ? t : null;
+    }
+
     /// <summary>Id da transmissão de um link streemu://assistir/..., ou null.</summary>
     public static string? StreamIdFrom(string? arg)
     {

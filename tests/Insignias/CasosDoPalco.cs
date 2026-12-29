@@ -35,7 +35,10 @@ static class CasosDoPalco
         {
             var j = PalcoDaPonte.Montar(new([Live("p1"), Live("p2")], "p2", true, "Ctrl+Alt+M", new(7, "p1", TipoDeGesto.ArrastoFim, 3, 4, "p2")));
             var l = j["lives"]![0]!;
-            Exige(string.Join(",", l.AsObject().Select(c => c.Key)) == "id,nome,jogo,desde,foto,previa,estado,frase,qualidade,volume,mudo,quem,proporcao,podeDenunciar,podeConsertar,pequena,cor,anunciada,reacoes,reagirNovo", l.ToJsonString());
+            Exige(string.Join(",", l.AsObject().Select(c => c.Key)) == "id,nome,jogo,desde,foto,previa,estado,frase,qualidade,volume,mudo,quem,proporcao,podeDenunciar,podeConsertar,pequena,cor,anunciada,reacoes,reagirNovo,linkDaLive", l.ToJsonString());
+            // o botão de copiar o link (spec 059) só vale na própria prévia, mesmo que a live de outro venha marcada por engano
+            var links = PalcoDaPonte.Montar(new([Live("p1") with { Previa = true, LinkDaLive = true }, Live("p2") with { LinkDaLive = true }, Live("p3") with { Previa = true }], null, false, null, null))["lives"]!;
+            Exige((bool?)links[0]!["linkDaLive"] == true && (bool?)links[1]!["linkDaLive"] == false && (bool?)links[2]!["linkDaLive"] == false, "link só na prévia: " + links.ToJsonString());
             var novas = PalcoDaPonte.Montar(new([Live("p1") with { Reacoes = true, ReagirNovo = true }, Live("p2") with { ReagirNovo = true }], null, false, null, null))["lives"]!;
             Exige((bool?)novas[0]!["reagirNovo"] == true && (bool?)novas[1]!["reagirNovo"] == false, "sem reações não há novidade: " + novas.ToJsonString());
             Exige(l["cor"] == null && l["anunciada"] == null && j["aviso"] == null, j.ToJsonString());

@@ -9,12 +9,17 @@ export interface GrupoDetalhado extends GrupoCriado {
   readonly membros: readonly { readonly id: string; readonly apelido: string; readonly papel?: string; readonly vis?: unknown }[];
 }
 
+/** O grupo, a conta de quem transmite e a live atual (`sala` nula: parou há pouco). */
+export interface EntradaPeloLink { readonly id: string; readonly nome: string; readonly conta: string; readonly sala: string | null }
+
 /** Toda falha vira `ErroDeSessao` com o `texto` do relay, que já diz o que fazer. */
 export interface GruposWeb {
   obter(id: string): Promise<GrupoDetalhado>;
   criar(nome: string, apelido: string): Promise<GrupoCriado>;
   entrar(convite: string, apelido: string): Promise<{ readonly id: string; readonly nome: string }>;
   sair(id: string): Promise<{ readonly acabou: boolean }>;
+  /** Entra no grupo pelo link da live (spec 059) e devolve a live de quem o criou. */
+  entrarPeloLink(codigo: string): Promise<EntradaPeloLink>;
   /** Só o dono. */
   renomear(id: string, nome: string): Promise<{ readonly nome: string }>;
   /** Só o dono: o convite anterior deixa de valer. */
@@ -32,6 +37,7 @@ export function criarGruposWeb(buscar: Buscar): GruposWeb {
     obter: (id) => ler(doGrupo(id)),
     criar: (nome, apelido) => mandar("/grupos", { nome, apelido }),
     entrar: (convite, apelido) => mandar("/grupos/entrar", { convite, apelido }),
+    entrarPeloLink: (codigo) => mandar("/link-live/entrar", { codigo }),
     sair: (id) => mandar(doGrupo(id, "/sair"), {}),
     renomear: (id, nome) => mandar(doGrupo(id, "/nome"), { nome }),
     novoConvite: (id) => mandar(doGrupo(id, "/convite"), {}),

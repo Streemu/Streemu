@@ -137,6 +137,7 @@ public sealed partial class MainForm
 
     async Task RunSandboxAsync()
     {
+        SandboxDevolverFoco(); // MainForm.SandboxPalco.cs: já, e não só depois da sala: a conta sem grupo espera os 120 s inteiros com o teclado de quem usa o PC
         await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 120);
         var nomes = _conta?.Grupos.Select(g => g.Nome).ToArray() ?? Array.Empty<string>();
         Log.Info(_salaDeConta && _room is { Connected: true }
@@ -230,7 +231,7 @@ public sealed partial class MainForm
         {
             var s = await conta.GarantirAsync();
             if (IsDisposed) return;
-            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); _ = SincronizarFotoAsync(); _ = RodarRoteiroDaFotoAsync(); Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("sessão da conta ok"); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); return; }
+            if (s == EstadoSessao.Ok) { _ = LerInsignias07Async(); _ = SincronizarFotoAsync(); _ = RodarRoteiroDaFotoAsync(); Streemu.Ui.Insignias.Pacotes.PacotesDeInsignias.PedirReleitura("sessão da conta ok"); MostrarEntrada(false); TrocarParaSalaDeConta(); AtualizarContaUi(); AplicarNomeDaConta(); ConferirEscolhaDeNome(); if (_convitePendente != null) _ = ProcessarConvitePendenteAsync(); if (_linkLivePendente != null) _ = ProcessarLinkDaLiveAsync(); return; }
             if (s == EstadoSessao.SemRede) { AtualizarContaUi(); _contaRetry.Stop(); _contaRetry.Start(); return; } // mantém o que está e pergunta de novo em instantes
             aviso ??= _contaExcluindo ? "Sua conta foi excluída." : Conta.FraseSessaoEncerrada; // Encerrada: a conta local já foi apagada
         }
@@ -313,6 +314,7 @@ public sealed partial class MainForm
     void VoltarParaSalaVazia()
     {
         _salaDeConta = false; _contaGrupoId = null; _salaUnida = null;
+        EsquecerLiveDoLink();
         TrocarSala(new SalaUnida("", Nick));
         EsquecerEmotesDosGrupos();
         AtualizarFiltroGrupos();

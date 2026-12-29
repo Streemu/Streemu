@@ -38,6 +38,7 @@ static class CasosDoIsolamento
         ("MainForm.Grupos.cs", 2, "reserva"),
         ("MainForm.Insignias.cs", 5, "só teste: a vitrine de insígnias, que desliga a interface nova"),
         ("MainForm.Janela.cs", 1, "reserva: a barra flutuante do WinForms (e o deslize dela ao abrir ou recolher a barra de sempre)"),
+        ("MainForm.LinkDaLive.cs", 1, "reserva: a pergunta antes de entrar por um link de live, só sem a interface nova (MenuNaPagina falso)"),
         ("MainForm.MenusWeb.cs", 2, "nativo de propósito: a janela de página; o menu é reserva quando a página não sobe"),
         ("MainForm.MinhaLive.cs", 2, "nativo de propósito: o selo por cima do jogo; a caixa de encerrar é reserva"),
         ("MainForm.ModulosWeb.cs", 2, "reserva: DialogoNativo, o último recurso"),

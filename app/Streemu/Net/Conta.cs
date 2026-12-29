@@ -178,6 +178,7 @@ public sealed partial class Conta : IDisposable
         // o endereço do site (www.streemu.com.br) para o link de convite; só https, só a origem. Sem ele, o link usa o próprio servidor do grupo.
         _site = Uri.TryCreate(r.Json["site"]?.GetValue<string>(), UriKind.Absolute, out var site) && site.Scheme == Uri.UriSchemeHttps
             ? site.GetLeftPart(UriPartial.Authority) : null;
+        _linkDaLive = r.Json["link_live"] is JsonValue ligado && ligado.TryGetValue(out bool sim) && sim; // spec 059: ContaLinkLive.cs
         return (EstadoServidor.Obrigatoria, codigo); // o campo "obrigatoria" do servidor é ignorado: a conta é sempre obrigatória
     }
 

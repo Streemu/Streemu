@@ -58,6 +58,11 @@ public static class HigieneCheck
         string convite = "Args: streemu://grupo/AbCdEf0123456789XyZw e https://streemu.exemplo/g/AbCdEf0123456789XyZw";
         string conviteLimpo = Higiene.Limpar(convite);
         Conferir("higiene-tira-convite", !conviteLimpo.Contains("AbCdEf0123", StringComparison.Ordinal) && conviteLimpo.Contains("<codigo>"), conviteLimpo);
+        // spec 059: o código do link da live (20 letras) sai do argumento de abertura, do endereço /l/ e da rota pública, com e sem hífens
+        string live = "Args: streemu://live/AbCd-EfGh-JkMn-PqRs-TuVw e https://streemu.exemplo/l/abcdefghjkmnpqrstuvw; falhou GET https://s.exemplo/link-live/ABCDEFGHJKMNPQRSTUVW";
+        string liveLimpo = Higiene.Limpar(live);
+        Conferir("higiene-tira-link-da-live", !liveLimpo.Contains("EfGh", StringComparison.OrdinalIgnoreCase) && liveLimpo.Contains("streemu://live/<codigo>")
+            && liveLimpo.Contains("/l/<codigo>") && liveLimpo.Contains("/link-live/<codigo>") && Higiene.SemConvite(live) == liveLimpo, liveLimpo);
         string discos = "abriu D:\\Filmes\\Serie S01\\ep1.mkv e \\\\NAS\\videos\\x.mkv; erro 887a0026 em C:\\Windows\\System32\\x.dll";
         string discosLimpo = Higiene.Limpar(discos);
         Conferir("higiene-tira-caminho-de-disco-e-de-rede", !discosLimpo.Contains("Filmes") && !discosLimpo.Contains("NAS") && discosLimpo.Contains("<caminho>")

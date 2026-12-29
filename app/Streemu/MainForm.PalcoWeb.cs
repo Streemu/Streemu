@@ -109,6 +109,8 @@ public sealed partial class MainForm
         public bool AnimarEmotes => app.AnimarEmotes;
         public Task<string?> EscolherEmoteAsync(string live, Rectangle ancora, Action devolverFoco, Func<bool> aindaVale, Net.ConjuntoDeEmotes? daLive) => app.EscolherEmoteAsync(live, ancora, devolverFoco, aindaVale, daLive);
         public void FecharEmotes() => app.FecharEmotes();
+        public bool PodeCopiarLink => app.PodeCopiarLinkDaLive; // MainForm.LinkDaLive.cs
+        public void PedirLink(Rectangle ancora, bool opcoes) => app.PedirLinkDaLive(ancora, opcoes);
         public void Avisar(string frase) => app.Ui(() => app.Notify(frase));
         public void FocarAPagina() { if (Form.ActiveForm == app) app._cascaWeb?.Focar(); }
     }

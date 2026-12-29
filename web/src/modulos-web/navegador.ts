@@ -6,6 +6,7 @@ import type { EventosDoPar, ParDeMidia } from "../assistir-web";
 import type { PedidoDeDialogo, TipoDeAviso } from "../contrato";
 import type { RespostaDeDialogo } from "../dialogo";
 import { criarGruposWeb } from "../grupos-web";
+import { criarEntradaPeloLink, type TelaDoLink } from "../link-da-live";
 import { preferenciasWeb } from "../preferencias-web";
 import type { SocketDaSala } from "../sala-web";
 import { criarSessaoWeb, type Buscar } from "../sessao-web";
@@ -44,6 +45,8 @@ export interface ModulosDoNavegador {
   readonly grupos: GruposDoNavegador;
   /** As lives abertas neste navegador. */
   readonly grade: Grade;
+  /** Usa o código do link da live guardado nesta aba, se houver e a conta estiver carregada (spec 059). */
+  entrarPeloLink(abrirTela: (tela: TelaDoLink) => void): Promise<void>;
   /** A opção local "Animações leves" mudou: a Início redesenha. */
   mudouAConfig(): void;
 }
@@ -53,12 +56,14 @@ export function criarModulosDoNavegador(deps: DependenciasDoNavegador): ModulosD
   const sessao = criarSessaoWeb(deps.buscar);
   const salas = criarContaESalas({ sessao, origem: deps.origem, abrirSocket: deps.abrirSocket, agendar: deps.agendar });
   const preferencias = (conta: string) => preferenciasWeb(deps.armazem, conta);
+  const api = criarGruposWeb(deps.buscar);
   const grupos = criarGruposDoNavegador({
-    salas, api: criarGruposWeb(deps.buscar), canal, origem: deps.origem, copiar: deps.copiar, perguntar: deps.perguntar, avisar: deps.avisar,
+    salas, api, canal, origem: deps.origem, copiar: deps.copiar, perguntar: deps.perguntar, avisar: deps.avisar,
     agora: deps.agora, agendar: deps.agendar, preferencias,
   });
   const grade = criarGrade({ salas, abrirPar: deps.abrirPar, agendar: deps.agendar, novaSessao: deps.novaSessao });
   salas.aoSinal(grade);
+  const entrarPeloLink = criarEntradaPeloLink({ salas, grade, entrar: (codigo) => api.entrarPeloLink(codigo), agendar: deps.agendar, perguntar: deps.perguntar, avisar: deps.avisar });
   // a sessão acabou: nada de vídeo continuando atrás da Entrada
   salas.aoMudar(() => { if (salas.situacao.tipo === "deslogada") grade.pararTodas(); });
   const inicio = criarInicioWeb({
@@ -69,5 +74,5 @@ export function criarModulosDoNavegador(deps: DependenciasDoNavegador): ModulosD
   canal.registrar("grupos", grupos);
   canal.registrar("inicio", inicio);
   canal.registrar("minhaconta", criarMinhaContaWeb({ buscar: deps.buscar, salas, canal, abrirImagem: deps.abrirImagem, escolherArquivo: deps.escolherArquivo, navegar: deps.navegar }));
-  return { canal, salas, grupos, grade, mudouAConfig: () => inicio.atualizar() };
+  return { canal, salas, grupos, grade, entrarPeloLink, mudouAConfig: () => inicio.atualizar() };
 }

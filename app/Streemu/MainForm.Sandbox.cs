@@ -90,8 +90,9 @@ public sealed partial class MainForm
 
     async Task<JsonObject> SandboxExecutarAsync(string cmd, string? arg)
     {
-        // o argumento de `emotes` leva o nome do emote, que não vai para log
-        Log.Info($"Sandbox: comando '{cmd}'{(string.IsNullOrEmpty(arg) || cmd == "emotes" ? "" : " " + arg)}.");
+        // o argumento de `emotes` leva o nome do emote, que não vai para log; o de `link` pode levar o código do link da live (credencial), só o subcomando vai
+        string noLog = cmd == "emotes" ? "" : cmd == "link" ? (arg ?? "").Split('|')[0] : arg ?? "";
+        Log.Info($"Sandbox: comando '{cmd}'{(noLog.Length == 0 ? "" : " " + noLog)}.");
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         switch (cmd)
         {
@@ -110,6 +111,7 @@ public sealed partial class MainForm
             case "palco": return await SandboxPalcoAsync(arg); // MainForm.SandboxPalco.cs
             case "reacoes": return await SandboxReacoesAsync(arg); // MainForm.SandboxReacoes.cs
             case "emotes": return await SandboxEmotesAsync(arg); // MainForm.SandboxEmotes.cs
+            case "link": return await SandboxLinkAsync(arg);
             case "assistir-live": return await SandboxAssistirLiveAsync(arg);
             case "assistir-estado": return SandboxEstadoAssistir();
             case "assistir-parar": return await SandboxPararAssistirAsync(arg);
@@ -171,6 +173,115 @@ public sealed partial class MainForm
             default: return new JsonObject { ["erro"] = "comando desconhecido: " + cmd };
         }
         return SandboxEstadoFilme();
+    }
+
+    // ------------------------------------------------------------------ link da live (spec 059, F4; `sandbox.ps1 link`)
+
+    /// <summary>
+    /// arg = "sub|resto". <c>criar</c> e <c>cancelar</c> (resto = nome do grupo, vazio = o único) são de quem transmite: o mesmo pedido do clique, sem a área de transferência
+    /// (de quem usa o PC). <c>abrir</c> (resto = o streemu://live/...) entrega o link pelo mesmo <c>OnArgs</c> que recebe o que a instância única repassa; <c>sim</c> e
+    /// <c>nao</c> clicam no botão da pergunta, na página. O código só sai na resposta do <c>criar</c>, que o script guarda sem mostrar.
+    /// </summary>
+    async Task<JsonObject> SandboxLinkAsync(string? arg)
+    {
+        var partes = (arg ?? "estado").Split('|', 2);
+        string sub = partes[0], resto = partes.Length > 1 ? partes[1] : "";
+        if (_conta is not { TemConta: true } conta) return new JsonObject { ["erro"] = "sem conta" };
+        switch (sub)
+        {
+            case "estado": break;
+            case "criar":
+            case "cancelar":
+            {
+                await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 60);
+                var grupos = conta.Grupos.ToList();
+                var g = resto.Length == 0 ? (grupos.Count == 1 ? grupos[0] : null) : grupos.FirstOrDefault(x => x.Nome == resto);
+                if (g == null) return new JsonObject { ["erro"] = $"grupo nao encontrado (a conta tem {grupos.Count}: passe o nome)" };
+                if (sub == "cancelar")
+                {
+                    _groupStatus.Text = "";
+                    await CancelarMeuLinkAsync(g.Id);
+                    string aviso = _groupStatus.Text;
+                    return aviso.StartsWith("Link cancelado", StringComparison.Ordinal) ? new JsonObject { ["ok"] = true, ["aviso"] = aviso } : new JsonObject { ["erro"] = "nao cancelou: " + aviso };
+                }
+                if (!PodeCopiarLinkDaLive)
+                    return new JsonObject { ["erro"] = $"o botao de copiar o link nao vale agora (servidor ligou={conta.LinkDaLiveLigado}, navegador={NavegadorLigado}, ao vivo={_streamId != null && _sender.Running}, privada={Privada.Ligada})" };
+                var r = await conta.CriarLinkDaLiveAsync(g.Id);
+                if (!r.Ok) return new JsonObject { ["erro"] = $"nao criou ({r.Erro}): {r.Texto}" };
+                _contaDosMeusLinks = conta.ContaId; // como no clique: o cancelar da bandeja depois da live vale para ele
+                _meusLinks[g.Id] = g.Nome;
+                return new JsonObject { ["ok"] = true, ["grupo"] = g.Nome, ["link"] = r.Link };
+            }
+            case "abrir":
+                if (AppLink.LiveCodeFrom(resto) == null) return new JsonObject { ["erro"] = "o argumento nao e um link da live" };
+                // sem a pergunta da pagina o app usaria a caixa do Windows, que cai num monitor de verdade e toma o foco
+                if (!MenuNaPagina) return new JsonObject { ["erro"] = "abra essa instancia com -Web (a pergunta e da pagina)" };
+                Janela().ForaDaTelaParaTeste = true; // se a pergunta for para a janela de pagina, ela abre fora da tela e sem foco
+                _groupStatus.Text = "";
+                OnArgs([resto]);
+                SandboxDevolverFoco(); // ReceberLinkDaLive chama ShowMain, que pede o foco
+                await SandboxEsperarLinkAsync();
+                break;
+            case "sim":
+            case "nao":
+            {
+                var (casca, pergunta) = await SandboxPerguntaDoLinkAsync();
+                if (casca == null || pergunta == null) return new JsonObject { ["erro"] = "nao ha pergunta do link aberta" };
+                string botao = sub == "sim" ? "entrar" : "nao";
+                string clique = await casca.ExecutarAsync($"(()=>{{const b=document.querySelector('.dlg [data-botao=\"{botao}\"]');if(!b)return'sem botao';b.click();return'ok'}})()");
+                if (clique != "\"ok\"") return new JsonObject { ["erro"] = "nao cliquei na pergunta: " + clique };
+                await SandboxEsperarLinkAsync(responder: true);
+                break;
+            }
+            default: return new JsonObject { ["erro"] = $"link: '{sub}' nao existe (criar, cancelar, abrir, sim, nao, estado)" };
+        }
+        return await SandboxEstadoLinkAsync();
+    }
+
+    /// <summary>Espera o link recebido parar na pergunta ou acabar (entrou, recusou ou deu erro). Depois de responder, só o fim conta.</summary>
+    async Task SandboxEsperarLinkAsync(bool responder = false)
+    {
+        var ate = System.Diagnostics.Stopwatch.StartNew();
+        while (ate.Elapsed.TotalSeconds < 45 && (_abrindoLinkDaLive || _linkLivePendente != null))
+        {
+            if (!responder && (await SandboxPerguntaDoLinkAsync()).Pergunta != null) return;
+            await Task.Delay(200);
+        }
+    }
+
+    /// <summary>A pergunta do link na tela (na casca ou na janela de página), lida do DOM; nulo = não há.</summary>
+    async Task<(Ui.Web.CascaWeb? Casca, JsonObject? Pergunta)> SandboxPerguntaDoLinkAsync()
+    {
+        foreach (var casca in new[] { _cascaWeb, _janelaDePagina?.Casca })
+        {
+            if (casca is not { EmPe: true }) continue;
+            string r = await casca.ExecutarAsync("""
+                (()=>{const c=[...document.querySelectorAll('.dlg')].find(c=>c.querySelector('.dlg-titulo')?.textContent==='Assistir a uma live');if(!c)return null;
+                return{titulo:c.querySelector('.dlg-titulo').textContent,texto:c.querySelector('.dlg-texto')?.textContent,botoes:[...c.querySelectorAll('[data-botao]')].map(b=>b.textContent)}})()
+                """);
+            if (r.Length > 0 && JsonNode.Parse(r) is JsonObject o) return (casca, o);
+        }
+        return (null, null);
+    }
+
+    /// <summary>A pergunta, os avisos (os da página e o da barra de status) e os grupos desta conta como o servidor os vê agora.</summary>
+    async Task<JsonObject> SandboxEstadoLinkAsync()
+    {
+        var pergunta = (await SandboxPerguntaDoLinkAsync()).Pergunta;
+        var avisos = new JsonArray();
+        foreach (var casca in new[] { _cascaWeb, _janelaDePagina?.Casca })
+        {
+            if (casca is not { EmPe: true }) continue;
+            string r = await casca.ExecutarAsync("[...document.querySelectorAll('.aviso-flutuante')].map(e=>e.textContent)");
+            if (r.Length > 0 && JsonNode.Parse(r) is JsonArray a) foreach (var t in a) avisos.Add(t?.GetValue<string>());
+        }
+        string status = _groupStatus.Text;
+        var sessao = _conta is { } c ? await c.RelerGruposAsync() : EstadoSessao.SemConta;
+        return new JsonObject
+        {
+            ["pessoa"] = TestRole, ["pergunta"] = pergunta, ["avisos"] = avisos, ["status"] = status, ["processando"] = _abrindoLinkDaLive || _linkLivePendente != null,
+            ["sessao"] = sessao.ToString(), ["grupos"] = new JsonArray((_conta?.Grupos.ToList() ?? []).Select(g => (JsonNode?)g.Id).ToArray()),
+        };
     }
 
     /// <summary>Uma linha da rede desta instância: o corte, se ela só fala pelo relay e cada ligação (filme e live) com o caminho que o túnel usa agora.</summary>

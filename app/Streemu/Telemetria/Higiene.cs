@@ -27,6 +27,9 @@ public static partial class Higiene
     // convite de grupo (spec 018, seção 10): streemu://grupo/<código> e o link https://servidor/g/<código> entram no log como argumento de abertura, na
     // mensagem de erro de "entrar pelo link" etc. O código é a chave do grupo: quem o lê entra nele.
     [GeneratedRegex(@"(streemu://grupo/|/g/)[A-Za-z0-9-]{16,24}(?![A-Za-z0-9-])", RegexOptions.IgnoreCase)] private static partial Regex Convite();
+    // link da live (spec 059): o código (20 letras) também põe no grupo. Sai do argumento de abertura, do endereço https://site/l/<código> e do caminho da rota
+    // pública /link-live/<código>, que pode aparecer numa mensagem de erro de HTTP
+    [GeneratedRegex(@"(streemu://live/|/l/|/link-live/)[A-Za-z0-9-]{20,40}(?![A-Za-z0-9-])", RegexOptions.IgnoreCase)] private static partial Regex LinkDaLive();
     // Caminho de disco fora de C:\Users (D:\Filmes\x.mkv, E:\Jogos\...): o nome da pasta e do arquivo dizem o que a pessoa assiste e como organiza o PC.
     // Pasta com espaço entra inteira só quando vem outra barra depois ("Serie S01\ep1.mkv"); o último pedaço para no primeiro espaço, para o resto da linha
     // (código de erro, motivo) continuar no log (spec 018, D25). No texto de um JSON as barras vêm dobradas (\\). As pastas do sistema ficam: C:\Windows,
@@ -75,14 +78,14 @@ public static partial class Higiene
     /// <summary>Tira só os caminhos de disco (fora das pastas do sistema) e de rede do texto: o log local também usa, para não gravar "D:\Filmes\x.mkv".</summary>
     public static string SemCaminhos(string texto) => CaminhoDeDisco().Replace(CaminhoDeRede().Replace(texto, "<caminho>"), "<caminho>");
 
-    /// <summary>Tira só o código de convite (<c>streemu://grupo/&lt;código&gt;</c> e <c>/g/&lt;código&gt;</c>) do texto.</summary>
-    public static string SemConvite(string texto) => Convite().Replace(texto, "$1<codigo>");
+    /// <summary>Tira só os códigos que põem alguém no grupo: o convite (<c>streemu://grupo/&lt;código&gt;</c> e <c>/g/&lt;código&gt;</c>) e o link da live (<c>streemu://live/</c>, <c>/l/</c> e <c>/link-live/</c>).</summary>
+    public static string SemConvite(string texto) => LinkDaLive().Replace(Convite().Replace(texto, "$1<codigo>"), "$1<codigo>");
 
     public static string Limpar(string texto)
     {
         if (Perfil.Length > 3) texto = texto.Replace(Perfil, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
         texto = Usuarios().Replace(texto, "%USERPROFILE%");
-        texto = Convite().Replace(texto, "$1<codigo>");
+        texto = SemConvite(texto);
         texto = CaminhoDeRede().Replace(texto, "<caminho>");
         texto = CaminhoDeDisco().Replace(texto, "<caminho>");
         texto = VideoEntreAspas().Replace(texto, "$1<arquivo>$1");

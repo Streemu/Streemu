@@ -43,8 +43,8 @@ public sealed partial class MainForm
     /// <summary>Instalar o WebView2 termina em reinício: além de live e filme, um arquivo no meio da transferência também segura (spec 053, 4.10).</summary>
     bool ParadoParaInstalar => AppParadoParaTrocar && !TransferindoArquivo;
 
-    /// <summary>O "parado" do convite: sem o WebView2 o cartão instala, e vale a regra da instalação.</summary>
-    bool ParadoParaConvidar => AmbienteWeb.Disponivel() ? AppParadoParaTrocar : ParadoParaInstalar;
+    /// <summary>O "parado" do convite: sem o WebView2 o cartão instala, e vale a regra da instalação. O cartão abre sozinho e aceitar reinicia o app: com um link da live em espera, ele viria por cima da pergunta e perderia o link.</summary>
+    bool ParadoParaConvidar => !LinkDaLiveEmEspera && (AmbienteWeb.Disponivel() ? AppParadoParaTrocar : ParadoParaInstalar);
 
     bool PodeConvidarInterfaceNova() => ConviteInterfaceNova.PodeConvidar(ChaveInterfaceWeb.InterfaceNova, Environment.GetEnvironmentVariable("STREEMU_UI"),
         FalhasDaCasca.PcDesistiu, ParadoParaConvidar, ChaveInterfaceWeb.Ligada);

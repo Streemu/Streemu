@@ -50,6 +50,17 @@ Caso("entre duas linhas da mesma conta vale a que esta ao vivo", () =>
     Exige(u.FindByStream("s1")?.Id == "c-ana", "FindByStream falhou");
 });
 
+Caso("link da live acha a pessoa que recomecou a live com outro id", () =>
+{
+    using var u = new SalaUnida("eu", "Eu");
+    var a = new Falsa { Online = { M("c-ana", "Ana", Live("s1")), M("c-bia", "Bia", Live("s2")), M("c-caio") } };
+    u.Adicionar("g1", "Um", a);
+    Exige(LinkDaLive.Achar(u, "s1", "c-ana")?.Id == "c-ana", "pelo id da live");
+    Exige(LinkDaLive.Achar(u, "s0", "c-ana")?.Live?.StreamId == "s1", "recomecou: vale a live de agora");
+    Exige(LinkDaLive.Achar(u, "s0", "c-caio") == null, "fora do ar nao abre");
+    Exige(LinkDaLive.Achar(u, "s0", "c-davi") == null && LinkDaLive.Achar(u, "s0", null) == null, "sem a pessoa na sala, nao pega a live de outra");
+});
+
 Caso("offline num grupo e online no outro nao e ausente", () =>
 {
     using var u = new SalaUnida("eu", "Eu");

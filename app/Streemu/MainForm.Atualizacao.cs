@@ -149,6 +149,9 @@ public sealed partial class MainForm
     /// <summary>Parado = sem transmissão, sem player e sem pedido de assistir vindo do Discord (atualizar reabre o app e perderia o pedido).</summary>
     bool Idle => !Busy && _pendingWatch == null;
 
+    /// <summary>Para a atualização AUTOMÁTICA, que a pessoa não pediu: também espera o link da live que aguarda resposta e o link meu que ainda dá para cancelar (MainForm.LinkDaLive.cs). A troca de interface pedida por ela não espera.</summary>
+    bool ParadoParaAtualizar => Idle && !LinkDaLiveEmEspera && !MeuLinkAindaVale;
+
     /// <summary>
     /// Reinicia o app sem baixar nada (spec 053, 4.7), para a troca de interface. Recusa e devolve o motivo (pt-BR) se estiver transmitindo, assistindo ou com
     /// pedido de live pendente; senão grava o estado, abre o mesmo exe (<see cref="Updater.ReiniciarSemPacote"/>) e fecha pelo caminho normal. Devolve null ao reiniciar.
@@ -179,7 +182,7 @@ public sealed partial class MainForm
     async Task UpdateWhenIdleAsync(CancellationToken ct)
     {
         if (!AutoUpdateEnabled || _autoUpdateFailures >= AutoUpdateGiveUpAfter) return;
-        if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating && !InstalandoWebView2, this, TimeSpan.FromSeconds(20), ct)) return;
+        if (!await EsperaDaAtualizacao.AteParadoAsync(() => ParadoParaAtualizar && !_updating && !InstalandoWebView2, this, TimeSpan.FromSeconds(20), ct)) return;
         var cfg = RelayConfig.Load(_state);
         var fresh = cfg == null ? null : await Updater.CheckAsync(cfg, _state.CanalAtualizacao, ct);
         if (fresh == null) { Ui(() => ShowUpdate(null)); return; }
@@ -201,8 +204,8 @@ public sealed partial class MainForm
         {
             if (up.GaveUp) continue;
             if (await Task.Run(up.Pending, ct) is not { } pin) continue;
-            if (!await EsperaDaAtualizacao.AteParadoAsync(() => Idle && !_updating, this, TimeSpan.FromSeconds(20), ct)) return;
-            await up.RunAsync(cfg, pin, () => Idle && !_updating, OnUiAsync, ct);
+            if (!await EsperaDaAtualizacao.AteParadoAsync(() => ParadoParaAtualizar && !_updating, this, TimeSpan.FromSeconds(20), ct)) return;
+            await up.RunAsync(cfg, pin, () => ParadoParaAtualizar && !_updating, OnUiAsync, ct);
         }
     }
 
@@ -356,7 +359,7 @@ public sealed partial class MainForm
         {
             var progress = new Progress<int>(p => { _updateButton.Text = $"Baixando {p}%..."; AvisarModulo(AvisosDaPonte.Nome); });
             string zip = await Updater.DownloadAsync(u, progress, _closing.Token);
-            if (automatic && !Idle)
+            if (automatic && !ParadoParaAtualizar)
             {
                 // alguém começou a transmitir/assistir durante o download: não derruba; o pacote fica guardado e a próxima conferência tenta de novo
                 Log.Info("Atualização automática adiada: o app ficou ocupado durante o download.");

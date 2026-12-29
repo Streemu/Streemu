@@ -11,7 +11,7 @@ import type { Motor, VersaoNovidades } from "./contrato";
 import { avisar, perguntar } from "./dialogo";
 import { com, el } from "./dom";
 import { FRASE_LINK_SEM_LIVE, abrirLiveDoLink } from "./assistir-grade";
-import { convitePendente, esquecerConvitePendente, esquecerLivePendente, guardarConviteDoEndereco, guardarLiveDoEndereco, livePendente } from "./entrada-convite";
+import { convitePendente, esquecerConvitePendente, esquecerLinkDaLive, esquecerLivePendente, guardarConviteDoEndereco, guardarLiveDoEndereco, linkDaLivePendente, livePendente } from "./entrada-convite";
 import { icone, type NomeDeIcone } from "./icones";
 import { FRASE_SO_NO_APP } from "./modulos-web/canal";
 import { criarModulosDoNavegador, type ModulosDoNavegador } from "./modulos-web/navegador";
@@ -124,6 +124,7 @@ async function comecar(c: Casca): Promise<void> {
   const passo = primeiroPasso({ logada, live: livePendente(), convite: convitePendente(), fragmento: location.hash });
   if (passo.tipo === "entrada") return mostrarEntrada(c);
   await mostrar(c, passo.tela, "atual");
+  await usarLinkDaLive(c);
   const situacao = c.modulos.salas.situacao;
   // o link "Abrir no navegador": sem a conta carregada (sem rede) a live fica guardada para a próxima vez
   if (passo.live && situacao.tipo === "logada") {
@@ -138,6 +139,14 @@ async function comecar(c: Casca): Promise<void> {
   if (c.modulos.salas.situacao.tipo === "logada") await perguntarConvite(c, passo.convite);
 }
 
+/** O link da live (spec 059) guardado nesta aba pela página /l/. Sem rede a conta não carrega: espera ela chegar. */
+async function usarLinkDaLive(c: Casca): Promise<void> {
+  const usar = (): Promise<void> => c.modulos.entrarPeloLink((tela) => { void mostrar(c, tela, "atual"); });
+  if (!linkDaLivePendente()) return;
+  if (c.modulos.salas.situacao.tipo === "logada") return usar();
+  const soltar = c.modulos.salas.aoMudar(() => { if (c.modulos.salas.situacao.tipo === "logada") { soltar(); void usar(); } });
+}
+
 function ligarEnderecos(c: Casca): void {
   // `#convite=` e `#live=` digitados também disparam popstate: esses são do hashchange
   window.addEventListener("popstate", () => { if (!location.hash.includes("=")) void mostrar(c, telaDoEndereco(location.hash) ?? "inicio", "nenhum"); });
@@ -150,6 +159,7 @@ function ligarEnderecos(c: Casca): void {
 }
 
 async function sairDaConta(c: Casca): Promise<void> {
+  esquecerLinkDaLive(); // sair é desistir: o código não pode valer para a próxima conta desta aba
   try { await c.modulos.salas.sair(); }
   catch (e) { avisar(e instanceof ErroDeSessao ? e.frase : "Não consegui sair. Tente de novo.", "erro"); }
 }

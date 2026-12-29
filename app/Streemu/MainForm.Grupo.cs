@@ -88,6 +88,8 @@ public sealed partial class MainForm
         string? link = LaunchArgs.Select(AppLink.StreamIdFrom).FirstOrDefault(id => id != null);
         if (link != null) { _pendingWatch = link; _pendingWatchAt = DateTime.Now; _startHidden = true; }
         if (LaunchArgs.Any(AppLink.IsDiscordLaunch)) _startHidden = true; // o pedido chega pelo IPC logo depois
+        // streemu://live/... (spec 059): como o convite, espera a conta; a janela abre normal, porque pode haver pergunta (MainForm.LinkDaLive.cs)
+        GuardarLinkDaLive(LaunchArgs.Select(AppLink.LiveCodeFrom).FirstOrDefault(c => c != null));
         if (Instance != null)
         {
             Instance.ArgsReceived += args => Ui(() => OnArgs(args));
@@ -244,6 +246,7 @@ public sealed partial class MainForm
     void OnArgs(string[] args)
     {
         if (args.Select(AppLink.InviteFrom).FirstOrDefault(c => c != null) is { } convite) { ReceberConvite(convite); return; } // MainForm.Grupos.cs
+        if (args.Select(AppLink.LiveCodeFrom).FirstOrDefault(c => c != null) is { } live) { ReceberLinkDaLive(live); return; } // MainForm.LinkDaLive.cs
         var id = args.Select(AppLink.StreamIdFrom).FirstOrDefault(i => i != null);
         if (id == null && args.Any(AppLink.IsDiscordLaunch)) return; // "Participar": o segredo chega pelo IPC
         if (id == null && args.Contains(StartWithWindows.Arg, StringComparer.OrdinalIgnoreCase)) return; // o Windows não abre janela por cima
@@ -262,21 +265,26 @@ public sealed partial class MainForm
             _pendingWatch = null;
             return;
         }
-        var m = _room.FindByStream(_pendingWatch);
+        bool daLive = _pendingWatch == _watchDaLive;
+        var m = daLive ? LinkDaLive.Achar(_room, _pendingWatch, _donoDaLive) : _room.FindByStream(_pendingWatch);
         if (m != null)
         {
             _pendingWatch = null;
+            if (daLive) _linkAbertoEm = Environment.TickCount64; // MainForm.LinkDaLive.cs: o segundo clique logo em seguida não pede a live de novo
             if (m.Id == _room.MyId) { Notify("Essa é a sua transmissão."); return; }
-            _ = WatchAsync(m, "link do Discord");
+            _ = WatchAsync(m, daLive ? "link da live" : "link do Discord");
             return;
         }
-        // logo depois de abrir, a lista do grupo ainda não chegou: espera um pouco antes de dizer que acabou
-        if (_room.Connected && DateTime.Now - _pendingWatchAt > TimeSpan.FromSeconds(6) || DateTime.Now - _pendingWatchAt > TimeSpan.FromSeconds(25))
+        // logo depois de abrir, a lista do grupo ainda não chegou: espera um pouco antes de dizer que acabou. Quem acabou de entrar no grupo pelo link da live precisa
+        // de mais: a sala unida já consta conectada pelos outros grupos enquanto a sala nova ainda está abrindo
+        var comSala = TimeSpan.FromSeconds(daLive ? 25 : 6);
+        var teto = TimeSpan.FromSeconds(daLive ? 30 : 25);
+        if (_room.Connected && DateTime.Now - _pendingWatchAt > comSala || DateTime.Now - _pendingWatchAt > teto)
         {
             _pendingWatch = null;
-            Notify(_room.Connected
-                ? "Essa transmissão já acabou (ninguém do grupo está transmitindo com esse link)."
-                : "Não consegui entrar na sala do grupo para abrir a transmissão. " + _room.Status);
+            Notify(!_room.Connected ? "Não consegui entrar na sala do grupo para abrir a transmissão. " + _room.Status
+                : daLive ? "Não achei a live na sala do grupo. Se ela ainda estiver no ar, aparece na lista; senão, peça um link novo."
+                : "Essa transmissão já acabou (ninguém do grupo está transmitindo com esse link).");
         }
     }
 
@@ -812,6 +820,7 @@ public sealed partial class MainForm
         _streamId = RandomId(10);
         _ = PrepararTurnDoNavegadorAsync(); // MainForm.Navegador.cs: com o TURN já guardado o primeiro espectador do navegador não negocia só com STUN
         PrivadaAoComecar(); // antes do primeiro UpdateLive: a privada nunca chega a ser anunciada
+        LinkDaLiveAoComecar(); // MainForm.LinkDaLive.cs: depois da privada, que mata os links
         _liveSinceMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         _liveGame = game;
         _sender.PauseCaption = $"{Nick} saiu do jogo por um instante. A stream volta sozinha.";
@@ -839,6 +848,7 @@ public sealed partial class MainForm
         _stopLive.Visible = false;
         UpdateLive(force: true);
         if (wasLive) TocarSom(Sons.Som.LiveFechou);
+        if (wasLive) LinkDaLiveAoParar(avisar: _avisoAoParar == null); // MainForm.LinkDaLive.cs
         if (_avisoAoParar is { } aviso) { _avisoAoParar = null; Notify(aviso); } // por último: o EndLink acima troca o texto da linha de status
     }
 
@@ -866,6 +876,7 @@ public sealed partial class MainForm
         bool wentLive = info != null && _lastLive == null, ended = info == null && _lastLive != null;
         if (wentLive && !_preparationBusy) { _preparation?.Dispose(); _preparation = null; }
         _lastLive = info;
+        PalcoDaCasca?.ConferirLink(); // o botão de copiar o link segue a live e a privada (MainForm.LinkDaLive.cs)
         OnLiveChanged(wentLive, ended); // MainForm.MinhaLive.cs
         RefreshSide();
         PlacePreparation();
@@ -961,6 +972,7 @@ public sealed partial class MainForm
         }
         else if (!EntradaObrigatoria)
         {
+            AddCancelarLinkNaBandeja(menu); // MainForm.LinkDaLive.cs
             var game = Sources.List().FirstOrDefault(s => s.IsFullScreen);
             var last = Preset.Pick(_state.GoLiveHeight, _state.GoLiveFps);
             if (game != null)

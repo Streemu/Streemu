@@ -82,6 +82,13 @@
 .pl-resto { margin-left: 2px; color: var(--text-muted); font-size: var(--tipo-caption); }
 .pl-extra { display: flex; flex: none; gap: 2px; }
 .pl-mais { display: none; }
+/* o link da live (spec 059), só na própria prévia: o rótulo encurta quando a barra aperta, e o botão continua à vista (é o que a pessoa procura) */
+.pl-link { display: flex; flex: none; align-items: center; }
+.pl-link-copiar { padding: 0 10px; white-space: nowrap; font-size: var(--tipo-caption); }
+.pl-link-curto { display: none; }
+@container barra (max-width: 620px) { .pl-link-longo { display: none; } .pl-link-curto { display: inline; } }
+@container barra (max-width: 500px) { .aberta > .pl-link { display: none; } }
+@container barra (max-width: 340px) { .pl-link-opcoes { display: none; } .pl-link-copiar { padding: 0 6px; } }
 
 /* a primeira live com o botão Reagir: a aura pulsa seis vezes (só transform e opacity) e vira um anel parado, para nada animar a live inteira. Tudo cabe nos 40 px da barra: acima dela o vídeo cobriria. */
 .pl-btn-reagir.novo { --aura: var(--barra-selo-fundo); position: relative; }

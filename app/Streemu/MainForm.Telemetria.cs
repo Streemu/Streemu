@@ -197,7 +197,7 @@ public sealed partial class MainForm
     static string ModoDeAbertura(string[]? args)
     {
         if (args == null || args.Length == 0) return "normal";
-        if (args.Any(a => AppLink.InviteFrom(a) != null || AppLink.StreamIdFrom(a) != null || AppLink.IsDiscordLaunch(a))) return "link";
+        if (args.Any(a => AppLink.InviteFrom(a) != null || AppLink.StreamIdFrom(a) != null || AppLink.LiveCodeFrom(a) != null || AppLink.IsDiscordLaunch(a))) return "link";
         if (args.Contains(StartWithWindows.Arg, StringComparer.OrdinalIgnoreCase)) return "windows";
         return args.Any(a => a.StartsWith("--", StringComparison.Ordinal)) ? "opcao" : "outro";
     }

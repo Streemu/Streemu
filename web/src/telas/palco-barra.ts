@@ -6,7 +6,7 @@ import { icone } from "../icones";
 import { ErroDaPonte } from "../ponte";
 import type { Modulo } from "../modulo";
 import {
-  NOMES_DA_QUALIDADE, PASSO_DO_VOLUME, assistindo, criarEnvioPorQuadro, criarVolumeLocal, limitarVolume, tempoNoAr,
+  DICA_DO_LINK, NOMES_DA_QUALIDADE, PASSO_DO_VOLUME, assistindo, criarEnvioPorQuadro, criarVolumeLocal, limitarVolume, mostraLinkDaLive, tempoNoAr,
   type EstadoDoPalcoWeb, type LiveDoPalco, type PessoaNoPalco,
 } from "./palco-modelo";
 import { criarImagens } from "./cinema-modelo";
@@ -150,6 +150,8 @@ export interface AcoesDaBarra {
   reagir(id: string): void;
   /** O campo fechou (Esc ou X). Sem isto, o foco volta ao botão Reagir. */
   fechouOCampo?(): void;
+  /** Copiar o link da minha live, ou o menu dele (`opcoes`). `botao` é onde o menu do app se apoia. Sem isto (faixa solta), os botões não aparecem. */
+  link?(id: string, botao: DOMRect, opcoes: boolean): void;
 }
 
 export interface Barra {
@@ -209,6 +211,15 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   const parar = botaoDeIcone("pl-parar", "Parar de assistir", icone("falha"), () => void comandos.agir("parar", { id: id() }));
   const extra = el("div", "pl-extra", undefined, [focar, fixar, pequena, consertar, denunciar]);
 
+  const copiarLink = com(el("button", "pl-btn pl-link-copiar", undefined, [el("span", "pl-link-longo", "Copiar link da live"), el("span", "pl-link-curto", "Copiar link")]), { type: "button" });
+  comDica(copiarLink, DICA_DO_LINK);
+  atributo(copiarLink, "aria-label", `Copiar link da live. ${DICA_DO_LINK}`);
+  copiarLink.addEventListener("click", () => acoes.link?.(id(), copiarLink.getBoundingClientRect(), false));
+  const opcoesDoLink = botaoDeIcone("pl-link-opcoes", "Opções do link: cancelar", icone("mais"), () => acoes.link?.(id(), opcoesDoLink.getBoundingClientRect(), true));
+  opcoesDoLink.setAttribute("aria-haspopup", "menu");
+  const link = el("div", "pl-link", undefined, [copiarLink, opcoesDoLink]);
+  link.hidden = true;
+
   const cheia = botaoDeIcone("pl-cheia", "Tela cheia (F)", desenho("cheia"), () => void comandos.agir("telaCheia", { id: id() }));
   const mais = botaoDeIcone("pl-mais", "Mais controles", icone("mais"), () => {
     const aberta = elemento.classList.toggle("aberta");
@@ -226,7 +237,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
     fechou: () => { fecharCampo(); if (acoes.fechouOCampo) acoes.fechouOCampo(); else botaoReagir.focus(); },
   });
 
-  const elemento = com(el("div", "pl-barra", undefined, [mudo, deslizante, info, qualidade, quem, extra, botaoReagir, cheia, mais, parar, campo.elemento]), { role: "group" });
+  const elemento = com(el("div", "pl-barra", undefined, [mudo, deslizante, info, qualidade, quem, extra, link, botaoReagir, cheia, mais, parar, campo.elemento]), { role: "group" });
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => { if (campo.aberto()) campo.ajustar(elemento.clientWidth); }).observe(elemento);
 
   function fecharCampo(limpar = false): void {
@@ -289,6 +300,7 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
       comDica(mudo, rotulo);
     }
     mudo.hidden = deslizante.hidden = live.previa; // a prévia não tem som
+    link.hidden = !mostraLinkDaLive(live, acoes.link !== undefined);
     volume();
     escrever(nome, live.previa ? "Sua prévia" : live.nome);
     if (live.cor === null || live.previa) delete nome.dataset["cor"];

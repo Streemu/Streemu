@@ -7,7 +7,7 @@ import { com, el } from "../dom";
 import { icone, type NomeDeIcone } from "../icones";
 import { manterFoto } from "../modulos-web/visual";
 import { avatarComMoldura } from "../perfil-pecas";
-import { atalhoDe, somDaPeca, tocar } from "../player-modelo";
+import { atalhoDe, ofereceBaixarOApp, somDaPeca, tocar } from "../player-modelo";
 import type { PreferenciasWeb } from "../preferencias-web";
 import { botao, estadoVazio, mumuDorminhoca } from "./base";
 import type { TelaWeb } from "./tipos";
@@ -63,8 +63,10 @@ function criarPeca(deps: DependenciasDoPalcoWeb, conta: string, aoDestacar: () =
   const tocarAgora = botao("Tocar", () => { void video.play().then(() => { tocarAgora.hidden = true; }, () => {}); }, "primario");
   const tentar = botao("Tentar de novo", () => deps.grade.tentar(conta), "primario");
   const fechar = botao("Fechar", () => deps.grade.parar(conta));
-  ativarSom.hidden = tocarAgora.hidden = tentar.hidden = fechar.hidden = true;
-  const centro = el("div", "pw-centro", undefined, [frase, el("div", "pw-botoes", undefined, [ativarSom, tocarAgora, tentar, fechar])]);
+  // em outra aba: ir embora fecharia as lives que já estão tocando
+  const baixar = botao("Baixar o app", () => { window.open("/baixar/instalador", "_blank", "noopener"); });
+  ativarSom.hidden = tocarAgora.hidden = tentar.hidden = baixar.hidden = fechar.hidden = true;
+  const centro = el("div", "pw-centro", undefined, [frase, el("div", "pw-botoes", undefined, [ativarSom, tocarAgora, tentar, baixar, fechar])]);
 
   const mudo = botaoDeIcone("som", "Silenciar (M)", () => alternarMudo());
   const volume = com(el("input", "pw-volume"), { type: "range", min: "0", max: "100", step: "5", "aria-label": "Volume" }) as HTMLInputElement;
@@ -146,6 +148,7 @@ function criarPeca(deps: DependenciasDoPalcoWeb, conta: string, aoDestacar: () =
       no.setAttribute("aria-label", `Live de ${p.apelido}`);
       frase.textContent = p.frase;
       tentar.hidden = !p.podeTentar;
+      baixar.hidden = !p.podeTentar || !ofereceBaixarOApp(p.frase, navigator.userAgent, navigator.maxTouchPoints);
       fechar.hidden = p.fase !== "encerrada";
       if (p.midia === midia) return;
       midia = p.midia;

@@ -1,17 +1,17 @@
 {
-  "atualizado_em": "2026-12-29T20:41:49Z",
+  "atualizado_em": "2026-12-29T21:48:04Z",
   "ultima": "atualizacao",
   "atualizacao": {
-    "versao": "0.6.0",
+    "versao": "1.0.0",
     "tag": "main-atual",
     "arquivo": "streemu-main.zip",
-    "sha256": "653fd512a2e8a7024a1b7d935cdb2b532115c4659dbee918dc0263fd58ff7d45",
-    "commit": "d2414477da6e53f3afc7d51ef91099cfe99f917d",
-    "publicado_em": "2026-12-29T20:39:10Z",
+    "sha256": "333163d735f117e3c983ea10811da50c86ab028754bb376d25dc02f28b65ee46",
+    "commit": "b4dfd36da515c682e20b4be44587559b92753869",
+    "publicado_em": "2026-12-29T21:44:46Z",
     "defender": {
       "status": "limpo",
       "versao_assinaturas": "1.469.20.0",
-      "analisado_em": "2026-12-29T20:38:56Z",
+      "analisado_em": "2026-12-29T21:44:30Z",
       "arquivos": [
         {
           "arquivo": "streemu-main.zip",
@@ -26,18 +26,18 @@
     "virustotal": {
       "status": "ok",
       "deteccoes": 0,
-      "total": 67,
+      "total": 66,
       "motores_que_acusaram": [],
-      "link": "https://www.virustotal.com/gui/file/653fd512a2e8a7024a1b7d935cdb2b532115c4659dbee918dc0263fd58ff7d45",
-      "analisado_em": "2026-12-29T20:39:35Z"
+      "link": "https://www.virustotal.com/gui/file/333163d735f117e3c983ea10811da50c86ab028754bb376d25dc02f28b65ee46",
+      "analisado_em": "2026-12-29T21:45:20Z"
     },
     "metadefender": {
       "status": "ok",
       "deteccoes": 0,
       "total": 21,
       "motores_que_acusaram": [],
-      "link": "https://metadefender.com/results/hash/653fd512a2e8a7024a1b7d935cdb2b532115c4659dbee918dc0263fd58ff7d45",
-      "analisado_em": "2026-12-29T20:41:40Z"
+      "link": "https://metadefender.com/results/hash/333163d735f117e3c983ea10811da50c86ab028754bb376d25dc02f28b65ee46",
+      "analisado_em": "2026-12-29T21:47:55Z"
     }
   },
   "instalador": {

@@ -391,6 +391,16 @@ static class CasosDaWeb
                     ChaveInterfaceWeb.DefinirDaConta(true);
                     var escolha = new EscolhaDaInterface(_ => Task.FromResult(new Streemu.Net.ResultadoVisual(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, false, true))), () => { }, () => { });
                     Exige(escolha.Escolher(false, reiniciar: false).GetAwaiter().GetResult() == null && ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.Lembrada, "desligar esquece sem trocar a casca de agora");
+                    ChaveInterfaceWeb.ReiniciarParaTeste();
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    var cartaoVelho = new EscolhaDaInterface(_ => Task.FromResult(new Streemu.Net.ResultadoVisual(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, true, true))), () => { }, () => { });
+                    Exige(cartaoVelho.Escolher(false, reiniciar: false).GetAwaiter().GetResult() == null && ChaveInterfaceWeb.Lembrada && ChaveInterfaceWeb.InterfaceNova.Aceita, "aceitou em outro PC com o cartão aberto aqui: o aceite fica (4.11)");
+                    // o PC do cartão velho de verdade: na de sempre, com o convite à vista
+                    ChaveInterfaceWeb.ReiniciarParaTeste();
+                    ChaveInterfaceWeb.DefinirDaConta(false, new(true, false, true));
+                    var anotados = new List<(bool, bool)>();
+                    (cartaoVelho with { Registrar = (nova, gravou) => anotados.Add((nova, gravou)) }).Escolher(false, reiniciar: false).GetAwaiter().GetResult();
+                    Exige(anotados.SequenceEqual([(false, false)]) && !ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.InterfaceNova is { Aceita: true, Convite: false }, "a recusa que o servidor não gravou não conta como negou, e o convite não volta");
                 });
             }
             finally { FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); AppState.ArquivoParaTeste = anterior; try { Directory.Delete(pasta, true); } catch { } }
@@ -440,6 +450,8 @@ static class CasosDaWeb
             Exige(!ConviteInterfaceNova.Deve(convite, null, false, false, depois, false), "em live (ou assistindo, ou com pedido de live): não aparece");
             Exige(!ConviteInterfaceNova.Deve(convite, null, true, true, depois, false), "PC desistiu: não aparece");
             Exige(!ConviteInterfaceNova.Deve(default, null, false, true, depois, false), "sem convite: não aparece");
+            Exige(ConviteInterfaceNova.Deve(new(true, false, true), null, false, true, depois, false), "recusou antes e o servidor convidou de novo (4.11): aparece");
+            Exige(ConviteInterfaceNova.TextoDoConvite(new(true, false, true)) == ConviteInterfaceNova.TextoDeNovo && ConviteInterfaceNova.TextoDoConvite(convite) == ConviteInterfaceNova.Texto, "o texto de quem já viu o convite é outro");
             Exige(!ConviteInterfaceNova.Deve(new(true, true), null, false, true, depois, false), "já aceitou: não aparece");
             Exige(!ConviteInterfaceNova.Deve(convite, " WinForms ", false, true, depois, false), "STREEMU_UI=winforms: não aparece");
             Exige(!ConviteInterfaceNova.Deve(convite, null, false, true, depois, true), "já respondeu nesta sessão: não volta");
@@ -722,6 +734,8 @@ static class CasosDaWeb
                 ("pc_desistiu", M(recusou, desistiu: true, falha: MotivoDoFallbackWeb.CriarDemorou, semRuntime: true), "depois o PC desistido"),
                 ("nao_quis", M(recusou, falha: MotivoDoFallbackWeb.CriarFalhou), "recusou vence a falha"),
                 ("nao_quis", M(recusou, semRuntime: true), "recusou num PC sem o runtime"),
+                ("recusou_antes", M(new(true, false, true)), "recusou antes e foi convidada de novo"),
+                ("recusou_antes", M(new(true, false, true), semRuntime: true), "o mesmo num PC sem o runtime"),
                 ("sem_runtime", M(aceita, ligada: true, semRuntime: true), "aceita sem o runtime"),
                 ("sem_runtime", M(convidada, semRuntime: true), "convidada sem o runtime"),
                 ("sem_runtime", M(sem, ligada: true, falha: MotivoDoFallbackWeb.RuntimeAusente), "a casca achou o runtime ausente"),
@@ -742,6 +756,8 @@ static class CasosDaWeb
         caso("web-convite-interface-escolha-na-telemetria", () =>
         {
             Exige(InterfaceNovaEventos.Escolha(true, peloConvite: true, gravou: true).ToJsonString() == "{\"acao\":\"aceitou\",\"origem\":\"convite\",\"gravou\":true}", "aceitou no convite");
+            Exige(InterfaceNovaEventos.Escolha(false, peloConvite: true, gravou: true, jaTinhaEscolhido: true).ToJsonString() == "{\"acao\":\"recusou\",\"origem\":\"convite\",\"gravou\":true,\"de_novo\":true}", "recusou de novo");
+            Exige(!InterfaceNovaEventos.Escolha(true, peloConvite: false, gravou: true, jaTinhaEscolhido: true).ContainsKey("de_novo"), "em Sistema não leva de_novo");
             Exige(InterfaceNovaEventos.Escolha(false, peloConvite: true, gravou: false).ToJsonString() == "{\"acao\":\"recusou\",\"origem\":\"convite\",\"gravou\":false}", "recusou no convite");
             Exige(InterfaceNovaEventos.Escolha(true, peloConvite: false, gravou: true).ToJsonString() == "{\"acao\":\"ligou\",\"origem\":\"sistema\",\"gravou\":true}", "ligou em Sistema");
             Exige(InterfaceNovaEventos.Escolha(false, peloConvite: false, gravou: true).ToJsonString() == "{\"acao\":\"desligou\",\"origem\":\"sistema\",\"gravou\":true}", "desligou em Sistema");

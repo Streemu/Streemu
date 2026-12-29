@@ -15,6 +15,8 @@ internal static class ConviteInterfaceNova
     // Textos da seção 5 da spec.
     public const string Titulo = "Interface nova";
     public const string Texto = "Visual novo, fichário de insígnias e nível. Dá para voltar quando quiser.";
+    /// <summary>Para quem já tinha recusado ou desligado (4.11): diz o que mudou desde então.</summary>
+    public const string TextoDeNovo = "Ela cresceu: assistir, cinema, arquivos e reações da Mumu, tudo na mesma janela. Dá para voltar quando quiser.";
     public const string Aceitar = "Quero testar", Recusar = "Agora não";
     public const string Opcao = "Interface nova (beta)", OpcaoDica = "Reinicia o app.", Bloqueada = "Disponível quando a live acabar.";
     public const string Reiniciando = "O app vai reiniciar...";
@@ -26,6 +28,8 @@ internal static class ConviteInterfaceNova
     public const string OpcaoDicaSemRuntime = "Instala um componente da Microsoft e reinicia o app.", BloqueadaPorArquivo = "Disponível quando o envio de arquivo acabar.";
     public static readonly string AbreDepois = $"Há um arquivo em envio. A interface nova abre quando você reabrir o {UiBrand.Name}.";
     public const string PaginaDaMicrosoft = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
+
+    public static string TextoDoConvite(InterfaceNovaDaConta conta) => conta.Escolheu ? TextoDeNovo : Texto;
 
     /// <summary>O motivo provável e a próxima ação de cada falha da instalação.</summary>
     public static string MotivoDaInstalacao(ResultadoDaInstalacao r) => r switch
@@ -41,7 +45,7 @@ internal static class ConviteInterfaceNova
     };
 
     /// <summary>
-    /// O cartão pode estar à vista agora (4.4)? Convite da conta sem escolha, PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
+    /// O cartão pode estar à vista agora (4.4)? Convite da conta (sem escolha, ou que recusou antes da rodada, 4.11), PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
     /// (<paramref name="jaLigada"/>), e app parado (4.6). A falta do WebView2 não esconde o convite: só muda o cartão (4.10), e aí "parado" inclui nenhum arquivo transferindo. Não olha a espera:
     /// se deixar de valer com o cartão aberto (a live começou), ele some sem escolher.
     /// </summary>
@@ -87,10 +91,10 @@ internal sealed record EscolhaDaInterface(Func<bool, Task<ResultadoVisual>> Grav
         ResultadoVisual r;
         try { r = await Gravar(nova); }
         catch { Anotar(nova, false); return SemResposta; }
-        Anotar(nova, r.Ok);
+        Anotar(nova, r.Ok && (nova || !r.InterfaceNova.Aceita)); // recusa que o servidor não gravou (já aceitou em outro PC, 4.11) não conta como quem negou
         if (!r.Ok) return string.IsNullOrWhiteSpace(r.Texto) ? SemResposta : r.Texto;
         ChaveInterfaceWeb.DefinirConvite(r.InterfaceNova); // a chave da casca segue a de antes até o reinício
-        if (!nova) ChaveInterfaceWeb.Esquecer();
+        if (!nova && !r.InterfaceNova.Aceita) ChaveInterfaceWeb.Esquecer(); // aceita: o cartão ficou aberto aqui e a pessoa aceitou em outro PC (4.11)
         if (nova) Religar();
         if (reiniciar) Reiniciar();
         return null;

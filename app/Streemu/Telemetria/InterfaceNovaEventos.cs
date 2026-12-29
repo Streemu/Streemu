@@ -14,13 +14,19 @@ public static class InterfaceNovaEventos
     /// <summary>A casca das telas voltou numa nova tentativa da mesma sessão.</summary>
     public const string TipoRecuperada = "interface_web_recuperada";
 
-    /// <summary><c>acao</c>: <c>aceitou</c>/<c>recusou</c> no convite, <c>ligou</c>/<c>desligou</c> em Sistema; <c>origem</c>; <c>gravou</c> = o servidor confirmou.</summary>
-    public static JsonObject Escolha(bool nova, bool peloConvite, bool gravou) => new()
+    /// <summary><c>acao</c>: <c>aceitou</c>/<c>recusou</c> no convite, <c>ligou</c>/<c>desligou</c> em Sistema; <c>origem</c>; <c>gravou</c> = o servidor confirmou;
+    /// <c>de_novo</c> (só no convite, só quando verdadeiro) = a conta já tinha recusado ou desligado antes desta rodada (spec 053, 4.11).</summary>
+    public static JsonObject Escolha(bool nova, bool peloConvite, bool gravou, bool jaTinhaEscolhido = false)
     {
-        ["acao"] = peloConvite ? nova ? "aceitou" : "recusou" : nova ? "ligou" : "desligou",
-        ["origem"] = peloConvite ? "convite" : "sistema",
-        ["gravou"] = gravou,
-    };
+        var o = new JsonObject
+        {
+            ["acao"] = peloConvite ? nova ? "aceitou" : "recusou" : nova ? "ligou" : "desligou",
+            ["origem"] = peloConvite ? "convite" : "sistema",
+            ["gravou"] = gravou,
+        };
+        if (peloConvite && jaTinhaEscolhido) o["de_novo"] = true;
+        return o;
+    }
 
     /// <summary><c>como</c>: <c>automatica</c> ou <c>botao</c>; <c>tentativa</c>: qual da sessão deu certo; <c>ms</c>: do começo dela até a casca voltar.</summary>
     public static JsonObject Recuperada(bool peloBotao, int tentativa, double ms) => new()
@@ -31,7 +37,7 @@ public static class InterfaceNovaEventos
     };
 
     /// <summary>
-    /// Por que este PC está na interface antiga (campo <c>motivo_antiga</c>), o primeiro que valer: <c>variavel</c> (STREEMU_UI=winforms), <c>pc_desistiu</c>, <c>nao_quis</c> (a conta escolheu e não
+    /// Por que este PC está na interface antiga (campo <c>motivo_antiga</c>), o primeiro que valer: <c>variavel</c> (STREEMU_UI=winforms), <c>pc_desistiu</c>, <c>recusou_antes</c> (recusou numa rodada anterior e o convite novo está pendente; 4.11), <c>nao_quis</c> (a conta escolheu e não
     /// aceita; vale mesmo sem o WebView2), <c>sem_runtime</c>, <c>falhou</c> (não abriu ou caiu nesta sessão), <c>abrindo</c> (ligada e a casca ainda não de pé), <c>nao_respondeu</c> (convite
     /// pendente), <c>sem_convite</c> (o servidor respondeu) ou <c>sem_resposta</c> (conta não lida ou sem conta). Com <c>STREEMU_UI=web</c> a desistência do PC e a escolha da conta não contam.
     /// </summary>
@@ -42,7 +48,7 @@ public static class InterfaceNovaEventos
         if (v != "web")
         {
             if (pcDesistiu) return "pc_desistiu";
-            if (conta is { Escolheu: true, Aceita: false }) return "nao_quis";
+            if (conta is { Escolheu: true, Aceita: false }) return conta.Convite ? "recusou_antes" : "nao_quis";
         }
         bool quer = v == "web" || ligada || conta.Aceita;
         if (falha == MotivoDoFallbackWeb.RuntimeAusente || semRuntime && (quer || conta.Convite)) return "sem_runtime";

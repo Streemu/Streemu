@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "2a082e05796bb1d232be1c96e10e9dcb714ed81d",
-    "notas":  "- Limpa a confirmação antiga ao copiar outro link da live\n- Ajusta o botão do link no trilho e na barra aberta pelo mouse\n- Confirma no botão da barra se o link foi copiado\n- Põe o \"Copiar link da live\" na barra lateral",
+    "privado":  "a3f4efed58e6b0268f5c53ae222a152576f3d41c",
+    "notas":  "- Não conta como recusa a que o servidor não gravou\n- Mantém o aceite quando o cartão ficou aberto em outro PC\n- Convida de novo quem ficou na interface antiga",
     "obrigatoria":  false
 }

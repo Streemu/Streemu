@@ -22,8 +22,11 @@ public sealed partial class MainForm
     readonly CheckBox _interfaceNovaOpcao = new Ui.ToggleSwitch { Text = ConviteInterfaceNova.Opcao, AutoSize = true };
     readonly Label _interfaceNovaNota = B.Nota(ConviteInterfaceNova.OpcaoDica);
 
-    EscolhaDaInterface EscolhaDaInterface(bool peloConvite, bool depoisDeInstalar = false) => new(
-        nova => _conta is { TemConta: true } c ? c.DefinirInterfaceNovaAsync(nova) : Task.FromResult(new Net.ResultadoVisual(Net.FalhaDoVisual.Sessao, "Entre na sua conta para escolher a interface.")),
+    EscolhaDaInterface EscolhaDaInterface(bool peloConvite, bool depoisDeInstalar = false)
+    {
+        bool jaTinhaEscolhido = ChaveInterfaceWeb.InterfaceNova.Escolheu; // lido antes de gravar: a resposta e a próxima leitura da conta mudam o valor
+        return new(
+        nova => _conta is { TemConta: true } c ? c.DefinirInterfaceNovaAsync(nova, peloConvite) : Task.FromResult(new Net.ResultadoVisual(Net.FalhaDoVisual.Sessao, "Entre na sua conta para escolher a interface.")),
         FalhasDaCasca.Religar,
         () => BeginInvoke(() => // fora do evento que pediu (clique ou ponte da WebView2)
         {
@@ -31,7 +34,8 @@ public sealed partial class MainForm
             if (depoisDeInstalar && TransferindoArquivo) { AvisarInterfaceNova(ConviteInterfaceNova.AbreDepois); Notify(ConviteInterfaceNova.AbreDepois); return; } // o arquivo começou durante a gravação: reiniciar o cortaria
             if (ReiniciarSemPacote() is { } motivo) AvisarInterfaceNova(motivo);
         }),
-        (nova, gravou) => CascaWeb.Telemetria?.Invoke(InterfaceNovaEventos.TipoEscolha, InterfaceNovaEventos.Escolha(nova, peloConvite, gravou)));
+        (nova, gravou) => CascaWeb.Telemetria?.Invoke(InterfaceNovaEventos.TipoEscolha, InterfaceNovaEventos.Escolha(nova, peloConvite, gravou, jaTinhaEscolhido)));
+    }
 
     bool AppParadoParaTrocar => Idle && !_updating;
 
@@ -93,7 +97,7 @@ public sealed partial class MainForm
             Padding = new Padding(16), BackColor = Theme.Surface, ForeColor = Theme.Text,
         };
         var layout = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
-        var texto = new Label { Text = ConviteInterfaceNova.Texto, AutoSize = true, MaximumSize = new Size(UiScale.Dp(this, 360), 0), Margin = new Padding(0, 0, 0, 12) };
+        var texto = new Label { Text = ConviteInterfaceNova.TextoDoConvite(ChaveInterfaceWeb.InterfaceNova), AutoSize = true, MaximumSize = new Size(UiScale.Dp(this, 360), 0), Margin = new Padding(0, 0, 0, 12) };
         layout.Controls.Add(texto);
         var botoes = new FlowLayoutPanel { FlowDirection = FlowDirection.LeftToRight, AutoSize = true, WrapContents = true };
         var aceitar = new Button { Text = ConviteInterfaceNova.Aceitar, AutoSize = true };

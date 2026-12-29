@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Novo convite para a interface nova:** se você ficou na antiga, o app pergunta mais uma vez. Com "Agora não" ele não insiste; dá para ligar depois em Configurações > Sistema.
 - **A interface nova volta sozinha:** se ela não abrir, o app avisa, tenta de novo quando você não está em live e tem o botão "Tentar de novo", também em Configurações > Sistema.
 - **A ordem das insígnias na sua conta:** o que você arrumar no fichário vale em qualquer PC onde você entrar. Só na interface nova.
 - **Link da sua live:** copie na barra lateral, no Início ou em Transmitir e mande para quem quiser. Quem abre entra no grupo e assiste no app ou no navegador. Vale durante a live e 10 minutos depois. Copiar é só na interface nova.

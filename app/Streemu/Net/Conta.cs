@@ -45,7 +45,7 @@ public enum FalhaDoVisual
 /// </summary>
 public sealed record EstadoDoVisual(IReadOnlyList<string> Itens, string? Insignia, string? Cor, bool Esconder, bool Insignias07 = false);
 
-/// <summary>A interface nova da conta (spec 053, 4.2): <see cref="Convite"/> = o servidor convida e a pessoa ainda não escolheu; <see cref="Aceita"/> = a escolha gravada na conta (vale em qualquer PC).</summary>
+/// <summary>A interface nova da conta (spec 053, 4.2): <see cref="Convite"/> = o servidor convida: a pessoa ainda não escolheu, ou recusou antes da rodada em vigor (4.11, aí com <see cref="Escolheu"/>); <see cref="Aceita"/> = a escolha gravada na conta (vale em qualquer PC).</summary>
 public readonly record struct InterfaceNovaDaConta(bool Convite, bool Aceita, bool Escolheu = false); // Escolheu: há escolha gravada (até a recusa), para a opção de religar não sumir
 
 /// <summary>
@@ -465,11 +465,14 @@ public sealed partial class Conta : IDisposable
     /// <summary>
     /// Grava a escolha da interface nova (<c>POST /conta/interface</c>, spec 053; só a própria conta). <c>true</c> aceita; <c>false</c> recusa, volta ou "Agora não" (fechar o cartão também conta como recusa).
     /// A resposta traz o estado que o servidor guardou em <see cref="ResultadoVisual.InterfaceNova"/>. Servidor sem a rota ou conta sem convite (404) = <see cref="FalhaDoVisual.SemRota"/>.
+    /// <paramref name="peloConvite"/>: a recusa veio do cartão; se a conta já aceitou em outro PC, o servidor mantém o aceite e a resposta diz <c>aceita</c> (4.11).
     /// Não mexe na casca deste PC: quem chama decide o reinício (spec 053, fatia 4).
     /// </summary>
-    public async Task<ResultadoVisual> DefinirInterfaceNovaAsync(bool nova)
+    public async Task<ResultadoVisual> DefinirInterfaceNovaAsync(bool nova, bool peloConvite = false)
     {
-        var r = await ChamarVisualAsync(HttpMethod.Post, new JsonObject { ["nova"] = nova }, "/conta/interface");
+        var corpo = new JsonObject { ["nova"] = nova };
+        if (!nova && peloConvite) corpo["convite"] = true;
+        var r = await ChamarVisualAsync(HttpMethod.Post, corpo, "/conta/interface");
         if (r.Ok) return r;
         return r.Falha switch
         {

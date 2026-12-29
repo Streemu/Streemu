@@ -1643,7 +1643,7 @@ static partial class Casos
         {
             if (n is JsonObject o) { foreach (var (k, v) in o) { if (k is "tipo" or "eid" or "hora_utc" or "sessao") continue; SoNumeros(v, onde + "." + k); } }
             else if (n is JsonValue v && v.TryGetValue<string>(out var st) && !(onde.EndsWith(".web.interface") && st is "web" or "winforms")
-                && !(onde.EndsWith(".web.motivo_antiga") && st is "variavel" or "pc_desistiu" or "falhou" or "abrindo" or "sem_runtime" or "nao_quis" or "nao_respondeu" or "sem_convite" or "sem_resposta")) throw new Exception($"texto em {onde}: {st}"); // os dois textos do evento são de lista fechada
+                && !(onde.EndsWith(".web.motivo_antiga") && st is "variavel" or "pc_desistiu" or "falhou" or "abrindo" or "sem_runtime" or "nao_quis" or "recusou_antes" or "nao_respondeu" or "sem_convite" or "sem_resposta")) throw new Exception($"texto em {onde}: {st}"); // os dois textos do evento são de lista fechada
         }
         SoNumeros(ev, "telemetria_custo");
         var web = ev["web"]!.AsObject();

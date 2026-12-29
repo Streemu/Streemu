@@ -1062,6 +1062,11 @@ Caso("interface-nova-post-leva-nova-e-le-o-que-o-servidor-guardou", async () =>
     Exige(p.Metodo == "POST" && p.Path == "/conta/interface" && p.Corpo!["nova"]!.GetValue<bool>() && p.Corpo.Count == 1, "o corpo é só { nova: true }");
     r = await c.DefinirInterfaceNovaAsync(false);
     Exige(r.Ok && r.InterfaceNova == new InterfaceNovaDaConta(false, false) && !f.Pedidos.Last().Corpo!["nova"]!.GetValue<bool>(), "recusar (ou 'Agora não') manda false");
+    Exige(f.Pedidos.Last().Corpo!.Count == 1, "desligar em Configurações não leva convite");
+    await c.DefinirInterfaceNovaAsync(false, peloConvite: true);
+    Exige(f.Pedidos.Last().Corpo!.ToJsonString() == "{\"nova\":false,\"convite\":true}", "a recusa do cartão diz que veio dele: " + f.Pedidos.Last().Corpo!.ToJsonString());
+    await c.DefinirInterfaceNovaAsync(true, peloConvite: true);
+    Exige(f.Pedidos.Last().Corpo!.Count == 1, "aceitar pelo cartão segue { nova: true }");
     // erros em português, com o motivo e o que fazer; nunca token
     f.Rota = (m, p2, b) => p2 == "/conta/renovar" ? (200, Sessao("sa1.r.x", Agora() + 3600)) : (404, new JsonObject { ["erro"] = "nao_encontrado" });
     r = await c.DefinirInterfaceNovaAsync(true);

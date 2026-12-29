@@ -185,12 +185,27 @@ public sealed partial class MainForm
         }
     }
 
-    /// <summary>O clique no botão da prévia. Com mais de um grupo, o menu pergunta qual antes de copiar.</summary>
+    /// <summary>O link passou a valer ou deixou de valer: os botões (prévia, Início e Transmitir) somem ou aparecem sem esperar o relógio.</summary>
+    void ConferirBotoesDoLink()
+    {
+        PalcoDaCasca?.ConferirLink();
+        AvisarInicio();
+        AvisarModulo(ModuloTransmitir);
+    }
+
+    /// <summary>Um retângulo da página da casca (px CSS) na tela do Windows, para o menu se apoiar no botão clicado.</summary>
+    Rectangle NaTelaDaCasca(Rectangle css)
+    {
+        double e = PxDaPagina;
+        return _cascaHost.RectangleToScreen(new((int)Math.Round(css.X * e), (int)Math.Round(css.Y * e), (int)Math.Round(css.Width * e), (int)Math.Round(css.Height * e)));
+    }
+
+    /// <summary>O clique num dos botões (prévia, Início ou Transmitir). Com mais de um grupo, o menu pergunta qual antes de copiar.</summary>
     /// <param name="ancora">O botão, na tela.</param>
     /// <param name="opcoes">O menu do botão (cancelar), e não copiar.</param>
     void PedirLinkDaLive(Rectangle ancora, bool opcoes)
     {
-        if (!PodeCopiarLinkDaLive || _conta is not { } conta) { AvisarDoLink("O link só existe com a sua live no ar e pública."); return; }
+        if (!PodeCopiarLinkDaLive || _conta is not { } conta) { AvisarDoLink(LinkDaLive.SoNoArEPublica, passageiro: true); return; }
         var grupos = conta.Grupos.ToList();
         if (opcoes)
         {
@@ -209,24 +224,24 @@ public sealed partial class MainForm
         _mexendoNoLink = true;
         try
         {
-            AvisarDoLink("Copiando o link..."); // responde no clique; a rede vem depois
+            AvisarDoLink("Copiando o link...", passageiro: true); // responde no clique; a rede vem depois
             var r = await conta.CriarLinkDaLiveAsync(grupoId);
             if (IsDisposed) return;
-            if (!r.Ok) { Log.Info($"Link da live: não criou ({r.Erro})."); AvisarDoLink(r.Texto ?? "Não deu certo. Clique de novo."); return; }
+            if (!r.Ok) { Log.Info($"Link da live: não criou ({r.Erro})."); ConferirBotoesDoLink(); AvisarDoLink(r.Texto ?? "Não deu certo. Clique de novo.", passageiro: true); return; }
             if (_contaDosMeusLinks != conta.ContaId) _meusLinks.Clear();
             _contaDosMeusLinks = conta.ContaId;
             _meusLinks[grupoId] = LinkDaLive.DaRede(nome, 40, "sem nome"); // já existe no servidor, mesmo que a cópia falhe
             if (_streamId == null) _livePublicaParou ??= Environment.TickCount64; // a live parou com o pedido no ar
-            if (!PodeCopiarLinkDaLive) { AvisarDoLink("A live mudou e o link não foi copiado. Com ela no ar e pública, clique de novo."); return; }
+            if (!PodeCopiarLinkDaLive) { AvisarDoLink("A live mudou e o link não foi copiado. Com ela no ar e pública, clique de novo.", passageiro: true); return; }
             try { Clipboard.SetText(r.Link!); }
             catch (Exception e)
             {
                 Log.Info($"Link da live: não consegui copiar ({e.GetType().Name}).");
-                AvisarDoLink("Não consegui copiar: outro programa está usando a área de transferência. Clique de novo.");
+                AvisarDoLink("Não consegui copiar: outro programa está usando a área de transferência. Clique de novo.", passageiro: true);
                 return;
             }
             Log.Info("Link da live copiado.");
-            AvisarDoLink(LinkDaLive.Copiado(LinkDaLive.DaRede(nome, 40, "do link")));
+            AvisarDoLink(LinkDaLive.Copiado(LinkDaLive.DaRede(nome, 40, "do link")), passageiro: true);
         }
         finally { _mexendoNoLink = false; }
     }
@@ -246,12 +261,18 @@ public sealed partial class MainForm
         finally { _mexendoNoLink = false; }
     }
 
+    /// <summary>A última frase do link que foi para a linha de status.</summary>
+    string? _fraseDoLinkNaLinha;
+
     /// <summary>Como o <c>Notify</c>, mas sem gravar no log: a frase leva o nome do grupo.</summary>
     /// <param name="balao">Com a janela fora da vista, mostra também o balão, mesmo no silêncio (responde a um clique).</param>
-    void AvisarDoLink(string frase, bool balao = true)
+    /// <param name="passageiro">Resposta ao clique de copiar: com a página à vista basta o aviso flutuante (na linha de status viraria um bloco fixo no Início). O resto fica também na
+    /// linha: a janela pode estar "à vista" atrás do jogo, e "ainda vale por 10 minutos" ou "NÃO foi cancelado" precisam durar mais que o flutuante (até a sala atualizar a linha).</param>
+    void AvisarDoLink(string frase, bool balao = true, bool passageiro = false)
     {
-        _groupStatus.Text = frase;
-        AvisoNaCasca(frase);
+        if (!(passageiro && CascaAVista)) _groupStatus.Text = _fraseDoLinkNaLinha = frase;
+        else if (_fraseDoLinkNaLinha != null && _groupStatus.Text == _fraseDoLinkNaLinha) _groupStatus.Text = DefaultStatus(); // "Link cancelado" não pode ficar ao lado de "Link copiado"
+        AvisoNaCasca(frase, repetir: true); // responde a um clique: copiar de novo em seguida também precisa de resposta
         PalcoDaCasca?.Avisar(frase); // com o vídeo por cima, o aviso flutuante ficaria atrás dele
         // o cancelar da bandeja: com a janela escondida ou minimizada, a falha não pode passar em branco. Sem o MostrarBalao: no silêncio ele cala (isto responde a um clique) e grava a frase no log
         if (balao && !JanelaAVista && !Automated) _tray?.ShowBalloonTip(5000, UiBrand.Name, frase, ToolTipIcon.Info);

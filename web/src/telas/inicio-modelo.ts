@@ -32,6 +32,8 @@ export interface MinhaLive {
   readonly assistindo: number;
   readonly previa: boolean;
   readonly privada: boolean;
+  /** Dá para copiar o link da live agora (spec 059). Quem decide é o app. */
+  readonly linkDaLive: boolean;
 }
 
 export interface Convite {
@@ -130,7 +132,7 @@ export function outroAlvoAqui(lugares: readonly LugarAntigo[], alvo: unknown, x:
 
 /** O que, se mudar, empurra os cartões de lugar: é a hora de anotar onde cada botão estava. */
 export const assinaturaDoLayout = (e: Pick<EstadoDoInicio, "convites" | "aviso" | "lives" | "minha" | "sala">): string =>
-  [e.sala.situacao, e.aviso === null ? "" : "aviso", e.minha === null ? "" : `minha:${e.minha.previa}`, ...e.convites.map((c) => `c:${c.id}`), ...e.lives.map((l) => l.id).sort()].join("|");
+  [e.sala.situacao, e.aviso === null ? "" : "aviso", e.minha === null ? "" : `minha:${e.minha.previa}:${e.minha.linkDaLive}`, ...e.convites.map((c) => `c:${c.id}`), ...e.lives.map((l) => l.id).sort()].join("|");
 
 /** Muda quando muda quem assiste, o nome de alguém ou a foto (o fim de todo PNG é igual, por isso o resumo é do texto inteiro). */
 export const chaveDosRostos = (pessoas: readonly PessoaNoInicio[]): string => pessoas.map((p) => `${p.id}:${p.nome}:${resumo(p.avatar ?? "")}`).join(",");

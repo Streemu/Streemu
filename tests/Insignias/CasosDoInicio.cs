@@ -29,6 +29,7 @@ static class CasosDoInicio
             id => Feito.Add("aceitar " + id),
             id => Feito.Add("recusar " + id),
             () => Feito.Add("previa"),
+            r => Feito.Add($"link {r.X},{r.Y},{r.Width},{r.Height}"),
             () => Feito.Add("encerrar"),
             () => Feito.Add("cliqueIgnorado"));
     }
@@ -144,6 +145,20 @@ static class CasosDoInicio
             Exige((string)m["dados"]!["versao"]! == "abc123" && ((string)m["dados"]!["dados"]!).StartsWith("data:image/jpeg;base64,"), "a miniatura vem à parte: " + m.ToJsonString());
             string feito = string.Join("|", p.Fonte.Feito);
             Exige(feito == "assistir c-bbbbbbbbbbbb|parar c-aaaaaaaaaaaa|todos|aceitar c-dddddddddddd|recusar c-dddddddddddd|previa|encerrar|cliqueIgnorado", "cada ação chama o app uma vez: " + feito);
+        });
+
+        Caso("web-inicio-link-da-live", () =>
+        {
+            const string botao = "{\"x\":10,\"y\":20,\"largura\":150,\"altura\":36}";
+            var p = Nova();
+            Exige(!(bool)InicioDaPonte.Estado(p.Fonte.Dados)["minha"]!["linkDaLive"]! && !Ok(Pedir(p, "copiarLink", botao)), "sem o app dizer que vale, não há botão nem cópia");
+            p.Fonte.Dados = Exemplo() with { Minha = null };
+            Exige(!Ok(Pedir(p, "copiarLink", botao)), "sem live própria");
+            p.Fonte.Dados = Exemplo() with { Minha = Exemplo().Minha! with { LinkDaLive = true } };
+            Exige((bool)InicioDaPonte.Estado(p.Fonte.Dados)["minha"]!["linkDaLive"]!, "vale: o botão aparece");
+            Exige(!Ok(Pedir(p, "copiarLink")), "sem o lugar do botão o menu não teria onde se apoiar");
+            Exige(p.Fonte.Feito.Count == 0, "recusa não chama o app: " + string.Join("|", p.Fonte.Feito));
+            Exige(Ok(Pedir(p, "copiarLink", botao)) && p.Fonte.Feito.Single() == "link 10,20,150,36", "copia uma vez, com o lugar do botão");
         });
 
         Caso("web-inicio-acoes-invalidas", () =>

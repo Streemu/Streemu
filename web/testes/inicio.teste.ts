@@ -35,7 +35,7 @@ test("a ação do cartão segue o estado: voltar, abrindo, palco cheio, assistir
 });
 
 test("o painel Transmitir: só com 1000 px, sem a própria live e com grupo", () => {
-  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false };
+  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false, linkDaLive: false };
   assert.equal(mostraPainel(true, 999, base), false);
   assert.equal(mostraPainel(true, 1000, base), true);
   assert.equal(mostraPainel(false, 2400, base), false); // no navegador não dá para transmitir
@@ -58,11 +58,11 @@ test("textos curtos", () => {
 
 test("o vazio: Mumu só com a sala ligada e sem ninguém; a sala fora explica sozinha", () => {
   assert.equal(vazioDoInicio(base), "mumu");
-  assert.equal(vazioDoInicio({ ...base, minha: { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false } }), "so");
+  assert.equal(vazioDoInicio({ ...base, minha: { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false, linkDaLive: false } }), "so");
   assert.equal(vazioDoInicio({ ...base, sala: { situacao: "fora", frase: "Entrando..." } }), "nada");
   assert.equal(vazioDoInicio({ ...base, sala: { situacao: "semGrupo", frase: "x" } }), "semGrupo");
   // com a minha live ou live de amigo, o aviso da sala continua como era: nada some
-  assert.equal(vazioDoInicio({ ...base, sala: { situacao: "semGrupo", frase: "x" }, minha: { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false } }), "nada");
+  assert.equal(vazioDoInicio({ ...base, sala: { situacao: "semGrupo", frase: "x" }, minha: { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false, linkDaLive: false } }), "nada");
   assert.equal(vazioDoInicio({ ...base, sala: { situacao: "semGrupo", frase: "x" }, lives: [liveDeExemplo("a", "A")] }), null);
   assert.equal(vazioDoInicio({ ...base, lives: [liveDeExemplo("a", "A")] }), null);
 });
@@ -163,7 +163,10 @@ class No {
   querySelectorAll(seletor: string): No[] { return this.todos().filter((n) => n.casa(seletor)); }
   private casa(seletor: string): boolean { return seletor.split(", ").some((s) => s.startsWith(".") ? this.className.split(" ").includes(s.slice(1)) : this.tag === s); }
   closest(seletor: string): No | null { return this.casa(seletor) ? this : this.pai?.closest(seletor) ?? null; }
-  getBoundingClientRect() { return No.medir(this) ?? { left: 0, top: 0, right: 0, bottom: 0 }; }
+  getBoundingClientRect() {
+    const r = No.medir(this) ?? { left: 0, top: 0, right: 0, bottom: 0 };
+    return { ...r, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top };
+  }
   /** Um clique de mouse no meio do nó, com a captura dos pais antes; `click()` é o da própria página. */
   clicarComMouse(): void {
     const { left, top, right, bottom } = this.getBoundingClientRect();
@@ -180,7 +183,9 @@ class No {
   click(): void { this.soltarClique({ detail: 0, isTrusted: false, target: this, clientX: 0, clientY: 0 }); }
   /** Enter com o foco no nó. */
   teclar(): void { this.soltarClique({ detail: 0, isTrusted: true, target: this, clientX: 0, clientY: 0 }); }
-  focus(): void {}
+  /** O último nó que recebeu o foco. */
+  static focado: No | null = null;
+  focus(): void { No.focado = this; }
 }
 
 test("o clique só é ignorado onde havia outro botão; o que ficou parado ou apareceu no vazio responde na hora", async () => {
@@ -193,13 +198,14 @@ test("o clique só é ignorado onde havia outro botão; o que ficou parado ou ap
   };
 
   const pedidos: string[] = [];
+  let ultimosDados: unknown = null;
   let ouvir: (e: EstadoDoInicio) => void = () => {};
-  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 2, previa: false, privada: false };
+  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 2, previa: false, privada: false, linkDaLive: false };
   const comConvite: EstadoDoInicio = { ...base, minha, convites: [{ id: "c-1", nome: "Lia", conectando: false }, { id: "c-2", nome: "Bia", conectando: false }] };
   const motor = {
     modulo: (nome: string) => nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} } : ({
       obter: () => Promise.resolve(comConvite).then((e) => { ouvir(e); return e; }),
-      acao: (nome: string) => { pedidos.push(nome); return Promise.resolve({}); },
+      acao: (nome: string, dados?: unknown) => { pedidos.push(nome); ultimosDados = dados; return Promise.resolve({}); },
       aoMudar: (f: (e: EstadoDoInicio) => void) => { ouvir = f; return () => {}; },
     }),
     temApp: () => true, irParaTela: (tela: string) => { pedidos.push(`ir ${tela}`); return Promise.resolve(); },
@@ -258,6 +264,38 @@ test("o clique só é ignorado onde havia outro botão; o que ficou parado ou ap
   agora += 250;
   botao("Ver sua prévia").clicarComMouse();
   assert.deepEqual(pedidos.slice(antes), ["cliqueIgnorado", "previa"]);
+
+  // o link da live: o botão só existe quando o app diz que vale, leva onde está para o menu de grupos, e a chegada dele é mudança de lugar (guarda do clique)
+  assert.equal(botao("Copiar link da live"), undefined);
+  assert.ok(assinaturaDoLayout({ ...comLive, minha }) !== assinaturaDoLayout({ ...comLive, minha: { ...minha, linkDaLive: true } }));
+  await new Promise<void>((r) => setTimeout(r, 0));
+  agora += 5000;
+  ouvir({ ...comLive, minha: { ...minha, linkDaLive: true } });
+  agora += 5000;
+  const lugar = aVista().indexOf(botao("Copiar link da live")) * 40;
+  botao("Copiar link da live").clicarComMouse();
+  assert.equal(pedidos.pop(), "copiarLink");
+  assert.deepEqual(ultimosDados, { x: 0, y: lugar, largura: 100, altura: 40 });
+  // pelo teclado, com o botão rolado para fora da vista: o app recusaria a posição negativa
+  await new Promise<void>((r) => setTimeout(r, 0));
+  const medir = No.medir;
+  No.medir = (no) => { const r = medir(no); return r === null ? null : { ...r, top: r.top - 900, bottom: r.bottom - 900 }; };
+  botao("Copiar link da live").teclar();
+  No.medir = medir;
+  assert.equal(pedidos.pop(), "copiarLink");
+  assert.deepEqual(ultimosDados, { x: 0, y: 0, largura: 100, altura: 40 });
+  await new Promise<void>((r) => setTimeout(r, 0));
+  // o botão do link sai do meio: o foco fica no mesmo botão, e nunca cai em "Parar transmissão"
+  const documento = (globalThis as unknown as { document: { activeElement: No | null } }).document;
+  documento.activeElement = botao("Ajustar");
+  ouvir({ ...comLive, minha });
+  assert.equal(No.focado?.textContent, "Ajustar");
+  assert.equal(botao("Copiar link da live"), undefined);
+  ouvir({ ...comLive, minha: { ...minha, linkDaLive: true } });
+  documento.activeElement = botao("Copiar link da live");
+  ouvir({ ...comLive, minha });
+  assert.equal(No.focado?.textContent, "Ver sua prévia");
+  documento.activeElement = null;
 
   // pelo teclado também: o segundo Enter não fecha a prévia que o primeiro abriu
   await new Promise<void>((r) => setTimeout(r, 0));
@@ -320,7 +358,7 @@ test("o painel Transmitir: convite que chega não trava o Começar; o que aparec
   };
   const pedidos: string[] = [];
   let ouvir: (e: EstadoDoInicio) => void = () => {};
-  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false };
+  const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 0, previa: false, privada: false, linkDaLive: false };
   const preparo = preparoDeExemplo();
   let fonteDoPedido: string | undefined;
   let ouvirTransmitir: (e: typeof preparo) => void = () => {};

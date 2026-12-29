@@ -96,6 +96,16 @@ test("o app de mentira segue as regras do limite e da troca de modo", async () =
   await assert.rejects(modulo.acao("selecionar", { id: "f99" }), (e) => String((e as Error).message).includes("fechou"));
 });
 
+test("o link da live só é copiado com a live pública", async () => {
+  const comLive = async (privada: boolean) => {
+    const m = criarModulo<EstadoFalso>(criarCanalFalso({ transmitir: { ...criarTransmitirFalso(), estado: () => noArDeExemplo(privada) } }), "transmitir");
+    await m.obter();
+    return m;
+  };
+  await (await comLive(false)).acao("copiarLink", { x: 1, y: 2, largura: 3, altura: 4 });
+  await assert.rejects((await comLive(true)).acao("copiarLink", { x: 1, y: 2, largura: 3, altura: 4 }));
+});
+
 test("os exemplos cobrem os dois lados da tela", () => {
   assert.equal(preparoDeExemplo().fontes!.itens.length, 6);
   assert.equal(noArDeExemplo(false).live!.convidados, null);

@@ -40,6 +40,7 @@ public sealed partial class MainForm
         id => DepoisDaRespostaDoInicio(() => AceitarConvite(id)),
         RecusarConvite,
         () => DepoisDaRespostaDoInicio(ToggleMyLive),
+        botao => DepoisDaRespostaDoInicio(() => PedirLinkDaLive(NaTelaDaCasca(botao), opcoes: false)), // MainForm.LinkDaLive.cs
         () => DepoisDaRespostaDoInicio(() => EncerrarLive("Início")), // a única porta para parar a própria live (MainForm.MinhaLive.cs)
         () => Log.Info("Clique ignorado: o Início acabou de mudar de lugar.")));
 
@@ -56,7 +57,7 @@ public sealed partial class MainForm
     {
         var amigos = _room?.Friends.ToList() ?? [];
         var lives = amigos.Where(f => f.Live != null).OrderBy(f => f.Nick).Select(LiveParaOInicio).ToList(); // a mesma ordem dos cartões de sempre
-        var minha = MinhaLiveNoAr ? new MinhaLiveNoInicio(_streamId!, _liveGame, LiveQuality, _liveSinceMs, WatchingCount, _myLive?.Running == true, Privada.Ligada) : null;
+        var minha = MinhaLiveNoAr ? new MinhaLiveNoInicio(_streamId!, _liveGame, LiveQuality, _liveSinceMs, WatchingCount, _myLive?.Running == true, Privada.Ligada, PodeCopiarLinkDaLive) : null;
         var convites = ConvitesVisiveis().Select(c => new ConviteNoInicio(c.AnfitriaoId, c.Apelido, c.Conectando)).ToList();
         var sala = new SalaNoInicio(_room?.Connected == true, _conta is { TemConta: true, Grupos.Count: 0 }, _room?.Status ?? "Entrando na sala do grupo...");
         return new DadosDoInicio(sala, lives, minha, convites, _groupStatus.Text, _groupStatus.ForeColor == Theme.Warn,

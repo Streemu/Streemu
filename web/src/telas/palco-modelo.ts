@@ -69,6 +69,14 @@ export const temVideo = (l: LiveDoPalco): boolean => l.estado === "tocando" && !
 /** Os botões do link (spec 059): só na própria prévia, enquanto o app diz que vale, e só onde há quem atenda (a faixa solta não os tem). */
 export const mostraLinkDaLive = (l: LiveDoPalco, temAcao: boolean): boolean => temAcao && l.previa && l.linkDaLive === true;
 
+export const COPIAR_LINK_DA_LIVE = "Copiar link da live";
+
+/** O retângulo do botão em px CSS, como o app o espera: é onde o menu "Link para qual grupo?" se apoia. Pelo teclado o botão pode estar rolado para fora da vista: a posição negativa vira a borda, senão o app recusa. */
+export function ancoraDe(botao: Element): { x: number; y: number; largura: number; altura: number } {
+  const r = botao.getBoundingClientRect();
+  return { x: Math.max(0, Math.round(r.x)), y: Math.max(0, Math.round(r.y)), largura: Math.round(r.width), altura: Math.round(r.height) };
+}
+
 /** A dica do botão: o limite que a pessoa precisa saber antes de mandar o link para fora (spec 059, seção 6). */
 export const DICA_DO_LINK = "Quem abrir entra no grupo, até 10 minutos depois da live. Para divulgar fora, use um grupo separado.";
 

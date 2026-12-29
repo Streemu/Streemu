@@ -150,6 +150,12 @@ public sealed partial class MainForm
             .Acao("voltar", _ => Depois(ReturnFromPreparation))
             .Acao("trocar", _ => { ExigirNoAr(); return Depois(() => OpenGoLive(true)); })
             .Acao("previa", _ => { ExigirNoAr(); return Depois(ToggleMyLive); })
+            .Acao("copiarLink", d =>
+            {
+                var ancora = PalcoDaPonte.LerAncora(d);
+                if (!PodeCopiarLinkDaLive) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, Net.LinkDaLive.SoNoArEPublica);
+                return Depois(() => PedirLinkDaLive(NaTelaDaCasca(ancora), opcoes: false)); // MainForm.LinkDaLive.cs
+            })
             .Acao("encerrar", _ => { ExigirNoAr(); return Depois(() => EncerrarLive("Sua transmissão")); })
             .AcaoAsync("convidar", ConvidarPelaWebAsync)
             .Acao("remover", d =>
@@ -318,7 +324,7 @@ public sealed partial class MainForm
         }
         var convidados = Privada.Ligada ? new ConvidadosDaLive(ListarPessoasParaConvite(), Privada.Convidados.Count + 1, Net.SalaPrivada.Limite) : null;
         return new LiveDaTransmissao(_liveGame, LiveQuality, WatchingCount, BadgeViewers().Select(v => (v.Id, v.Name, ArteParaAPagina.DoAvatar(v.Photo))).ToList(), _myLive?.Running == true, Privada.Ligada,
-            fonte == null ? null : new FonteDaPagina(IdDaFonteNoAr, !fonte.IsWindow, TransmitirDaPonte.LimparTexto(_liveGame)), _versaoDaFonteNoArWeb, convidados);
+            fonte == null ? null : new FonteDaPagina(IdDaFonteNoAr, !fonte.IsWindow, TransmitirDaPonte.LimparTexto(_liveGame)), _versaoDaFonteNoArWeb, convidados, PodeCopiarLinkDaLive);
     }
 
     // ------------------------------------------------------------------ fontes e miniaturas

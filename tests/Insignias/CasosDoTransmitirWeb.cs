@@ -61,6 +61,8 @@ static class CasosDoTransmitirWeb
             Exige(j["fontes"] is null && j["opcoes"] is null && j["podeComecar"] is null, j.ToJsonString());
             Exige((string)j["titulo"]! == "Sua transmissão" && (string)j["live"]!["resumo"]! == "1 pessoa assistindo" && (string)j["live"]!["previa"]! == "Ver sua prévia", j.ToJsonString());
             Exige((string)j["live"]!["quem"]![0]!["foto"]! == "data:image/png;base64,AA==", j.ToJsonString());
+            Exige(!(bool)j["live"]!["linkDaLive"]! && (bool)TransmitirDaPonte.Montar(Estado(TransmitirDaPonte.ModoMinhaLive, live: live with { Privada = false, LinkDaLive = true }))["live"]!["linkDaLive"]!,
+                "o botão do link segue o que a janela decidiu");
             var pessoas = j["live"]!["convidados"]!["pessoas"]!.AsArray();
             Exige((string)pessoas[0]!["nome"]! == "Bruno" && (string)pessoas[1]!["nome"]! == "Ana" && (string)pessoas[2]!["nome"]! == "Zeca", j.ToJsonString());
         });

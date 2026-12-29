@@ -30,6 +30,8 @@ export interface LiveNoAr {
   readonly previaAberta: boolean;
   readonly previa: string;
   readonly privada: boolean;
+  /** Dá para copiar o link da live agora (spec 059). Quem decide é o app. */
+  readonly linkDaLive: boolean;
   readonly quem: readonly (Pessoa & { readonly foto: string | null })[];
   readonly fonte: Fonte | null;
   readonly versao: number;

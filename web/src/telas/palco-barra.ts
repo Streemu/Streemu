@@ -6,7 +6,7 @@ import { icone } from "../icones";
 import { ErroDaPonte } from "../ponte";
 import type { Modulo } from "../modulo";
 import {
-  DICA_DO_LINK, NOMES_DA_QUALIDADE, PASSO_DO_VOLUME, assistindo, criarEnvioPorQuadro, criarVolumeLocal, limitarVolume, mostraLinkDaLive, tempoNoAr,
+  COPIAR_LINK_DA_LIVE, DICA_DO_LINK, NOMES_DA_QUALIDADE, PASSO_DO_VOLUME, assistindo, criarEnvioPorQuadro, criarVolumeLocal, limitarVolume, mostraLinkDaLive, tempoNoAr,
   type EstadoDoPalcoWeb, type LiveDoPalco, type PessoaNoPalco,
 } from "./palco-modelo";
 import { criarImagens } from "./cinema-modelo";
@@ -211,9 +211,9 @@ export function criarBarra(comandos: Comandos, fotos: Fotos, acoes: AcoesDaBarra
   const parar = botaoDeIcone("pl-parar", "Parar de assistir", icone("falha"), () => void comandos.agir("parar", { id: id() }));
   const extra = el("div", "pl-extra", undefined, [focar, fixar, pequena, consertar, denunciar]);
 
-  const copiarLink = com(el("button", "pl-btn pl-link-copiar", undefined, [el("span", "pl-link-longo", "Copiar link da live"), el("span", "pl-link-curto", "Copiar link")]), { type: "button" });
+  const copiarLink = com(el("button", "pl-btn pl-link-copiar", undefined, [el("span", "pl-link-longo", COPIAR_LINK_DA_LIVE), el("span", "pl-link-curto", "Copiar link")]), { type: "button" });
   comDica(copiarLink, DICA_DO_LINK);
-  atributo(copiarLink, "aria-label", `Copiar link da live. ${DICA_DO_LINK}`);
+  atributo(copiarLink, "aria-label", `${COPIAR_LINK_DA_LIVE}. ${DICA_DO_LINK}`);
   copiarLink.addEventListener("click", () => acoes.link?.(id(), copiarLink.getBoundingClientRect(), false));
   const opcoesDoLink = botaoDeIcone("pl-link-opcoes", "Opções do link: cancelar", icone("mais"), () => acoes.link?.(id(), opcoesDoLink.getBoundingClientRect(), true));
   opcoesDoLink.setAttribute("aria-haspopup", "menu");

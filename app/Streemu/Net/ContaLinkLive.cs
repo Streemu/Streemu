@@ -23,6 +23,7 @@ public static class LinkDaLive
     public const string Cheio = "Este grupo está cheio. Peça ao dono para abrir espaço e clique no link de novo.";
     public const string Proprio = "Esse é o link da sua própria live.";
 
+    public const string SoNoArEPublica = "O link só existe com a sua live no ar e pública.";
     public const string EsperouDemais = "O link da live esperou demais. Clique nele de novo para assistir.";
     public static readonly string AindaVale = $"O link da live ainda vale por 10 minutos. Para cancelar, clique com o botão direito no ícone do {Util.UiBrand.Name}, perto do relógio.";
 

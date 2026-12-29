@@ -964,7 +964,7 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
     /// <summary>Um dos botões do link na barra da prévia (spec 059). <paramref name="botao"/> é o retângulo dele, em px CSS da página do palco.</summary>
     internal void Link(string id, Rectangle botao, bool opcoes)
     {
-        if (!Exigir(id).Viewer.IsPreview || !_dono.PodeCopiarLink) throw Recusa("O link só existe com a sua live no ar e pública.");
+        if (!Exigir(id).Viewer.IsPreview || !_dono.PodeCopiarLink) throw Recusa(Net.LinkDaLive.SoNoArEPublica);
         double e = _dono.PxDaPagina;
         var ancora = _dono.Casca.RectangleToScreen(new((int)Math.Round(botao.X * e), (int)Math.Round(botao.Y * e), (int)Math.Round(botao.Width * e), (int)Math.Round(botao.Height * e)));
         _dono.Janela.BeginInvoke(() => { if (!_descartado) _dono.PedirLink(ancora, opcoes); }); // o menu não abre de dentro do evento do navegador

@@ -876,7 +876,7 @@ public sealed partial class MainForm
         bool wentLive = info != null && _lastLive == null, ended = info == null && _lastLive != null;
         if (wentLive && !_preparationBusy) { _preparation?.Dispose(); _preparation = null; }
         _lastLive = info;
-        PalcoDaCasca?.ConferirLink(); // o botão de copiar o link segue a live e a privada (MainForm.LinkDaLive.cs)
+        ConferirBotoesDoLink(); // o botão de copiar o link segue a live e a privada (MainForm.LinkDaLive.cs)
         OnLiveChanged(wentLive, ended); // MainForm.MinhaLive.cs
         RefreshSide();
         PlacePreparation();

@@ -13,7 +13,7 @@ internal sealed record PessoaDaTransmissao(string Id, string Nome, bool Marcado)
 internal sealed record ConvidadosDaLive(IReadOnlyList<PessoaConvite> Pessoas, int NaSala, int Limite);
 
 internal sealed record LiveDaTransmissao(string Jogo, string Qualidade, int Assistindo, IReadOnlyList<(string Id, string Nome, string? Foto)> Quem, bool PreviaAberta, bool Privada,
-    FonteDaPagina? Fonte, int VersaoDaFonte, ConvidadosDaLive? Convidados);
+    FonteDaPagina? Fonte, int VersaoDaFonte, ConvidadosDaLive? Convidados, bool LinkDaLive = false);
 
 /// <summary>Tudo o que o módulo <c>transmitir</c> mostra, já decidido pela janela. <see cref="TransmitirDaPonte.Montar"/> só vira JSON.</summary>
 internal sealed record EstadoDaTransmissao(
@@ -219,6 +219,7 @@ internal static partial class TransmitirDaPonte
         ["previaAberta"] = l.PreviaAberta,
         ["previa"] = l.PreviaAberta ? "Fechar sua prévia" : "Ver sua prévia",
         ["privada"] = l.Privada,
+        ["linkDaLive"] = l.LinkDaLive,
         ["quem"] = new JsonArray(l.Quem.Select(q => (JsonNode?)new JsonObject { ["id"] = q.Id, ["nome"] = q.Nome, ["foto"] = q.Foto }).ToArray()),
         ["fonte"] = l.Fonte == null ? null : Fonte(l.Fonte),
         ["versao"] = l.VersaoDaFonte,

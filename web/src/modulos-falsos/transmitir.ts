@@ -44,7 +44,7 @@ export function noArDeExemplo(privada = true): EstadoFalso {
   return {
     modo: "minhaLive", titulo: "Sua transmissão", coluna: false, ocupado: false, progresso: "", falha: null, botao: "Começar a transmitir", pedidoDeConvidados: 0, sugestao: null,
     live: {
-      jogo: "Valorant", qualidade: "1080p 60 FPS", assistindo: 2, resumo: "2 pessoas assistindo", previaAberta: false, previa: "Ver sua prévia", privada,
+      jogo: "Valorant", qualidade: "1080p 60 FPS", assistindo: 2, resumo: "2 pessoas assistindo", previaAberta: false, previa: "Ver sua prévia", privada, linkDaLive: !privada,
       quem: [{ ...PESSOAS[0]!, foto: imagemDeExemplo("ana") }, { ...PESSOAS[1]!, foto: null }], fonte: { id: "atual", tipo: "janela", nome: "Valorant" }, versao: 1,
       convidados: privada ? {
         pessoas: PESSOAS.map((p, i) => ({ ...p, convidada: i < 2 })), resumo: "3 de 6 na sala (contando você).", vazio: "Ninguém online agora.",
@@ -102,6 +102,7 @@ export function criarTransmitirFalso(inicio: () => EstadoFalso = preparoDeExempl
         live.previaAberta = !live.previaAberta;
         live.previa = live.previaAberta ? "Fechar sua prévia" : "Ver sua prévia";
       },
+      copiarLink(e) { if (e.live?.linkDaLive !== true) throw new ErroDaPonte("valor_invalido", "O link só existe com a sua live no ar e pública."); },
       encerrar(e) { trocar(e, preparoDeExemplo()); },
       convidar(e, d) { const p = e.live!.convidados!.pessoas.find((x) => x.id === d["id"]); if (p) p.convidada = true; },
       remover(e, d) { const p = e.live!.convidados!.pessoas.find((x) => x.id === d["id"]); if (p) p.convidada = false; },

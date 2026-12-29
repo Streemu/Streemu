@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "5193031d7df62ed181afdef5e35f6fd8d5fb63a6",
-    "notas":  "- Devolve o foco assim que a instância do sandbox abre\n- Não abre a live do link se a conta mudou com o pedido no ar\n- Segura o convite da interface nova enquanto há um link da live em espera\n- Ajusta os avisos e o segundo clique do link da live\n- Deixa trocar de interface com um link da live ainda valendo\n- Prova no sandbox o link da live no app (spec 059, F4)\n- Corrige o link da live depois da revisão independente\n- Avisa quando o link da live venceu ou foi cancelado pela bandeja\n- Corrige o link da live no app depois da revisão\n- Abre, copia e cancela o link da live no app do Windows (spec 059, F3)\n- Corrige a espera e o prazo da entrada pelo link da live\n- Adiciona a página do link da live e a entrada por ele no navegador",
+    "privado":  "06e3108d80566c7e6ae211d8a3e155fd9039371b",
+    "notas":  "- Tira da linha de status a frase antiga do link ao copiar\n- Mantém o foco e os avisos do link da live no lugar\n- Põe o \"Copiar link da live\" no Início e em Transmitir",
     "obrigatoria":  false
 }

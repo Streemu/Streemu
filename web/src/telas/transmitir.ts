@@ -13,6 +13,7 @@ import {
   BUSCA_A_PARTIR_DE, LARGURA_COM_LATERAL, criarCarregador, filtrarPessoas, inicialDe, proximoNaGrade,
   type EstadoDoTransmitir, type Fonte, type Miniatura,
 } from "./transmitir.modelo";
+import { COPIAR_LINK_DA_LIVE, DICA_DO_LINK, ancoraDe } from "./palco-modelo";
 import type { TelaWeb } from "./tipos";
 import { criarConversa, type Conversa } from "./reacoes-conversa";
 import type { EstadoDasReacoes } from "./reacoes-modelo";
@@ -389,11 +390,12 @@ function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria:
   const quem = com(el("ul", "tx-quem"), { "aria-label": "Quem está assistindo" });
   const resumo = com(el("p", "tx-resumo"), { "aria-live": "polite" });
   const previa = botao("Ver sua prévia", () => void agir("previa"), "suave");
+  const copiarLink = com(botao(COPIAR_LINK_DA_LIVE, () => void agir("copiarLink", ancoraDe(copiarLink))), { title: DICA_DO_LINK });
   const trocar = botao("Trocar fonte ou qualidade", () => void agir("trocar"));
   const encerrar = botao("Encerrar transmissão", () => void agir("encerrar"), "perigo");
   const noAr = cartao([
     quadroNoAr,
-    el("div", "tx-no-ar-texto", undefined, [el("span", "selo ao-vivo", "AO VIVO"), jogo, detalhe, resumo, quem, el("div", "tx-botoes", undefined, [previa, trocar, encerrar])]),
+    el("div", "tx-no-ar-texto", undefined, [el("span", "selo ao-vivo", "AO VIVO"), jogo, detalhe, resumo, quem, el("div", "tx-botoes", undefined, [previa, copiarLink, trocar, encerrar])]),
   ], "tx-no-ar");
 
   const buscaDeConvidados = campoDeBusca("Buscar pessoa", () => { if (armazem.estado) desenharConvidados(armazem.estado); });
@@ -442,6 +444,7 @@ function montar(raiz: HTMLElement, armazem: Modulo<EstadoDoTransmitir>, memoria:
     detalhe.textContent = live.privada ? `${live.qualidade} · só convidados` : live.qualidade;
     resumo.textContent = live.resumo;
     previa.textContent = live.previa;
+    copiarLink.hidden = !live.linkDaLive;
     // refeita só quando muda: a foto não volta a ser decodificada a cada aviso
     const chaveDeQuem = JSON.stringify(live.quem);
     if (chaveDeQuem !== quemMostrado) {

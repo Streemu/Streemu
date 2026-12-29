@@ -133,7 +133,7 @@ export function criarInicioWeb(deps: DependenciasDoInicio): ModuloWeb & { atuali
       parar: (dados) => grade.parar(String(dados["id"] ?? "")),
       miniatura: () => ({ versao: null }),
       cliqueIgnorado: () => {},
-      aceitar: soNoApp, recusar: soNoApp, previa: soNoApp, encerrar: soNoApp,
+      aceitar: soNoApp, recusar: soNoApp, previa: soNoApp, copiarLink: soNoApp, encerrar: soNoApp,
     },
   };
 }

@@ -8,8 +8,8 @@ internal sealed record PessoaNoInicio(string Id, string Nome, string? Cor, strin
 /// <summary>A live de um amigo. <paramref name="Pessoas"/>: quem assiste, só quando o app sabe (estou assistindo); a sala só leva a contagem. <paramref name="Miniatura"/>: a versão (hash), nunca os bytes.</summary>
 internal sealed record LiveNoInicio(PessoaNoInicio Quem, string Jogo, string Qualidade, long DesdeUnixMs, int Assistindo, bool Vendo, bool Abrindo, string? Miniatura, IReadOnlyList<PessoaNoInicio> Pessoas, bool PodeDesistir = false);
 
-/// <summary>A minha live no ar. <paramref name="Stream"/> não vai à página: serve para o Encerrar saber se a live ainda é a mesma depois da pergunta.</summary>
-internal sealed record MinhaLiveNoInicio(string Stream, string Jogo, string Qualidade, long DesdeUnixMs, int Assistindo, bool PreviaAberta, bool Privada);
+/// <summary>A minha live no ar. <paramref name="Stream"/> não vai à página: serve para o Encerrar saber se a live ainda é a mesma depois da pergunta. <paramref name="LinkDaLive"/>: dá para copiar o link agora (spec 059).</summary>
+internal sealed record MinhaLiveNoInicio(string Stream, string Jogo, string Qualidade, long DesdeUnixMs, int Assistindo, bool PreviaAberta, bool Privada, bool LinkDaLive = false);
 
 /// <summary>Um convite para stream privada. O código do convite nunca chega aqui.</summary>
 internal sealed record ConviteNoInicio(string Id, string Nome, bool Conectando);
@@ -23,6 +23,7 @@ internal sealed record DadosDoInicio(SalaNoInicio Sala, IReadOnlyList<LiveNoInic
 
 /// <summary>O que a Início lê e faz. O que abre janela (player, palco) é adiado por quem implementa: a ação síncrona nunca troca de tela.</summary>
 /// <param name="Miniatura">A miniatura mais recente de um amigo ao vivo (hash e JPEG), ou nulo.</param>
+/// <param name="CopiarLink">Copia o link da minha live (spec 059); leva o retângulo do botão, em px CSS da página, onde o menu de grupos se apoia.</param>
 /// <param name="Encerrar">Para a própria live pelo caminho de sempre, que pergunta quando há gente assistindo.</param>
 internal sealed record FonteDoInicio(
     Func<DadosDoInicio> Ler,
@@ -33,6 +34,7 @@ internal sealed record FonteDoInicio(
     Action<string> Aceitar,
     Action<string> Recusar,
     Action Previa,
+    Action<Rectangle> CopiarLink,
     Action Encerrar,
     Action CliqueIgnorado);
 
@@ -129,7 +131,7 @@ internal static class InicioDaPonte
         JsonObject? minha = d.Minha is { } m ? new JsonObject
         {
             ["jogo"] = Seguro(m.Jogo, "Jogo"), ["qualidade"] = Seguro(m.Qualidade, ""), ["tempo"] = TempoNoAr(m.DesdeUnixMs, d.AgoraUnixMs),
-            ["assistindo"] = m.Assistindo, ["previa"] = m.PreviaAberta, ["privada"] = m.Privada,
+            ["assistindo"] = m.Assistindo, ["previa"] = m.PreviaAberta, ["privada"] = m.Privada, ["linkDaLive"] = m.LinkDaLive,
         } : null;
         return new JsonObject
         {
@@ -206,6 +208,13 @@ internal static class InicioDaPonte
             {
                 if (f.Ler().Minha == null) throw Recusa(FraseSemMinhaLive);
                 f.Previa();
+                return null;
+            })
+            .Acao("copiarLink", dados =>
+            {
+                var ancora = PalcoDaPonte.LerAncora(dados);
+                if (f.Ler().Minha is not { LinkDaLive: true }) throw Recusa(Net.LinkDaLive.SoNoArEPublica);
+                f.CopiarLink(ancora);
                 return null;
             })
             .Acao("encerrar", _ =>

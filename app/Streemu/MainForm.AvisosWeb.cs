@@ -132,9 +132,10 @@ public sealed partial class MainForm
     }
 
     /// <summary>O <see cref="Notify"/> com a casca à vista vira também aviso flutuante na página (o mesmo texto repetido em 15 s sai uma vez só).</summary>
-    void AvisoNaCasca(string texto)
+    /// <param name="repetir">Mostra mesmo que a frase tenha acabado de aparecer (resposta a um clique).</param>
+    void AvisoNaCasca(string texto, bool repetir = false)
     {
-        if (!CascaAVista || !_avisosRepetidos.Deixar(texto, Environment.TickCount64)) return;
+        if (!CascaAVista || !(_avisosRepetidos.Deixar(texto, Environment.TickCount64) || repetir)) return;
         _cascaWeb!.EmitirEvento(DialogosDaCasca.EventoAviso, new JsonObject { ["texto"] = AvisosDaPonte.TextoParaAPagina(texto), ["tipo"] = "info" });
     }
 }

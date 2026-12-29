@@ -14,6 +14,7 @@ import {
 } from "./inicio-modelo";
 import { comReserva } from "../perfil-pecas";
 import { montarPedidosDeArquivo, type PedidosNaTela } from "./arquivos-pedidos";
+import { COPIAR_LINK_DA_LIVE, DICA_DO_LINK, ancoraDe } from "./palco-modelo";
 import { montarPainelDeTransmitir, type Vista } from "./transmitir";
 import type { TelaWeb } from "./tipos";
 
@@ -292,6 +293,11 @@ export const telaInicio: TelaWeb = {
       });
     }
 
+    function copiarLink(): HTMLButtonElement {
+      const no = botaoDeAcao(COPIAR_LINK_DA_LIVE, "neutro", () => modulo!.acao("copiarLink", ancoraDe(no)), podeClicar);
+      return comAlvo(com(no, { title: DICA_DO_LINK }), "minha:link");
+    }
+
     let chaveDaMinha = "";
     const minhaDetalhe = el("p", "ini-detalhe");
     const minhaContagem = el("p", "ini-contagem");
@@ -299,19 +305,24 @@ export const telaInicio: TelaWeb = {
       if (m === null) { if (chaveDaMinha !== "") { chaveDaMinha = ""; minhaCaixa.replaceChildren(); } return; }
       escrever(minhaDetalhe, `${m.jogo} · ${m.qualidade}`);
       escrever(minhaContagem, `${textoDeAssistindo(m.assistindo)} · no ar ${m.tempo === "agora" ? "agora" : `há ${m.tempo}`}`);
-      const chave = `${m.previa}|${m.privada}`;
+      const chave = `${m.previa}|${m.privada}|${m.linkDaLive}`;
       if (chave === chaveDaMinha) return;
       chaveDaMinha = chave;
       const acoes = el("div", "ini-acoes", undefined, [
         // sem `data-alvo` de propósito: refeito, ele faz o contrário, e o clique duplo abriria e fecharia a prévia
         botaoDeAcao(m.previa ? "Fechar sua prévia" : "Ver sua prévia", "suave", () => modulo!.acao("previa"), podeClicar),
+        ...(m.linkDaLive ? [copiarLink()] : []),
         comAlvo(botaoDeAcao("Ajustar", "neutro", () => motor.irParaTela("transmitir"), podeClicar), "minha:ajustar"),
         comAlvo(botaoDeAcao("Parar transmissão", "perigo", () => modulo!.acao("encerrar"), podeClicar), "minha:parar"),
       ]);
-      const comFoco = Array.from(minhaCaixa.querySelectorAll("button")).indexOf(document.activeElement as HTMLButtonElement);
+      const tinhaFoco = Array.from(minhaCaixa.querySelectorAll("button")).find((b) => b === document.activeElement);
       const topo = el("div", "ini-minha-topo", undefined, [el("h2", "ini-convite-titulo", m.privada ? "Sua transmissão privada" : "Sua transmissão"), el("span", "selo ao-vivo", "AO VIVO")]);
       minhaCaixa.replaceChildren(el("div", "pg-cartao ini-bloco ini-minha-cartao", undefined, [el("div", "ini-bloco-textos", undefined, [topo, minhaDetalhe, minhaContagem]), acoes]));
-      if (comFoco >= 0) (acoes.children[comFoco] as HTMLButtonElement | undefined)?.focus();
+      // pelo nome, e não pela posição: o botão do link entra e sai do meio, e o foco de "Ajustar" cairia em "Parar transmissão". Se era o do link que saiu, vai para a prévia
+      if (tinhaFoco !== undefined) {
+        const botoes = Array.from(acoes.children) as HTMLButtonElement[];
+        (botoes.find((b) => b.dataset["alvo"] === tinhaFoco.dataset["alvo"]) ?? botoes[0])?.focus();
+      }
     }
 
     // ------------------------------------------------------------------ o que ocupa o lugar dos cartões

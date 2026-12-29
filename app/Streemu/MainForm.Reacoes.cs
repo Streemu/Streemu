@@ -146,7 +146,7 @@ public sealed partial class MainForm
                 AvisarModulo(ModuloReacoes);
                 break;
             case Reacoes.Reacao:
-                if (AceitoReacoes) AoReagirem(link, Reacoes.LerReacao(msg));
+                if (AceitoReacoes) AoReagirem(link, Reacoes.LerReacao(msg), Reacoes.LerEmotes(msg));
                 break;
             case Reacoes.Estado when _reacoesPorLigacao.TryGetValue(link.SessionId, out var live) && Reacoes.LerEstado(msg) is { } pode:
                 live.Respondeu = true;
@@ -157,15 +157,17 @@ public sealed partial class MainForm
                 break;
             case Reacoes.ReacaoDe when Reacoes.LerReacaoDe(msg) is { } r && _reacoesPorLigacao.ContainsKey(link.SessionId):
                 // o nome veio do host; quando conheço a pessoa vale o que eu uso para ela (o apelido local)
-                MostrarSobreOVideo(link, Mensagem(r.De, r.Nome, r.Texto));
+                MostrarSobreOVideo(link, Mensagem(r.De, r.Nome, r.Texto, Reacoes.LerEmotes(msg)));
                 break;
         }
     }
 
-    MensagemDeReacao Mensagem(string de, string nome, string texto)
+    MensagemDeReacao Mensagem(string de, string nome, string texto, IReadOnlyDictionary<string, string>? ids = null)
     {
+        // com "Mostrar na minha tela" desligado nada desenha a mensagem: sem pedir aqui, a conversa ficaria no código a live toda
+        Emotes.QuererDoTexto(texto, ids);
         bool eu = de == _room?.MyId;
-        return new(de, eu ? "Você" : Reacoes.LimparNome(_room?.Find(de) is { } m ? NomeNaTela(m) : NomeNaTela(de, nome)) is { Length: > 0 } limpo ? limpo : "?", texto, eu);
+        return new(de, eu ? "Você" : Reacoes.LimparNome(_room?.Find(de) is { } m ? NomeNaTela(m) : NomeNaTela(de, nome)) is { Length: > 0 } limpo ? limpo : "?", texto, eu, ids);
     }
 
     Color CorDe(string id, bool claro) => CartaoDeReacao.CorDaPessoa(id, id == _room?.MyId ? null : _room?.Find(id)?.Visual?.Cor, claro);
@@ -183,13 +185,15 @@ public sealed partial class MainForm
     {
         if (!_links.ContainsKey(link.SessionId) || !_reacoesPorLigacao.TryGetValue(link.SessionId, out var live) || !live.Pode || !link.Connected)
             throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Esta live não está aceitando reações agora.");
-        texto = Reacoes.Limpar(texto);
+        var emotes = Emotes.Conjunto;
+        texto = Reacoes.Limpar(texto, emotes: emotes);
         if (texto.Length == 0) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Escreva algo antes de enviar.");
         // queda de rede: o túnel só se dá por perdido em 8 s, e o que sai antes disso some depois de a página ter limpado o campo (teste entre PCs de 2026-12-27)
         if (link.Tunnel.SemOuvirHa(2500)) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "A conexão caiu. Tente de novo.");
         if (!live.Balde.Tirar(Environment.TickCount64)) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Espere um instante para mandar outra.");
-        link.Tunnel.SendControl(Reacoes.MontarReacao(texto));
-        MostrarSobreOVideo(link, Mensagem(_room?.MyId ?? "eu", Nick, texto) with { Nome = "Você", Eu = true }); // na hora, sem esperar a volta: o host não devolve a minha
+        var ids = Reacoes.EmotesDoTexto(texto, emotes); // só os de grupo; os globais valem pelo nome
+        link.Tunnel.SendControl(Reacoes.MontarReacao(texto, ids));
+        MostrarSobreOVideo(link, Mensagem(_room?.MyId ?? "eu", Nick, texto, ids) with { Nome = "Você", Eu = true }); // na hora, sem esperar a volta: o host não devolve a minha
     }
 
     void MostrarSobreOVideo(PeerLink link, MensagemDeReacao m)
@@ -210,32 +214,34 @@ public sealed partial class MainForm
 
     // ------------------------------------------------------------------ host
 
-    void AoReagirem(PeerLink link, string texto)
+    void AoReagirem(PeerLink link, string texto, IReadOnlyDictionary<string, string>? ids)
     {
         if (!TransmitindoAgora || !_reacoesDoHost.Aceitar(link.PeerId, texto, Environment.TickCount64)) return;
-        Repassar(link.PeerId, link.PeerNick, texto, menos: link.SessionId);
-        var m = Mensagem(link.PeerId, link.PeerNick, texto);
+        Repassar(link.PeerId, link.PeerNick, texto, ids, menos: link.SessionId); // o host repassa os ids mesmo sem conhecer os emotes
+        var m = Mensagem(link.PeerId, link.PeerNick, texto, ids);
         _conversaDaLive.Acrescentar(m, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         MostrarSobreOJogo(m);
         AvisarModulo(ModuloReacoes);
     }
 
-    void Repassar(string de, string nome, string texto, string? menos)
+    void Repassar(string de, string nome, string texto, IReadOnlyDictionary<string, string>? ids, string? menos)
     {
         nome = Reacoes.LimparNome(nome);
         foreach (string sessao in _reacoesDoHost.Destinos(menos))
-            if (_links.TryGetValue(sessao, out var l) && l.Connected) l.Tunnel.SendControl(Reacoes.MontarReacaoDe(de, nome, texto));
+            if (_links.TryGetValue(sessao, out var l) && l.Connected) l.Tunnel.SendControl(Reacoes.MontarReacaoDe(de, nome, texto, ids));
     }
 
     /// <summary>O host escreve para todos (o campo de "Sua transmissão").</summary>
     void EnviarReacaoDoHost(string texto)
     {
         if (!TransmitindoAgora || !AceitoReacoes || _room == null) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "As reações estão desligadas nesta live.");
-        texto = Reacoes.Limpar(texto);
+        var emotes = Emotes.Conjunto;
+        texto = Reacoes.Limpar(texto, emotes: emotes);
         if (texto.Length == 0) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Escreva algo antes de enviar.");
         if (!_baldeDoHost.Tirar(Environment.TickCount64)) throw new RecusaDaPonte(Ponte.Motivo.ValorInvalido, "Espere um instante para mandar outra.");
-        Repassar(_room.MyId, Nick, texto, menos: null);
-        _conversaDaLive.Acrescentar(Mensagem(_room.MyId, Nick, texto), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var ids = Reacoes.EmotesDoTexto(texto, emotes);
+        Repassar(_room.MyId, Nick, texto, ids, menos: null);
+        _conversaDaLive.Acrescentar(Mensagem(_room.MyId, Nick, texto, ids), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         AvisarModulo(ModuloReacoes);
     }
 
@@ -384,6 +390,7 @@ public sealed partial class MainForm
             ["animarEmotes"] = AnimarEmotes,
             ["mensagens"] = new JsonArray(_conversaDaLive.Linhas.Select(l => (JsonNode)new JsonObject
             {
+                ["emotes"] = l.Mensagem.Ids is { } ids ? new JsonObject(ids.Select(e => KeyValuePair.Create(e.Key, (JsonNode?)JsonValue.Create(e.Value)))) : null,
                 ["n"] = l.N, ["nome"] = l.Mensagem.Nome, ["cor"] = l.Mensagem.Eu ? null : Hex(CorDe(l.Mensagem.De, claro)), ["texto"] = l.Mensagem.Texto,
                 ["quando"] = l.QuandoUnixMs, ["eu"] = l.Mensagem.Eu, ["vezes"] = l.Vezes, ["silenciado"] = _reacoesDoHost.EstaSilenciado(l.Mensagem.De),
             }).ToArray()),

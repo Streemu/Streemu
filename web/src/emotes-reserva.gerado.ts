@@ -1,0 +1,25 @@
+// Gerado por scripts/emotes.mjs a partir de emotes/emotes.json. Não edite à mão: mude o json (ou a arte) e rode `node scripts/emotes.mjs gerar`.
+
+export const RESERVA_GERADA: readonly { readonly nome: string; readonly id: string; readonly estado: "ativo" | "retirado" | "bloqueado"; readonly quadros?: number; readonly ms?: number }[] = [
+  { nome: "smug", id: "773af1defaa8f18705164364ce51bad0", estado: "ativo", quadros: 6, ms: 45 },
+  { nome: "yesyes", id: "c64e34d192f9421721c35a88559b153e", estado: "ativo", quadros: 10, ms: 50 },
+  { nome: "clueless", id: "778806d151a52935cc5229b750c4adc5", estado: "ativo" },
+  { nome: "sussy", id: "4b3b47a875e981556fbb45385ca2f7b8", estado: "ativo" },
+  { nome: "ragey", id: "c2aa6150662e5febf2a7ff1ea46d3ddf", estado: "ativo", quadros: 24, ms: 50 },
+  { nome: "giggles", id: "70d7358b05eaf12d5883813a13477e37", estado: "ativo", quadros: 12, ms: 40 },
+  { nome: "gigachad", id: "fe61a24c6241a00b5e3f6d6f6eb5d432", estado: "ativo" },
+  { nome: "jam", id: "cbea613cb0dcb10d1c0f9cf7eb3861d4", estado: "ativo", quadros: 16, ms: 60 },
+  { nome: "nerd", id: "18b0ee3f9d414bc3fcff24c58e28b495", estado: "ativo" },
+  { nome: "donowall", id: "e823ba365e501cfeb6426ee35596cbeb", estado: "ativo", quadros: 20, ms: 60 },
+  { nome: "wajaja", id: "a8cdfd30a9867a8bf4a29752cc4c7043", estado: "ativo", quadros: 12, ms: 50 },
+  { nome: "neko", id: "ad84fd97d883c7c1f251e02e0920b9c1", estado: "ativo", quadros: 20, ms: 60 },
+  { nome: "sadge", id: "34c9423e8cf0431b338e3a0f3b542f89", estado: "ativo", quadros: 24, ms: 60 },
+  { nome: "surto", id: "4c17b6930ddbcf73f62fde6816b3e5ac", estado: "ativo", quadros: 12, ms: 70 },
+  { nome: "nono", id: "6bf1c5ceaa449699abb95bfbb0fc7bd0", estado: "ativo", quadros: 8, ms: 55 },
+  { nome: "notas", id: "ba7e872145e56f098f49768d6a4da352", estado: "ativo", quadros: 16, ms: 60 },
+  { nome: "grana", id: "552f59bb3d7aaca18fb4a5d93d29074d", estado: "ativo", quadros: 26, ms: 60 },
+  { nome: "serio", id: "80184886899d318cd86acbc28f07a083", estado: "ativo", quadros: 19, ms: 95 },
+  { nome: "danca", id: "4352624b2a612bbdb0cfb1b46b873102", estado: "ativo", quadros: 16, ms: 60 },
+  { nome: "feliz", id: "bf4ecdbede6e131d1c59b8910deb35bb", estado: "ativo", quadros: 10, ms: 54 },
+  { nome: "rave", id: "2b44b64633ce66494436bc4b7fb3ee34", estado: "ativo", quadros: 16, ms: 60 },
+];

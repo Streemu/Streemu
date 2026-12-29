@@ -1,16 +1,35 @@
-// O que os dois campos de reagir (a barra da live e a conversa) têm em comum sobre os emotes da Mumu (spec 041, 4.1). A imagem entra por nó de DOM, nunca por HTML.
-// `/arte/...`: no app a página não tem endereço próprio e o <base> que o app põe leva ao servidor dele (ServidorDeRecursos); no navegador é a raiz do site.
+// O que os dois campos de reagir (a barra da live e a conversa) e o menu têm em comum sobre os emotes (spec 041, 4.1; spec 061). A imagem entra por nó de DOM, nunca por HTML.
+// Os endereços são absolutos: no app a página não tem endereço próprio e o <base> que o app põe leva ao servidor dele (ServidorDeRecursos); no navegador é a raiz do site.
 
 import { com, el } from "../dom";
-import { ANIMADOS, codigoDoEmote, inserirEmote, partirEmEmotes, textoParaEnviar, voltasPara } from "./reacoes-modelo";
+import { acharEmote, emoteDoBotao, urlDoEmote, voltasPara, type EmoteDaPagina } from "./emotes-modelo";
+import { codigoDoEmote, inserirEmote, partirEmEmotes, textoParaEnviar } from "./reacoes-modelo";
 
 export const ROTULO_DOS_EMOTES = "Emotes da Mumu";
 
-export const imagemDoEmote = (id: string): HTMLImageElement =>
-  com(el("img", "emote"), { src: `/arte/emote-${id}-pequeno.png`, "data-emote": id, alt: codigoDoEmote(id), draggable: "false", decoding: "async" });
+export function imagemDoEmote(e: EmoteDaPagina): HTMLImageElement {
+  const img = com(el("img", "emote"), { src: urlDoEmote(e), "data-emote": e.nome, alt: codigoDoEmote(e.nome), draggable: "false", decoding: "async" });
+  if (e.animado && e.quadros !== undefined && e.ms !== undefined) Object.assign(img.dataset, { anim: urlDoEmote(e, true), quadros: String(e.quadros), ms: String(e.ms) });
+  return img;
+}
 
-export function escreverComEmotes(no: HTMLElement, texto: string): void {
-  no.replaceChildren(...partirEmEmotes(texto).map((p) => (p.emote === null ? document.createTextNode(p.texto) : imagemDoEmote(p.emote))));
+/** O texto com as imagens no lugar dos códigos. Quem ainda não tem imagem fica como código e troca quando ela chegar. */
+export function escreverComEmotes(no: HTMLElement, texto: string, ids?: Readonly<Record<string, string>> | null): void {
+  no.replaceChildren(...partirEmEmotes(texto, ids).map((p) => {
+    const e = p.emote === null ? null : acharEmote(p.emote, ids?.[p.emote]);
+    if (e === null || !e.pronto) return document.createTextNode(p.texto);
+    const img = imagemDoEmote(e);
+    img.addEventListener("error", () => img.replaceWith(p.texto), { once: true }); // bloqueado entre um estado e outro: volta o código
+    return img;
+  }));
+}
+
+/** Põe no botão que abre o menu a cara de um emote que exista; chame de novo quando o catálogo mudar. */
+export function vestirBotaoDosEmotes(botao: HTMLElement): void {
+  const e = emoteDoBotao(), antes = botao.querySelector<HTMLImageElement>("img.emote");
+  if (e !== null && antes?.getAttribute("src") === urlDoEmote(e) && (antes.dataset["anim"] !== undefined) === e.animado) return;
+  if (antes !== null) pararEmote(antes);
+  botao.replaceChildren(e === null ? el("span", "emt-vazio") : imagemDoEmote(e));
 }
 
 // a tira (spec 060) entra no lugar da imagem parada: com `object-fit: cover` a altura cabe inteira e a posição escolhe o quadro
@@ -18,8 +37,8 @@ const andando = new WeakMap<HTMLImageElement, { parar(): void }>();
 
 /** Mexe o emote por `ms` (ou até `pararEmote`) e volta ao parado. Não faz nada se ele não se mexe ou se o Windows pede menos movimento. */
 export function animarEmote(img: HTMLImageElement, ms = Infinity): void {
-  const id = img.dataset["emote"] ?? "", animado = ANIMADOS[id];
-  if (animado === undefined || andando.has(img) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const anim = img.dataset["anim"], quadros = Number(img.dataset["quadros"]), doQuadro = Number(img.dataset["ms"]);
+  if (anim === undefined || andando.has(img) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const parada = img.src;
   let animacao: Animation | null = null;
   const estado = {
@@ -32,15 +51,19 @@ export function animarEmote(img: HTMLImageElement, ms = Infinity): void {
     },
   };
   andando.set(img, estado);
-  const tira = new Image();
-  tira.src = `/arte/emote-${id}-anim-pequeno.png`;
-  tira.decode().then(() => { // só troca com a tira pronta: sem piscar
+  const carregar = (): Promise<HTMLImageElement> => {
+    const tira = new Image();
+    tira.src = anim;
+    return tira.decode().then(() => tira);
+  };
+  // a que o app só tem no disco responde 404 na primeira vez e logo em seguida vem
+  carregar().catch(() => new Promise<void>((ok) => setTimeout(ok, 300)).then(carregar)).then((tira) => { // só troca com a tira pronta: sem piscar
     if (andando.get(img) !== estado) return;
     if (!img.isConnected) { estado.parar(); return; }
     img.src = tira.src;
     img.classList.add("andando");
     animacao = img.animate([{ objectPosition: "0 0" }, { objectPosition: "100% 0" }],
-      { duration: animado[0] * animado[1], iterations: ms === Infinity ? Infinity : voltasPara(id, ms), easing: `steps(${animado[0]}, jump-none)` });
+      { duration: quadros * doQuadro, iterations: ms === Infinity ? Infinity : voltasPara(quadros, doQuadro, ms), easing: `steps(${quadros}, jump-none)` });
     animacao.onfinish = () => estado.parar();
   }).catch(() => estado.parar());
 }

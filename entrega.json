@@ -1,6 +1,6 @@
 {
     "versao":  "0.6.0",
-    "privado":  "ca1b7da36d81adf5a4f90baaa5738b77141dbae0",
-    "notas":  "- Esquece a trava do gfxcapture ao voltar ao ddagrab pelo laço\n- Impede a sonda de reabrir em série num PC fraco\n- Volta ao ddagrab quando o gfxcapture morre ao abrir\n- Mede o gfxcapture desde a abertura e não deixa a live presa nele\n- Volta a trocar a captura quando o Windows derruba o ddagrab de novo",
+    "privado":  "fe0f64049a7c397fc8ad552e05b1b83d7e09b38a",
+    "notas":  "- Segura as paradas pequenas na memória e repete o que falhou nos emotes\n- Corrige os pontos da revisão dos emotes\n- Faz a interface web usar o catálogo de emotes e prepara o menu para grupos\n- Faz o app Windows ler os emotes do catálogo do servidor",
     "obrigatoria":  false
 }

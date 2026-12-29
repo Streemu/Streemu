@@ -14,9 +14,10 @@ import { criarComandos } from "../src/telas/palco-barra";
 import { teclaDoPalco, type EstadoDoPalcoWeb } from "../src/telas/palco-modelo";
 import { alvoDaTecla } from "../src/telas/palco-regras";
 import {
-  EMOJIS_RAPIDOS, ANIMADOS, ANIMAR_NA_CHEGADA_MS, EMOTES, MAXIMO_DO_TEXTO, cabeOBotaoDosEmotes, campoNoEstadoNovo, codigoDoEmote, estaNoFim, fraseDeConversaVazia, inserirEmote, limitarTexto, ondeReagir, partirEmEmotes,
-  quantosEmojis, voltasPara, textoParaEnviar,
+  EMOJIS_RAPIDOS, MAXIMO_DO_TEXTO, cabeOBotaoDosEmotes, campoNoEstadoNovo, codigoDoEmote, estaNoFim, fraseDeConversaVazia, inserirEmote, limitarTexto, ondeReagir, partirEmEmotes,
+  quantosEmojis, semSoltarDoFim, textoParaEnviar,
 } from "../src/telas/reacoes-modelo";
+import { ANIMAR_NA_CHEGADA_MS, RESERVA, voltasPara } from "../src/telas/emotes-modelo";
 
 test("reações: o texto vai até 140 unidades sem partir um emoji composto", () => {
   assert.equal(limitarTexto("oi"), "oi");
@@ -38,19 +39,20 @@ test("reações: só o código exato vira emote, e juntar os pedaços devolve o 
   assert.equal(partes("a:smug:b"), "a|<smug>|b");
   assert.equal(partes(":smug:jam:"), "<smug>|jam:");
   for (const t of [":Smug:", ": smug :", ":smu:", ":smug", "::"]) assert.equal(partes(t), t, "continua texto");
-  for (const id of EMOTES) assert.equal(partes(codigoDoEmote(id)), `<${id}>`);
+  for (const e of RESERVA.globais) assert.equal(partes(codigoDoEmote(e.nome)), `<${e.nome}>`);
+  assert.equal(partes("às 10:30:45"), "às 10:30:45", "horário não é emote");
   const torto = "x :wajaja:: :nada: 🔥:nerd:";
   assert.equal(partirEmEmotes(torto).map((p) => p.texto).join(""), torto);
 });
 
 test("reações: a animação de um emote dá voltas inteiras e cobre o tempo pedido", () => {
-  for (const [id, [quadros, ms]] of Object.entries(ANIMADOS)) {
-    assert.ok(EMOTES.includes(id), id);
-    const v = voltasPara(id, ANIMAR_NA_CHEGADA_MS);
-    assert.ok(Number.isInteger(v) && v * quadros * ms >= ANIMAR_NA_CHEGADA_MS && (v - 1) * quadros * ms < ANIMAR_NA_CHEGADA_MS, `${id}: ${v}`);
+  for (const { nome, quadros, ms } of RESERVA.globais) {
+    if (quadros === undefined || ms === undefined) continue;
+    const v = voltasPara(quadros, ms, ANIMAR_NA_CHEGADA_MS);
+    assert.ok(Number.isInteger(v) && v * quadros * ms >= ANIMAR_NA_CHEGADA_MS && (v - 1) * quadros * ms < ANIMAR_NA_CHEGADA_MS, `${nome}: ${v}`);
   }
-  assert.equal(voltasPara("smug", 1), 1);
-  assert.equal(voltasPara("nerd", 5_000), 0, "o que não se mexe");
+  assert.equal(voltasPara(6, 45, 1), 1);
+  assert.equal(voltasPara(0, 0, 5_000), 0, "o que não se mexe");
 });
 
 test("reações: o corte em 140 tira o código partido inteiro", () => {
@@ -164,4 +166,13 @@ test("reações: as cinco chaves estão nas listas, no padrão de prova e fora d
   const ver = CATEGORIAS.flatMap((c) => c.opcoes).find((o) => o.id === "reacoes-ver")!;
   assert.equal(semUsoAqui(ver, { temApp: () => false, podeProcurarAtualizacao: () => false }), true);
   assert.equal(semUsoAqui(ver, criarMotorFalso(null)), false);
+});
+
+test("reações: a conversa que estava no fim continua no fim quando as linhas crescem", () => {
+  const lista = { scrollTop: 200, clientHeight: 100, scrollHeight: 300 };
+  semSoltarDoFim(lista, () => { lista.scrollHeight = 340; }); // a imagem chegou e a linha cresceu, sem mensagem nova
+  assert.equal(lista.scrollTop, 340);
+  lista.scrollTop = 40; // subiu para reler
+  semSoltarDoFim(lista, () => { lista.scrollHeight = 380; });
+  assert.equal(lista.scrollTop, 40);
 });

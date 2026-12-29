@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Streemu.Net;
+using Streemu.Ui.ReacoesNaTela;
 using Streemu.Ui.Web;
 
 /// <summary>
@@ -98,6 +99,50 @@ static class MenuWebBehavior
         janela.FecharEmotes();
         Check(!janela.Visible && fechados == 3 && emote == "jam" && janela.Owner == dono, "fechar pelo app (a live acabou)");
         Console.WriteLine($"  abrir os emotes: {emotesMs:0} ms, {janela.Size}");
+
+        // com grupos (spec 061): abas e seções; passando de 30, a busca. A arte é a da reserva com outros nomes, para não precisar de servidor.
+        var servico = ImagensDosEmotes.Servico;
+        GrupoDeEmotes Grupo(string nome, int quantos) => new("g-" + nome, nome, new CatalogoDeEmotes(1,
+            [.. EmotesDaReserva.Lista.Take(quantos).Select(e => e with { Nome = $"{nome.ToLowerInvariant()}_{e.Nome}", Grupo = "g-" + nome })]));
+        async Task AbrirComGrupos(string chave, params GrupoDeEmotes[] grupos)
+        {
+            servico.DefinirGrupos(grupos);
+            janela.EmotesMudaram();
+            await Task.Delay(400);
+            Check(janela.MostrarEmotes(chave, () => [.. servico.Conjunto.Menu.Select(e => new ItemDeMenu(e.Nome, e.Nome, () => emote = e.Nome))], true, new Rectangle(0, 0, 10, 10), () => { }, () => fechados++, () => { }), "o menu com grupos não abriu");
+            await Ate(() => janela.Visible && janela.Width > 300, 10_000, "a janela não mostrou o menu com grupos");
+        }
+        const string Coube = "(e=>Math.ceil(e.offsetWidth)+'x'+Math.ceil(e.scrollHeight+e.offsetHeight-e.clientHeight))(document.querySelector('.emt'))";
+        fechados = 0;
+        await AbrirComGrupos("emotes:g1", Grupo("Boteco", 3));
+        await Esperar("document.querySelectorAll('.emt-item').length===24", "os emotes do grupo não entraram");
+        Check(await Js("[...document.querySelectorAll('.emt-aba')].map(a=>a.textContent).join()+'|'+document.querySelectorAll('.emt-titulo').length+'|'+document.querySelectorAll('.emt-busca').length") == "\"Mumu,Boteco|2|0\"", "abas e títulos, sem busca até 30");
+        await Esperar($"{Andando}>0&&{Andando}<=21", "no máximo 21 se mexem de uma vez");
+        await Task.Delay(300);
+        Check(await Js(Coube) == $"\"{janela.Width}x{janela.Height}\"", $"o menu com grupo não coube na janela: {janela.Size}");
+        await Js("document.querySelector('.emt').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))");
+        Check(await Js("document.activeElement.dataset.emote") == $"\"boteco_{EmotesDaReserva.Lista[2].Nome}\"", "o End não chegou ao último do grupo");
+        janela.FecharEmotes();
+
+        await AbrirComGrupos("emotes:g2", Grupo("Boteco", 8), Grupo("Ranked", 8));
+        await Esperar("!!document.querySelector('.emt-busca')", "faltou a busca com mais de 30");
+        await Task.Delay(300);
+        string comBusca = $"{janela.Width}x{janela.Height}";
+        Check(await Js(Coube) == $"\"{comBusca}\"", $"o menu com busca não coube: {janela.Size}");
+        await Js("var b=document.querySelector('.emt-busca');b.value='ranked_jam';b.dispatchEvent(new Event('input',{bubbles:true}))");
+        Check(await Js("[...document.querySelectorAll('.emt-item')].filter(x=>!x.closest('[hidden]')).map(x=>x.dataset.emote).join()") == "\"ranked_jam\"", "a busca não filtrou");
+        await Js("var b=document.querySelector('.emt-busca');b.value='zzz';b.dispatchEvent(new Event('input',{bubbles:true}))");
+        Check(await Js("document.querySelector('.emt-nada').hidden") == "false", "faltou o aviso de busca vazia");
+        await Task.Delay(300);
+        Check($"{janela.Width}x{janela.Height}" == comBusca, "o menu pulou de tamanho ao filtrar");
+        await Js("var b=document.querySelector('.emt-busca');b.value='';b.dispatchEvent(new Event('input',{bubbles:true}));var a=document.querySelector('.emt-aba[tabindex=\"0\"]');a.focus();a.dispatchEvent(new KeyboardEvent('keydown',{key:'r',bubbles:true}))");
+        Check(await Js("document.activeElement.classList.contains('emt-busca')") == "true", "digitar numa aba não foi para a busca");
+        await Js("var b=document.querySelector('.emt-busca');b.value='ranked_smug';b.dispatchEvent(new Event('input',{bubbles:true}));b.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+        await Ate(() => emote == "ranked_smug" && !janela.Visible, 5_000, "o Enter na busca não escolheu o primeiro");
+        servico.DefinirGrupos([]);
+        janela.EmotesMudaram();
+        fechados = 3;
+        emote = "jam";
 
         var denuncia = janela.PedirDenunciaAsync("Lia", podeCapturar: true);
         await Esperar("!!document.querySelector('.denuncia')", "a caixa de denúncia não apareceu");

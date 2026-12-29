@@ -84,12 +84,14 @@ public sealed partial class MainForm
         // o menu fecha antes de executar a escolha: o "não escolheu" espera a vez dela. Se a página caiu e o menu do Windows assumiu, quem responde é ele
         void Terminar() { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => escolha.TrySetResult(null)); else escolha.TrySetResult(null); }
         void Fechou() { LiberarBarraFlutuante(); if (IsHandleCreated && !IsDisposed) BeginInvoke(() => { if (!noDoWindows) Terminar(); }); else Terminar(); }
-        IReadOnlyList<ItemDeMenu> Itens() => [.. Reacoes.Emotes.Select(id => new ItemDeMenu(id, $":{id}:", () => escolha.TrySetResult(id)))];
+        // o catálogo de agora (MainForm.Emotes.cs); o que ainda não tem imagem passa na frente da fila
+        IReadOnlyList<ItemDeMenu> Itens() => [.. Emotes.Conjunto.Menu.Select(e => new ItemDeMenu(e.Nome, $":{e.Nome}:", () => escolha.TrySetResult(e.Nome)))];
+        Emotes.QuererDoMenu();
         void Nativo()
         {
             noDoWindows = true;
             if (IsDisposed || !aindaVale()) { escolha.TrySetResult(null); return; }
-            var menu = _emotesDoWindows = MostrarMenuNativo("Emotes da Mumu", Itens(), ancora, LadoDoMenu.Acima);
+            var menu = _emotesDoWindows = MostrarMenuNativo(Emotes.Conjunto.MenuDosGrupos.Count == 0 ? "Emotes da Mumu" : "Emotes", Itens(), ancora, LadoDoMenu.Acima);
             menu.Closed += (_, _) => { if (_emotesDoWindows == menu) _emotesDoWindows = null; Terminar(); }; // o clique no item só roda depois deste aviso
         }
 

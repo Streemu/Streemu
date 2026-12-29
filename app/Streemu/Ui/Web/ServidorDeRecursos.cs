@@ -58,7 +58,7 @@ internal sealed class ServidorDeRecursos
     }
 
     /// <summary>A arte do app não muda enquanto o exe é o mesmo e a mesma imagem reaparece a cada redesenho: pode ficar no cache (prazo curto, para a versão nova não mostrar a arte velha). O resto, nunca.</summary>
-    internal static string CacheDe(string caminho) => caminho.StartsWith("arte/", StringComparison.Ordinal) ? "max-age=3600" : "no-store";
+    internal static string CacheDe(string caminho) => caminho.StartsWith("arte/", StringComparison.Ordinal) || caminho.StartsWith("emotes/", StringComparison.Ordinal) ? "max-age=3600" : "no-store"; // o id do emote muda com a imagem
 
     /// <summary>Responde ao <c>WebResourceRequested</c>: a página e as camadas da memória do exe; o resto, 404.</summary>
     public void Atender(CoreWebView2 web, CoreWebView2WebResourceRequestedEventArgs e)

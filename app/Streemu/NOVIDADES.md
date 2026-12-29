@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **Emotes novos sem atualizar o app:** quando um emote for publicado, ele aparece sozinho no menu e nas mensagens das reações. Durante a live o app baixa só o mínimo. Só na interface nova.
 - **Emotes da Mumu nas reações:** o botão com a carinha dela abre um menu com vinte e um emotes, que aparecem no vídeo, no jogo de quem transmite e na conversa. A maioria se mexe no vídeo e na conversa. Só na interface nova.
 - **Reações na live:** mande texto ou emoji pelo botão Reagir (ou R). Aparece sobre o vídeo e sobre o jogo de quem transmite, sem tirar o foco nem entrar na transmissão. Só na interface nova.
 - **Interface nova também em PC sem o WebView2:** se faltar esse componente da Microsoft, o convite oferece instalar. Só baixa depois do seu clique, sem pedir administrador. Se falhar, o app continua como antes.

@@ -116,6 +116,9 @@ internal sealed class JanelaDePagina : Form
         catch (Exception erro) when (erro is DllNotFoundException or EntryPointNotFoundException) { }
     }
 
+    /// <summary>Catálogo novo ou imagem que chegou: o menu de emotes aberto se atualiza.</summary>
+    public void EmotesMudaram() => _casca?.EmitirModuloMudou(EmotesDaPonte.Modulo);
+
     // ------------------------------------------------------------------ preparo
 
     /// <summary>Sobe o navegador uma vez, com a janela fora da tela, e espera a página dizer que está pronta. Falso = não deu (use o menu e o diálogo de sempre).</summary>
@@ -131,6 +134,7 @@ internal sealed class JanelaDePagina : Form
             var casca = _casca = new CascaWeb(_miolo, () => RecursosWeb.PaginaDoMenu(Theme.IsLight ? "claro" : "escuro"), () => UiScale.Factor(_dono),
                 Theme.SurfaceRaised, estadoProprio: new EstadoDaCasca(), nomeAcessivel: "Menu do " + UiBrand.Name);
             casca.Ponte.Registrar(MenuDaPonte.Criar(Fonte()));
+            casca.Ponte.Registrar(EmotesDaPonte.Criar(() => ReacoesNaTela.ImagensDosEmotes.Servico));
             casca.Ponte.ResponderDialogo = ResponderDialogo;
             casca.Ponte.DialogoAberto = id => Dialogos.Abriu(id);
             casca.CaiuParaWinForms += _ => { if (_casca == casca) Desistir(); };

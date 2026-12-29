@@ -11,6 +11,28 @@
 .emt-item:focus-visible { outline-offset: -2px; }
 .emt-pe { height: 20px; margin-top: 4px; line-height: 20px; text-align: center; color: var(--text-muted); font-size: var(--tipo-caption); }
 .emt-pe.codigo { color: var(--text); font-weight: 700; }
+.emt-item[hidden] { display: none; }
+.emt.emt-visto .emt-item { animation: none; }
+/* a imagem que ainda não chegou: um quadrado macio do mesmo tamanho */
+.emt-vazio { display: block; width: 50px; height: 50px; border-radius: 16px; background: var(--selection-soft); }
+.rc-trocar .emt-vazio, .pl-emotes .emt-vazio { width: 20px; height: 20px; border-radius: 7px; }
+
+/* com grupos ou muitos emotes (spec 061): busca, abas, seções e cinco linhas com rolagem */
+.emt-busca { display: block; max-width: none; margin-bottom: 8px; }
+.emt-abas { display: flex; gap: 4px; margin-bottom: 6px; overflow-x: auto; scrollbar-width: none; }
+.emt-aba { flex: none; max-width: 150px; min-height: 28px; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1.5px dashed transparent; border-radius: 999px;
+  background: none; color: var(--text-muted); font: inherit; font-size: var(--tipo-caption); font-weight: 700; cursor: pointer; }
+.emt-aba:hover { background: var(--selection-soft); color: var(--text); }
+.emt-aba[aria-current] { border-color: var(--costura); background: var(--selection-soft); color: var(--text); }
+.emt-aba:focus-visible { outline-offset: -2px; }
+.emt-rolagem { position: relative; width: 432px; max-width: 100%; max-height: 352px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; scrollbar-gutter: stable; box-sizing: content-box; padding-right: 0; }
+.emt-rolagem.fixa { height: 352px; } /* cinco linhas e os títulos */
+.emt-rolagem .emt-grade { grid-template-columns: repeat(7, minmax(0, 60px)); } /* a barra de rolagem não pode cortar a sétima coluna */
+.emt-secao .emt-item { scroll-margin-top: 22px; }
+.emt-titulo { position: sticky; top: 0; z-index: 1; height: 22px; margin: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--surface-raised);
+  color: var(--text-muted); font-size: var(--tipo-caption); font-weight: 700; line-height: 22px; }
+.emt-nada { margin: 0; padding: 24px 8px; text-align: center; color: var(--text-muted); font-size: var(--tipo-caption); }
+.emt-nada[hidden] { display: none; }
 @keyframes emt-chega { from { opacity: 0; transform: translateY(6px) scale(.9); } }
 
 /* na janelinha do app: a sombra e o canto são do Windows */
@@ -20,5 +42,6 @@
 .emt-suspenso[hidden] { display: none; }
 .emt-suspenso::before { border-radius: calc(var(--raio-g) - 5px); }
 .emt-suspenso .emt-grade { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
+.emt-suspenso .emt-rolagem { width: auto; }
 
 @media (prefers-reduced-motion: reduce) { .emt-item { animation: none; } .emt-item img { transition: none; } }

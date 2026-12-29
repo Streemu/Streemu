@@ -6,6 +6,7 @@ import type { Motor } from "./contrato";
 import { com, el } from "./dom";
 import { desenharMenu, type ItemDoMenu } from "./menu";
 import { relatar } from "./erros";
+import { aoMudarCatalogo } from "./telas/emotes-modelo";
 import { criarMenuDeEmotes, type MenuDeEmotes } from "./telas/reacoes-menu";
 
 export interface CategoriaDaDenuncia {
@@ -119,6 +120,7 @@ export async function montarJanelaDePagina(raiz: HTMLElement, motor: Motor): Pro
   // o submenu que abre, a caixa da imagem que some e a pergunta que entra mudam o tamanho: a mutação basta (não depende de a janela estar desenhando)
   new MutationObserver(medir).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
   modulo.aoMudar(desenhar);
+  aoMudarCatalogo(() => { emotes?.atualizar(); medir(); });
   desenhar(await modulo.obter());
   enviar("pronta", {});
 }

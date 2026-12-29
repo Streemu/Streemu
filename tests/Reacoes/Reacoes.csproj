@@ -8,6 +8,9 @@
   <ItemGroup>
     <!-- Só as regras puras das reações na live (spec 041): texto, limites, repasse e a fila à vista. Sem janela, sem rede. net10.0 de propósito: prova que o Android pode usar o mesmo arquivo. -->
     <Compile Include="../../app/Streemu/Net/Reacoes.cs" Link="Net/Reacoes.cs" />
+    <Compile Include="../../app/Streemu/Net/CatalogoDeEmotes.cs" Link="Net/CatalogoDeEmotes.cs" />
+    <Compile Include="../../app/Streemu/Net/EmotesDaReserva.cs" Link="Net/EmotesDaReserva.cs" />
+    <Compile Include="../../app/Streemu/Net/ServicoDeEmotes.cs" Link="Net/ServicoDeEmotes.cs" />
     <Compile Include="../../app/Streemu/Ui/Reacoes/PilhaDeReacoes.cs" Link="PilhaDeReacoes.cs" />
   </ItemGroup>
 </Project>

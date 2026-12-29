@@ -807,6 +807,7 @@ internal sealed class CascaWeb : IDisposable
         ".json" => "application/json; charset=utf-8",
         ".svg" => "image/svg+xml",
         ".png" => "image/png",
+        "" when caminho.StartsWith(EmotesDaPonte.Rota, StringComparison.Ordinal) => "image/png", // /emotes/<id>/<parte> não tem extensão
         ".webp" => "image/webp",
         ".woff2" => "font/woff2",
         _ => "application/octet-stream",

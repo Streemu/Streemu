@@ -56,6 +56,7 @@ internal static partial class ArtesDaCasca
     {
         if (Motor.Contains(caminho)) return InsigniasEmbutidas.LerRecurso(caminho);
         if (ArteDoApp.TryGetValue(caminho, out var nome)) return LerArte(nome);
+        if (caminho.StartsWith(EmotesDaPonte.Rota, StringComparison.Ordinal)) return EmotesDaPonte.Recurso(caminho, ReacoesNaTela.ImagensDosEmotes.Servico);
         var m = CaminhoDeCamada().Match(caminho);
         if (!m.Success) return null;
         string id = m.Groups[1].Value, arquivo = m.Groups[2].Value;

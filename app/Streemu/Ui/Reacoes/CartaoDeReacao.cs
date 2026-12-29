@@ -29,18 +29,29 @@ internal static class CartaoDeReacao
     }
 
     /// <param name="animados">Com uma lista, os emotes que se mexem ficam fora do desenho e os lugares deles (no cartão) vão para ela; nula, todos saem parados.</param>
-    public static Bitmap Desenhar(MensagemDeReacao m, int vezes, Color corDoNome, AvatarImage? foto, double escala, int larguraMaxima, List<EmoteNoLugar>? animados = null)
+    /// <param name="emotes">Quem resolve os códigos; nulo = o de agora (<see cref="ImagensDosEmotes.Emotes"/>).</param>
+    /// <param name="usados">Recebe, pelo id, os emotes dos lugares de <paramref name="animados"/>.</param>
+    public static Bitmap Desenhar(MensagemDeReacao m, int vezes, Color corDoNome, AvatarImage? foto, double escala, int larguraMaxima, List<EmoteNoLugar>? animados = null,
+        Net.IResolvedorDeEmotes? emotes = null, Dictionary<string, Net.Emote>? usados = null)
     {
+        emotes ??= ImagensDosEmotes.Emotes;
         int D(float v) => Math.Max(1, (int)Math.Round(v * escala));
         int lado = D(FotoBase), folgaX = D(FolgaX), folgaY = D(FolgaY);
         float fonte = (float)(FonteBase * escala);
-        bool grande = Net.Reacoes.SoEmoji(m.Texto);
+        var pedacos = Net.Reacoes.Partir(m.Texto, emotes, m.Ids).Select(p => (p.Texto, Emote: p.Emote is { } nome ? emotes.Achar(nome, m.Ids?.GetValueOrDefault(nome)) : null)).ToList();
+        // quem não tem a imagem ainda mostra o código, no tamanho do texto
+        bool grande = Net.Reacoes.SoEmoji(m.Texto, emotes, m.Ids) && pedacos.All(p => p.Emote == null || ImagensDosEmotes.Imagem(p.Emote, D(EmoteGrande)) != null);
         // as marcas isolam a direção: um nome em árabe não inverte a mensagem ao lado
         var trechos = new List<Trecho> { new($"\u2068{m.Nome}\u2069  ", corDoNome, fonte, Forte: true) };
         float fonteDoTexto = grande ? (float)(FonteDoEmoji * escala) : fonte;
         int ladoDoEmote = D(grande ? EmoteGrande : EmoteNoTexto);
-        foreach (var p in Net.Reacoes.Partir(m.Texto))
-            trechos.Add(p.Emote is { } id ? new("\uFFFC", CorDoTexto, ladoDoEmote, Imagem: ImagensDosEmotes.Imagem(id, ladoDoEmote), Animado: animados != null && Net.Reacoes.Animados.ContainsKey(id) ? id : null) : new(p.Texto, CorDoTexto, fonteDoTexto));
+        foreach (var (pedaco, emote) in pedacos)
+        {
+            if (emote == null || ImagensDosEmotes.Imagem(emote, ladoDoEmote) is not { } imagem) { trechos.Add(new(pedaco, CorDoTexto, fonteDoTexto)); continue; }
+            bool anima = animados != null && emote.Animado;
+            if (anima && usados != null) usados[emote.Id] = emote;
+            trechos.Add(new("\uFFFC", CorDoTexto, ladoDoEmote, Imagem: imagem, Animado: anima ? emote.Id : null));
+        }
         if (vezes > 1) trechos.Add(new($"  ×{vezes}", corDoNome, fonte, Forte: true));
         var lugares = animados == null ? null : new List<EmoteNoLugar>();
         using var texto = TextoColorido.Desenhar(trechos, Math.Max(D(60), larguraMaxima - lado - folgaX * 3), lugares) ?? new Bitmap(1, 1, PixelFormat.Format32bppPArgb);

@@ -9,6 +9,7 @@ import { ligarRelatorDeErros, relatar } from "./erros";
 import { montarBarraNoApp } from "./barra-app";
 import { montarJanelaDePagina } from "./menu-janela";
 import { montarControlesDoPalco } from "./telas/palco-controles";
+import { ligarCatalogo } from "./telas/emotes-modelo";
 import { CONFIG_PADRAO, criarMotorFalso } from "./motor-falso";
 import { criarMotorWeb } from "./motor-web";
 import gerado from "./novidades.gerado.json";
@@ -100,6 +101,7 @@ async function iniciar(): Promise<void> {
     await iniciarNoApp(raiz, async (motor) => {
       document.documentElement.dataset["tema"] = motor.tema();
       motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+      await ligarCatalogoDe(motor);
       await montarJanelaDePagina(raiz, motor);
     });
     return;
@@ -109,13 +111,17 @@ async function iniciar(): Promise<void> {
     await iniciarNoApp(raiz, async (motor) => {
       document.documentElement.dataset["tema"] = motor.tema();
       motor.aoMudarTema((modo) => { document.documentElement.dataset["tema"] = modo; });
+      void ligarCatalogoDe(motor);
       await montarControlesDoPalco(raiz, motor, papelDaFaixa());
     });
     return;
   }
   if (noApp) {
     // No app o tema é o da Aparência (já resolvido pelo C#, sem "auto") e a casca já marcou data-casca="app" no HTML.
-    await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp, telaId) => montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades", telaId));
+    await iniciarNoApp(raiz, (motor, versaoApp, telaDoApp, telaId) => {
+      void ligarCatalogoDe(motor); // a tela não espera: até a resposta valem os emotes que vieram na página
+      return montarTela(raiz, motor, versaoApp, telaDoApp ?? "novidades", telaId);
+    });
     return;
   }
   if (document.documentElement.dataset["motor"] === "web") { // o navegador de verdade (T12 do plano 045): só a página do site marca, e é a única que liga os módulos
@@ -131,6 +137,14 @@ async function iniciar(): Promise<void> {
     montarProvaDeSons(raiz);
     return;
   }
+  if (tela === "emotes") { // spec 061, só prova: o menu de emotes sozinho, como a janelinha do app (?grupos=0|1|3 no módulo de mentira)
+    const motorDaProva = criarMotorFalso(vistas, tema ?? "escuro", configDaProva(null));
+    document.documentElement.dataset["tema"] = motorDaProva.tema();
+    await ligarCatalogoDe(motorDaProva);
+    const { montarProvaDoMenu } = await import("./emotes-prova");
+    montarProvaDoMenu(raiz);
+    return;
+  }
   if (tela === "convite") { // spec 053: a maquete do cartão de convite que a WinForms desenha (só prova)
     document.documentElement.dataset["tema"] = tema ?? "escuro";
     const { montarProvaDoConvite } = await import("./convite-interface-prova");
@@ -140,8 +154,13 @@ async function iniciar(): Promise<void> {
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
   // ?barra=ao-vivo mostra a barra com a própria live, "Assistindo (N)", selos, seletor de grupo e versão nova (só na casca de prova)
   const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra"), new URLSearchParams(location.search).get("novas")) : undefined;
-  await montarTela(raiz, criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceNova")), undefined, barra), VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
+  const falso = criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceNova")), undefined, barra);
+  void ligarCatalogoDe(falso);
+  await montarTela(raiz, falso, VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
 }
+
+/** O catálogo de emotes do app (spec 061); sem o módulo, vale o que veio na página. */
+const ligarCatalogoDe = (motor: Motor): Promise<void> => (motor.modulo === undefined ? Promise.resolve() : ligarCatalogo(motor.modulo("emotes")));
 
 /**
  * Spec 053, só a prova: `?interfaceNova=1` (convidada, desligada), `ligada`, `live` (bloqueada) ou `erro` põe a opção "Interface nova (beta)" em Sistema e abre as Configurações nessa aba.

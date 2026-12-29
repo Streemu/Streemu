@@ -157,6 +157,7 @@ public sealed partial class MainForm
             url = RelayConfig.Load(_state)!.Url; // fora de teste nunca é nulo (Automated já saiu acima)
         }
         _roomServerUrl = url;
+        IniciarEmotes(url); // MainForm.Emotes.cs
         if (!Automated) { _state.InstallId ??= Guid.NewGuid().ToString("N"); _state.Save(); } // o diagnóstico usa o InstallId
         // Nenhuma sala abre aqui: a sala é a da conta (MainForm.Conta.cs), aberta só depois de a conta estar de pé. Até lá a lista de amigos é uma
         // sala vazia. Abrir a sala antes fazia a pessoa aparecer um instante com outro id (PR #232).

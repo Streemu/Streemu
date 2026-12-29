@@ -14,6 +14,8 @@ void Caso(string nome, Action corpo)
 static void Igual<T>(T veio, T esperado, string que = "") { if (!Equals(veio, esperado)) throw new Exception($"{que}: veio '{veio}', esperava '{esperado}'"); }
 static void Sim(bool ok, string que) { if (!ok) throw new Exception(que); }
 
+CasosDoCatalogo.Registrar(Caso);
+
 Caso("texto-limpo", () =>
 {
     Igual(Reacoes.Limpar("  boa\r\n\tessa  foi  "), "boa essa foi", "uma linha, espaços juntos");

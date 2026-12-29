@@ -29,6 +29,7 @@ public sealed partial class MainForm
         new(null, () => ArquivosWeb.ModuloDosPedidos()), // os pedidos esperando por mim: valem também na Início
         new(RotasDaCasca.Transmitir, ModuloDoTransmitir, PrecisaDeTique: true), // MainForm.TransmitirWeb.cs
         new(RotasDaCasca.Transmitir, ModuloDasReacoes), // a conversa da minha live (MainForm.Reacoes.cs)
+        new(null, ModuloDosEmotes), // o catálogo dos emotes (MainForm.Emotes.cs)
         new(RotasDaCasca.Grupos, ModuloDosGrupos), // MainForm.GruposWeb.cs
         new(RotasDaCasca.Configuracoes, ModuloDaMinhaConta), // o Perfil: nome, avatar e conta (MainForm.ContaWeb.cs)
         new(RotasDaCasca.Entrada, ModuloDaEntrada), // a tela sem conta

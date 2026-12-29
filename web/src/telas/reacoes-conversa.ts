@@ -6,10 +6,11 @@ import { com, el } from "../dom";
 import type { Modulo } from "../modulo";
 import { ErroDaPonte } from "../ponte";
 import { cartao } from "./base";
+import { ANIMAR_NA_CHEGADA_MS, aoMudarCatalogo, pedirImagensDoMenu } from "./emotes-modelo";
 import { criarMenuDeEmotes } from "./reacoes-menu";
-import { animarComOMouse, animarEmote, escolherEmote, escreverComEmotes, imagemDoEmote, pararEmote, ROTULO_DOS_EMOTES } from "./reacoes-emotes";
+import { animarComOMouse, animarEmote, escolherEmote, escreverComEmotes, pararEmote, ROTULO_DOS_EMOTES, vestirBotaoDosEmotes } from "./reacoes-emotes";
 import {
-  ANIMAR_NA_CHEGADA_MS, DICA_DOS_EMOJIS, estaNoFim, fraseDeConversaVazia, limitarTexto, partirEmEmotes, textoParaEnviar, type EstadoDasReacoes, type MensagemDaConversa,
+  DICA_DOS_EMOJIS, fraseDeConversaVazia, limitarTexto, partirEmEmotes, semSoltarDoFim, textoParaEnviar, type EstadoDasReacoes, type MensagemDaConversa,
 } from "./reacoes-modelo";
 
 export interface Conversa {
@@ -41,7 +42,8 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
   });
   emotes.elemento.classList.add("emt-suspenso");
   emotes.elemento.hidden = true;
-  const trocar = com(el("button", "rc-trocar", undefined, [imagemDoEmote("smug")]), { type: "button", "aria-label": ROTULO_DOS_EMOTES, title: ROTULO_DOS_EMOTES, "aria-haspopup": "dialog", "aria-expanded": "false" });
+  const trocar = com(el("button", "rc-trocar"), { type: "button", "aria-label": ROTULO_DOS_EMOTES, title: ROTULO_DOS_EMOTES, "aria-haspopup": "dialog", "aria-expanded": "false" });
+  vestirBotaoDosEmotes(trocar);
   trocar.addEventListener("mousedown", (e) => e.preventDefault()); // o clique não tira o foco do campo
   trocar.addEventListener("click", () => mostrarEmotes(emotes.elemento.hidden));
   animarComOMouse(trocar, () => trocar.querySelector("img"), () => animar);
@@ -53,6 +55,7 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     trocar.setAttribute("aria-expanded", String(aberto));
     emotes.animar(aberto && animar);
     if (aberto) {
+      pedirImagensDoMenu();
       document.addEventListener("pointerdown", cliqueFora, true);
       window.addEventListener("blur", fecharEmotes); // voltou ao jogo: nada fica se mexendo atrás dele
       emotes.focar();
@@ -134,8 +137,11 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     else l.nome.style.setProperty("--rc-cor", m.cor);
     if (l.escrito !== m.texto) {
       l.escrito = m.texto;
-      escreverComEmotes(l.texto, m.texto);
-      l.texto.classList.toggle("so-emotes", partirEmEmotes(m.texto).every((p) => p.emote !== null || p.texto.trim() === ""));
+      emotesDe(l.texto).forEach(pararEmote);
+      escreverComEmotes(l.texto, m.texto, m.emotes);
+      // grandes só com as imagens: quem ainda mostra o código fica no tamanho do texto
+      l.texto.classList.toggle("so-emotes", emotesDe(l.texto).length === partirEmEmotes(m.texto, m.emotes).filter((p) => p.emote !== null).length
+        && partirEmEmotes(m.texto, m.emotes).every((p) => p.emote !== null || p.texto.trim() === ""));
     }
     // chegou agora (ou repetiu): os emotes dela se mexem um pouco. Quem abre a tela com a conversa pronta não vê tudo dançar
     if (l.quando !== m.quando) {
@@ -154,24 +160,23 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
 
   let silenciadosMostrados = "";
   function desenhar(e: EstadoDasReacoes): void {
-    const noFim = linhas.size === 0 || estaNoFim(lista.scrollTop, lista.clientHeight, lista.scrollHeight);
     elemento.hidden = !e.aoVivo;
     if (animar && !e.animarEmotes) emotesDe(elemento).forEach(pararEmote);
     if (!animar && e.animarEmotes && !emotes.elemento.hidden) emotes.animar(true);
     animar = e.animarEmotes;
-    const presentes = new Set(e.mensagens.map((m) => m.n));
-    for (const [n, l] of linhas) if (!presentes.has(n)) { emotesDe(l.texto).forEach(pararEmote); l.no.remove(); linhas.delete(n); }
-    let mudou = false;
-    [...e.mensagens].sort((a, b) => a.n - b.n).forEach((m, i) => {
-      let l = linhas.get(m.n);
-      if (l === undefined) { linhas.set(m.n, (l = criarLinha(m.n))); mudou = true; }
-      desenharLinha(l, m);
-      if (lista.children[i] !== l.no) lista.insertBefore(l.no, lista.children[i] ?? null);
+    semSoltarDoFim(lista, () => {
+      const presentes = new Set(e.mensagens.map((m) => m.n));
+      for (const [n, l] of linhas) if (!presentes.has(n)) { emotesDe(l.texto).forEach(pararEmote); l.no.remove(); linhas.delete(n); }
+      [...e.mensagens].sort((a, b) => a.n - b.n).forEach((m, i) => {
+        let l = linhas.get(m.n);
+        if (l === undefined) linhas.set(m.n, (l = criarLinha(m.n)));
+        desenharLinha(l, m);
+        if (lista.children[i] !== l.no) lista.insertBefore(l.no, lista.children[i] ?? null);
+      });
+      lista.hidden = e.mensagens.length === 0;
     });
-    lista.hidden = e.mensagens.length === 0;
     vazio.hidden = e.mensagens.length > 0;
     escrever(vazio, fraseDeConversaVazia(e));
-    if (mudou && noFim) lista.scrollTop = lista.scrollHeight;
 
     campo.disabled = enviar.disabled = trocar.disabled = !e.permitidas;
     if (!e.permitidas || !e.aoVivo) mostrarEmotes(false);
@@ -193,11 +198,22 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     }
   }
 
+  // catálogo novo ou imagem que chegou: o menu, o botão e as mensagens que ainda mostravam o código se atualizam sem reabrir
+  function trocarCatalogo(): void {
+    emotes.atualizar();
+    vestirBotaoDosEmotes(trocar);
+    for (const l of linhas.values()) l.escrito = null;
+    if (armazem.estado !== undefined) desenhar(armazem.estado);
+  }
+
   let soltar: (() => void) | null = null;
+  let soltarCatalogo: (() => void) | null = null;
   return {
     elemento,
     async abrir() {
       soltar ??= armazem.aoMudar(desenhar);
+      soltarCatalogo ??= aoMudarCatalogo(trocarCatalogo);
+      trocarCatalogo();
       try {
         desenhar(await armazem.obter());
         lista.scrollTop = lista.scrollHeight; // a primeira leitura pode ter desenhado antes de a lista ter altura
@@ -206,7 +222,8 @@ export function criarConversa(armazem: Modulo<EstadoDasReacoes>): Conversa {
     desmontar() {
       mostrarEmotes(false);
       soltar?.();
-      soltar = null;
+      soltarCatalogo?.();
+      soltar = soltarCatalogo = null;
     },
   };
 }

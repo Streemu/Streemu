@@ -74,6 +74,7 @@ internal sealed class FaixaDoPalco : Form
         var casca = _casca = new CascaWeb(_miolo, () => RecursosWeb.PaginaDosControles(_papel, Theme.IsLight ? "claro" : "escuro"), _escala,
             Theme.SurfaceRaised, estadoProprio: new EstadoDaCasca(), nomeAcessivel: "Controles da live");
         casca.Ponte.Registrar(_modulo());
+        casca.Ponte.Registrar(EmotesDaPonte.Criar(() => ReacoesNaTela.ImagensDosEmotes.Servico));
         // a janela só vai para cima do vídeo com a página pronta: antes disso ela é um retângulo opaco
         casca.PaginaPronta += () => { if (_casca != casca) return; _paginaPronta = true; BeginInvoke(PorNoLugar); };
         casca.CaiuParaWinForms += _ => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => Cair(casca)); };
@@ -84,6 +85,8 @@ internal sealed class FaixaDoPalco : Form
     {
         if (!await casca.IniciarAsync()) Cair(casca);
     }
+
+    public void EmotesMudaram() => _casca?.EmitirModuloMudou(EmotesDaPonte.Modulo);
 
     /// <summary>A página morreu (ou nem subiu): sem ela não há quem mande esconder. A próxima vez recria, até o limite.</summary>
     void Cair(CascaWeb casca)

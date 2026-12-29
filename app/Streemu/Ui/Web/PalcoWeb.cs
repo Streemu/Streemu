@@ -681,6 +681,13 @@ internal sealed partial class PalcoWeb : IPalcoDeLives
 
     // ------------------------------------------------------------------ faixa solta
 
+    /// <summary>Catálogo de emotes novo: os botões de reagir das faixas se atualizam (spec 061).</summary>
+    public void EmotesMudaram()
+    {
+        _faixaCheia?.EmotesMudaram();
+        _faixaPequena?.EmotesMudaram();
+    }
+
     FaixaDoPalco NovaFaixa(string papel)
     {
         var faixa = new FaixaDoPalco(papel, () => CriarModulo(() => this, papel), () => _dono.PxDaPagina, () => _dono.EscalaDaCasca);

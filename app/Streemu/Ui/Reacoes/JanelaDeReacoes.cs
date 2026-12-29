@@ -22,7 +22,7 @@ internal sealed class JanelaDeReacoes : Form
     const int DonaVoltando = 3; // SW_PARENTOPENING
     const uint SemMexerNaDona = 0x200, Aparecer = 0x40, Sumir = 0x80; // SWP_NOOWNERZORDER, SWP_SHOWWINDOW, SWP_HIDEWINDOW
 
-    sealed record Desenho(Bitmap Imagem, int Vezes, List<EmoteNoLugar> Emotes);
+    sealed record Desenho(Bitmap Imagem, int Vezes, List<EmoteNoLugar> Emotes, Dictionary<string, Net.Emote> Usados, int Versao);
 
     readonly bool _sobreOJogo;
     readonly PilhaDeReacoes _pilha;
@@ -40,6 +40,7 @@ internal sealed class JanelaDeReacoes : Form
     int? _proximoQuadro;
 
     readonly Func<bool>? _podeAnimar;
+    readonly Func<Net.IResolvedorDeEmotes> _emotes;
     /// <summary>Os cartões que estão inteiros na <see cref="_tela"/> e onde; nulo se algum entrava ou saía.</summary>
     List<(Desenho Desenho, Point Canto)>? _naTela;
     /// <summary>Quantas vezes já desenhou (para a prova de que o emote anima sobre o vídeo e não sobre o jogo).</summary>
@@ -59,11 +60,14 @@ internal sealed class JanelaDeReacoes : Form
     /// <param name="sobreOJogo">A do host: sempre no topo, e só aparece se o Windows a deixar fora da captura (senão sairia na live).</param>
     /// <param name="maximo">Quantas mensagens cabem ao mesmo tempo.</param>
     /// <param name="podeAnimar">Se os emotes podem se mexer agora (a preferência da pessoa); só vale sobre o vídeo.</param>
-    public JanelaDeReacoes(bool sobreOJogo, int maximo, Func<bool>? podeAnimar = null)
+    /// <param name="emotes">Quem resolve os códigos nesta live; nulo = o de agora.</param>
+    public JanelaDeReacoes(bool sobreOJogo, int maximo, Func<bool>? podeAnimar = null, Func<Net.IResolvedorDeEmotes>? emotes = null)
     {
         _podeAnimar = podeAnimar;
+        _emotes = emotes ?? (() => ImagensDosEmotes.Emotes);
         _sobreOJogo = sobreOJogo;
-        _pilha = new PilhaDeReacoes(maximo);
+        _pilha = new PilhaDeReacoes(maximo, _emotes);
+        ImagensDosEmotes.Mudaram += AoMudaremOsEmotes;
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -72,6 +76,12 @@ internal sealed class JanelaDeReacoes : Form
         _ = Handle; // a marca de "fora da captura" entra antes de a janela aparecer
         _relogio.Tick += (_, _) => Quadro();
         _topo.Tick += (_, _) => Subir();
+    }
+
+    // chegou a imagem que faltava (ou o catálogo mudou): quem está à vista é redesenhado agora
+    void AoMudaremOsEmotes()
+    {
+        if (!IsDisposed && _pilha.Itens.Count > 0) Quadro();
     }
 
     /// <summary>Por que as mensagens não aparecem sobre o jogo agora; nulo = aparecem.</summary>
@@ -238,13 +248,15 @@ internal sealed class JanelaDeReacoes : Form
     {
         if (_desenhos.TryGetValue(i, out var d))
         {
-            if (d.Vezes == i.Vezes) return d;
+            if (d.Vezes == i.Vezes && (d.Versao == ImagensDosEmotes.Versao || !i.Mensagem.Texto.Contains(':'))) return d;
             d.Imagem.Dispose();
         }
         var (cor, foto) = _quem.TryGetValue(i, out var q) ? q : (Color.White, null);
-        var emotes = new List<EmoteNoLugar>();
-        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura, _sobreOJogo ? null : emotes);
-        return _desenhos[i] = new(nova, i.Vezes, emotes);
+        var lugares = new List<EmoteNoLugar>();
+        var usados = new Dictionary<string, Net.Emote>();
+        int versao = ImagensDosEmotes.Versao;
+        var nova = CartaoDeReacao.Desenhar(i.Mensagem, i.Vezes, cor, foto, _escala, _largura, _sobreOJogo ? null : lugares, _emotes(), usados);
+        return _desenhos[i] = new(nova, i.Vezes, lugares, usados, versao);
     }
 
     void RefazerEmotes(Graphics g, Desenho d, Point canto, long idade, bool anima)
@@ -264,10 +276,12 @@ internal sealed class JanelaDeReacoes : Form
         foreach (var (id, onde) in d.Emotes)
         {
             var alvo = onde with { X = onde.X + canto.X, Y = onde.Y + canto.Y };
-            var (quadros, ms) = Net.Reacoes.Animados[id];
-            var tira = anima ? ImagensDosEmotes.Tira(id, onde.Width) : null;
-            if (anima && !ImagensDosEmotes.NaoVem(id, onde.Width)) _proximoQuadro = Math.Min(_proximoQuadro ?? int.MaxValue, ms - (int)(idade % ms));
-            var imagem = tira ?? ImagensDosEmotes.Imagem(id, onde.Width);
+            var emote = d.Usados[id];
+            int quadros = emote.Quadros, ms = emote.Ms;
+            var tira = anima ? ImagensDosEmotes.Tira(emote, onde.Width) : null;
+            if (anima && !ImagensDosEmotes.NaoVem(emote, onde.Width)) _proximoQuadro = Math.Min(_proximoQuadro ?? int.MaxValue, ms - (int)(idade % ms));
+            var imagem = tira ?? ImagensDosEmotes.Imagem(emote, onde.Width);
+            if (imagem == null) continue;
             int quadro = tira == null ? -1 : (int)(idade / ms % quadros);
             _quadros = HashCode.Combine(_quadros, quadro);
             _comTira |= tira != null;
@@ -412,6 +426,7 @@ internal sealed class JanelaDeReacoes : Form
     {
         if (disposing)
         {
+            ImagensDosEmotes.Mudaram -= AoMudaremOsEmotes;
             _relogio.Dispose();
             _topo.Dispose();
             SoltarDesenhos();

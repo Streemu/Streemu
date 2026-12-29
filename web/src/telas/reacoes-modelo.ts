@@ -1,5 +1,7 @@
 // As reações na live (spec 041): os tipos do módulo `reacoes` e as regras puras do campo e da conversa, sem DOM (testáveis em Node). Quem limita, limpa e conta de verdade é o app.
 
+import { acharEmote } from "./emotes-modelo";
+
 export interface MensagemDaConversa {
   readonly n: number;
   readonly nome: string;
@@ -12,6 +14,8 @@ export interface MensagemDaConversa {
   /** A mesma pessoa mandando o mesmo texto em seguida: ×2, ×3. */
   readonly vezes: number;
   readonly silenciado: boolean;
+  /** Os ids dos emotes de grupo desta mensagem (spec 061, 6.6): nome e id. */
+  readonly emotes?: Readonly<Record<string, string>> | null;
 }
 
 /** O estado do módulo `reacoes` (a conversa da própria live). */
@@ -34,33 +38,24 @@ export const MAXIMO_DO_TEXTO = 140;
 export const EMOJIS_RAPIDOS: readonly string[] = ["👍", "😂", "😮", "❤️", "🔥", "👏"];
 export const DICA_DOS_EMOJIS = "Win + . abre todos os emojis";
 
-/** Os emotes da Mumu (spec 041, 4.1): a mesma lista, na mesma ordem, do app (`Reacoes.Emotes` em `Net/Reacoes.cs`). */
-export const EMOTES: readonly string[] = ["smug", "yesyes", "clueless", "sussy", "ragey", "giggles", "gigachad", "jam", "nerd", "donowall", "wajaja",
-  "neko", "sadge", "surto", "nono", "notas", "grana", "serio", "danca", "feliz", "rave"];
-
-/** Os que se mexem (spec 060): quantos quadros a tira tem e quantos ms dura cada um. A mesma tabela do app (`Reacoes.Animados`). */
-export const ANIMADOS: Readonly<Record<string, readonly [quadros: number, ms: number]>> = {
-  smug: [6, 45], jam: [16, 60], wajaja: [12, 50], yesyes: [10, 50], giggles: [12, 40], ragey: [24, 50], donowall: [20, 60],
-  neko: [20, 60], sadge: [24, 60], surto: [12, 70], nono: [8, 55], notas: [16, 60], grana: [26, 60], serio: [19, 95],
-  danca: [16, 60], feliz: [10, 54], rave: [16, 60],
-};
-/** Na conversa o emote se mexe por este tempo depois que a mensagem chega. */
-export const ANIMAR_NA_CHEGADA_MS = 5_000;
-
-/** Quantas voltas da animação cobrem o tempo pedido, sempre inteiras (ela para no primeiro quadro). */
-export function voltasPara(id: string, ms: number): number {
-  const a = ANIMADOS[id];
-  return a === undefined ? 0 : Math.max(1, Math.ceil(ms / (a[0] * a[1])));
-}
-export const codigoDoEmote = (id: string): string => `:${id}:`;
-const CODIGO_DE_EMOTE = new RegExp(`:(${EMOTES.join("|")}):`);
+export const codigoDoEmote = (nome: string): string => `:${nome}:`;
 
 export interface PedacoDeReacao { readonly texto: string; readonly emote: string | null }
 
-/** A mensagem em pedaços, como o app (`Partir`): juntar os `texto` devolve o original. */
-export function partirEmEmotes(texto: string): PedacoDeReacao[] {
-  // o grupo da expressão vai para as posições ímpares
-  return texto.split(CODIGO_DE_EMOTE).flatMap((p, i): PedacoDeReacao[] => (i % 2 === 1 ? [{ texto: codigoDoEmote(p), emote: p }] : p === "" ? [] : [{ texto: p, emote: null }]));
+/** A mensagem em pedaços, como o app (`Partir`): juntar os `texto` devolve o original. Só o código de um emote do catálogo (`emotes-modelo`) vira emote. */
+export function partirEmEmotes(texto: string, ids?: Readonly<Record<string, string>> | null): PedacoDeReacao[] {
+  const pedacos: PedacoDeReacao[] = [];
+  const codigo = /:([a-z][a-z0-9_]{1,19}):/g;
+  let solto = 0;
+  for (let m = codigo.exec(texto); m !== null; m = codigo.exec(texto)) {
+    const nome = m[1]!;
+    if (acharEmote(nome, ids?.[nome]) === null) { codigo.lastIndex = m.index + 1; continue; } // o ":" do fim pode abrir o próximo
+    if (m.index > solto) pedacos.push({ texto: texto.slice(solto, m.index), emote: null });
+    pedacos.push({ texto: m[0], emote: nome });
+    solto = codigo.lastIndex;
+  }
+  if (solto < texto.length) pedacos.push({ texto: texto.slice(solto), emote: null });
+  return pedacos;
 }
 
 /** Uma linha só e no máximo `maximo` unidades, sem partir um emoji composto (bandeira, família, tom de pele) nem o código de um emote ao meio. */
@@ -118,6 +113,13 @@ export function ondeReagir(live: { readonly id: string; readonly reacoes: boolea
 
 /** A lista rola sozinha só para quem já estava no fim (quem subiu para reler fica onde está). */
 export const estaNoFim = (topo: number, altura: number, total: number): boolean => total - topo - altura <= 8;
+
+/** Redesenha a lista sem soltá-la do fim: a conta é de antes (a imagem que chega faz a linha crescer). Quem subiu para reler fica onde está. */
+export function semSoltarDoFim(lista: { scrollTop: number; readonly clientHeight: number; readonly scrollHeight: number }, refazer: () => void): void {
+  const noFim = estaNoFim(lista.scrollTop, lista.clientHeight, lista.scrollHeight);
+  refazer();
+  if (noFim) lista.scrollTop = lista.scrollHeight;
+}
 
 export function fraseDeConversaVazia(e: Pick<EstadoDasReacoes, "podem">): string {
   return e.podem === 0 ? "Ninguém assistindo pode reagir agora." : "Ninguém mandou nada ainda.";

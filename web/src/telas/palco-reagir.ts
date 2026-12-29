@@ -4,7 +4,8 @@
 
 import { com, el } from "../dom";
 import { icone } from "../icones";
-import { animarComOMouse, escolherEmote, imagemDoEmote, ROTULO_DOS_EMOTES } from "./reacoes-emotes";
+import { aoMudarCatalogo } from "./emotes-modelo";
+import { animarComOMouse, escolherEmote, ROTULO_DOS_EMOTES, vestirBotaoDosEmotes } from "./reacoes-emotes";
 import { cabeOBotaoDosEmotes, DICA_DOS_EMOJIS, EMOJIS_RAPIDOS, limitarTexto, quantosEmojis, textoParaEnviar } from "./reacoes-modelo";
 
 export interface PedidosDoCampo {
@@ -73,7 +74,7 @@ export function criarCampoDeReagir(pedidos: PedidosDoCampo): CampoDeReagir {
   }
 
   const emojis = EMOJIS_RAPIDOS.map((e) => botao("pl-emoji", e, el("span", "", e), () => void mandar(e)));
-  const abrirEmotes = com(botao("pl-emotes", ROTULO_DOS_EMOTES, imagemDoEmote("smug"), () => {
+  const abrirEmotes = com(botao("pl-emotes", ROTULO_DOS_EMOTES, el("span", "emt-vazio"), () => {
     erro.textContent = "";
     void pedidos.escolherEmote(abrirEmotes.getBoundingClientRect()).then((id) => {
       if (id === null || elemento.hidden) return; // a barra passou a ser de outra live enquanto o menu estava aberto
@@ -81,6 +82,8 @@ export function criarCampoDeReagir(pedidos: PedidosDoCampo): CampoDeReagir {
       escolherEmote(campo, id, (texto) => void mandar(texto));
     });
   }), { "aria-haspopup": "dialog" });
+  vestirBotaoDosEmotes(abrirEmotes);
+  aoMudarCatalogo(() => vestirBotaoDosEmotes(abrirEmotes)); // o campo vive o tempo da página
   const faixa = el("div", "pl-emojis", undefined, emojis);
   const enviar = botao("pl-enviar", "Enviar", icone("mandar"), () => void enviarDoCampo());
   const olho = botao("pl-olho", "Esconder as mensagens dos vídeos", icone("olho"), () => {

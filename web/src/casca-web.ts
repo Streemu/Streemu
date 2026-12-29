@@ -2,6 +2,7 @@
 // A área mostra as telas web que já existem (Configurações, Novidades), o fichário aberto pelo cartão e, para o resto, a frase de que a tela ainda não chegou à interface nova.
 
 import { criarBarraLateral, lembrancaDoNavegador, type DestinoDaBarra } from "./barra-tela";
+import type { AbaDoAtelie } from "./atelie-modelo";
 import { ITENS } from "./barra-modelo";
 import type { Motor, PessoaDoPerfil } from "./contrato";
 import { el } from "./dom";
@@ -32,11 +33,11 @@ export async function montarCasca(raiz: HTMLElement, motor: Motor, versaoApp: st
   let origem: DestinoDaBarra | "novidades" | "apoiar" | null = null;
   let aoVivoAgora: DestinoDaBarra | "novidades" | "apoiar" | "fichario" | null = null;
 
-  async function mostrar(destino: DestinoDaBarra | "novidades" | "apoiar" | "fichario", id?: string): Promise<void> {
+  async function mostrar(destino: DestinoDaBarra | "novidades" | "apoiar" | "fichario", id?: string, atelie?: AbaDoAtelie): Promise<void> {
     aoVivoAgora = destino;
     if (destino === "fichario") {
       sem.hidden = true;
-      await telas.abrir("fichario", id);
+      await telas.abrir("fichario", id, atelie);
     } else if (TELAS.some((t) => t.nome === destino)) {
       sem.hidden = true;
       await telas.abrir(destino);
@@ -58,7 +59,7 @@ export async function montarCasca(raiz: HTMLElement, motor: Motor, versaoApp: st
     },
     aoAcaoDoCartao: (acao, p) => { console.info(`[casca] ${acao}: ${p.apelido}`); },
     aoAssistir: (p) => registro.assistir(p),
-    aoVerFichario: (p) => {
+    aoVerFichario: (p, atelie) => {
       if (motor.perfil === undefined || armazem === null) return;
       if (aoVivoAgora !== "fichario") { // já dentro de um fichário, o "Voltar" continua indo para onde a pessoa estava antes dele
         origem = aoVivoAgora;
@@ -66,13 +67,13 @@ export async function montarCasca(raiz: HTMLElement, motor: Motor, versaoApp: st
       }
       sem.hidden = true;
       barra.marcarAtivo(null);
-      void mostrar("fichario", p.eu ? undefined : p.id);
+      void mostrar("fichario", p.eu ? undefined : p.id, atelie);
     },
   });
 
   // O que as telas pedem pelo motor (o botão "Ver novidades" das Configurações): a área acompanha e a barra desmarca a engrenagem.
-  motor.aoAbrirTela((nome, id) => {
-    if (nome === "fichario") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("fichario", id); return; }
+  motor.aoAbrirTela((nome, id, atelie) => {
+    if (nome === "fichario") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("fichario", id, atelie); return; }
     if (nome === "apoiar") { barra.fecharTudo(); barra.marcarAtivo(null); void mostrar("apoiar"); return; } // no app é o módulo apoiar (MainForm.ApoiarWeb.cs); no navegador, a frase de sempre
     if (nome === "novidades" || nome === "configuracoes" || nome === "arquivos") { barra.fecharTudo(); barra.marcarAtivo(nome === "novidades" ? null : nome); void mostrar(nome); }
   });

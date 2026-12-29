@@ -196,7 +196,7 @@ async function montarTela(raiz: HTMLElement, motor: Motor, versaoApp: string, te
   raiz.replaceChildren();
   const telas = montarTelasDaCasca(raiz, motor, versaoApp);
   const retalho = motor.perfil === undefined ? undefined : retalhoNaPrimeiraTela(motor.perfil); // a cor da capa no cabeçalho: uma leitura, depois do desenho e fora do palco
-  motor.aoAbrirTela((nome, id) => { retalho?.(nome); void telas.abrir(nome, id); });
+  motor.aoAbrirTela((nome, id, atelie) => { retalho?.(nome); void telas.abrir(nome, id, atelie); });
   motor.aoFecharTela(() => telas.saiuDeVista()); // o app foi para uma tela WinForms: o fichário desmonta (som, laços, imagens) em vez de ficar vivo escondido
   if (!dentroDoApp()) (window as unknown as { __abrirTela?: (nome: string, id?: string) => Promise<boolean> }).__abrirTela = (nome, id) => telas.abrir(nome, id); // gancho só das provas no navegador (conferir-fichario.mjs: trocar de fichário no meio da corrida do zíper)
   const abriu = await telas.abrir(tela, telaId ?? undefined);

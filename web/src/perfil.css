@@ -66,6 +66,7 @@
 .cartao-xp { display: flex; flex-direction: column; gap: 2px; }
 .cartao-secao { margin: 4px 0 0; font-size: var(--tipo-body); font-weight: 700; color: var(--accent-soft); }
 .cartao-pe { display: flex; justify-content: flex-end; }
+.cartao-pe-linha { display: flex; gap: 8px; }
 .cartao-nota { margin: 0; }
 
 .grade-insignias { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }

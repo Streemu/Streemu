@@ -9,7 +9,11 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ## Não lançado
 
+## 1.0.0 — 2026-12-29
+Interface nova, insígnias e fichário, reações e emotes na live, link da live e lives que se recuperam sozinhas.
+
 ### Novo
+- **Editar perfil no seu cartão:** clique no seu nome na barra e em "Editar perfil" para mudar a fonte, o efeito e a placa do nome. Só na interface nova.
 - **Novo convite para a interface nova:** se você ficou na antiga, o app pergunta mais uma vez. Com "Agora não" ele não insiste; dá para ligar depois em Configurações > Sistema.
 - **A interface nova volta sozinha:** se ela não abrir, o app avisa, tenta de novo quando você não está em live e tem o botão "Tentar de novo", também em Configurações > Sistema.
 - **A ordem das insígnias na sua conta:** o que você arrumar no fichário vale em qualquer PC onde você entrar. Só na interface nova.

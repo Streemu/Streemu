@@ -159,6 +159,7 @@
 
 .cartao-pe { display: flex; flex-direction: column; gap: 8px; }
 .cartao-acao { width: 100%; }
+.cartao-pe-linha > .botao { flex: 1 1 0; }
 
 /* trilho: só ícones (a fileira e os botões da live empilham; o texto, o detalhe e o seletor somem) */
 .casca-trilho[data-estado="recolhida"] :is(.barra-detalhe, .barra-mini-rotulo, .barra-selo, .barra-seletor-texto, .barra-amigos-cab .barra-secao) { display: none; }

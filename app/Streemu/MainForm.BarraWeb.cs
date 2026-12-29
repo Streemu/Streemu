@@ -600,7 +600,7 @@ public sealed partial class MainForm
                 case "avisos": if (!AbrirCentralDeAvisos()) MostrarMenuAvisos(RetanguloDaBarraNaTela(p)); break;
                 case "filtroGrupo": HideFlyout(); MostrarMenuGrupos(RetanguloDaBarraNaTela(p)); break; // MainForm.Grupos.cs
                 case "menuAmigo": MostrarMenuAmigoDaBarra(p); break;
-                case "fichario": HideFlyout(); AbrirFicharioNaCasca(p.Id); break; // MainForm.FicharioWeb.cs
+                case "fichario": HideFlyout(); AbrirFicharioNaCasca(p.Id, p.Atelie); break; // MainForm.FicharioWeb.cs
             }
         }
         catch (Exception e) { Log.Info($"Interface web: o clique da barra não deu certo ({e.GetType().Name})."); } // nunca janela de erro por causa da barra

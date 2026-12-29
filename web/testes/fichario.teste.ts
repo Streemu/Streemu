@@ -182,11 +182,13 @@ test("tela.aberta entrega o id da pessoa (o fichário de um amigo); sem id, a pr
   const t = transporteFalso();
   const motor = criarMotorPonte(criarPonte(t));
   const vistas: string[] = [];
-  motor.aoAbrirTela((tela, id) => vistas.push(`${tela}:${id ?? ""}`));
+  motor.aoAbrirTela((tela, id, atelie) => vistas.push(`${tela}:${id ?? ""}${atelie === undefined ? "" : `:${atelie}`}`));
   t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "fichario", id: "c-bbbbbbbbbbbb" } });
   t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "fichario" } });
   t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "novidades", id: 7 } });
-  assert.deepEqual(vistas, ["fichario:c-bbbbbbbbbbbb", "fichario:", "novidades:"]);
+  t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "fichario", atelie: "nome" } }); // "Editar perfil"
+  t.chegou({ v: 1, tipo: "tela.aberta", dados: { tela: "fichario", atelie: "outra" } });
+  assert.deepEqual(vistas, ["fichario:c-bbbbbbbbbbbb", "fichario:", "novidades:", "fichario::nome", "fichario:"]);
 });
 
 test("tela.fechada (o app foi para uma tela WinForms) chega só ao aoFecharTela; o tela.aberta não o dispara e cancelar para de ouvir", () => {

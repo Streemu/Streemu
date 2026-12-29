@@ -18,7 +18,7 @@ internal sealed record EstadoDaBarraParaAPagina(
     string? FiltroGrupo, bool Silenciado, string TextoAvisos, bool AtividadeNova, bool Atualizacao, string? Engrenagem, string? Convite, bool Cartao = false, int SeloInsignias = 0);
 
 /// <summary>O que a página mandou junto com o destino do <c>barra.ir</c>, já validado quanto à forma. O retângulo é em px CSS (o app converte para a tela).</summary>
-internal sealed record PedidoDeIr(string Destino, double? X, double? Y, double? Largura, double? Altura, string? Id, string? Categoria)
+internal sealed record PedidoDeIr(string Destino, double? X, double? Y, double? Largura, double? Altura, string? Id, string? Categoria, string? Atelie = null)
 {
     public bool TemRetangulo => X != null && Y != null && Largura != null && Altura != null;
 }
@@ -112,8 +112,8 @@ internal sealed partial class Ponte
     string BarraObter(string id) => Ok(id, DoEstadoDaBarra(Barra!.Obter()));
 
     /// <summary>
-    /// CONTRATO 3.11, <c>barra.ir</c>: <c>{ destino, retangulo?, id?, categoria? }</c> → <c>{}</c>. <c>destino</c> da lista fechada <see cref="DestinosDaBarra"/>. <c>retangulo</c> (<c>{ x, y, largura, altura }</c>, números de 0 a 20000, px CSS)
-    /// é obrigatório em <c>avisos</c>, <c>filtroGrupo</c> e <c>copiarLink</c>, opcional em <c>menuAmigo</c> (a linha do amigo, para o menu abrir ao lado) e proibido nos outros; <c>id</c> (formato de conta) é obrigatório em <c>menuAmigo</c>, opcional em <c>fichario</c> (ausente = a própria; abre o fichário na casca) e proibido nos outros; <c>categoria</c> só <c>perfil</c> e só com <c>configuracoes</c>.
+    /// CONTRATO 3.11, <c>barra.ir</c>: <c>{ destino, retangulo?, id?, categoria?, atelie? }</c> → <c>{}</c>. <c>destino</c> da lista fechada <see cref="DestinosDaBarra"/>. <c>retangulo</c> (<c>{ x, y, largura, altura }</c>, números de 0 a 20000, px CSS)
+    /// é obrigatório em <c>avisos</c>, <c>filtroGrupo</c> e <c>copiarLink</c>, opcional em <c>menuAmigo</c> (a linha do amigo, para o menu abrir ao lado) e proibido nos outros; <c>id</c> (formato de conta) é obrigatório em <c>menuAmigo</c>, opcional em <c>fichario</c> (ausente = a própria; abre o fichário na casca) e proibido nos outros; <c>categoria</c> só <c>perfil</c> e só com <c>configuracoes</c>; <c>atelie</c> só <c>nome</c> e só com <c>fichario</c> sem <c>id</c> (o "Editar perfil": abre já no Ateliê, nessa aba).
     /// </summary>
     string BarraIr(string id, JsonElement dados)
     {
@@ -141,7 +141,13 @@ internal sealed partial class Ponte
             if (c.ValueKind != JsonValueKind.String || c.GetString() != "perfil" || destino != "configuracoes") return Recusar(id, Motivo.RequisicaoInvalida, Frase);
             categoria = "perfil";
         }
-        string? erro = Barra!.Ir(new PedidoDeIr(destino, x, y, largura, altura, alvo, categoria));
+        string? atelie = null;
+        if (dados.TryGetProperty("atelie", out var t) && t.ValueKind != JsonValueKind.Null)
+        {
+            if (t.ValueKind != JsonValueKind.String || t.GetString() != "nome" || destino != "fichario" || alvo != null) return Recusar(id, Motivo.RequisicaoInvalida, Frase);
+            atelie = "nome";
+        }
+        string? erro = Barra!.Ir(new PedidoDeIr(destino, x, y, largura, altura, alvo, categoria, atelie));
         return erro == null ? Ok(id, new JsonObject()) : Recusar(id, Motivo.ValorInvalido, erro, contar: false);
     }
 

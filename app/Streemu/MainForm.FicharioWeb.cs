@@ -14,6 +14,17 @@ public sealed partial class MainForm
     bool _ficharioNaWeb;
     string? _ficharioDeQuem;
 
+    /// <summary>O "Editar perfil" do cartão pediu o Ateliê nesta aba (<c>nome</c>). Vale para um <c>tela.aberta</c> só: a página que recarrega ou volta ao fichário depois não reabre o Ateliê.</summary>
+    string? _abaDoAteliePedida;
+
+    /// <summary>Diz à página que o fichário está à vista: de quem é e, se foi pedido, a aba do Ateliê (uma vez).</summary>
+    void EmitirFicharioAberto()
+    {
+        string? aba = _abaDoAteliePedida;
+        _abaDoAteliePedida = null;
+        _cascaWeb?.EmitirTelaAberta("fichario", _ficharioDeQuem, aba);
+    }
+
     /// <summary>O fichário web é a tela da casca de agora (as Configurações à vista com o pedido do fichário feito).</summary>
     bool FicharioNaCasca => _ficharioNaWeb && ConfiguracoesNaCasca;
 
@@ -25,9 +36,9 @@ public sealed partial class MainForm
 
     /// <summary>
     /// A barra pediu o fichário (<paramref name="id"/>: a pessoa; nulo = a própria). Sem a interface web (chave desligada, pacote ausente ou casca caída), abre o Perfil de sempre. Com o fichário já à vista, só avisa a página do id novo.
-    /// Qualquer pedido das Configurações depois (engrenagem, aba) zera o pedido: veja <c>ZerarPedidoDoFichario</c>.
+    /// <paramref name="atelie"/>: a aba do Ateliê em que o próprio fichário já abre (nulo = só o fichário). Qualquer pedido das Configurações depois (engrenagem, aba) zera o pedido: veja <c>ZerarPedidoDoFichario</c>.
     /// </summary>
-    void AbrirFicharioNaCasca(string? id)
+    void AbrirFicharioNaCasca(string? id, string? atelie = null)
     {
         if (IsDisposed) return;
         if (!CascaPodeAbrirFichario) { ShowSettingsAt("Perfil"); return; }
@@ -37,8 +48,9 @@ public sealed partial class MainForm
         _categoriaPedidaNaWeb = null;
         _ficharioNaWeb = true;
         _ficharioDeQuem = id != null && id != meu ? id : null;
+        _abaDoAteliePedida = _ficharioDeQuem == null ? atelie : null;
         ShowSettings();
-        if (jaNoFichario && _telaNaCasca == "fichario" && _cascaPaginaPronta) _cascaWeb?.EmitirTelaAberta("fichario", _ficharioDeQuem);
+        if (jaNoFichario && _telaNaCasca == "fichario" && _cascaPaginaPronta) EmitirFicharioAberto();
     }
 
     /// <summary>Uma assinatura barata do catálogo de insígnias que o app usa (versão, quantas, quantas com raridade = pacote carregado, hash dos pacotes e miniaturas): mudou, a página relê o fichário (catálogo novo, arte nova). Só lê o que já está na memória.</summary>

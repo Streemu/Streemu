@@ -42,6 +42,13 @@ SUA CONTA STREEMU
     exclusão próprio). Não tem volta: o navegador pede que você entre de novo e digite EXCLUIR. Se o mesmo e-mail
     entrar depois, a conta nova começa vazia.
 
+INTERFACE NOVA
+- O Streemu tem uma interface nova, com fichário de insígnias, nível, reações e emotes na live. O app convida você a experimentar;
+  para ligar ou voltar à antiga, use Configurações > Sistema. Ela usa o WebView2, da Microsoft: se faltar no seu PC, o convite
+  oferece instalar.
+- Seu perfil: clique no seu nome na barra lateral. "Ver fichário" abre as suas insígnias e "Editar perfil" muda a fonte, o efeito
+  e a placa do seu nome.
+
 ATIVIDADE RECENTE (ícone de pulso na barra lateral)
 - O ícone de pulso, no rodapé da barra lateral (ao lado do sino), abre o painel com o que o grupo fez: quem está ao vivo
   ou transmitiu (e por quanto tempo), quem começou a assistir a quem, quem abriu um filme (sem o nome dele) e quem entrou

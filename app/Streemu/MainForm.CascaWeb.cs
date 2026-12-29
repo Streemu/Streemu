@@ -104,7 +104,7 @@ public sealed partial class MainForm
         AtualizarOlharDaCasca(); // antes do aviso: o navegador tem de estar retomado quando a mensagem chegar
         if (entrou && agora != "teste")
         {
-            _cascaWeb?.EmitirTelaAberta(agora!, agora == "fichario" ? _ficharioDeQuem : null);
+            if (agora == "fichario") EmitirFicharioAberto(); else _cascaWeb?.EmitirTelaAberta(agora!); // MainForm.FicharioWeb.cs
             if (agora == "novidades") _cascaWeb?.EmitirEvento(Ponte.EventoNovidadesAberta, new System.Text.Json.Nodes.JsonObject()); // mantido da F5 (compatibilidade): quem só escuta as Novidades continua funcionando
             AvisarModuloDaTelaAtual();
         }
@@ -179,7 +179,7 @@ public sealed partial class MainForm
             // entre o app.iniciar e o fim da navegação a tela pode ter mudado sem a página saber: diz de novo qual é
             if (_telaNaCasca is { } atual && atual != "teste")
             {
-                casca.EmitirTelaAberta(atual, atual == "fichario" ? _ficharioDeQuem : null);
+                if (atual == "fichario") EmitirFicharioAberto(); else casca.EmitirTelaAberta(atual);
                 AvisarModuloDaTelaAtual();
             }
         };
@@ -229,6 +229,7 @@ public sealed partial class MainForm
         var casca = _cascaWeb;
         _cascaWeb = null;
         _cascaPaginaPronta = false;
+        _abaDoAteliePedida = null; // o "Editar perfil" que não chegou à página não pode abrir o Ateliê minutos depois, quando a casca voltar
         _telaNaCasca = null;
         FecharPainelDoTransmitir();
         _paginaNaCasca = "";

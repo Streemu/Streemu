@@ -140,7 +140,7 @@ export interface Eventos {
   /** F6 (PROPOSTA): as opções mudaram (pela página, pela tela WinForms ou por outra parte do app); os dados são os do `config.obter`. */
   "config.mudou": RespostaConfig;
   /** F6 (PROPOSTA): a pessoa entrou numa tela da casca; a página mostra a tela certa. O `novidades.aberta` segue valendo (compatibilidade da F5). */
-  "tela.aberta": { readonly tela: string; readonly id?: string };
+  "tela.aberta": { readonly tela: string; readonly id?: string; readonly atelie?: "nome" };
   /** PROPOSTA: o app saiu da casca para uma tela WinForms (a página fica escondida e é suspensa em 5 s); a página solta o que pesa. Sem dados. A volta é um `tela.aberta`. */
   "tela.fechada": Record<string, never>;
   /** F9 (PROPOSTA): o modo, o resumo, o interruptor da série ou o histórico do diagnóstico mudaram; os dados são os do `diag.obter`. */

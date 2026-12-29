@@ -24,7 +24,7 @@ import { atalhoDe, auraParada, avisoDoAtelie, cobertoPeloApp, DICA_DA_NOVIDADE, 
 import { atelieDoArmazem, dadosDoArmazem, type Atelie } from "./atelie-tela";
 import { abrirGuiaDoAtelie, armazemDoGuia, exemploDeInsignia, fecharGuiaDoAtelie, guiaAberto, guiaFoiVisto } from "./atelie-guia";
 import { embrulhosDoArmazem, type EmbrulhosAbertos } from "./embrulho-tela";
-import { ficharioNaAba } from "./atelie-modelo";
+import { ficharioNaAba, type AbaDoAtelie } from "./atelie-modelo";
 import { frenteDaCapa, trocarFrente, vestirNo } from "./enfeites-capa";
 import { efeitoDeAbertura, pausarAVida, type AberturaEspecial } from "./enfeites-particulas";
 import { resolverTema, type Vestido } from "./enfeites-tema";
@@ -41,8 +41,8 @@ import { DESTAQUE_MAX, destaqueTrocado, escolhidasDoDestaque, nivelPorExtenso, p
 
 export interface TelaDoFichario {
   readonly elemento: HTMLElement;
-  /** Mostra o fichário de `id` (nulo ou ausente = o da própria pessoa) e o lê de novo. */
-  abrir(id?: string | null): Promise<void>;
+  /** Mostra o fichário de `id` (nulo ou ausente = o da própria pessoa) e o lê de novo. Com `aba` (só no próprio), já entra com o Ateliê nela. */
+  abrir(id?: string | null, aba?: AbaDoAtelie): Promise<void>;
   /** Solta os ouvintes (a tela saiu de vez). */
   desmontar(): void;
   readonly armazem: ArmazemDoPerfil;
@@ -301,9 +301,10 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     desenhar();
   }
 
-  async function abrir(id?: string | null): Promise<void> {
+  async function abrir(id?: string | null, aba?: AbaDoAtelie): Promise<void> {
     alvo = id === undefined || id === null || id === "" ? null : id;
-    geracaoDeAbrir++; geracaoDaAbertura++; ziperVoltando = false;
+    const minha = ++geracaoDeAbrir;
+    geracaoDaAbertura++; ziperVoltando = false;
     fecharCamadas();
     visualDeProva = null; visualEscolhido = null; abertura?.cancelar(); abertura = null;
     for (const id of grandesGuardadas.splice(0)) soltarGrande(id, true); // o fichário de outra conta: as imagens grandes do anterior saem antes de o modelo trocar
@@ -318,8 +319,10 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     entrada = fechado ? "capa" : "cartas"; entradaT0 = 0; // a abertura roda quando o livro aparecer de verdade (pode esperar a leitura); fechado, só depois do clique
     desenhar();
     if (!armazem.estado().leu) await armazem.recarregar(); // o nome do amigo, a moldura e a própria conta vêm do armazém
+    if (aba !== undefined && !armazem.podeAtelie()) await armazem.recarregar(); // o armazém da casca pode ter lido o perfil antes de o servidor responder: quem pediu a aba (a barra) já sabe do Ateliê
+    if (aba !== undefined && !encerrada && minha === geracaoDeAbrir && souEu()) abrirAtelie(aba); // antes da leitura do fichário: o Ateliê só precisa do perfil
     await ler();
-    if (!encerrada && semFilaDeNovas()) abrirOsEmbrulhos(); // sem fila de insígnia: o embrulho não disputa com a revelação
+    if (!encerrada && minha === geracaoDeAbrir && semFilaDeNovas()) abrirOsEmbrulhos(); // sem fila de insígnia: o embrulho não disputa com a revelação
   }
 
   // ---------------------------------------------------------------- o Ateliê e os embrulhos (spec 057)
@@ -350,7 +353,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
   let novidadeMarcada = false;
   const botaoDoAtelie = (): HTMLButtonElement => {
     const b = com(el("button", "bt bt-secundario fich-atelie", undefined, [icone("agulha"), el("span", "bt-rotulo", "Ateliê")]), { type: "button", "data-foco": "atelie", "aria-label": "Abrir o Ateliê", title: "Ateliê: personalize o seu fichário" });
-    b.addEventListener("click", abrirAtelie);
+    b.addEventListener("click", () => abrirAtelie());
     pintarNovidade(b);
     return b;
   };
@@ -366,11 +369,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
     else if (selo === null) b.append(el("span", "bt-selo", "Novo"));
     b.setAttribute("aria-label", aviso === "nenhum" ? "Abrir o Ateliê" : "Abrir o Ateliê, novidade");
   }
-  function abrirAtelie(): void {
+  /** Com `aba` a pessoa pediu essa aba de fora ("Editar perfil"): entra direto nela, sem o guia da primeira vez por cima (ele fica para a primeira abertura pelo botão). */
+  function abrirAtelie(aba?: AbaDoAtelie): void {
     if (atelie !== null) return;
-    const primeiraVez = !guiaMostrado && !guiaFoiVisto(vistoDoGuia);
+    const primeiraVez = aba === undefined && !guiaMostrado && !guiaFoiVisto(vistoDoGuia);
     abertoAntes = !fechado;
     atelie = atelieDoArmazem(armazem, {
+      ...(aba === undefined ? {} : { aba }),
       vestir: (v, provar) => vestir(v, { provar }), mudo, leve, guia: (de) => abrirGuia(de, null), guiaVisto: () => guiaFoiVisto(vistoDoGuia),
       aoMudarDeAba: (a) => { const q = ficharioNaAba(a); if (q !== null) deixar(q); },
       aoFechar: () => {
@@ -378,11 +383,13 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
         if (abertoAntes) deixar(true);
         conteudo.querySelector<HTMLElement>('[data-foco="atelie"]')?.focus();
         dicas.cena(cenaDeAgora());
+        conduzirRevelacao(); // a insígnia nova que esperou o Ateliê fechar
       },
     });
     if (atelie === null) return;
     raiz.classList.add("com-atelie");
     raiz.append(atelie.elemento);
+    if (aba !== undefined) atelie.elemento.querySelector<HTMLElement>(`[data-foco="aba-${aba}"]`)?.focus();
     dicas.cena(null); // o fichário vira o provador: nada de mãozinha por baixo
     if (primeiraVez) { // a primeira vez já entra com o guia; fechado, o foco vai para o "?" dele
       const painelDoAtelie = atelie.elemento;
@@ -1807,7 +1814,7 @@ export function criarTelaDoFichario(motor: MotorDePerfil, opcoes: OpcoesDoFichar
 
   /** Abre a revelação de sempre por cima do fichário, com as cartas de costas. Sozinha só uma vez por abertura (`dispensada`); o clique no verso (`pedida`) a reabre. */
   function abrirRevelacao(pedida: boolean): void {
-    if (sessao === null || encerrada || overlay !== null || (dispensada && !pedida) || (!pedida && !revelacaoAbreSozinha(armazem.modoDoApp().transmitindo, armazem.modoDoApp().foco)) || fechado || entrada !== null || fechamento !== null || selecionada !== null || !souEu() || performance.now() < esperaDaFolha) return;
+    if (sessao === null || encerrada || overlay !== null || (atelie !== null && !pedida) || (dispensada && !pedida) || (!pedida && !revelacaoAbreSozinha(armazem.modoDoApp().transmitindo, armazem.modoDoApp().foco)) || fechado || entrada !== null || fechamento !== null || selecionada !== null || !souEu() || performance.now() < esperaDaFolha) return;
     const itens = itensPendentes();
     if (itens.length === 0) return;
     dispensada = false;

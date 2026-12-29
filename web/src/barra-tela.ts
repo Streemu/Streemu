@@ -9,6 +9,7 @@ import {
   acoesDoCartao, agruparAmigos, botaoDoLink, descricaoDoAmigo, detalheDaTransmissao, deveFecharOCartao, devePiscarOSelo, estadoPadraoDaBarra, naLive, gravarRecolhida, itensVisiveis, lerHover, lerRecolhida, mesmoEstado,
   percentualDeXp, pontoDaEngrenagem, quantasInsigniasNovas, temSeloNasInsignias, descricaoDoProprio, rotuloDaEngrenagem, rotuloDosAvisos, rotuloNv, tituloDoOffline, type ItemDaBarra, type Lembranca,
 } from "./barra-modelo";
+import type { AbaDoAtelie } from "./atelie-modelo";
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { DestinoDoApp, EstadoDaBarra, Motor, PessoaDoPerfil, RetanguloCss } from "./contrato";
 import { com, el } from "./dom";
@@ -37,8 +38,8 @@ export interface OpcoesDaBarra {
   readonly aoIr: (destino: DestinoDoApp, extra?: { readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil" }) => void;
   /** O chip "Assistir" de quem está ao vivo (no app é `sala.assistir`; no motor falso só registra). */
   readonly aoAssistir: (pessoa: PessoaDoPerfil) => void;
-  /** "Ver fichário" no cartão (a barra já fechou o cartão e o hover). */
-  readonly aoVerFichario: (pessoa: PessoaDoPerfil) => void;
+  /** "Ver fichário" no cartão (a barra já fechou o cartão e o hover); com `atelie`, o "Editar perfil": abre o Ateliê nessa aba. */
+  readonly aoVerFichario: (pessoa: PessoaDoPerfil, atelie?: AbaDoAtelie) => void;
   /** Convidar e Enviar arquivo, os botões do cartão de um amigo. */
   readonly aoAcaoDoCartao?: (id: "convidar" | "enviar", pessoa: PessoaDoPerfil) => void;
 }
@@ -197,7 +198,7 @@ export function criarBarraLateral(o: OpcoesDaBarra): BarraLateral {
     if (alvo === null) { if (peloApp) void motor.barra?.barraHover(false).catch(() => undefined); return; }
     cartao = abrirCartaoDePerfil({
       armazem, ancora: alvo, pessoaId: id, daBarra: true, aoPosicionar: informarOndeEstaOCartao,
-      aoVerFichario: (p) => { origemDoFoco = (document.activeElement as HTMLElement | null)?.dataset["foco"] ?? null; cartao = null; fecharHover(); if (peloApp) void motor.barra?.barraHover(false).catch(() => undefined); aplicarEstado(); o.aoVerFichario(p); },
+      aoVerFichario: (p, aba) => { origemDoFoco = (document.activeElement as HTMLElement | null)?.dataset["foco"] ?? null; cartao = null; fecharHover(); if (peloApp) void motor.barra?.barraHover(false).catch(() => undefined); aplicarEstado(); o.aoVerFichario(p, aba); },
       aoFechar: () => {
         cartao = null;
         if (peloApp) { void motor.barra?.barraHover(false).catch(() => undefined); aplicarEstado(); }

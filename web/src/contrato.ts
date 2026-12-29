@@ -184,8 +184,8 @@ export interface MotorDaBarra {
   barraObter(): Promise<EstadoDaBarra>;
   /** Chama `aoMudar` com o estado novo quando algo da barra muda (só quando muda de fato). */
   aoMudarBarra(aoMudar: (e: EstadoDaBarra) => void): () => void;
-  /** Vai para o destino; `retangulo` vale para `avisos` e `filtroGrupo` (menus) e, opcional, para `menuAmigo` (a linha do amigo), `id` para `menuAmigo` e `fichario` (a pessoa; ausente = a própria), `categoria` para `configuracoes`. */
-  barraIr(destino: DestinoDoApp, extra?: { readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil" }): Promise<void>;
+  /** Vai para o destino; `retangulo` vale para `avisos` e `filtroGrupo` (menus) e, opcional, para `menuAmigo` (a linha do amigo), `id` para `menuAmigo` e `fichario` (a pessoa; ausente = a própria), `categoria` para `configuracoes`, `atelie` para `fichario` sem `id` (abre já no Ateliê, nessa aba). */
+  barraIr(destino: DestinoDoApp, extra?: { readonly retangulo?: RetanguloCss; readonly id?: string; readonly categoria?: "perfil"; readonly atelie?: "nome" }): Promise<void>;
   barraRecolher(recolhida: boolean): Promise<void>;
   /**
    * Pede ao app para abrir a barra por cima do conteúdo (cartão aberto). Devolve se o app aceitou. `retangulo` (só com `aberta: true`, px CSS) diz onde o cartão está: o app deixa à vista, dentro da janelinha
@@ -464,8 +464,8 @@ export interface Motor {
   diagAcao(acao: AcaoDoDiagnostico): Promise<void>;
   /** PROPOSTA (F9). Chama `aoMudar` quando o modo, o resumo, o interruptor da série ou o histórico mudam; devolve a função que cancela. */
   aoMudarDiag(aoMudar: (r: RespostaDiagnostico) => void): () => void;
-  /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. `id` (F2): a pessoa de quem a tela mostra algo (o `fichario`; ausente = a própria). */
-  aoAbrirTela(aoAbrir: (tela: string, id?: string) => void): () => void;
+  /** PROPOSTA (F6a), generaliza o `aoAbrirNovidades`: chama `aoAbrir` quando o app entra numa tela da casca (`tela.aberta`). Só o motor da ponte dispara. `id` (F2): a pessoa de quem a tela mostra algo (o `fichario`; ausente = a própria). `atelie`: o "Editar perfil" do cartão, que abre o próprio fichário com o Ateliê nessa aba. */
+  aoAbrirTela(aoAbrir: (tela: string, id?: string, atelie?: "nome") => void): () => void;
   /** PROPOSTA: chama `aoFechar` quando o app sai da casca para uma tela WinForms (`tela.fechada`): a página solta o que pesa (o fichário). Só o motor da ponte dispara. */
   aoFecharTela(aoFechar: () => void): () => void;
   /** Tema de agora. O motor falso o guarda; o motor da ponte o segue pelo evento `app.tema` (F5), sempre `claro` ou `escuro` (o app resolve o `auto`). */

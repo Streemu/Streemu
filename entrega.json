@@ -1,6 +1,6 @@
 {
-    "versao":  "0.6.0",
-    "privado":  "a3f4efed58e6b0268f5c53ae222a152576f3d41c",
-    "notas":  "- Não conta como recusa a que o servidor não gravou\n- Mantém o aceite quando o cartão ficou aberto em outro PC\n- Convida de novo quem ficou na interface antiga",
+    "versao":  "1.0.0",
+    "privado":  "1f62ca515c12603a65732b3393ad0b315441c110",
+    "notas":  "- Lança a versão 1.0.0\n- Adiciona o botão \"Editar perfil\" no cartão da própria pessoa",
     "obrigatoria":  false
 }

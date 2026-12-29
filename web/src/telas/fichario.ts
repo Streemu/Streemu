@@ -15,7 +15,7 @@ export const telaFichario: TelaWeb = {
     let montada: TelaDoFichario | null = null;
     return {
       elemento,
-      async abrir(id) {
+      async abrir(id, atelie) {
         if (motor.perfil === undefined) { elemento.replaceChildren(el("p", "pagina-apoio", "O fichário ainda não está nesta tela. Use o app por enquanto.")); return; }
         armazem ??= criarArmazemDoPerfil(motor.perfil);
         if (montada === null) {
@@ -23,8 +23,8 @@ export const telaFichario: TelaWeb = {
           elemento.replaceChildren(com(montada.elemento, { "aria-label": "Fichário" }));
         }
         const tela = montada;
-        await tela.abrir(id ?? null);
-        if (montada === tela) tela.elemento.querySelector<HTMLElement>('[data-foco="voltar"]')?.focus(); // saiu durante a leitura: a tela já foi desmontada e o foco não pode ir para ela
+        await tela.abrir(id ?? null, atelie);
+        if (atelie === undefined && montada === tela) tela.elemento.querySelector<HTMLElement>('[data-foco="voltar"]')?.focus(); // saiu durante a leitura: a tela já foi desmontada e o foco não pode ir para ela
       },
       desmontar() {
         const tela = montada;

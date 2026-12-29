@@ -2262,6 +2262,7 @@ static partial class CasosDaPonte
         {
             var ponte = Nova();
             Exige(ponte.EventoDeTela("fichario", AmigoId)!.Contains("\"id\":\"" + AmigoId + "\"") && !ponte.EventoDeTela("fichario", "10.0.0.1")!.Contains("\"id\"") && !ponte.EventoDeTela("fichario")!.Contains("\"id\""), "o id do tela.aberta só vale no formato de conta");
+            Exige((string)Resp(ponte.EventoDeTela("fichario", null, "nome"))["dados"]!["atelie"]! == "nome" && !ponte.EventoDeTela("fichario")!.Contains("atelie") && !ponte.EventoDeTela("fichario", AmigoId, "nome")!.Contains("atelie") && !ponte.EventoDeTela("fichario", null, "capa")!.Contains("atelie") && !ponte.EventoDeTela("configuracoes", null, "nome")!.Contains("atelie"), "a aba do Ateliê só sai no próprio fichário, e só a do nome");
             ponte.TelaAtual = () => "fichario"; ponte.TelaIdAtual = () => AmigoId;
             var d = Resp(ponte.Receber(Origem + "/", Cmd()))["dados"]!;
             Exige((string)d["tela"]! == "fichario" && (string)d["telaId"]! == AmigoId, "o app.iniciar devolve a tela e o telaId: " + d.ToJsonString());
@@ -2620,6 +2621,10 @@ static partial class CasosDaPonte
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"id\":\"c-ABC\"}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"retangulo\":{\"x\":1,\"y\":1,\"largura\":2,\"altura\":2}}")), "requisicao_invalida");
             ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"categoria\":\"perfil\"}")), "requisicao_invalida");
+            Exige((bool)Resp(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"atelie\":\"nome\"}")))["ok"]! && f.Pedidos[^1] is { Destino: "fichario", Id: null, Atelie: "nome" }, "fichario com a aba do Ateliê (Editar perfil)");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"atelie\":\"capa\"}")), "requisicao_invalida");
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"fichario\",\"id\":\"c-bbbbbbbbbbbb\",\"atelie\":\"nome\"}")), "requisicao_invalida"); // o Ateliê é só da própria pessoa
+            ExigeErro(ponte.Receber(Origem, Cmd("barra.ir", "c1", "{\"destino\":\"inicio\",\"atelie\":\"nome\"}")), "requisicao_invalida");
             Exige(Ponte.DestinosDaBarra.Contains("fichario") && !Ponte.VistasDaBarra.Contains("fichario"), "a lista fechada de destinos ganhou o fichário; as vistas da barra não");
         });
 

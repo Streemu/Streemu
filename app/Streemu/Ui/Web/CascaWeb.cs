@@ -712,9 +712,9 @@ internal sealed class CascaWeb : IDisposable
     }
 
     /// <summary>Avisa a página de que a pessoa entrou numa tela da casca (<c>tela.aberta</c>). Chame na thread da tela.</summary>
-    internal void EmitirTelaAberta(string tela, string? id = null)
+    internal void EmitirTelaAberta(string tela, string? id = null, string? atelie = null)
     {
-        if (_ponte.EventoDeTela(tela, id) is { } evento) Postar(evento);
+        if (_ponte.EventoDeTela(tela, id, atelie) is { } evento) Postar(evento);
     }
 
     /// <summary>Avisa a página de que o app saiu da casca para uma tela WinForms (<c>tela.fechada</c>): ela solta o fichário. Chame na thread da tela.</summary>

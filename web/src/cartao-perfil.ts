@@ -12,6 +12,7 @@ import { molduraLiberadas } from "./fichario-modelo";
 import { icone } from "./icones";
 import { avatarComMoldura, insigniaComMoldura } from "./perfil-pecas";
 import { frase, type ArmazemDoPerfil } from "./perfil-estado";
+import type { AbaDoAtelie } from "./atelie-modelo";
 import { nomeEnfeitado, placaDoNome, type TamanhoDoNome } from "./enfeites-nome";
 
 export interface OpcoesDoCartao {
@@ -19,8 +20,8 @@ export interface OpcoesDoCartao {
   /** O elemento clicado: o cartão nasce ao lado dele e o foco volta a ele ao fechar. */
   readonly ancora: HTMLElement;
   readonly pessoaId: string;
-  /** "Ver fichário": quem chama abre a grade grande (o cartão fecha antes). */
-  readonly aoVerFichario: (pessoa: PessoaDoPerfil) => void;
+  /** "Ver fichário": quem chama abre a grade grande (o cartão fecha antes). Com `atelie` ("Editar perfil", só na própria pessoa), o fichário já abre com o Ateliê nessa aba. */
+  readonly aoVerFichario: (pessoa: PessoaDoPerfil, atelie?: AbaDoAtelie) => void;
   readonly aoFechar?: () => void;
   /** F8b: botões extras do cartão de um amigo (os do antigo menu da foto: convidar, enviar arquivo). Chamado a cada desenho; vazio = nenhum. Nunca para a própria pessoa. */
   readonly acoes?: (pessoa: PessoaDoPerfil) => readonly { readonly id: string; readonly rotulo: string }[];
@@ -217,13 +218,19 @@ export function abrirCartaoDePerfil(o: OpcoesDoCartao): CartaoAberto {
     if (eu && estado().erro !== "") filhos.push(com(el("p", "erro-texto", estado().erro), { role: "alert" }));
     const ver = com(el("button", "botao cartao-fichario", "Ver fichário"), { type: "button", "data-foco": "ver-fichario" });
     ver.addEventListener("click", () => { fechar(); o.aoVerFichario(p); });
+    const botoesDoFichario = [ver];
+    if (eu && o.armazem.podeAtelie()) { // sem o Ateliê (servidor antigo, navegador) não há onde editar
+      const editar = com(el("button", "botao cartao-fichario", "Editar perfil"), { type: "button", "data-foco": "editar-perfil" });
+      editar.addEventListener("click", () => { fechar(); o.aoVerFichario(p, "nome"); });
+      botoesDoFichario.unshift(editar);
+    }
     const extras = !eu && o.acoes !== undefined ? o.acoes(p) : [];
     const botoesExtras = extras.map((a) => {
       const b = com(el("button", "botao cartao-acao", a.rotulo), { type: "button", "data-foco": `acao-${a.id}` });
       b.addEventListener("click", () => { fechar(); o.aoAcao?.(a.id, p); });
       return b;
     });
-    filhos.push(el("footer", "cartao-pe", undefined, [...botoesExtras, ver]));
+    filhos.push(el("footer", "cartao-pe", undefined, [...botoesExtras, el("div", "cartao-pe-linha", undefined, botoesDoFichario)]));
 
     cartao.replaceChildren(...filhos);
     poeNoLugar();

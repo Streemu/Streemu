@@ -13,7 +13,7 @@ namespace Streemu;
 public sealed partial class MainForm
 {
     /// <summary>O pedido do fichário (MainForm.FicharioWeb.cs) é uma forma de mostrar as Configurações: engrenagem, aba ou sair delas o desfaz antes de abrir a tela.</summary>
-    void ZerarPedidoDoFichario() { _ficharioNaWeb = false; _ficharioDeQuem = null; }
+    void ZerarPedidoDoFichario() { _ficharioNaWeb = false; _ficharioDeQuem = null; _abaDoAteliePedida = null; }
 
     /// <summary>A aba da web que o app pede à página ao abrir as Configurações por um atalho (o sinal do diagnóstico): a página a lê no <c>config.obter</c> (<c>irPara</c>) até confirmar com <c>config.categoria</c>. Nulo = a página fica onde estava.</summary>
     string? _categoriaPedidaNaWeb;

@@ -41,6 +41,8 @@ export interface DadosDoAtelie {
 }
 
 export interface OpcoesDoAtelie {
+  /** A aba em que ele abre; ausente = a Capa. */
+  readonly aba?: AbaDoAtelie;
   /** A pessoa já abriu o guia neste PC? (o ponto no "?" some de vez) */
   guiaVisto?(): boolean;
   /** O "?" do guia; ausente = sem o botão. */
@@ -151,7 +153,7 @@ export function criarAtelie(opcoes: OpcoesDoAtelie): Atelie {
   let dados = opcoes.dados();
   let atual: Vestimenta = { visual: dados.visual, nome: dados.atelie.nome };
   let prova: Vestimenta = atual;
-  let aba: AbaDoAtelie = "capa";
+  let aba: AbaDoAtelie = opcoes.aba ?? "capa";
   let costurando: { id: string; desde: number } | null = null;
   let selecionada: { lugar: LugarDeEnfeite; valor: string } | null = null;
   let confirmando = false;
@@ -654,6 +656,8 @@ export function criarAtelie(opcoes: OpcoesDoAtelie): Atelie {
 
 /** O que o fichário sabe e o armazém não: a amostra (a carta assada, se já houver), os nomes conhecidos e a saída. */
 export interface LigacaoDoAtelie {
+  /** A aba em que ele abre; ausente = a Capa. */
+  readonly aba?: AbaDoAtelie;
   vestir(visual: VisualDoAtelie, provar: boolean): void;
   mudo(): boolean;
   leve(): boolean;
@@ -696,10 +700,10 @@ export function atelieDoArmazem(armazem: ArmazemDoPerfil, l: LigacaoDoAtelie): A
     dados: () => (ultimos = dadosDoArmazem(armazem, l) ?? ultimos!),
     agir: (acao) => armazem.atelie(acao).then(falha),
     definirVisual: (v) => armazem.personalizar(v as Parameters<ArmazemDoPerfil["personalizar"]>[0]).then(falha),
-    vestir: l.vestir, ...(l.aoMudarDeAba === undefined ? {} : { aoMudarDeAba: l.aoMudarDeAba }), ...(l.guia === undefined ? {} : { guia: l.guia }), ...(l.guiaVisto === undefined ? {} : { guiaVisto: l.guiaVisto }), mudo: l.mudo, leve: l.leve,
+    ...(l.aba === undefined ? {} : { aba: l.aba }), vestir: l.vestir, ...(l.aoMudarDeAba === undefined ? {} : { aoMudarDeAba: l.aoMudarDeAba }), ...(l.guia === undefined ? {} : { guia: l.guia }), ...(l.guiaVisto === undefined ? {} : { guiaVisto: l.guiaVisto }), mudo: l.mudo, leve: l.leve,
     aoFechar: () => { soltar(); l.aoFechar(); },
   });
   soltar = armazem.aoMudar(() => atelie.atualizar());
-  l.aoMudarDeAba?.("capa");
+  l.aoMudarDeAba?.(l.aba ?? "capa");
   return { elemento: atelie.elemento, atualizar: atelie.atualizar, desmontar: () => { soltar(); atelie.desmontar(); } };
 }

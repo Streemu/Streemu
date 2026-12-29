@@ -2,6 +2,7 @@
 // (cartao-perfil.ts) ao lado do que foi clicado. A página só mostra e pede: o app grava (`conta.visual.escolher`) e avisa de volta (`perfil.mudou`). Nenhum texto do app vira HTML (`el` usa `textContent`).
 // Antes do cartão vêm nome e avatar, e depois da lista o Discord e a conta (perfil-conta.ts, módulo `minhaconta`).
 
+import type { AbaDoAtelie } from "./atelie-modelo";
 import { abrirCartaoDePerfil, nomeNaCor, vestirLinha, type CartaoAberto } from "./cartao-perfil";
 import type { MotorDePerfil, PessoaDoPerfil } from "./contrato";
 import { com, el } from "./dom";
@@ -64,19 +65,19 @@ export function criarTelaDePerfil(motor: MotorDePerfil, opcoes: OpcoesDaTelaDePe
   function abrirParaAncora(ancora: HTMLElement, id: string): void {
     if (cliqueNoCartao(cartao?.pessoaId ?? null, id) === "fechar") { fecharCartao(); return; } // o elemento muda a cada desenho; quem vale é a pessoa
     fecharCartao();
-    cartao = abrirCartaoDePerfil({ armazem, ancora, pessoaId: id, aoVerFichario: (p) => { cartao = null; abrirFichario(p); }, aoFechar: () => { cartao = null; } });
+    cartao = abrirCartaoDePerfil({ armazem, ancora, pessoaId: id, aoVerFichario: (p, atelie) => { cartao = null; abrirFichario(p, atelie); }, aoFechar: () => { cartao = null; } });
   }
 
   function soltarFichario(): void { if (vista.tipo === "fichario") vista.tela.desmontar(); }
 
   /** O fichário grande dentro da categoria: a mesma tela do app, com "Voltar" para o perfil. Ela se desenha e se atualiza sozinha. */
-  function abrirFichario(pessoa: PessoaDoPerfil): void {
+  function abrirFichario(pessoa: PessoaDoPerfil, atelie?: AbaDoAtelie): void {
     soltarFichario();
     const tela = criarTelaDoFichario(motor, { armazem, aoVoltar: voltar });
     vista = { tipo: "fichario", tela };
     raiz.replaceChildren(tela.elemento);
-    void tela.abrir(pessoa.eu ? null : pessoa.id);
-    tela.elemento.querySelector<HTMLElement>('[data-foco="voltar"]')?.focus();
+    void tela.abrir(pessoa.eu ? null : pessoa.id, atelie);
+    if (atelie === undefined) tela.elemento.querySelector<HTMLElement>('[data-foco="voltar"]')?.focus();
   }
 
   function voltar(): void {

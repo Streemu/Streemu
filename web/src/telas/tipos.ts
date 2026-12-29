@@ -1,5 +1,6 @@
 // O contrato de uma tela da casca. Cada tela vive em `telas/<nome>.ts` (que importa o próprio `<nome>.css`) e entra em `telas/registro.ts` em uma linha.
 
+import type { AbaDoAtelie } from "../atelie-modelo";
 import type { Motor } from "../contrato";
 import type { ArmazemDoPerfil } from "../perfil-estado";
 
@@ -14,8 +15,8 @@ export interface ContextoDaTela {
 export interface InstanciaDaTela {
   /** O contêiner da tela. Entra na página uma vez, escondido, e fica: quem mostra e esconde é a troca de telas. */
   readonly elemento: HTMLElement;
-  /** A tela passou a estar à vista (ou o app pediu outro `id`). Monte aqui, na primeira vez e depois de `desmontar`; atualize o estado nas outras. */
-  abrir(id?: string): void | Promise<void>;
+  /** A tela passou a estar à vista (ou o app pediu outro `id`). Monte aqui, na primeira vez e depois de `desmontar`; atualize o estado nas outras. `atelie`: o fichário já abre com o Ateliê nessa aba. */
+  abrir(id?: string, atelie?: AbaDoAtelie): void | Promise<void>;
   /** Saiu de vista (outra tela, ou o app foi para o WinForms). */
   sair?(): void;
   /** Só com `politica: "desmontar"`: solta som, laços, imagens e ouvintes e esvazia o `elemento`. Tem de ser seguro chamar de novo. */

@@ -15,7 +15,8 @@ static class BarraEuDeMentira
         public bool TemConta => true;
         public string? ContaId => "c-aaaaaaaaaaaa";
         readonly ResultadoVisual _visual = new(FalhaDoVisual.Nenhuma, Itens: ["mumu-convencida", "mumu-shiny"], Insignia: "mumu-convencida", Insignias07: true,
-            Niveis: new Dictionary<string, int> { ["mumu-convencida"] = 7, ["mumu-shiny"] = 12 }, NivelConta: 7, FracaoConta: 0.42, Molduras: new Dictionary<string, int> { ["mumu-shiny"] = 8 });
+            Niveis: new Dictionary<string, int> { ["mumu-convencida"] = 7, ["mumu-shiny"] = 12 }, NivelConta: 7, FracaoConta: 0.42, Molduras: new Dictionary<string, int> { ["mumu-shiny"] = 8 },
+            Atelie: new AtelieDaConta(95, [], [], new Dictionary<string, CartaNoAtelie>(), null)); // com o Ateliê: o cartão mostra o "Editar perfil"
         public Task<ResultadoVisual> ObterVisualAsync() => Task.FromResult(_visual);
         public Task<ResultadoVisual> EscolherVisualAsync(JsonObject corpo, int? moldura, string? molduraDe) => Task.FromResult(_visual);
         public Task<ResultadoFichario> ObterFicharioAsync(string contaId) => Task.FromResult(new ResultadoFichario(FalhaDoVisual.Nenhuma, Insignias: ["mumu-convencida", "mumu-shiny"], EmUso: "mumu-convencida",

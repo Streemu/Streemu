@@ -196,7 +196,7 @@ static class BarraCartaoBehavior
     {
         var side = Field<Control>(form, "_side");
         if (!Colapsada(side)) { CallAny(form, "ToggleSidebar"); await Settle(400); }
-        CallAny(form, "AbrirFicharioNaCasca", (object?)null!);
+        CallAny(form, "AbrirFicharioNaCasca", null!, null!);
         bool noFichario = await Ate(() => Task.FromResult(Field<string?>(form, "_telaNaCasca") == "fichario" && Field<bool>(form, "_cascaPaginaPronta")), 30_000);
         if (!noFichario) { problems.Add("cartão: o fichário não abriu na casca em 30 s"); return; }
         await Settle(800);
@@ -239,7 +239,7 @@ static class BarraCartaoBehavior
     /// </summary>
     public static async Task SairDoFicharioAsync(MainForm form, List<string> problems)
     {
-        CallAny(form, "AbrirFicharioNaCasca", (object?)null!);
+        CallAny(form, "AbrirFicharioNaCasca", null!, null!);
         if (!await Ate(() => Task.FromResult(Field<string?>(form, "_telaNaCasca") == "fichario" && Field<bool>(form, "_cascaPaginaPronta")), 30_000)) { problems.Add("sair do fichário: o fichário não abriu na casca em 30 s"); return; }
         var casca = Field<CascaWeb>(form, "_cascaWeb");
         const string ComFichario = "(() => { const f = document.querySelector('.fich-pagina'); return f && !f.hidden && f.childElementCount > 0 ? 'sim' : 'nao'; })()";
@@ -256,7 +256,7 @@ static class BarraCartaoBehavior
         if (casca.Ponte.Contadores.Count != 0) problems.Add($"sair do fichário: a ponte recusou algo ({string.Join(", ", casca.Ponte.Contadores.Select(c => $"{c.Key}={c.Value}"))})");
 
         // a volta monta de novo
-        CallAny(form, "AbrirFicharioNaCasca", (object?)null!);
+        CallAny(form, "AbrirFicharioNaCasca", null!, null!);
         bool voltou = await Ate(async () => Field<string?>(form, "_telaNaCasca") == "fichario" && await Js(casca, ComFichario) == "sim", 10_000);
         if (!voltou) problems.Add("sair do fichário: a volta deveria montar o fichário de novo");
 
@@ -267,7 +267,7 @@ static class BarraCartaoBehavior
         Console.WriteLine($"sair do fichário (Configurações): voltou={voltou} trocou={trocou}");
         if (!trocou) problems.Add("sair do fichário: trocar para as Configurações deveria desmontar o fichário e mostrar as Configurações");
 
-        CallAny(form, "AbrirFicharioNaCasca", (object?)null!); // deixa como estava: o fichário na casca
+        CallAny(form, "AbrirFicharioNaCasca", null!, null!); // deixa como estava: o fichário na casca
         await Ate(async () => await Js(casca, ComFichario) == "sim", 10_000);
         await Settle(300);
     }
@@ -286,8 +286,36 @@ static class BarraCartaoBehavior
             foreach (string alvo in new[] { "eu", "insignia" })
                 foreach (var modo in new[] { "trilho", "cima", "aberta" })
                     await CartaoDoEuCenarioAsync(form, problems, alvo, modo);
+            await EditarPerfilAsync(form, problems);
         }
         finally { mouse.SetValue(null, mouseDeVerdade); }
+    }
+
+    /// <summary>
+    /// "Editar perfil" no cartão da própria pessoa: o clique na página da barra abre, na OUTRA página (a casca), o fichário já com o Ateliê na aba Nome. O pedido vale uma vez: sair e voltar ao fichário não reabre o Ateliê.
+    /// </summary>
+    static async Task EditarPerfilAsync(MainForm form, List<string> problems)
+    {
+        const string AbaNome = "document.querySelector('.atl [data-foco=\"aba-nome\"]')?.getAttribute('aria-selected') === 'true' ? 'sim' : 'nao'";
+        const string SoFichario = "document.querySelector('.fich-pagina')?.childElementCount > 0 && !document.querySelector('.atl') ? 'sim' : 'nao'";
+        var barra = Field<CascaWeb>(form, "_barraWeb");
+        await Js(barra, "document.querySelector('[data-foco=eu]').click(); 'ok'");
+        if (!await Ate(async () => await Js(barra, "document.querySelector('[data-foco=editar-perfil]') ? 'sim' : 'nao'") == "sim", 8000)) { problems.Add("editar perfil: o cartão da própria pessoa não tem o botão"); return; }
+        Foto(form, "editar-perfil-0-cartao");
+        await Js(barra, "document.querySelector('[data-foco=editar-perfil]').click(); 'ok'");
+        bool abriu = await Ate(async () => Field<string?>(form, "_telaNaCasca") == "fichario" && Field<bool>(form, "_cascaPaginaPronta") && await Js(Field<CascaWeb>(form, "_cascaWeb"), AbaNome) == "sim", 30_000);
+        await Settle(600);
+        Foto(form, "editar-perfil-1-atelie");
+        if (!abriu) { problems.Add("editar perfil: o fichário deveria abrir com o Ateliê na aba Nome"); return; }
+        var casca = Field<CascaWeb>(form, "_cascaWeb");
+        CallAny(form, "ShowView", false);
+        await Ate(async () => await Js(casca, "document.querySelector('.atl') ? 'sim' : 'nao'") == "nao", 4000);
+        CallAny(form, "AbrirFicharioNaCasca", null!, null!);
+        bool limpo = await Ate(async () => await Js(casca, SoFichario) == "sim", 10_000);
+        await Settle(1000);
+        limpo = limpo && await Js(casca, SoFichario) == "sim";
+        Console.WriteLine($"editar perfil: abriu={abriu} volta sem o Ateliê={limpo}");
+        if (!limpo) problems.Add("editar perfil: voltar ao fichário não pode reabrir o Ateliê (o pedido vale uma vez)");
     }
 
     static async Task CartaoDoEuCenarioAsync(MainForm form, List<string> problems, string alvo, string modo)

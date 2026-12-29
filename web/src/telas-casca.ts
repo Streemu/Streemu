@@ -37,8 +37,8 @@ export function montarTelasDaCasca(raiz: HTMLElement, motor: Motor, versaoApp: s
   for (const { instancia } of montadas) { instancia.elemento.hidden = true; avisos.corpo.append(instancia.elemento); }
   const troca = criarTrocaDeTelas(montadas, { aoDeixar: cancelarPerguntasLocais });
   return {
-    async abrir(nome, id) {
-      const abriu = troca.abrir(nome, id);
+    async abrir(nome, id, atelie) {
+      const abriu = troca.abrir(nome, id, atelie);
       if (TELAS.some((t) => t.nome === nome)) avisos.controle.telaAberta(nome);
       return abriu;
     },

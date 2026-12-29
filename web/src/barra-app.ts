@@ -28,7 +28,7 @@ export async function montarBarraNoApp(raiz: HTMLElement, motor: Motor): Promise
     aoIr: (destino, extra) => { void b.barraIr(destino, extra).catch(semErro); },
     // a intenção vai junto (abrir se a barra mostra "Assistir", fechar se mostra "Assistindo"): o app recusa o que não bate com o estado dele, e um segundo clique antes da barra atualizar não fecha a live recém-aberta
     aoAssistir: (p) => { void b.salaAssistir(p.id, intencaoDoChip(p)).catch(semErro); },
-    aoVerFichario: (p) => { void b.barraIr("fichario", p.id === "" ? undefined : { id: p.id }).catch(semErro); }, // a tela do fichário da casca do app (a da própria pessoa ou a do amigo do cartão)
+    aoVerFichario: (p, atelie) => { void b.barraIr("fichario", atelie === "nome" ? { atelie } : p.id === "" ? undefined : { id: p.id }).catch(semErro); }, // a tela do fichário da casca do app (a da própria pessoa ou a do amigo do cartão)
     aoAcaoDoCartao: (acao, p) => { void (acao === "convidar" ? b.salaConvidar(p.id) : b.arquivoEnviar(p.id)).catch(semErro); },
   });
   const logo = logoPronto();

@@ -128,10 +128,11 @@ internal sealed partial class Ponte
     public string? EventoDeConfig() => _config == null ? null : Evento(EventoConfigMudou, MontarConfig());
 
     /// <summary>O evento <c>tela.aberta</c> com o nome da tela.</summary>
-    public string? EventoDeTela(string tela, string? id = null)
+    public string? EventoDeTela(string tela, string? id = null, string? atelie = null)
     {
         var dados = new JsonObject { ["tela"] = tela };
         if (id != null && IdDeConta().IsMatch(id)) dados["id"] = id; // F7b: a pessoa do fichário (ausente = a própria)
+        if (atelie == "nome" && tela == "fichario" && id == null) dados["atelie"] = atelie; // "Editar perfil": o próprio fichário já abre no Ateliê, nessa aba
         return Evento(EventoTelaAberta, dados);
     }
 

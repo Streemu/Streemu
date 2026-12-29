@@ -1,11 +1,12 @@
 // A troca de telas da casca: qual está à vista, quem é avisado e quem é desmontado. Sem DOM próprio, para os testes rodarem sem navegador.
 
+import type { AbaDoAtelie } from "../atelie-modelo";
 import { relatar } from "../erros";
 import type { ContextoDaTela, InstanciaDaTela, TelaWeb } from "./tipos";
 
 export interface TelasDaCasca {
-  /** Mostra a tela e esconde as outras; devolve falso se a página não a conhece, e então nada muda. */
-  abrir(nome: string, id?: string): Promise<boolean>;
+  /** Mostra a tela e esconde as outras; devolve falso se a página não a conhece, e então nada muda. `atelie`: só o fichário o usa. */
+  abrir(nome: string, id?: string, atelie?: AbaDoAtelie): Promise<boolean>;
   /** Esconde todas (outra coisa está à vista no mesmo lugar). */
   esconder(): void;
   /**
@@ -41,7 +42,7 @@ export function instanciaSegura(tela: TelaWeb, ctx: ContextoDaTela, vazio: () =>
   catch (e) { reserva = vazio(); falhou(reserva, e); }
   return {
     get elemento() { return (real?.elemento ?? reserva)!; },
-    async abrir(id) {
+    async abrir(id, atelie) {
       if (real === null || quebrada) {
         const antigo = (real?.elemento ?? reserva)!;
         soltar(real);
@@ -55,7 +56,7 @@ export function instanciaSegura(tela: TelaWeb, ctx: ContextoDaTela, vazio: () =>
         quebrada = false;
       }
       const atual = real;
-      try { await atual.abrir(id); }
+      try { await atual.abrir(id, atelie); }
       catch (e) { if (real === atual) quebrada = true; falhou(atual.elemento, e); }
     },
     sair() { real?.sair?.(); },
@@ -74,13 +75,13 @@ export function criarTrocaDeTelas(telas: readonly TelaMontada[], { aoDeixar }: O
     for (const t of telas) if (t !== fica && t.politica === "desmontar") tentar(t, () => t.instancia.desmontar?.());
   };
   return {
-    async abrir(nome, id) {
+    async abrir(nome, id, atelie) {
       const alvo = telas.find((t) => t.nome === nome);
       if (alvo === undefined) return false;
       sair(alvo);
       atual = alvo;
       for (const t of telas) t.instancia.elemento.hidden = t !== alvo;
-      await alvo.instancia.abrir(id);
+      await alvo.instancia.abrir(id, atelie);
       return true;
     },
     esconder() {

@@ -150,7 +150,7 @@ public sealed partial class MainForm
 
     void IniciarCascaWeb()
     {
-        var casca = _cascaWeb = NovaCascaWeb(_cascaHost, deProva: false, prazoLongo: (JustUpdated || ChaveInterfaceWeb.InstalacaoNova) && !_cascaJaCriada);
+        var casca = _cascaWeb = NovaCascaWeb(_cascaHost, deProva: false, prazoLongo: (JustUpdated || ChaveInterfaceWeb.PrimeiraAbertura) && !_cascaJaCriada);
         _cascaJaCriada = true;
         _cascaIniciando = true;
         _ = IniciarCascaAsync(casca);

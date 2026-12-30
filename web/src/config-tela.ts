@@ -184,7 +184,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       atualizar(r) {
         const motivo = motivoDoBloqueio(o, r);
         const desabilitado = motivo !== undefined || (o.reinicia === true && reiniciando) || (o.ativaSe !== undefined && !o.ativaSe(r));
-        const erroDaTroca = o.reinicia ? r.valores.interfaceNovaErro : undefined;
+        const erroDaTroca = o.reinicia ? r.valores.interfaceAntigaErro : undefined;
         const texto = controle.atualizar(r, desabilitado)
           ?? (o.reinicia && reiniciando ? TEXTO_REINICIANDO : motivo ?? (typeof erroDaTroca === "string" ? erroDaTroca : undefined));
         estado.hidden = texto === undefined;
@@ -335,7 +335,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     if (atual === null) return;
     erro.textContent = "";
     const aplicar = (v: ValorDeConfig): void => {
-      if (atual !== null) atual = { ...atual, valores: { ...atual.valores, [chave]: v, ...(o.reinicia ? { interfaceNovaErro: undefined } : {}) } };
+      if (atual !== null) atual = { ...atual, valores: { ...atual.valores, [chave]: v, ...(o.reinicia ? { interfaceAntigaErro: undefined } : {}) } };
       aplicada = ++saidas; // um estado mais novo: leitura que saiu antes não pode vencê-lo
     };
     if (!o.reinicia) { aplicar(valor); desenhar(); }
@@ -381,7 +381,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   }
 
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.
-  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = comPendentes(r, atual, aCaminho); if (r.valores.interfaceNovaErro !== undefined) reiniciando = false; desenhar(); }); // erro da troca: o app não vai reiniciar
+  motor.aoMudarConfig((r) => { aplicada = ++saidas; atual = comPendentes(r, atual, aCaminho); if (r.valores.interfaceAntigaErro !== undefined) reiniciando = false; desenhar(); }); // erro da troca: o app não vai reiniciar
   ajustes.aoMudar(() => desenhar());
   motor.aoFecharTela(() => { perfil?.fecharCartao(); diagnostico.saiuDaTela(); });
   // Ao voltar às Configurações o app esqueceu a aba (saiu da tela): a página diz de novo qual está à vista, sem tempo.

@@ -2,6 +2,7 @@ using System.Reflection;
 using Streemu;
 using Streemu.Ui;
 using Streemu.Ui.Insignias;
+using Streemu.Ui.Web;
 
 /// <summary>
 /// --sem-webview2-check (spec 048, F1): o PC sem o runtime da WebView2 (STREEMU_TEST_SEM_WEBVIEW2=1, que antes nenhum teste usava). Os três lugares que usam a WebView2 caem para o
@@ -32,11 +33,51 @@ static class SemWebView2Behavior
         Revelacao(dono);
         dono.Close();
         Fichario();
+        OpcaoDeSistema();
 
         GC.Collect(); GC.WaitForPendingFinalizers();
         Pump(200);
         Check(Erros.Count == 0, string.Join(" | ", Erros));
-        Console.WriteLine("sem-webview2-check OK: cartão em GDI, revelação simples e rótulo do fichário, sem exceção nem janela de erro.");
+        Console.WriteLine("sem-webview2-check OK: cartão em GDI, revelação simples, rótulo do fichário e a opção de Sistema, sem exceção nem janela de erro.");
+    }
+
+    // spec 053, 4.13: sem o runtime, "Interface antiga" mostra a escolha da conta; quem está na nova pela conta vê o botão Instalar
+    static void OpcaoDeSistema()
+    {
+        using var form = new MainForm(true) { StartPosition = FormStartPosition.Manual, Location = new Point(-8000, 0), ShowInTaskbar = false, WindowState = FormWindowState.Normal };
+        Exception? falha = null;
+        form.Shown += (_, _) =>
+        {
+            try
+            {
+                void Atualizar() => form.GetType().GetMethod("AtualizarOpcaoInterfaceNova", Hidden)!.Invoke(form, null);
+                var opcao = Campo<CheckBox>(form, "_interfaceAntigaOpcao");
+                var nota = Campo<Label>(form, "_interfaceNovaNota");
+                var botao = Campo<Button>(form, "_interfaceNovaTentar");
+
+                ChaveInterfaceWeb.DefinirConvite(new(Convite: false, Aceita: true));
+                Atualizar();
+                Check(!opcao.Checked && opcao.Enabled, "conta liberada sem o runtime: Interface antiga desligada, para a pessoa poder ligar");
+                Check(nota.Text == ConviteInterfaceNova.OpcaoFaltaWebView2 && Campo<bool>(form, "_interfaceNovaTentarNaTela") && botao.Text == ConviteInterfaceNova.Instalar && botao.Enabled,
+                    $"a nota diz o que falta e há o Instalar: \"{nota.Text}\", \"{botao.Text}\"");
+
+                // o botão segue o caminho de desligar a opção, com os mesmos bloqueios (aqui um pedido de assistir pendente; sem ele abriria o cartão na tela)
+                Set(form, "_pendingWatch", "alguem");
+                typeof(Control).GetMethod("OnClick", Hidden)!.Invoke(botao, [EventArgs.Empty]);
+                Check(Campo<string?>(form, "_erroInterfaceNova") != null && Campo<Form?>(form, "_conviteInterface") == null, "com o app ocupado o Instalar avisa e não abre o cartão");
+                Set(form, "_pendingWatch", null);
+                Atualizar();
+
+                ChaveInterfaceWeb.DefinirConvite(new(Convite: false, Aceita: false, Escolheu: true));
+                Atualizar();
+                Check(opcao.Checked && nota.Text == ConviteInterfaceNova.OpcaoDicaSemRuntime && !Campo<bool>(form, "_interfaceNovaTentarNaTela"),
+                    $"quem escolheu a antiga: opção ligada e sem botão: \"{nota.Text}\"");
+            }
+            catch (Exception e) { falha = e; }
+            finally { ChaveInterfaceWeb.ReiniciarParaTeste(); form.Close(); }
+        };
+        Application.Run(form);
+        if (falha != null) throw falha;
     }
 
     static void Cartao(Form dono)
@@ -104,6 +145,6 @@ static class SemWebView2Behavior
 
     static T Campo<T>(object o, string nome) => (T)o.GetType().GetField(nome, Hidden)!.GetValue(o)!;
     static T Campo<T>(Type tipo, string nome) => (T)tipo.GetField(nome, Estatico)!.GetValue(null)!;
-    static void Set(object o, string nome, object valor) => o.GetType().GetField(nome, Hidden)!.SetValue(o, valor);
+    static void Set(object o, string nome, object? valor) => o.GetType().GetField(nome, Hidden)!.SetValue(o, valor);
     static void Check(bool ok, string motivo) { if (!ok) throw new InvalidOperationException(motivo); }
 }

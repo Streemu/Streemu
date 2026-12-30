@@ -97,7 +97,7 @@ public sealed partial class MainForm
 
     void IniciarBarraWeb()
     {
-        var casca = _barraWeb = new CascaWeb(_barraHost, PaginaDaBarra, () => UiScale.Factor(this), Theme.Surface, perfil: FonteDePerfilDaBarra(), barra: FonteDaBarraWeb(), estadoProprio: _barraSessao, nomeAcessivel: "Barra lateral do Streemu", prazoLongo: (JustUpdated || ChaveInterfaceWeb.InstalacaoNova) && !_barraJaCriada);
+        var casca = _barraWeb = new CascaWeb(_barraHost, PaginaDaBarra, () => UiScale.Factor(this), Theme.Surface, perfil: FonteDePerfilDaBarra(), barra: FonteDaBarraWeb(), estadoProprio: _barraSessao, nomeAcessivel: "Barra lateral do Streemu", prazoLongo: (JustUpdated || ChaveInterfaceWeb.PrimeiraAbertura) && !_barraJaCriada);
         _barraJaCriada = true;
         // as mesmas teclas do app valem com o foco na barra (escala e o Esc da tela cheia do palco, como na casca); sem tela cheia o Esc segue para a página (fecha o cartão)
         casca.AoPassoDeEscala = passo => { if (Form.ActiveForm == this) StepScale(passo); };

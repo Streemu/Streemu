@@ -102,6 +102,12 @@ public sealed class AppState
     public bool InterfaceWebLembrada { get; set; }
     /// <summary>Este PC nasceu sem estado salvo e nenhuma conta foi lida ainda (spec 053, 4.12): o app abre na interface nova e aceita por quem nunca escolheu. Cai na primeira resposta definitiva do servidor.</summary>
     public bool InstalacaoNova { get; set; }
+    /// <summary>Este PC nasceu sem estado salvo (spec 053, 4.13). Não cai nunca: quem é novo não vê a opção de voltar à interface antiga enquanto está na nova.</summary>
+    public bool NasceuNaInterfaceNova { get; set; }
+    /// <summary>Este PC já abriu uma vez na interface nova por ser o padrão (spec 053, 4.13), ou já escolheu a antiga: a abertura não é forçada de novo, quem manda é a resposta do servidor.</summary>
+    public bool InterfacePadraoAplicada { get; set; }
+    /// <summary>"Agora não" no cartão que instala o WebView2 para conta liberada (spec 053, 4.13): o cartão só volta depois desta hora, só neste PC.</summary>
+    public DateTime OfertaWebView2AdiadaAte { get; set; }
     /// <summary>Id desta instalação na sala do grupo (não expira: é como os amigos acham você).</summary>
     public string? InstallId { get; set; }
     /// <summary>Última escolha da janela Transmitir: altura (0 = Fonte), FPS, modo de áudio e o processo da janela.</summary>
@@ -275,10 +281,10 @@ public sealed class AppState
 
     public static AppState Load()
     {
-        if (Disabled && ArquivoParaTeste == null) return new AppState();
+        if (Disabled && ArquivoParaTeste == null) return new AppState { InterfacePadraoAplicada = true }; // sem estado não há PC antigo para forçar na interface nova: a instância de teste segue a conta
         try
         {
-            if (!File.Exists(FilePath)) return new AppState { InstalacaoNova = true }; // arquivo que existe e não abre não é instalação nova
+            if (!File.Exists(FilePath)) return new AppState { InstalacaoNova = true, NasceuNaInterfaceNova = true }; // arquivo que existe e não abre não é instalação nova
             else
             {
                 var s = JsonSerializer.Deserialize<AppState>(File.ReadAllText(FilePath));

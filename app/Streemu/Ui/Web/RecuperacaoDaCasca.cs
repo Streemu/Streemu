@@ -82,10 +82,10 @@ internal sealed class TentativasDaCasca(Func<TimeSpan> agora)
 internal static class AvisoDaCasca
 {
     public const string Botao = ConviteInterfaceNova.TentarDeNovo, Fechar = "Fechar", Abrindo = "Abrindo...";
-    public const string NotaFalhou = "Ligada, mas não abriu neste PC. Tente de novo.";
-    public const string NotaPcDesistiu = "Falhou 3 vezes neste PC. Ligue para tentar de novo.";
+    public const string NotaFalhou = "Não abriu neste PC. Tente de novo.";
+    public const string NotaPcDesistiu = "Falhou 3 vezes neste PC. Desligue para tentar de novo.";
     /// <summary>A casca caiu (não é tentada de novo por fora): a saída é reabrir o app. Sem botão ao lado, a nota não pode mandar tentar de novo.</summary>
-    public static readonly string NotaCaiu = $"Ligada, mas caiu. Reabra o {UiBrand.Name}.";
+    public static readonly string NotaCaiu = $"Caiu neste PC. Reabra o {UiBrand.Name}.";
     public static readonly string NaoAbriuDeNovo = $"Não abriu de novo. Reabra o {UiBrand.Name}; se repetir, avise o grupo.";
 
     /// <summary>A nota da opção em Sistema com a casca em falha.</summary>
@@ -93,10 +93,10 @@ internal static class AvisoDaCasca
 
     public static string Texto(MotivoDoFallbackWeb motivo, bool pcDesistiu)
     {
-        if (pcDesistiu) return "A interface nova falhou 3 vezes e voltei para a antiga. Ligue de novo em Configurações > Sistema.";
+        if (pcDesistiu) return "A interface nova falhou 3 vezes e voltei para a antiga. Para tentar de novo, desligue Interface antiga em Configurações > Sistema.";
         return motivo switch
         {
-            MotivoDoFallbackWeb.RuntimeAusente => "A interface nova não abriu e voltei para a antiga. Falta o WebView2: ligue a interface nova em Configurações > Sistema para instalar.",
+            MotivoDoFallbackWeb.RuntimeAusente => "A interface nova não abriu e voltei para a antiga. Falta o WebView2: para instalar, clique em Instalar em Configurações > Sistema.",
             MotivoDoFallbackWeb.ProcessoCaiu => $"A interface nova caiu e voltei para a antiga. Reabra o {UiBrand.Name}; se repetir, avise o grupo.",
             _ => "A interface nova não abriu e voltei para a antiga. Clique em Tentar de novo.",
         };

@@ -29,7 +29,7 @@ public sealed partial class MainForm
     readonly Label _faixaDaCascaTexto = new() { AutoSize = true, Padding = new Padding(0, 7, 10, 0) };
     readonly Button _faixaDaCascaTentar = new() { Text = AvisoDaCasca.Botao, AutoSize = true };
     readonly Button _faixaDaCascaFechar = new() { Text = AvisoDaCasca.Fechar, AutoSize = true };
-    /// <summary>O "Tentar de novo" ao lado da opção em Sistema (MainForm.ConviteInterface.cs).</summary>
+    /// <summary>O botão ao lado da opção em Sistema (MainForm.ConviteInterface.cs): "Tentar de novo" ou, sem o WebView2, "Instalar".</summary>
     readonly Button _interfaceNovaTentar = new() { Text = AvisoDaCasca.Botao, AutoSize = true, Visible = false };
     bool _interfaceNovaTentarNaTela;
 
@@ -205,7 +205,9 @@ public sealed partial class MainForm
     void AtualizarAvisoDaCasca()
     {
         if (_avisoDaCasca != null && _cascaPaginaPronta) _avisoDaCascaFechado = true; // voltou sozinha (entrou de novo numa tela depois de uma queda): se cair outra vez, não avisa duas
-        bool quer = _avisoDaCasca != null && !_avisoDaCascaFechado && ChaveInterfaceWeb.QueridaNaConta && AppParadoParaRecuperar;
+        // sem o WebView2, o aviso que fala na interface antiga não aparece para quem é novo (o cartão que instala já pede o componente) nem enquanto a pessoa adiou o cartão (spec 053, 4.13)
+        bool quer = _avisoDaCasca != null && !_avisoDaCascaFechado && ChaveInterfaceWeb.QueridaNaConta && AppParadoParaRecuperar
+            && !(_avisoDaCasca == MotivoDoFallbackWeb.RuntimeAusente && (_state.NasceuNaInterfaceNova || OfertaDoWebView2Adiada));
         if (!quer)
         {
             if (_faixaDaCascaNaTela) MostrarFaixaDaCasca(false);

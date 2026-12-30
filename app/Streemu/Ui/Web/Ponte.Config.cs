@@ -34,7 +34,7 @@ internal static class ConfigDaPonte
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "canalAtualizacao", "iniciarComWindows",
         "soQuandoMarcarSerie", // F9: "Só enviar a série da live quando eu marcar" (Diagnóstico)
-        "interfaceNova", "interfaceNovaErro", // spec 053: a opção "Interface nova (beta)" (ausente = a conta não tem convite nem escolha) e o texto da última troca que não aconteceu
+        "interfaceAntiga", "interfaceAntigaErro", // spec 053: a opção "Interface antiga" (ausente = sem opção neste PC ou para esta conta) e o texto da última troca que não aconteceu
         "seloEstilo", "seloTamanho", "seloOpacidade", "seloPiscar", "seloCanto", "seloEspectadores", "seloModoFotos", "seloCentroNoUltrawide", // o selo "AO VIVO" (a última só existe com monitor largo)
         "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros", "reacoesCanto", "reacoesTamanho", // spec 041
         "encoder", "latencia", "escala", "tema",
@@ -43,7 +43,7 @@ internal static class ConfigDaPonte
     /// <summary>As chaves de ligado/desligado que <c>config.definir</c> aceita.</summary>
     public static readonly IReadOnlyList<string> Booleanas =
     [
-        "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova",
+        "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceAntiga",
         "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
         "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide",
         "reacoesPermitidas", "reacoesNaMinhaTela", "reacoesDosOutros",
@@ -68,7 +68,7 @@ internal static class ConfigDaPonte
     /// <summary>As chaves de número inteiro e o intervalo de cada uma.</summary>
     public static readonly IReadOnlyDictionary<string, (int Minimo, int Maximo)> Numeros = new Dictionary<string, (int, int)> { ["seloOpacidade"] = (30, 100) };
 
-    /// <summary>O que <c>config.definir</c> aceita: <see cref="Booleanas"/>, <see cref="Opcoes"/> e <see cref="Numeros"/>. Só <c>interfaceNovaErro</c> é leitura.</summary>
+    /// <summary>O que <c>config.definir</c> aceita: <see cref="Booleanas"/>, <see cref="Opcoes"/> e <see cref="Numeros"/>. Só <c>interfaceAntigaErro</c> é leitura.</summary>
     public static IEnumerable<string> Editaveis => Booleanas.Concat(Opcoes.Keys).Concat(Numeros.Keys);
 
     /// <summary>O valor no tipo da chave (<c>bool</c>, <c>string</c> da lista ou <c>int</c> no intervalo), ou nulo se não serve.</summary>

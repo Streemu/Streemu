@@ -67,7 +67,7 @@ test("tudo das opções se muda pela página: as chaves dos controles são as ed
   const dasOpcoes = new Set(CATEGORIAS.flatMap((c) => c.opcoes).flatMap((o) => ("chave" in o.controle ? [o.controle.chave as string] : [])));
   assert.deepEqual([...dasOpcoes, "soQuandoMarcarSerie"].sort(), [...EDITAVEIS].sort());
   assert.equal(ehEditavel("soQuandoMarcarSerie"), true);
-  assert.equal(ehEditavel("interfaceNovaErro"), false);
+  assert.equal(ehEditavel("interfaceAntigaErro"), false);
 });
 
 test("a chave invertida mostra o contrário e manda o contrário (avisosDesligados)", () => {
@@ -89,20 +89,20 @@ test("a opção bloqueada some da categoria (Animações leves sem a liberação
   assert.deepEqual(opcoesDaCategoria(aparencia, bloqueada).map((o) => o.id), ["dicas"]);
 });
 
-test("Interface nova (beta) em Sistema: some sem o valor do app, aparece com convite e fica à vista, desabilitada, na live (spec 053)", () => {
+test("Interface antiga em Sistema: some sem o valor do app, vem desligada e fica à vista, desabilitada, na live (spec 053)", () => {
   const sistema = categoriaPorId("sistema")!;
   const ids = (r: RespostaConfig): string[] => opcoesDaCategoria(sistema, r).map((o) => o.id);
-  assert.ok(!ids(RESPOSTA).includes("interface-nova"), "sem convite ou sem WebView2 o app não manda o valor: a opção some");
-  const convidada: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceNova: false }, bloqueadas: {} };
-  assert.ok(ids(convidada).includes("interface-nova"));
-  const opcao = interruptor("interface-nova");
+  assert.ok(!ids(RESPOSTA).includes("interface-antiga"), "para quem é novo (ou sem conta lida) o app não manda o valor: a opção some");
+  const convidada: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceAntiga: false }, bloqueadas: {} };
+  assert.ok(ids(convidada).includes("interface-antiga"));
+  const opcao = interruptor("interface-antiga");
   assert.equal(interruptorLigado(opcao, convidada), false);
   assert.equal(motivoDoBloqueio(opcao, convidada), undefined);
-  assert.equal(opcao.rotulo, "Interface nova (beta)");
+  assert.equal(opcao.rotulo, "Interface antiga");
   assert.equal(opcao.dica, "Reinicia o app.");
   assert.equal(opcao.reinicia, true);
-  const naLive: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceNova: true }, bloqueadas: { interfaceNova: "Disponível quando a live acabar." } };
-  assert.ok(ids(naLive).includes("interface-nova"), "bloqueada não some");
+  const naLive: RespostaConfig = { valores: { ...RESPOSTA.valores, interfaceAntiga: false }, bloqueadas: { interfaceAntiga: "Disponível quando a live acabar." } };
+  assert.ok(ids(naLive).includes("interface-antiga"), "bloqueada não some");
   assert.equal(motivoDoBloqueio(opcao, naLive), "Disponível quando a live acabar.");
   assert.equal(motivoDoBloqueio(interruptor("dicas"), naLive), undefined, "as outras opções seguem a regra de sempre");
   assert.equal(TEXTO_REINICIANDO, "O app vai reiniciar...");

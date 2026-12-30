@@ -39,10 +39,10 @@ export type ChaveDeConfig =
   | "decodificarNaPlaca" | "canalAtualizacao" | "iniciarComWindows" | "encoder" | "latencia" | "escala" | "tema"
   | "soQuandoMarcarSerie"
   | "reacoesPermitidas" | "reacoesNaMinhaTela" | "reacoesDosOutros" | "reacoesCanto" | "reacoesTamanho" // spec 041
-  | "interfaceNova" | "interfaceNovaErro"; // spec 053: a opção "Interface nova (beta)" (ausente = conta sem convite nem escolha) e o texto da troca que não aconteceu
+  | "interfaceAntiga" | "interfaceAntigaErro"; // spec 053: a opção "Interface antiga" (ausente = sem opção neste PC ou para esta conta) e o texto da troca que não aconteceu
 
-/** As que a página muda (`config.definir`): todas, menos o texto de erro da interface nova. */
-export type ChaveEditavel = Exclude<ChaveDeConfig, "interfaceNovaErro">;
+/** As que a página muda (`config.definir`): todas, menos o texto de erro da troca de interface. */
+export type ChaveEditavel = Exclude<ChaveDeConfig, "interfaceAntigaErro">;
 export type ValorDeConfig = boolean | string | number;
 
 /** As sete abas das Configurações. */

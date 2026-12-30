@@ -75,12 +75,12 @@ public sealed partial class MainForm
     IReadOnlyDictionary<string, object> ValoresDeConfig()
     {
         var v = ValoresDeConfigBase();
-        var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: a opção só existe para conta convidada ou que aceitou (MainForm.ConviteInterface.cs)
+        var conta = ChaveInterfaceWeb.InterfaceNova; // spec 053: quando a opção "Interface antiga" existe, MainForm.ConviteInterface.cs
         if (TemMonitorLargo()) v["seloCentroNoUltrawide"] = _badgeCenterOnWide.Checked;
-        if (ConviteInterfaceNova.OpcaoVisivel(conta))
+        if (ConviteInterfaceNova.OpcaoVisivel(conta, _state.NasceuNaInterfaceNova, NaInterfaceAntiga))
         {
-            v["interfaceNova"] = AmbienteWeb.Disponivel() && ConviteInterfaceNova.OpcaoLigada(conta, FalhasDaCasca.PcDesistiu);
-            if (_erroInterfaceNova != null) v["interfaceNovaErro"] = _erroInterfaceNova;
+            v["interfaceAntiga"] = ConviteInterfaceNova.AntigaLigada(conta, FalhasDaCasca.PcDesistiu);
+            if (_erroInterfaceNova != null) v["interfaceAntigaErro"] = _erroInterfaceNova;
         }
         return v;
     }
@@ -129,7 +129,7 @@ public sealed partial class MainForm
     {
         var b = new Dictionary<string, string>();
         if (!Insignias07.Ligado) b["animacoesLeves"] = "Disponível só para quem recebeu a liberação das insígnias.";
-        if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) != null) b["interfaceNova"] = ConviteInterfaceNova.Bloqueada; // spec 053, 4.6: a página mostra a opção desabilitada com o motivo
+        if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) != null) b["interfaceAntiga"] = ConviteInterfaceNova.Bloqueada; // spec 053, 4.6: a página mostra a opção desabilitada com o motivo
         if (!_encoder.Enabled) b["encoder"] = b["latencia"] = "Você está ao vivo. Pare a live para trocar: vale para a próxima."; // a tela WinForms desabilita os dois campos (SetTransmitInputs)
         if (Automated) b["iniciarComWindows"] = "Indisponível nesta instância de teste."; // não tem caminho ligado no teste (MainForm.Inicio.cs): não mexe no Windows de verdade
         return b;
@@ -137,7 +137,7 @@ public sealed partial class MainForm
 
     /// <summary>
     /// Grava uma das opções editáveis (a ponte já validou chave, tipo e lista) e devolve o valor que ficou. Onde a tela WinForms guarda a escolha num controle, muda o controle: o evento dele grava e aplica,
-    /// como num clique. Escala, tema e interface nova mexem na janela inteira: saem depois da resposta.
+    /// como num clique. Escala, tema e interface antiga mexem na janela inteira: saem depois da resposta.
     /// </summary>
     object DefinirConfigDaCasca(string chave, object valor)
     {
@@ -176,10 +176,10 @@ public sealed partial class MainForm
             case "tema":
                 BeginInvoke(() => { if (!IsDisposed) { DefinirTema((string)valor); NotificarConfigWeb(); } }); // MainForm.Tema.cs
                 return valor;
-            case "interfaceNova": // spec 053: grava na conta e reinicia; fora da chamada da ponte (o reinício fecha a WebView2 que pediu). Erro volta por config.mudou (interfaceNovaErro)
+            case "interfaceAntiga": // spec 053: grava na conta e reinicia; fora da chamada da ponte (o reinício fecha a WebView2 que pediu). Erro volta por config.mudou (interfaceAntigaErro)
                 BeginInvoke(async () =>
                 {
-                    try { if (!IsDisposed) await MudarInterfaceNova((bool)valor); }
+                    try { if (!IsDisposed) await MudarInterfaceNova(!(bool)valor); }
                     catch (Exception e) { Log.Info($"Interface nova: a troca pela casca falhou ({e.GetType().Name})."); }
                 });
                 return valor;

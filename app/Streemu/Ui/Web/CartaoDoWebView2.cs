@@ -12,7 +12,7 @@ internal enum EstadoDoCartao { Oferta, Trabalhando, Falhou, Reiniciando, Fechado
 /// </summary>
 /// <param name="gravarEReiniciar">Grava o aceite na conta e pede o reinício; devolve o texto de erro, ou nulo.</param>
 /// <param name="parado">App sem live, filme nem arquivo transferindo.</param>
-/// <param name="recusar">Grava o "Agora não" na conta (só o convite).</param>
+/// <param name="recusar">O "Agora não" do cartão que o app ofereceu (<see cref="OrigemWebView2.Convite"/>): grava a recusa na conta, ou, para conta já liberada, só adia neste PC (spec 053, 4.13).</param>
 /// <param name="conta">A conta entrada agora: o aceite só vale para a de quem clicou, e a instalação leva minutos.</param>
 internal sealed class FluxoDoWebView2(InstaladorDoWebView2 instalador, OrigemWebView2 origem, Func<Task<string?>> gravarEReiniciar, Func<bool> parado, Action recusar,
     Action<AcaoWebView2, ResultadoDaInstalacao?, TimeSpan?> registrar, Func<string?>? conta = null)
@@ -112,7 +112,7 @@ internal sealed class CartaoDoWebView2 : Form
     public CartaoDoWebView2(FluxoDoWebView2 fluxo, int largura, Func<bool> appSaindo, Action abrirPagina)
     {
         _fluxo = fluxo;
-        Text = ConviteInterfaceNova.Titulo;
+        Text = ConviteInterfaceNova.TituloSemRuntime;
         FormBorderStyle = FormBorderStyle.FixedDialog; StartPosition = FormStartPosition.Manual;
         MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(largura * 16 / 360); // na escala da tela, como a largura

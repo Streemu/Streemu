@@ -9,7 +9,7 @@ export type IdDaCategoria = "perfil" | "aparencia" | "live" | "assistir" | "avis
 
 /** As chaves que o app deixa a página mudar. Tem de ser a mesma lista do app (`ConfigDaPonte.Editaveis`): as de ligado/desligado, as de escolha e a de número. */
 export const EDITAVEIS: readonly ChaveEditavel[] = [
-  "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceNova",
+  "dicasDeUso", "animacoesLeves", "avisosDesligados", "soQuandoMarcarSerie", "interfaceAntiga",
   "liveBadgeHidden", "openMyLiveOnStart", "somNaLiveDesligado", "ofertaFpsSobreOJogoDesligada", "fpsSegueCapturaDesligado",
   "decodificarNaPlaca", "iniciarComWindows", "seloPiscar", "seloEspectadores", "seloCentroNoUltrawide",
   "seloEstilo", "seloTamanho", "seloCanto", "seloModoFotos", "canalAtualizacao", "encoder", "latencia", "escala", "tema", "seloOpacidade",
@@ -228,7 +228,7 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
         dica: "O Streemu abre escondido na bandeja quando você entra no Windows.",
       },
       {
-        id: "interface-nova", grupo: JANELA, rotulo: "Interface nova (beta)", controle: { tipo: "interruptor", chave: "interfaceNova", invertido: false }, soComValor: true, reinicia: true,
+        id: "interface-antiga", grupo: JANELA, rotulo: "Interface antiga", controle: { tipo: "interruptor", chave: "interfaceAntiga", invertido: false }, soComValor: true, reinicia: true,
         dica: "Reinicia o app.",
       },
       {

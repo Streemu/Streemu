@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "69de75a5a019675fbfbe59898724ff09702a1613",
-    "notas":  "- Abre o Diagnóstico das Configurações sem refazer o layout a cada linha\n- Confere no instalador se o app copiado abre antes de dizer que deu certo",
+    "privado":  "911340876e15d5071718a3a012a36c3d5420fd5b",
+    "notas":  "- Ajusta a estabilidade da janela durante a live\n- Ajusta a abertura da interface e a opção em Configurações",
     "obrigatoria":  false
 }

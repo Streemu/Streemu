@@ -4,7 +4,7 @@ using Streemu.Util;
 namespace Streemu.Ui.Web;
 
 /// <summary>
-/// O convite e a opção da interface nova (spec 053, fatia 4), sem janela: quando o cartão aparece, quando a opção de Configurações aparece e o que cada escolha faz. A <c>MainForm</c>
+/// O convite, o cartão que instala o WebView2 e a opção "Interface antiga" (spec 053, fatia 4 e 4.13), sem janela: quando o cartão aparece, quando a opção de Configurações aparece e o que cada escolha faz. A <c>MainForm</c>
 /// (<c>MainForm.ConviteInterface.cs</c>) desenha; os testes conferem as regras aqui.
 /// </summary>
 internal static class ConviteInterfaceNova
@@ -18,15 +18,19 @@ internal static class ConviteInterfaceNova
     /// <summary>Para quem já tinha recusado ou desligado (4.11): diz o que mudou desde então.</summary>
     public const string TextoDeNovo = "Ela cresceu: assistir, cinema, arquivos e reações da Mumu, tudo na mesma janela. Dá para voltar quando quiser.";
     public const string Aceitar = "Quero testar", Recusar = "Agora não";
-    public const string Opcao = "Interface nova (beta)", OpcaoDica = "Reinicia o app.", Bloqueada = "Disponível quando a live acabar.";
+    /// <summary>4.13: a interface nova é o padrão; a opção de Sistema é voltar para a antiga (desligada por padrão).</summary>
+    public const string Opcao = "Interface antiga", OpcaoDica = "Reinicia o app.", Bloqueada = "Disponível quando a live acabar.";
     public const string Reiniciando = "O app vai reiniciar...";
 
-    // PC sem o WebView2 (4.10): o cartão que instala e a opção de Sistema.
-    public const string TextoSemRuntime = "Visual novo, fichário de insígnias e nível. Falta só um componente gratuito da Microsoft, o WebView2: o app instala e reinicia.";
+    // PC sem o WebView2 (4.10): o cartão que instala e a opção de Sistema. O texto diz só o que fazer: quem é novo não precisa saber que existe outra interface (4.13).
+    public const string TituloSemRuntime = "Instalar o WebView2";
+    public const string TextoSemRuntime = "O Streemu precisa do WebView2, um componente gratuito da Microsoft. Clique em Instalar e usar: o app instala e reinicia.";
     public const string InstalarEUsar = "Instalar e usar", Cancelar = "Cancelar", TentarDeNovo = "Tentar de novo", AbrirPagina = "Abrir página da Microsoft";
     public const string Baixando = "Baixando da Microsoft...", Conferindo = "Conferindo o arquivo...", Instalando = "Instalando... pode levar alguns minutos.";
-    public const string OpcaoDicaSemRuntime = "Instala um componente da Microsoft e reinicia o app.", BloqueadaPorArquivo = "Disponível quando o envio de arquivo acabar.";
-    public static readonly string AbreDepois = $"Há um arquivo em envio. A interface nova abre quando você reabrir o {UiBrand.Name}.";
+    public const string OpcaoDicaSemRuntime = "Desligar instala um componente da Microsoft e reinicia o app.", BloqueadaPorArquivo = "Disponível quando o envio de arquivo acabar.";
+    /// <summary>4.13: conta liberada num PC sem o WebView2. O interruptor segue desligado (é a escolha da conta) e o botão instala.</summary>
+    public const string OpcaoFaltaWebView2 = "Falta o WebView2 neste PC.", Instalar = "Instalar";
+    public static readonly string AbreDepois = $"Há um arquivo em envio. Reabra o {UiBrand.Name} quando ele acabar.";
     public const string PaginaDaMicrosoft = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 
     public static string TextoDoConvite(InterfaceNovaDaConta conta) => conta.Escolheu ? TextoDeNovo : Texto;
@@ -45,22 +49,34 @@ internal static class ConviteInterfaceNova
     };
 
     /// <summary>
-    /// O cartão pode estar à vista agora (4.4)? Convite da conta (sem escolha, ou que recusou antes da rodada, 4.11), PC que não desistiu (4.5), sem <c>STREEMU_UI</c> e sem a interface nova já ligada por outro caminho
-    /// (<paramref name="jaLigada"/>), e app parado (4.6). A falta do WebView2 não esconde o convite: só muda o cartão (4.10), e aí "parado" inclui nenhum arquivo transferindo. Não olha a espera:
-    /// se deixar de valer com o cartão aberto (a live começou), ele some sem escolher.
+    /// O cartão pode estar à vista agora (4.4)? PC que não desistiu (4.5), app parado (4.6) e sem <c>STREEMU_UI</c>. Dois casos:
+    /// <para>Conta liberada (<c>aceita</c>) num PC sem o WebView2 (4.13): o cartão que instala, a não ser que a pessoa o tenha adiado neste PC (<paramref name="adiada"/>). Quem escolheu a antiga não tem <c>aceita</c>.
+    /// A chave ligada (<paramref name="jaLigada"/>) não esconde: sem o runtime a casca não abre.</para>
+    /// <para>Convite da conta (só com o padrão desligado: sem escolha, ou que recusou antes da rodada, 4.11), sem a interface nova já ligada por outro caminho. A falta do WebView2 não esconde o convite: só muda o cartão
+    /// (4.10), e aí "parado" inclui nenhum arquivo transferindo.</para>
+    /// Não olha a espera: se deixar de valer com o cartão aberto (a live começou), ele some sem escolher.
     /// </summary>
-    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, bool jaLigada = false) =>
-        conta.Convite && !conta.Aceita && !pcDesistiu && parado && !jaLigada && variavelUi?.Trim().ToLowerInvariant() is not ("winforms" or "web");
+    public static bool PodeConvidar(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, bool jaLigada = false, bool semRuntime = false, bool adiada = false)
+    {
+        if (pcDesistiu || !parado || variavelUi?.Trim().ToLowerInvariant() is "winforms" or "web") return false;
+        if (semRuntime && conta.Aceita) return !adiada;
+        return conta.Convite && !conta.Aceita && !jaLigada;
+    }
 
     /// <summary>Hora de abrir o cartão: <see cref="PodeConvidar"/>, a tela inicial à vista há <see cref="Espera"/> e a pessoa ainda não respondeu nesta sessão (a resposta pode estar a caminho do servidor).</summary>
-    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao, bool jaLigada = false) =>
-        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, pcDesistiu, parado, jaLigada);
+    public static bool Deve(InterfaceNovaDaConta conta, string? variavelUi, bool pcDesistiu, bool parado, TimeSpan telaInicialHa, bool respondeuNaSessao, bool jaLigada = false, bool semRuntime = false, bool adiada = false) =>
+        !respondeuNaSessao && telaInicialHa >= Espera && PodeConvidar(conta, variavelUi, pcDesistiu, parado, jaLigada, semRuntime, adiada);
+
+    /// <summary>Quanto o "Agora não" do cartão que instala adia, para conta liberada (4.13): só neste PC, sem gravar nada na conta.</summary>
+    public static readonly TimeSpan Adiamento = TimeSpan.FromDays(7);
 
     /// <summary>
-    /// A opção "Interface nova (beta)" em Configurações: para conta com convite, que aceitou ou que já escolheu. Aparece também com o PC desistido (religar é o caminho de volta) e sem o
-    /// WebView2 (ali fica desligada e abre o cartão que instala, 4.10).
+    /// A opção "Interface antiga" em Configurações. Só com uma conta que pode gravar a escolha (convidada, liberada ou que já escolheu). Quem é novo (<paramref name="nasceuNaNova"/>, o PC nasceu sem estado)
+    /// e está na interface nova não a vê; vê quem já usava o app, quem já escolheu e quem está na antiga agora (<paramref name="naAntiga"/>: ali ela é o caminho de volta, inclusive com o PC desistido,
+    /// sem o WebView2 ou com a casca em falha).
     /// </summary>
-    public static bool OpcaoVisivel(InterfaceNovaDaConta conta) => conta.Convite || conta.Aceita || conta.Escolheu; // Escolheu: quem recusou ou desligou religa por aqui
+    public static bool OpcaoVisivel(InterfaceNovaDaConta conta, bool nasceuNaNova = false, bool naAntiga = false) =>
+        (conta.Convite || conta.Aceita || conta.Escolheu) && (!nasceuNaNova || conta.Escolheu || naAntiga);
 
     /// <summary>Fechar o cartão conta como "Agora não" só quando a pessoa o fecha (X ou botão), não quando o app fecha ou a troca veio por outro caminho.</summary>
     public static bool FecharEhRecusa(CloseReason motivo, bool appSaindo, bool jaDecidido) => motivo == CloseReason.UserClosing && !appSaindo && !jaDecidido;
@@ -70,8 +86,14 @@ internal static class ConviteInterfaceNova
     /// </summary>
     public static DateTime? MarcoDaTelaInicial(DateTime? atual, bool visivel, bool parado, DateTime agora) => !visivel || !parado ? null : atual ?? agora;
 
-    /// <summary>A opção aparece ligada quando a conta aceitou e este PC não desistiu (desistido, a pessoa está na WinForms: ligar de novo é o que ela quer fazer).</summary>
-    public static bool OpcaoLigada(InterfaceNovaDaConta conta, bool pcDesistiu) => conta.Aceita && !pcDesistiu;
+    /// <summary>
+    /// "Interface antiga" reflete a escolha da conta e a desistência do PC: ligada se a conta não está liberada ou o PC desistiu. Desligar é pedir a nova (religa, ou instala).
+    /// A falta do WebView2 e a casca que só falhou nesta sessão não a ligam (senão quem quer a antiga não teria como dizer isso): a nota diz o que houve.
+    /// </summary>
+    public static bool AntigaLigada(InterfaceNovaDaConta conta, bool pcDesistiu) => !conta.Aceita || pcDesistiu;
+
+    /// <summary>A opção de Sistema mostra o botão "Instalar": a pessoa está na nova pela conta, e só falta o WebView2.</summary>
+    public static bool PedeInstalar(InterfaceNovaDaConta conta, bool pcDesistiu, bool temRuntime) => !temRuntime && !AntigaLigada(conta, pcDesistiu);
 }
 
 /// <summary>

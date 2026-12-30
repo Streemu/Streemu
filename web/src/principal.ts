@@ -154,7 +154,7 @@ async function iniciar(): Promise<void> {
   // Sem tema pedido, a vitrine segue o sistema (Automático); as telas seguem escuras, como as fotos do T7.
   // ?barra=ao-vivo mostra a barra com a própria live, "Assistindo (N)", selos, seletor de grupo e versão nova (só na casca de prova)
   const barra = tela === "casca" ? criarBarraFalsa(new URLSearchParams(location.search).get("barra"), new URLSearchParams(location.search).get("novas")) : undefined;
-  const falso = criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceNova")), undefined, barra);
+  const falso = criarMotorFalso(vistas, tema ?? (tela === "vitrine" ? "auto" : "escuro"), configDaProva(new URLSearchParams(location.search).get("interfaceAntiga")), undefined, barra);
   void ligarCatalogoDe(falso);
   await montarTela(raiz, falso, VERSAO_DE_PROVA, tela, new URLSearchParams(location.search).get("id")); // ?id=c-... abre o fichário de um amigo na prova
 }
@@ -163,13 +163,13 @@ async function iniciar(): Promise<void> {
 const ligarCatalogoDe = (motor: Motor): Promise<void> => (motor.modulo === undefined ? Promise.resolve() : ligarCatalogo(motor.modulo("emotes")));
 
 /**
- * Spec 053, só a prova: `?interfaceNova=1` (convidada, desligada), `ligada`, `live` (bloqueada) ou `erro` põe a opção "Interface nova (beta)" em Sistema e abre as Configurações nessa aba.
- * Sem o parâmetro, o padrão de sempre (a opção some, como numa conta sem convite).
+ * Spec 053, só a prova: `?interfaceAntiga=1` (desligada), `ligada`, `live` (bloqueada) ou `erro` põe a opção "Interface antiga" em Sistema e abre as Configurações nessa aba.
+ * Sem o parâmetro, o padrão de sempre (a opção some, como para quem é novo).
  */
 function configDaProva(modo: string | null): RespostaConfig {
   if (modo === null) return CONFIG_PADRAO;
-  const valores = { ...CONFIG_PADRAO.valores, interfaceNova: modo === "ligada", ...(modo === "erro" ? { interfaceNovaErro: "O servidor não gravou a escolha. Tente de novo em instantes." } : {}) };
-  return { valores, bloqueadas: modo === "live" ? { interfaceNova: "Disponível quando a live acabar." } : {}, irPara: "sistema" };
+  const valores = { ...CONFIG_PADRAO.valores, interfaceAntiga: modo === "ligada", ...(modo === "erro" ? { interfaceAntigaErro: "O servidor não gravou a escolha. Tente de novo em instantes." } : {}) };
+  return { valores, bloqueadas: modo === "live" ? { interfaceAntiga: "Disponível quando a live acabar." } : {}, irPara: "sistema" };
 }
 
 /** Motor do navegador em vez do falso. O falso continua o padrão: as fotos e as provas (`capturar.ps1`, `comparar-motores.mjs`) dependem dele. */

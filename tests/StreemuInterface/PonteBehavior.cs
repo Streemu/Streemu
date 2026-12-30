@@ -136,7 +136,7 @@ static class PonteBehavior
 
         // chave só de leitura e valor de tipo errado: o app recusa e nada muda; as opções de Live mudam pela página, pelo mesmo controle do WinForms
         bool sinalAntes = estado.LiveBadgeHidden;
-        await Js("chrome.webview.postMessage({v:1,id:'d1',tipo:'config.definir',dados:{chave:'interfaceNovaErro',valor:true}});'ok'");
+        await Js("chrome.webview.postMessage({v:1,id:'d1',tipo:'config.definir',dados:{chave:'interfaceAntigaErro',valor:true}});'ok'");
         await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ChaveDesconhecida) == 1, 5_000, $"config.definir de uma chave só de leitura deveria ser recusado: {Descreve(casca)}");
         await Js("chrome.webview.postMessage({v:1,id:'d2',tipo:'config.definir',dados:{chave:'dicasDeUso',valor:'sim'}});'ok'");
         await Ate(() => casca.Ponte.Contagem(Ponte.Motivo.ValorInvalido) == 1, 5_000, $"valor de tipo errado deveria ser recusado: {Descreve(casca)}");

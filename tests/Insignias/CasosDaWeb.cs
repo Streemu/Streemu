@@ -341,7 +341,7 @@ static class CasosDaWeb
                                 {
                                     Environment.SetEnvironmentVariable("STREEMU_UI", variavel);
                                     ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste();
-                                    var estado = new AppState { InterfaceWebLembrada = lembrada };
+                                    var estado = new AppState { InterfaceWebLembrada = lembrada, InterfacePadraoAplicada = true }; // PC que já abriu uma vez na nova (4.13): vale o que ele lembra
                                     var soltar = ChaveInterfaceWeb.Ligar(estado, s => s.Save());
                                     if (desistiu) FalhasDaCasca.Carregar(FalhasDaCasca.ParaDesistir);
                                     if (servidor is { } sim) ChaveInterfaceWeb.DefinirDaConta(sim);
@@ -356,7 +356,7 @@ static class CasosDaWeb
 
                     // grava no disco, e a abertura seguinte já vem ligada sem contar como a decisão do servidor
                     ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste();
-                    var um = new AppState();
+                    var um = new AppState { InterfacePadraoAplicada = true };
                     var solta = ChaveInterfaceWeb.Ligar(um, s => s.Save());
                     Exige(!ChaveInterfaceWeb.Ligada, "PC sem nada lembrado: interface de sempre");
                     ChaveInterfaceWeb.DefinirDaConta(true);
@@ -368,7 +368,12 @@ static class CasosDaWeb
                     var solta2 = ChaveInterfaceWeb.Ligar(AppState.Load(), s => s.Save());
                     Exige(ChaveInterfaceWeb.Ligada, "a abertura já vem na interface nova, antes de ler a conta");
                     ChaveInterfaceWeb.DefinirDaConta(false);
-                    Exige(!ChaveInterfaceWeb.Ligada && !AppState.Load().InterfaceWebLembrada, "freio de emergência: desliga na hora, mesmo na live, e apaga no disco");
+                    Exige(ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.LigadaNaChave && !AppState.Load().InterfaceWebLembrada, "primeira leitura com o app ocupado diz não: a tela não troca no meio da live, e o disco já esquece");
+                    ChaveInterfaceWeb.Zerar();
+                    Exige(ChaveInterfaceWeb.Ligada, "sair ou trocar de conta na live também não troca a tela");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(!ChaveInterfaceWeb.Ligada, "a live acabou: o não vale");
+                    ChaveInterfaceWeb.DefinirParado(false);
                     ChaveInterfaceWeb.DefinirDaConta(true);
                     Exige(!ChaveInterfaceWeb.Ligada, "no meio da sessão, na live, continua sem ligar");
                     ChaveInterfaceWeb.Zerar();
@@ -380,7 +385,7 @@ static class CasosDaWeb
                     // lembrança desligada e app ocupado na abertura: a primeira resposta do servidor ainda decide como antes
                     ChaveInterfaceWeb.ReiniciarParaTeste();
                     ChaveInterfaceWeb.DefinirParado(false);
-                    var solta3 = ChaveInterfaceWeb.Ligar(new AppState(), s => s.Save());
+                    var solta3 = ChaveInterfaceWeb.Ligar(new AppState { InterfacePadraoAplicada = true }, s => s.Save());
                     Exige(!ChaveInterfaceWeb.Ligada, "nada lembrado");
                     ChaveInterfaceWeb.DefinirDaConta(true);
                     Exige(ChaveInterfaceWeb.Ligada, "ler a lembrança não é a decisão do servidor");
@@ -407,7 +412,7 @@ static class CasosDaWeb
         });
         caso("web-casca-instalacao-nova-comeca-na-interface-nova", () =>
         {
-            // spec 053, 4.12: PC sem estado salvo abre na nova e aceita por quem nunca escolheu; quem já usava, recusou ou não tem o runtime segue como antes
+            // spec 053, 4.12: PC sem estado salvo abre na nova e aceita por quem nunca escolheu; quem já usava (4.13: abre uma vez na nova, sem aceitar por ele), recusou ou não tem o runtime segue o servidor
             var pasta = Directory.CreateTempSubdirectory("streemu-nova-").FullName;
             var anterior = AppState.ArquivoParaTeste;
             var telemetria = CascaWeb.Telemetria;
@@ -486,15 +491,103 @@ static class CasosDaWeb
                     Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)) == (1, 0, true) && !ChaveInterfaceWeb.Ligada, "sem o WebView2: a de sempre, com o convite que instala");
 
                     Zerado(); new AppState().Save(); Abrir(runtime: true);
-                    Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)).Aceites == 0, "quem já usava o app não muda");
-                    File.WriteAllText(arquivo, "{ estragado"); Abrir(runtime: true);
-                    Exige(!ChaveInterfaceWeb.Ligada, "arquivo que não abre não é instalação nova");
+                    Exige(!ChaveInterfaceWeb.InstalacaoNova && Entrar(Conta(false, true, false)).Aceites == 0 && !ChaveInterfaceWeb.Ligada, "quem já usava o app não é aceito por ela: vale o servidor");
+                    File.WriteAllText(arquivo, "{ estragado"); var estragado = Abrir(runtime: true);
+                    Exige(!ChaveInterfaceWeb.InstalacaoNova && !estragado.NasceuNaInterfaceNova, "arquivo que não abre não é instalação nova");
 
                     Zerado(); Environment.SetEnvironmentVariable("STREEMU_UI", "winforms"); Abrir(runtime: true);
                     Exige(!ChaveInterfaceWeb.Ligada && Entrar(Conta(false, true, false)).Aceites == 0, "STREEMU_UI=winforms vence e não aceita nada");
                 });
             }
             finally { foreach (var s in soltar) s(); CascaWeb.Telemetria = telemetria; FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); AppState.ArquivoParaTeste = anterior; try { Directory.Delete(pasta, true); } catch { } }
+        });
+        caso("web-casca-pc-antigo-abre-na-interface-nova", () =>
+        {
+            // spec 053, 4.13: a interface nova é o padrão. O PC que já existia abre nela uma vez, antes de ler a conta; depois manda o servidor, e quem é novo não vê a opção de voltar
+            var pasta = Directory.CreateTempSubdirectory("streemu-padrao-").FullName;
+            var anterior = AppState.ArquivoParaTeste;
+            var soltar = new List<Action>();
+            string arquivo = Path.Combine(pasta, "estado.json");
+            AppState Abrir(bool runtime = true)
+            {
+                foreach (var s in soltar) s();
+                soltar.Clear();
+                ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste();
+                var e = AppState.Load();
+                soltar.Add(ChaveInterfaceWeb.Ligar(e, x => x.Save(), () => runtime));
+                return e;
+            }
+            void Antigo() { File.WriteAllText(arquivo, "{}"); } // estado.json de antes dos campos novos
+            try
+            {
+                AppState.ArquivoParaTeste = arquivo;
+                ComVariaveis([("STREEMU_UI", null)], () =>
+                {
+                    Antigo(); Abrir(runtime: false);
+                    Exige(!ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.PrimeiraAbertura && !AppState.Load().InterfacePadraoAplicada, "sem o WebView2 nada é marcado: vale quando o runtime existir");
+                    // PC sem o runtime com a conta liberada já lembrada: instala o WebView2 e reinicia. O perfil nasce nesta abertura, então vale o prazo longo
+                    new AppState { InterfaceWebLembrada = true }.Save(); Abrir(runtime: false);
+                    Exige(!ChaveInterfaceWeb.PrimeiraAbertura, "ainda sem o runtime não há primeira abertura");
+                    Abrir();
+                    Exige(ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.PrimeiraAbertura, "com o runtime e a lembrança já ligada: prazo longo nesta abertura");
+                    Abrir();
+                    Exige(ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.PrimeiraAbertura, "só nesta");
+                    // abertura forçada com link de assistir: a primeira leitura diz não com o app ocupado, e a tela só troca quando parar
+                    Antigo(); Abrir();
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    ChaveInterfaceWeb.DefinirDaConta(false, new(false, false, true));
+                    Exige(ChaveInterfaceWeb.Ligada, "aberta à força e ocupada: não troca no meio");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(!ChaveInterfaceWeb.Ligada, "parou: vai para a antiga");
+                    Antigo();
+                    var e = Abrir();
+                    Exige(ChaveInterfaceWeb.Ligada && ChaveInterfaceWeb.PrimeiraAbertura && !ChaveInterfaceWeb.InstalacaoNova && !e.NasceuNaInterfaceNova, "PC antigo com o runtime: abre na nova, com o prazo longo, antes de ler a conta");
+                    Exige(AppState.Load() is { InterfacePadraoAplicada: true, InterfaceWebLembrada: true }, "guardado no disco");
+                    Abrir();
+                    Exige(ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.PrimeiraAbertura, "a segunda abertura é uma abertura como as outras, pela lembrança");
+                    ChaveInterfaceWeb.DefinirDaConta(false, new(false, false, true));
+                    Exige(!ChaveInterfaceWeb.Ligada, "o servidor disse não (escolheu a antiga depois do padrão): desliga");
+                    for (int i = 0; i < 2; i++)
+                    {
+                        Abrir();
+                        Exige(!ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.PrimeiraAbertura, "e nenhuma abertura volta a forçar a nova");
+                        ChaveInterfaceWeb.DefinirDaConta(false, new(false, false, true));
+                        Exige(!ChaveInterfaceWeb.Ligada, "continua na antiga depois de ler a conta");
+                    }
+                    // escolheu a antiga num PC sem o runtime (nada aplicado ainda): quando o runtime aparecer, não é forçado
+                    Antigo(); Abrir(runtime: false);
+                    ChaveInterfaceWeb.DefinirDaConta(true, new(false, true));
+                    var escolhe = new EscolhaDaInterface(_ => Task.FromResult(new Streemu.Net.ResultadoVisual(Streemu.Net.FalhaDoVisual.Nenhuma, InterfaceNova: new(false, false, true))), () => { }, () => { });
+                    Exige(escolhe.Escolher(false, reiniciar: false).GetAwaiter().GetResult() == null && AppState.Load() is { InterfacePadraoAplicada: true, InterfaceWebLembrada: false }, "desligar marca o PC como já decidido");
+                    Abrir();
+                    Exige(!ChaveInterfaceWeb.Ligada, "a abertura seguinte fica na antiga");
+
+                    // quem é novo não vê a opção na interface nova; quem já usava, quem escolheu e quem está na antiga veem
+                    var liberada = new Streemu.Net.InterfaceNovaDaConta(false, true);
+                    var escolheu = new Streemu.Net.InterfaceNovaDaConta(false, true, true);
+                    File.Delete(arquivo);
+                    var novo = Abrir(); novo.Save(); ChaveInterfaceWeb.DefinirDaConta(true, liberada);
+                    Exige(AppState.Load() is { NasceuNaInterfaceNova: true, InstalacaoNova: false }, "nasceu na nova: o campo fica para sempre");
+                    Exige(!ConviteInterfaceNova.OpcaoVisivel(liberada, nasceuNaNova: true, naAntiga: false), "quem é novo não sabe que existe uma antiga");
+                    Exige(ConviteInterfaceNova.OpcaoVisivel(liberada, nasceuNaNova: true, naAntiga: true), "na antiga (falha, desistência, sem o runtime) a opção é o caminho de volta");
+                    Exige(ConviteInterfaceNova.OpcaoVisivel(escolheu, nasceuNaNova: true, naAntiga: false), "quem já escolheu continua vendo");
+                    Exige(ConviteInterfaceNova.OpcaoVisivel(liberada, nasceuNaNova: false, naAntiga: false), "quem já usava o app vê");
+                    Exige(!ConviteInterfaceNova.OpcaoVisivel(default, nasceuNaNova: false, naAntiga: true), "sem resposta da conta não há onde gravar a escolha");
+
+                    // PC sem o WebView2, conta liberada: o cartão que instala aparece; "Agora não" só adia neste PC
+                    Exige(ConviteInterfaceNova.PodeConvidar(liberada, null, false, true, jaLigada: true, semRuntime: true), "liberada sem o runtime: oferece instalar, mesmo sem convite");
+                    Exige(!ConviteInterfaceNova.PodeConvidar(liberada, null, false, true, jaLigada: true, semRuntime: true, adiada: true), "adiado neste PC: não volta agora");
+                    Exige(!ConviteInterfaceNova.PodeConvidar(liberada, null, false, false, semRuntime: true), "nunca na live, filme ou transferência");
+                    Exige(!ConviteInterfaceNova.PodeConvidar(new(false, false, true), null, false, true, semRuntime: true), "quem escolheu a antiga não é chamado");
+                    Exige(!ConviteInterfaceNova.PodeConvidar(liberada, "winforms", false, true, semRuntime: true) && !ConviteInterfaceNova.PodeConvidar(liberada, null, true, true, semRuntime: true), "nem com STREEMU_UI ou PC desistido");
+                    Exige(!ConviteInterfaceNova.PodeConvidar(liberada, null, false, true), "com o runtime, conta liberada não tem cartão");
+                    Exige(ConviteInterfaceNova.Adiamento == TimeSpan.FromDays(7), "adia 7 dias");
+                    var ate = DateTime.UtcNow + ConviteInterfaceNova.Adiamento;
+                    new AppState { OfertaWebView2AdiadaAte = ate }.Save();
+                    Exige(AppState.Load().OfertaWebView2AdiadaAte == ate, "a data do adiamento fica no estado.json");
+                });
+            }
+            finally { foreach (var s in soltar) s(); FalhasDaCasca.ZerarParaTeste(); ChaveInterfaceWeb.ReiniciarParaTeste(); AppState.ArquivoParaTeste = anterior; try { Directory.Delete(pasta, true); } catch { } }
         });
         caso("web-casca-tres-falhas-seguidas-deixam-o-pc-na-winforms", () =>
         {
@@ -564,8 +657,11 @@ static class CasosDaWeb
             Exige(ConviteInterfaceNova.MarcoDaTelaInicial(marco, true, false, t0.AddSeconds(9)) == null, "na live o marco zera");
             Exige(ConviteInterfaceNova.MarcoDaTelaInicial(null, true, true, t0.AddSeconds(60)) == t0.AddSeconds(60), "depois da live a espera começa de novo");
             Exige(ConviteInterfaceNova.MarcoDaTelaInicial(marco, false, true, t0.AddSeconds(9)) == null, "janela escondida: zera");
-            Exige(ConviteInterfaceNova.OpcaoLigada(new(false, true), false) && !ConviteInterfaceNova.OpcaoLigada(new(false, true), true) && !ConviteInterfaceNova.OpcaoLigada(convite, false),
-                "ligada só com a conta aceita e o PC que não desistiu");
+            Exige(!ConviteInterfaceNova.AntigaLigada(new(false, true), false) && ConviteInterfaceNova.AntigaLigada(new(false, true), true)
+                && ConviteInterfaceNova.AntigaLigada(convite, false) && ConviteInterfaceNova.AntigaLigada(new(false, false, true), false), "\"Interface antiga\" é a escolha da conta e a desistência do PC");
+            Exige(ConviteInterfaceNova.PedeInstalar(new(false, true), false, temRuntime: false), "conta liberada sem o WebView2: interruptor desligado e botão Instalar");
+            Exige(!ConviteInterfaceNova.PedeInstalar(new(false, true), false, temRuntime: true) && !ConviteInterfaceNova.PedeInstalar(new(false, true), true, temRuntime: false)
+                && !ConviteInterfaceNova.PedeInstalar(new(false, false, true), false, temRuntime: false), "com o runtime, PC desistido ou quem escolheu a antiga: sem o botão");
         });
         caso("web-convite-interface-nova-escolhas", () =>
         {
@@ -596,7 +692,8 @@ static class CasosDaWeb
         });
         caso("web-convite-interface-nova-casca-nao-liga-na-live", () =>
         {
-            // spec 053, 4.6: aceitou e a live começou durante o POST; a leitura da conta liga a chave no meio da live: a casca espera o app parar. Desligar não espera.
+            // spec 053, 4.6: a casca não troca no meio da live. Aceitou e a live começou durante o POST: ligar espera parar. A releitura da conta diz não (ou a conta muda): desligar também espera.
+            // Variável winforms e PC desistido não esperam.
             ComVariaveis([("STREEMU_UI", null)], () =>
             {
                 int avisos = 0;
@@ -623,9 +720,35 @@ static class CasosDaWeb
                     ChaveInterfaceWeb.DefinirParado(false);
                     Exige(ChaveInterfaceWeb.Ligada, "já ligada: a live seguinte não a derruba");
                     ChaveInterfaceWeb.DefinirDaConta(false);
-                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 4, "desligar vale na hora, mesmo na live");
+                    Exige(ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.LigadaNaChave && avisos == 3, "não liberado no meio da live: a casca fica, sem avisar ninguém");
                     ChaveInterfaceWeb.DefinirDaConta(true);
-                    Exige(!ChaveInterfaceWeb.Ligada, "religar na live também espera");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(ChaveInterfaceWeb.Ligada && avisos == 3, "voltou a sim antes de parar: nada troca");
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    ChaveInterfaceWeb.DefinirDaConta(false);
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 4, "a live acabou: desliga e avisa uma vez");
+
+                    // sair ou trocar de conta na live, sem nada lembrado (ex.: escolheu a antiga e a live recusou o reinício)
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    ChaveInterfaceWeb.Esquecer();
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    ChaveInterfaceWeb.Zerar();
+                    Exige(ChaveInterfaceWeb.Ligada && !ChaveInterfaceWeb.LigadaNaChave && avisos == 5, "troca de conta na live: a tela espera");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 6, "parou: aplica");
+
+                    ChaveInterfaceWeb.DefinirDaConta(true);
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    for (int i = 0; i < FalhasDaCasca.ParaDesistir; i++) FalhasDaCasca.RegistrarFalha();
+                    Exige(!ChaveInterfaceWeb.Ligada && avisos == 8, "PC desistido: sai na hora, mesmo na live");
+                    ChaveInterfaceWeb.DefinirParado(true);
+                    FalhasDaCasca.Religar();
+                    ChaveInterfaceWeb.DefinirParado(false);
+                    Exige(ChaveInterfaceWeb.Ligada, "religado com o app parado");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", "winforms");
+                    Exige(!ChaveInterfaceWeb.Ligada, "STREEMU_UI=winforms vale na hora, mesmo na live");
+                    Environment.SetEnvironmentVariable("STREEMU_UI", null);
                 }
                 finally { ChaveInterfaceWeb.Mudou -= Ouvir; ChaveInterfaceWeb.ReiniciarParaTeste(); FalhasDaCasca.ZerarParaTeste(); }
             });
@@ -829,6 +952,7 @@ static class CasosDaWeb
                 ("recusou_antes", M(new(true, false, true), semRuntime: true), "o mesmo num PC sem o runtime"),
                 ("sem_runtime", M(aceita, ligada: true, semRuntime: true), "aceita sem o runtime"),
                 ("sem_runtime", M(convidada, semRuntime: true), "convidada sem o runtime"),
+                ("sem_runtime", M(new(false, true), semRuntime: true), "liberada pelo padrão, sem escolha gravada, sem o runtime"),
                 ("sem_runtime", M(sem, ligada: true, falha: MotivoDoFallbackWeb.RuntimeAusente), "a casca achou o runtime ausente"),
                 ("falhou", M(aceita, ligada: true, falha: MotivoDoFallbackWeb.CriarDemorou), "não abriu"),
                 ("falhou", M(aceita, ligada: true, falha: MotivoDoFallbackWeb.ProcessoCaiu), "caiu"),

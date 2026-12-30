@@ -14,14 +14,16 @@ namespace Streemu.Ui.Web;
 /// A chave da interface web (spec 048, 3.1): quem decide se a casca WebView2 abre. <c>STREEMU_UI=web</c> liga e <c>STREEMU_UI=winforms</c> força desligado, em qualquer build (sem opção visível);
 /// sem a variável vale a chave da conta (campo <c>interfaceWeb</c> da resposta de <c>GET /conta/insignia</c>, lido junto com o <c>insignias07</c>; ausente = falso).
 /// Desde 2026-12-23 o PC LEMBRA a última resposta confirmada do servidor (<c>AppState.InterfaceWebLembrada</c>): sem resposta, com erro, sem conta ou em conta trocada vale a lembrada, e o app já abre
-/// (e mostra a entrada) na interface nova. "Não liberado" explícito apaga a lembrança e desliga na hora. Desde a 1.0.1, instalação nova com o WebView2 nasce ligada (spec 053, 4.12).
+/// (e mostra a entrada) na interface nova. "Não liberado" explícito apaga a lembrança na hora e desliga; com o app ocupado, a tela só troca quando ele parar (4.6). Desde a 1.0.1, instalação nova com o WebView2 nasce ligada (spec 053, 4.12).
+/// Desde a spec 053, 4.13 (interface nova como padrão), o PC que já existia e tem o WebView2 também abre nela uma vez, antes de ler a conta (<c>AppState.InterfacePadraoAplicada</c>).
 /// </summary>
 internal static class ChaveInterfaceWeb
 {
     static bool? _doServidor; // o que o servidor disse da conta de agora; nulo = ainda não disse (vale o lembrado)
     static bool _lembrada;
     static bool _instalacaoNova; // spec 053, 4.12: até a primeira resposta definitiva do servidor
-    static Action? _aoDecidirInstalacao;
+    static bool _ligouPeloPadrao; // spec 053, 4.13: esta abertura é a primeira deste PC na interface nova
+    static Action? _aoDecidirInstalacao, _aoAplicarPadrao;
     static bool _ultima;
     static readonly object _trava = new();
 
@@ -42,7 +44,7 @@ internal static class ChaveInterfaceWeb
         _ => daConta && !pcDesistiu,
     };
 
-    /// <summary>O mesmo que <see cref="Ligada"/> sem a trava da live e sem mexer em nada: só para a telemetria ler de outra thread.</summary>
+    /// <summary>O mesmo que <see cref="Ligada"/> sem a trava da live (nos dois sentidos) e sem mexer em nada: é a chave, não o que está na tela. Lida também pela telemetria, de outra thread.</summary>
     internal static bool LigadaNaChave => Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), ChaveDoPc, FalhasDaCasca.PcDesistiu);
 
     /// <summary>
@@ -63,10 +65,19 @@ internal static class ChaveInterfaceWeb
     {
         get
         {
-            bool quer = Efetiva(Environment.GetEnvironmentVariable("STREEMU_UI"), ChaveDoPc, FalhasDaCasca.PcDesistiu);
+            string? variavel = Environment.GetEnvironmentVariable("STREEMU_UI");
+            bool desistiu = FalhasDaCasca.PcDesistiu;
+            bool quer = Efetiva(variavel, ChaveDoPc, desistiu);
+            bool soDaConta = !quer && Efetiva(variavel, true, desistiu); // o "não" é só da chave da conta: com ela ligada, seria "sim" (winforms e PC desistido não)
             lock (_trava)
             {
-                if (quer && !_ligadaAplicada && !_parado && _decidida) return false; // spec 053, 4.6: depois de a casca ser decidida na sessão, ela nunca LIGA no meio da live (aceitou e a live começou durante o POST); espera o app parar. A primeira leitura da conta decide como no #627, mesmo ocupado (link de assistir). Desligar segue na hora (falha da casca)
+                if (!_parado) // spec 053, 4.6: a casca não troca no meio da live
+                {
+                    // depois de decidida na sessão, ela não LIGA (aceitou e a live começou durante o POST). A primeira leitura da conta decide como no #627, mesmo ocupado (link de assistir)
+                    if (quer && !_ligadaAplicada && _decidida) return false;
+                    // nem DESLIGA por causa da conta (releitura de 5 em 5 min, primeira leitura depois da abertura forçada, troca de conta). Variável, PC desistido e falha da casca seguem na hora
+                    if (soDaConta && _ligadaAplicada) return true;
+                }
                 _ligadaAplicada = quer;
                 return quer;
             }
@@ -102,11 +113,25 @@ internal static class ChaveInterfaceWeb
         Avisar();
         void Gravar(bool v) { estado.InterfaceWebLembrada = v; salvar(estado); }
         void Decidiu() { estado.InstalacaoNova = false; salvar(estado); }
+        void Aplicou() { if (!estado.InterfacePadraoAplicada) { estado.InterfacePadraoAplicada = true; salvar(estado); } }
         LembradaMudou += Gravar;
         _aoDecidirInstalacao = Decidiu;
-        if (estado.InstalacaoNova && (temRuntime ?? AmbienteWeb.Disponivel)()) { Lembrar(true); Avisar(); } // sem o runtime fica na de sempre, e o convite oferece instalar
-        return () => { LembradaMudou -= Gravar; if (_aoDecidirInstalacao == Decidiu) _aoDecidirInstalacao = null; };
+        _aoAplicarPadrao = Aplicou;
+        // PC novo, ou PC que já existia e ainda não abriu na interface nova (4.13): abre nela antes de ler a conta; a resposta do servidor manda depois, como sempre.
+        // Sem o runtime nada é marcado: vale quando ele existir (e o cartão oferece instalar).
+        if ((estado.InstalacaoNova || !estado.InterfacePadraoAplicada) && (temRuntime ?? AmbienteWeb.Disponivel)())
+        {
+            // lido antes do Aplicou, que marca o campo. Vale mesmo com o PC já lembrando: é a primeira casca daqui (ex.: o WebView2 acabou de ser instalado), e o perfil nasce agora
+            lock (_trava) _ligouPeloPadrao = !estado.InterfacePadraoAplicada;
+            Aplicou(); // são duas gravações (esta e a do Lembrar): marcar primeiro, para um app fechado entre elas não voltar a forçar
+            Lembrar(true);
+            Avisar();
+        }
+        return () => { LembradaMudou -= Gravar; if (_aoDecidirInstalacao == Decidiu) _aoDecidirInstalacao = null; if (_aoAplicarPadrao == Aplicou) _aoAplicarPadrao = null; };
     }
+
+    /// <summary>O perfil do WebView2 pode estar nascendo (instalação nova, ou a primeira abertura deste PC na interface nova): vale o prazo longo de criação.</summary>
+    public static bool PrimeiraAbertura { get { lock (_trava) return _instalacaoNova || _ligouPeloPadrao; } }
 
     /// <summary>
     /// Instalação nova já aberta na interface nova, com uma conta convidada que nunca escolheu: o app aceita por ela (spec 053, 4.12; <see cref="InterfaceNovaPadrao"/>). Quem recusou, desligou ou não
@@ -139,6 +164,8 @@ internal static class ChaveInterfaceWeb
     {
         lock (_trava) _doServidor ??= _lembrada; // sem leitura ainda, a de agora não muda por causa do esquecimento
         Lembrar(false);
+        try { _aoAplicarPadrao?.Invoke(); } // escolheu a antiga: nenhuma abertura volta a forçar a nova
+        catch (Exception e) { Log.Info($"Interface web: não consegui guardar a escolha deste PC ({e.GetType().Name})."); }
     }
 
     /// <summary>
@@ -151,7 +178,7 @@ internal static class ChaveInterfaceWeb
     /// <summary>Dispara quando o valor de <see cref="Ligada"/> muda. Chamado na thread de quem leu a conta; quem ouve não deve assumir a thread da tela.</summary>
     public static event Action? Mudou;
 
-    /// <summary>O que a leitura da conta disse (só resposta do servidor, nunca uma falha). A primeira leitura da sessão decide a casca sem a trava da live (spec 053, 4.6); as seguintes que ligarem com o app ocupado esperam ele parar.</summary>
+    /// <summary>O que a leitura da conta disse (só resposta do servidor, nunca uma falha). Com o app ocupado, a casca não troca (spec 053, 4.6): desligar espera sempre; ligar espera depois da primeira leitura da sessão, que decide mesmo ocupado.</summary>
     public static void DefinirDaConta(bool liberado, InterfaceNovaDaConta interfaceNova = default)
     {
         lock (_trava) { _doServidor = liberado; _interfaceNova = interfaceNova; }
@@ -178,8 +205,8 @@ internal static class ChaveInterfaceWeb
     internal static void ReiniciarParaTeste()
     {
         LembradaMudou = null;
-        _aoDecidirInstalacao = null;
-        lock (_trava) _lembrada = _instalacaoNova = false;
+        _aoDecidirInstalacao = _aoAplicarPadrao = null;
+        lock (_trava) _lembrada = _instalacaoNova = _ligouPeloPadrao = false;
         ZerarParadoParaTeste();
         Zerar();
     }

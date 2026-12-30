@@ -657,8 +657,8 @@ static class CascaWebBehavior
         Chamar("AvancarRecuperacao");
         Check(faixa.Visible && faixa.Parent == form, "o aviso de falha aparece");
         Chamar("AtualizarOpcaoInterfaceNova");
-        Check(Ler<CheckBox>("_interfaceNovaOpcao").Checked && Ler<Label>("_interfaceNovaNota").Text == AvisoDaCasca.NotaFalhou && Ler<bool>("_interfaceNovaTentarNaTela"),
-            "em Sistema a opção segue ligada, diz que não abriu e tem o Tentar de novo");
+        Check(!Ler<CheckBox>("_interfaceAntigaOpcao").Checked && Ler<Label>("_interfaceNovaNota").Text == AvisoDaCasca.NotaFalhou && Ler<bool>("_interfaceNovaTentarNaTela"),
+            "em Sistema Interface antiga segue desligada, a nota diz que não abriu e há o Tentar de novo");
 
         // nada antes da hora, e nada com um pedido de assistir pendente
         Check(Ler<CascaWeb?>("_cascaEmProva") == null, "antes dos 30 s não há tentativa sozinha");

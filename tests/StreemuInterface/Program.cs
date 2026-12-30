@@ -12,9 +12,31 @@ static class Program
     static readonly BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
     [STAThread] static int Main(string[] args)
     {
+        var telemetria = IsolarTelemetria();
         try { Run(args); return 0; }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        finally { try { if (telemetria != null && Directory.Exists(telemetria)) Directory.Delete(telemetria, true); } catch { } }
     }
+
+    /// <summary>
+    /// Põe a pasta da telemetria numa temporária só deste processo e devolve o caminho dela (nulo: quem chamou já deu uma STREEMU_TEST_DIR). Sem isso a página Diagnóstico lia o
+    /// <c>historico-envios.json</c> de quem roda o teste e o marcava como visto, e o tempo do <c>--ajustes-custo</c> dependia de quantos envios o PC tinha (2026-12-29: 0,3 s vazio, 2,8 a 4,3 s
+    /// com o histórico real). A variável não fica ligada porque muda a abertura do MainForm; <see cref="Streemu.Telemetria.Pasta.Raiz"/> só a lê uma vez, aqui.
+    /// </summary>
+    static string? IsolarTelemetria()
+    {
+        const string variavel = "STREEMU_TEST_DIR";
+        if (Environment.GetEnvironmentVariable(variavel) != null) return null;
+        string pasta = Path.Combine(Path.GetTempPath(), "streemu-interface-" + Environment.ProcessId);
+        Environment.SetEnvironmentVariable(variavel, pasta);
+        try
+        {
+            if (!Streemu.Telemetria.Pasta.Raiz.StartsWith(pasta, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("a pasta da telemetria já tinha sido lida: o teste usaria a de verdade");
+        }
+        finally { Environment.SetEnvironmentVariable(variavel, null); }
+        return pasta;
+    }
+
     static void Run(string[] args)
     {
         Environment.SetEnvironmentVariable("STREEMU_NOSTATE", "1");

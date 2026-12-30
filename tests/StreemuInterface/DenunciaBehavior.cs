@@ -160,10 +160,11 @@ static class DenunciaBehavior
         // sem gancho (como a prévia da própria live) não há bandeira
         using (var semGancho = PlayerOverlay.ShowFor(viewer, () => "720p", () => [], stage: stage))
         {
+            Field<System.Windows.Forms.Timer>(semGancho, "_tick").Stop(); // escondida pelo relógio, a barra passaria aqui mesmo com a bandeira nela
             semGancho.Bounds = new Rectangle(-8000, 0, 1000, semGancho.LogicalToDeviceUnits(48));
             semGancho.Show();
             Application.DoEvents();
-            Check(!Field<Button>(semGancho, "_report").Visible, "a bandeira apareceu sem gancho de denúncia");
+            Check(semGancho.Visible && !Field<Button>(semGancho, "_report").Visible, "a bandeira apareceu sem gancho de denúncia");
             semGancho.Close();
         }
 
@@ -171,6 +172,7 @@ static class DenunciaBehavior
         int opened = 0; string? notice = null; Func<byte[]?>? lastCapture = () => Jpeg;
         var hook = new PlayerOverlay.ReportHook(() => alvo, (_, capture) => { opened++; lastCapture = capture; }, text => notice = text);
         using var overlay = PlayerOverlay.ShowFor(viewer, () => "1392p 60 FPS", () => [], stage: stage, report: hook);
+        Field<System.Windows.Forms.Timer>(overlay, "_tick").Stop(); // sem player o relógio (100 ms) esconde a barra, e com ela os botões, se cair no DoEvents do laço abaixo
         var report = Field<Button>(overlay, "_report");
         Check(report.AccessibleName == "Denunciar esta live" && report.Width > 0, "bandeira sem nome acessível ou sem tamanho");
         foreach (int width in new[] { 1600, 1000, 560, 330, 240 })

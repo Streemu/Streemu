@@ -351,6 +351,7 @@ CasosDoPalco.Registrar(Caso); // Ui/Web/PalcoDaPonte.cs: o palco das lives (CONT
 CasosDosEmotes.Registrar(Caso); // Ui/Reacoes: os emotes da Mumu no cartão e a lista igual à da página (spec 041, 4.1)
 CasosDoIsolamento.Registrar(Caso); // interface só web: regras puras e a trava de janela WinForms nova (spec 048)
 CasosDoWebView2.Registrar(Caso); // instalar o WebView2 sem sair do app (spec 053, 4.10), tudo simulado
+CasosDoWebView2.RegistrarAFalta(Caso); // confirmar a falta antes de abrir o cartão sozinho, e os tetos de espera
 Caso("dica-acha-so-dentro-da-area", () =>
 {
     using var dica = new DicaDeInsignia();

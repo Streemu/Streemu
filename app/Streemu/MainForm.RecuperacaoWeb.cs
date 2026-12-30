@@ -40,7 +40,7 @@ public sealed partial class MainForm
     int _liveComecando;
 
     /// <summary>Uma tentativa nova agora seria uma troca no meio de alguma coisa? Live, assistir (também começando), pedido pendente, filme, arquivo ou atualização: espera.</summary>
-    bool AppParadoParaRecuperar => AppParadoParaTrocar && !TransferindoArquivo && !InstalandoWebView2 && !_preparationBusy && _liveComecando == 0;
+    bool AppParadoParaRecuperar => AppParadoParaTrocar && !TransferindoArquivo && !CartaoInstalandoWebView2 && !_preparationBusy && _liveComecando == 0;
 
     /// <summary><paramref name="peloBotao"/>: a pessoa pediu, então vale em qualquer tela; sozinha, fora da entrada e só na inicial ou com a janela fora de vista (não troca a tela debaixo de quem está usando).</summary>
     bool PodeRecuperar(bool peloBotao) =>
@@ -52,6 +52,15 @@ public sealed partial class MainForm
     {
         _tentativasDaCasca.Falhou(motivo);
         if (!_avisoDaCascaFechado) _avisoDaCasca = motivo;
+    }
+
+    /// <summary>A falta do WebView2 era passageira (spec 053, 4.10): a casca entra na recuperação de sempre (4.5), que só troca com o app parado, e o aviso de falta sai.</summary>
+    void AFaltaDoRuntimeNaoSeConfirmou()
+    {
+        if (!CascaWeb.Sessao.FaltaNaoSeConfirmou()) return;
+        _tentativasDaCasca.Falhou(MotivoDoFallbackWeb.CriarFalhou);
+        _avisoDaCasca = null;
+        AtualizarAvisoDaCasca();
     }
 
     /// <summary>Do tique de 1 s. Instância de teste automático não tenta nem avisa sozinha (quem testa chama <see cref="AvancarRecuperacao"/>).</summary>
@@ -168,6 +177,7 @@ public sealed partial class MainForm
         _provaDoBotaoFalhou = _provaPeloBotao;
         LargarProvaDaCasca();
         _tentativasDaCasca.FalhouATentativa(); // qualquer que seja o motivo dela: o da sessão continua o de antes
+        _avisoDaCasca ??= motivo; // a falta que não se confirmou tirou o aviso: se a volta falhar, a pessoa fica sabendo
         AtualizarAvisoDaCasca();
         AtualizarOpcaoInterfaceNova();
     }

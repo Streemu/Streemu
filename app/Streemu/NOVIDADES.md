@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Correções
+- **Instalar o WebView2 conserta sozinho uma instalação quebrada:** se os arquivos dele sumiram do PC, clique em Consertar e instalar e depois em Sim. O cartão mostra cada etapa. Se faltar espaço em disco, o app diz quanto.
 - **Configurações mais rápidas na interface antiga:** a página Diagnóstico podia levar segundos para abrir. Agora abre bem mais rápido, e Perfil e Aparência também.
 
 ## 1.0.2 — 2026-12-29

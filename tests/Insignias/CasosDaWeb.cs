@@ -883,6 +883,29 @@ static class CasosDaWeb
             sessao.AoCair(CoreWebView2ProcessFailedKind.RenderProcessExited);
             Exige(sessao.Pegajoso && sessao.FicariaPegajoso(0), "com duas, pegajosa");
         });
+        caso("web-casca-falta-do-runtime-nao-confirmada-vira-criar-falhou", () =>
+        {
+            try
+            {
+                FalhasDaCasca.ZerarParaTeste();
+                var limpa = new EstadoDaCasca();
+                Exige(!limpa.FaltaNaoSeConfirmou() && limpa.Fallback == null, "sem falha, nada muda");
+                foreach (var motivo in Enum.GetValues<MotivoDoFallbackWeb>().Where(m => m != MotivoDoFallbackWeb.RuntimeAusente))
+                {
+                    var outra = new EstadoDaCasca();
+                    outra.RegistrarFalha(motivo);
+                    Exige(!outra.FaltaNaoSeConfirmou() && outra.Fallback == motivo, $"{motivo}: continua");
+                }
+                var sessao = new EstadoDaCasca();
+                sessao.RegistrarFalha(MotivoDoFallbackWeb.RuntimeAusente);
+                Exige(!TentativasDaCasca.SeTenta(sessao.Fallback), "a falta do runtime sozinha não é tentada de novo");
+                Exige(sessao.FaltaNaoSeConfirmou() && sessao.Fallback == MotivoDoFallbackWeb.CriarFalhou && TentativasDaCasca.SeTenta(sessao.Fallback) && !sessao.PodeAbrir, "vira criação que falhou: a recuperação tenta");
+                Exige(!sessao.FaltaNaoSeConfirmou() && FalhasDaCasca.Seguidas == 0, $"uma vez só, e o contador do PC não anda ({FalhasDaCasca.Seguidas})");
+                sessao.Recuperar();
+                Exige(sessao.Fallback == null && sessao.PodeAbrir, "recuperada");
+            }
+            finally { FalhasDaCasca.ZerarParaTeste(); }
+        });
         caso("web-casca-recuperada-fecha-como-sessao-boa", () =>
         {
             try

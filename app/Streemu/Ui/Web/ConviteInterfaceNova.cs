@@ -1,4 +1,5 @@
 using Streemu.Net;
+using Streemu.Telemetria;
 using Streemu.Util;
 
 namespace Streemu.Ui.Web;
@@ -26,18 +27,34 @@ internal static class ConviteInterfaceNova
     public const string TituloSemRuntime = "Instalar o WebView2";
     public const string TextoSemRuntime = "O Streemu precisa do WebView2, um componente gratuito da Microsoft. Clique em Instalar e usar: o app instala e reinicia.";
     public const string InstalarEUsar = "Instalar e usar", Cancelar = "Cancelar", TentarDeNovo = "Tentar de novo", AbrirPagina = "Abrir página da Microsoft";
-    public const string Baixando = "Baixando da Microsoft...", Conferindo = "Conferindo o arquivo...", Instalando = "Instalando... pode levar alguns minutos.";
+    // As etapas que o cartão mostra enquanto instala, e o que está rodando de verdade nas do pedido e da instalação.
+    public const string EtapaBaixar = "Baixar da Microsoft", EtapaConferir = "Conferir a assinatura", EtapaPermissao = "Pedir permissão ao Windows",
+        EtapaInstalar = "Instalar o WebView2", EtapaVerificar = "Conferir se funcionou";
+    public const string CliqueEmSim = "Clique em Sim no pedido do Windows";
+    public const string Comando = $"{InstaladorDoWebView2.NomeDoArquivo} {InstaladorDoWebView2.Argumentos}";
     public const string OpcaoDicaSemRuntime = "Desligar instala um componente da Microsoft e reinicia o app.", BloqueadaPorArquivo = "Disponível quando o envio de arquivo acabar.";
     /// <summary>4.13: conta liberada num PC sem o WebView2. O interruptor segue desligado (é a escolha da conta) e o botão instala.</summary>
     public const string OpcaoFaltaWebView2 = "Falta o WebView2 neste PC.", Instalar = "Instalar";
     public static readonly string AbreDepois = $"Há um arquivo em envio. Reabra o {UiBrand.Name} quando ele acabar.";
     public const string PaginaDaMicrosoft = "https://developer.microsoft.com/microsoft-edge/webview2/consumer/";
 
+    // Arquivos do WebView2 sumidos e o registro dizendo que há runtime (4.14); e disco cheio.
+    public const string TextoDoConserto = "Os arquivos do WebView2 sumiram deste PC. Clique em Consertar e depois em Sim.";
+    public const string ConsertarEInstalar = "Consertar e instalar", LiberarEspaco = "Liberar espaço";
+    /// <summary>A tela Armazenamento do Windows (existe no Windows 10 2004 em diante).</summary>
+    public const string LimpezaDoWindows = "ms-settings:storagesense";
+
     public static string TextoDoConvite(InterfaceNovaDaConta conta) => conta.Escolheu ? TextoDeNovo : Texto;
 
     /// <summary>O motivo provável e a próxima ação de cada falha da instalação.</summary>
-    public static string MotivoDaInstalacao(ResultadoDaInstalacao r) => r switch
+    public static string MotivoDaInstalacao(ResultadoDaInstalacao r, FaltaDeEspaco? falta = null) => r switch
     {
+        ResultadoDaInstalacao.SemEspaco when falta != null =>
+            $"Falta espaço em {falta.Unidade} (há {EspacoDoWebView2.Tamanho(falta.Livre)}, precisa de {EspacoDoWebView2.Tamanho(falta.Precisa)}). Libere espaço e tente de novo.",
+        ResultadoDaInstalacao.SemEspaco => "Falta espaço em disco. Libere espaço e tente de novo.",
+        ResultadoDaInstalacao.ConsertoFalhou => "O conserto não resolveu. Instale o WebView2 pela página da Microsoft.",
+        ResultadoDaInstalacao.NaoAbriu => "O WebView2 está neste PC, mas não abriu. Reinicie o PC e tente de novo.",
+        ResultadoDaInstalacao.SemConserto => "Não dá para consertar por aqui. Instale o WebView2 pela página da Microsoft.",
         ResultadoDaInstalacao.SemInternet => "Sem conexão com a Microsoft. Confira a internet e tente de novo.",
         ResultadoDaInstalacao.BaixarFalhou => "O download da Microsoft falhou. Tente de novo em instantes.",
         ResultadoDaInstalacao.Tempo => "Demorou demais. Espere alguns minutos e tente de novo.",
@@ -69,6 +86,47 @@ internal static class ConviteInterfaceNova
 
     /// <summary>Quanto o "Agora não" do cartão que instala adia, para conta liberada (4.13): só neste PC, sem gravar nada na conta.</summary>
     public static readonly TimeSpan Adiamento = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// O cartão que instala está adiado agora? Com os arquivos sumidos (4.14), o adiamento é ignorado uma vez, para oferecer o conserto na próxima abertura; depois vale o de sempre.
+    /// </summary>
+    /// <param name="consertoNestaSessao">O cartão do conserto está sem resposta nesta sessão: não some sozinho.</param>
+    /// <param name="consertoJaOferecido">A pessoa já respondeu a ele neste PC (<c>AppState.ConsertoWebView2Oferecido</c>).</param>
+    /// <param name="registroOrfao">Só é perguntado quando importa (o diagnóstico lê o registro).</param>
+    public static bool OfertaAdiada(DateTime agoraUtc, DateTime adiadaAte, bool consertoNestaSessao, bool consertoJaOferecido, Func<bool> registroOrfao) =>
+        agoraUtc < adiadaAte && !consertoNestaSessao && (consertoJaOferecido || !registroOrfao());
+
+    /// <summary>
+    /// A memória da oferta do conserto (4.14). Só a RESPOSTA ("Agora não" ou X) gasta a vez: se o app fechar ou reiniciar com o cartão sem resposta, ele é oferecido de novo.
+    /// </summary>
+    internal sealed class OfertaDoConserto(AppState estado)
+    {
+        bool _nestaSessao;
+
+        /// <summary>O cartão apareceu.</summary>
+        /// <param name="ofereceuConserto">Com os arquivos sumidos, para conta liberada.</param>
+        public void Mostrada(bool ofereceuConserto) => _nestaSessao |= ofereceuConserto;
+
+        /// <summary>A pessoa recusou. Devolve se isso gastou a vez do conserto; quem chama grava o estado.</summary>
+        public bool Respondida()
+        {
+            bool conserto = _nestaSessao;
+            if (conserto) estado.ConsertoWebView2Oferecido = true;
+            _nestaSessao = false;
+            return conserto;
+        }
+
+        /// <summary>
+        /// Cada ação do cartão. Aberto pelas Configurações, o "Agora não" não passa pelo recusar do fluxo (ali não há recusa na conta nem adiamento), mas também responde ao conserto.
+        /// </summary>
+        public void DoCartao(AcaoWebView2 acao, OrigemWebView2 origem, Action gravar)
+        {
+            if (acao == AcaoWebView2.Recusado && origem == OrigemWebView2.Sistema && Respondida()) gravar();
+        }
+
+        public bool Adiada(DateTime agoraUtc, Func<bool> registroOrfao) =>
+            OfertaAdiada(agoraUtc, estado.OfertaWebView2AdiadaAte, _nestaSessao, estado.ConsertoWebView2Oferecido, registroOrfao);
+    }
 
     /// <summary>
     /// A opção "Interface antiga" em Configurações. Só com uma conta que pode gravar a escolha (convidada, liberada ou que já escolheu). Quem é novo (<paramref name="nasceuNaNova"/>, o PC nasceu sem estado)

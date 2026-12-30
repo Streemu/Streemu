@@ -22,6 +22,10 @@ public sealed record UpdateInfo(string Versao, string Commit, string Arvore, lon
 public static class Updater
 {
     const string ExeName = "Streemu.exe", OldName = "Streemu.old.exe";
+    /// <summary>A pasta onde o pacote é aberto antes da troca: <c>novo-&lt;commit&gt;</c>, dentro da pasta da atualização.</summary>
+    internal const string PrefixoDoPreparo = "novo-";
+    /// <summary>A pasta de preparo que este processo está usando agora (a limpeza de disco do WebView2 não a toca).</summary>
+    internal static string? PreparoEmCurso { get; private set; }
 
     /// <summary>STREEMU_ATUALIZAR_DEV=1 liga o atualizador num build local (só para testar o próprio atualizador).</summary>
     public static bool Enabled =>
@@ -251,8 +255,21 @@ public static class Updater
         try { File.WriteAllText(probe, "ok"); File.Delete(probe); }
         catch { throw new InvalidOperationException($"não tenho permissão para escrever em {dir}; mova a pasta do {UiBrand.Name} para Documentos ou C:\\{UiBrand.Name}"); }
 
-        string staging = Path.Combine(Folder, "novo-" + commit[..Math.Min(12, commit.Length)]);
+        string staging = Path.Combine(Folder, PrefixoDoPreparo + commit[..Math.Min(12, commit.Length)]);
         if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        PreparoEmCurso = staging;
+        try { Trocar(zip, staging, exe, dir, commit, arvore, restart, hidden); }
+        catch
+        {
+            // disco cheio no meio: a sobra ocuparia o espaço que já falta até a próxima abertura
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); } catch { }
+            throw;
+        }
+        finally { PreparoEmCurso = null; }
+    }
+
+    static void Trocar(string zip, string staging, string exe, string dir, string commit, string arvore, bool restart, bool hidden)
+    {
         ZipFile.ExtractToDirectory(zip, staging);
         string newExe = Directory.GetFiles(staging, ExeName, SearchOption.AllDirectories).FirstOrDefault()
             ?? throw new InvalidOperationException("o pacote não tem o Streemu.exe");

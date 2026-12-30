@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "911340876e15d5071718a3a012a36c3d5420fd5b",
-    "notas":  "- Ajusta a estabilidade da janela durante a live\n- Ajusta a abertura da interface e a opção em Configurações",
+    "privado":  "0dbbff4331ad650c92a372264fd7cb5cf153383a",
+    "notas":  "- Ajusta o diagnóstico do WebView2 depois da terceira revisão\n- Confirma a falta do WebView2 antes de oferecer ou consertar\n- Mostra no cartão do WebView2 cada etapa da instalação\n- Corrige o conserto do WebView2 nos pontos da revisão\n- Conserta sozinho o WebView2 com arquivos sumidos e confere o disco antes",
     "obrigatoria":  false
 }

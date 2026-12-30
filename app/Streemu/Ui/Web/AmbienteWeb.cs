@@ -3,6 +3,9 @@ using Streemu.Util;
 
 namespace Streemu.Ui.Web;
 
+/// <summary>A resposta do PC sobre o runtime: existe, falta, ou não deu para perguntar (o <c>WebView2Loader.dll</c> que não abriu, por exemplo).</summary>
+internal enum RuntimeDoPc { Existe, Falta, SemResposta }
+
 /// <summary>
 /// O ambiente único da WebView2 do app (spec 048, 3.3): uma pasta de dados (UDF), um conjunto de argumentos e uma só <see cref="Task"/> que cria o <see cref="CoreWebView2Environment"/>.
 /// A insígnia interativa, a revelação, o Fichário e (na F2) a casca web usam este ambiente; nunca haverá um segundo, porque a WebView2 recusa dois conjuntos de argumentos no mesmo UDF.
@@ -29,7 +32,13 @@ internal static class AmbienteWeb
     static int _geracao;
     static readonly List<string> _orfas = []; // pastas temporárias de ambientes esquecidos com navegador ainda vivo
     static int _vivas; // navegadores vivos neste processo: a pasta temporária do teste só se apaga quando o último sai
-    static bool? _runtimeDisponivel;
+    static RuntimeDoPc? _runtime;
+    static TimeSpan _perguntadoEm;
+    static bool _avisouSemResposta;
+
+    /// <summary>A pergunta ao SDK. Só os testes trocam.</summary>
+    internal static Func<string?> LerVersao = VersaoDeVerdade;
+    static string? VersaoDeVerdade() => CoreWebView2Environment.GetAvailableBrowserVersionString();
 
     /// <summary>Quem cria o ambiente de verdade (pasta, argumentos). Só os testes trocam, para conferir o uso único sem o runtime.</summary>
     internal static Func<string, Task<CoreWebView2Environment>> Criador = CriarDeVerdade;
@@ -45,30 +54,66 @@ internal static class AmbienteWeb
     public static bool Disponivel()
     {
         if (FingeQueFalta) return false;
-        return _runtimeDisponivel ??= PerguntarAoPc();
+        return (_runtime ?? Guardar(Perguntar())) == RuntimeDoPc.Existe;
     }
 
+    static RuntimeDoPc Guardar(RuntimeDoPc resposta)
+    {
+        _perguntadoEm = Agora;
+        _runtime = resposta;
+        return resposta;
+    }
+
+    /// <summary>O relógio monotônico das confirmações e da instalação.</summary>
+    internal static TimeSpan Agora => TimeSpan.FromMilliseconds(Environment.TickCount64);
+    /// <summary>Quando a resposta guardada foi lida (<see cref="Agora"/>).</summary>
+    internal static TimeSpan PerguntadoEm => _perguntadoEm;
+    /// <summary>A resposta guardada é "não deu para perguntar": o app não abre sozinho o cartão que instala.</summary>
+    internal static bool SemRespostaConhecida => !FingeQueFalta && _runtime == RuntimeDoPc.SemResposta;
+
     /// <summary>Já se sabe que falta o runtime? Só lê o que foi perguntado antes, sem perguntar nem guardar nada (a telemetria lê de outra thread).</summary>
-    internal static bool SemRuntimeConhecido => FingeQueFalta || _runtimeDisponivel == false;
+    internal static bool SemRuntimeConhecido => FingeQueFalta || _runtime is RuntimeDoPc.Falta or RuntimeDoPc.SemResposta;
 
     /// <summary>
     /// Esquece a resposta guardada e pergunta de novo ao PC (spec 053, 4.10: o runtime acabou de ser instalado com o app aberto). Chame da thread da tela, com o app parado.
     /// </summary>
     public static bool Reler()
     {
-        _runtimeDisponivel = PerguntarAoPc();
+        Guardar(Perguntar());
+        RegistroOrfaoDoWebView2.DoApp.Esquecer(); // o diagnóstico do registro também se relê (spec 053, 4.14)
         return Disponivel();
     }
 
     /// <summary>Pergunta ao PC agora, sem guardar: serve de qualquer thread (o instalador roda fora da tela) e não liga a casca no meio de uma live.</summary>
-    public static bool PerguntarAoPc()
+    public static bool PerguntarAoPc() => Perguntar() == RuntimeDoPc.Existe;
+
+    /// <summary><see cref="PerguntarAoPc"/> separando "não existe" de "não consegui perguntar" (spec 053, 4.10). O tipo da exceção do segundo caso vai ao log uma vez por sessão.</summary>
+    public static RuntimeDoPc Perguntar()
     {
-        if (FingeQueFalta) return false;
-        try { return !string.IsNullOrEmpty(CoreWebView2Environment.GetAvailableBrowserVersionString()); }
-        catch (Exception) { return false; } // WebView2RuntimeNotFoundException, ou o WebView2Loader.dll que não abriu
+        if (FingeQueFalta) return RuntimeDoPc.Falta;
+        try { return string.IsNullOrEmpty(LerVersao()) ? RuntimeDoPc.Falta : RuntimeDoPc.Existe; }
+        catch (WebView2RuntimeNotFoundException) { return RuntimeDoPc.Falta; }
+        catch (Exception e) when (ArquivoDoRuntimeNaoAchado(e)) { return RuntimeDoPc.Falta; }
+        catch (Exception e)
+        {
+            if (!_avisouSemResposta)
+            {
+                _avisouSemResposta = true;
+                Log.Info($"[webview2] não deu para perguntar se o runtime existe ({e.GetType().Name}).");
+            }
+            return RuntimeDoPc.SemResposta;
+        }
     }
 
-    static bool FingeQueFalta => Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "1";
+    /// <summary>
+    /// O Windows respondendo "arquivo não encontrado" (0x80070002) ou "caminho não encontrado" (0x80070003) ao SDK também é falta. O nome do arquivo separa isso de um assembly do app que não
+    /// carregou (<c>FileNotFoundException</c> com o mesmo código, mas com <c>FileName</c>), e o <c>WebView2Loader.dll</c> ausente é <c>DllNotFoundException</c>, com outro código.
+    /// </summary>
+    static bool ArquivoDoRuntimeNaoAchado(Exception e) =>
+        e is (FileNotFoundException { FileName: null or "" } or DirectoryNotFoundException or System.Runtime.InteropServices.COMException)
+        && e.HResult is unchecked((int)0x80070002) or unchecked((int)0x80070003);
+
+    internal static bool FingeQueFalta => Binarios.SubstituicaoLiberada && Environment.GetEnvironmentVariable("STREEMU_TEST_SEM_WEBVIEW2") == "1";
 
     /// <summary>
     /// Pasta de dados do navegador: dentro do estado do app, como o resto. STREEMU_NOSTATE=1 usa uma pasta temporária própria (apagada quando o último navegador sai);
@@ -175,7 +220,9 @@ internal static class AmbienteWeb
     /// <summary>Só testes: esquece o ambiente guardado e a conta de navegadores. Com um criador falso o runtime "existe" (quem decide o que acontece é o criador); sem ele, volta a perguntar ao PC.</summary>
     internal static void ReiniciarParaTeste(Func<string, Task<CoreWebView2Environment>>? criador = null)
     {
-        lock (Trava) { _tarefa = null; _pastaTemporaria = null; _vivas = 0; _orfas.Clear(); _runtimeDisponivel = criador != null ? true : null; }
+        lock (Trava) { _tarefa = null; _pastaTemporaria = null; _vivas = 0; _orfas.Clear(); _runtime = criador != null ? RuntimeDoPc.Existe : null; }
         Criador = criador ?? CriarDeVerdade;
+        LerVersao = VersaoDeVerdade;
+        _avisouSemResposta = false;
     }
 }

@@ -108,6 +108,8 @@ public sealed class AppState
     public bool InterfacePadraoAplicada { get; set; }
     /// <summary>"Agora não" no cartão que instala o WebView2 para conta liberada (spec 053, 4.13): o cartão só volta depois desta hora, só neste PC.</summary>
     public DateTime OfertaWebView2AdiadaAte { get; set; }
+    /// <summary>A pessoa já respondeu ("Agora não" ou X) ao cartão que conserta o WebView2 (spec 053, 4.14): o adiamento acima só é ignorado antes disso.</summary>
+    public bool ConsertoWebView2Oferecido { get; set; }
     /// <summary>Id desta instalação na sala do grupo (não expira: é como os amigos acham você).</summary>
     public string? InstallId { get; set; }
     /// <summary>Última escolha da janela Transmitir: altura (0 = Fonte), FPS, modo de áudio e o processo da janela.</summary>

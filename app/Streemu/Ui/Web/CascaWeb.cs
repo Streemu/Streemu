@@ -312,6 +312,17 @@ internal sealed class EstadoDaCasca
     /// <summary>A tentativa virou a casca da sessão: as quedas dela (e o recarregamento em curso) passam a ser da sessão.</summary>
     public void Herdar(EstadoDaCasca tentativa) { Quedas += tentativa.Quedas; _recarregando = tentativa._recarregando; }
 
+    /// <summary>
+    /// A falta do runtime vista antes não se confirmou (spec 053, 4.10): a casca que ficou no WinForms por <c>runtime_ausente</c> passa a valer como criação que falhou, e a recuperação a tenta
+    /// de novo. Falso se a falha era outra ou não havia.
+    /// </summary>
+    public bool FaltaNaoSeConfirmou()
+    {
+        if (Fallback != MotivoDoFallbackWeb.RuntimeAusente) return false;
+        _fallback = (int)MotivoDoFallbackWeb.CriarFalhou;
+        return true;
+    }
+
     /// <summary>A casca voltou ao WinForms (runtime, criação ou queda). As quedas já foram contadas em <see cref="AoCair"/>.</summary>
     public void RegistrarFalha(MotivoDoFallbackWeb motivo) { _fallback = (int)motivo; _aguardaSair = true; _recarregando = false; }
 

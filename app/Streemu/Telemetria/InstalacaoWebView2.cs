@@ -11,7 +11,8 @@ internal enum OrigemWebView2 { Convite, Sistema }
 
 /// <summary>
 /// O evento <c>webview2_instalacao</c> (docs/TELEMETRIA.md): <c>acao</c>, <c>origem</c>, <c>motivo</c> (só em <c>falhou</c>, códigos de <see cref="InstaladorDoWebView2.Codigo"/>) e
-/// <c>duracao_s</c> (só em <c>instalado</c> e <c>falhou</c>). Nada mais: sem caminho, versão nem texto de erro. Sai pela <c>SessaoLocal.Evento</c>, como os outros.
+/// <c>duracao_s</c> (só em <c>instalado</c> e <c>falhou</c>). Mais dois booleanos, só quando verdadeiros (spec 053, 4.14): <c>orfa</c> (arquivos sumidos com o registro dizendo que há runtime; em
+/// <c>oferecido</c>, <c>instalado</c> e <c>falhou</c>) e <c>conserto</c> (o instalador rodou com administrador; em <c>instalado</c> e <c>falhou</c>). Nada mais: sem caminho, versão nem texto de erro. Sai pela <c>SessaoLocal.Evento</c>, como os outros.
 /// </summary>
 internal static class InstalacaoWebView2
 {
@@ -35,11 +36,13 @@ internal static class InstalacaoWebView2
         _ => throw new ArgumentOutOfRangeException(nameof(origem)),
     };
 
-    public static JsonObject Evento(AcaoWebView2 acao, OrigemWebView2 origem, ResultadoDaInstalacao? motivo = null, TimeSpan? duracao = null)
+    public static JsonObject Evento(AcaoWebView2 acao, OrigemWebView2 origem, ResultadoDaInstalacao? motivo = null, TimeSpan? duracao = null, bool orfa = false, bool conserto = false)
     {
         var e = new JsonObject { ["acao"] = Codigo(acao), ["origem"] = Codigo(origem) };
         if (acao == AcaoWebView2.Falhou && motivo is { } m) e["motivo"] = InstaladorDoWebView2.Codigo(m);
         if (acao is AcaoWebView2.Instalado or AcaoWebView2.Falhou && duracao is { } d) e["duracao_s"] = (int)Math.Clamp(d.TotalSeconds, 0, 3600);
+        if (orfa && acao is AcaoWebView2.Oferecido or AcaoWebView2.Instalado or AcaoWebView2.Falhou) e["orfa"] = true;
+        if (conserto && acao is AcaoWebView2.Instalado or AcaoWebView2.Falhou) e["conserto"] = true;
         return e;
     }
 }
@@ -49,12 +52,12 @@ internal sealed class RegistroWebView2(Action<string, JsonObject> enviar)
 {
     readonly HashSet<OrigemWebView2> _oferecidas = new();
 
-    public void Registrar(AcaoWebView2 acao, OrigemWebView2 origem, ResultadoDaInstalacao? motivo = null, TimeSpan? duracao = null)
+    public void Registrar(AcaoWebView2 acao, OrigemWebView2 origem, ResultadoDaInstalacao? motivo = null, TimeSpan? duracao = null, bool orfa = false, bool conserto = false)
     {
         try
         {
             if (acao == AcaoWebView2.Oferecido && !_oferecidas.Add(origem)) return;
-            enviar(InstalacaoWebView2.Tipo, InstalacaoWebView2.Evento(acao, origem, motivo, duracao));
+            enviar(InstalacaoWebView2.Tipo, InstalacaoWebView2.Evento(acao, origem, motivo, duracao, orfa, conserto));
         }
         catch (Exception) { /* a telemetria não atrapalha a instalação */ }
     }

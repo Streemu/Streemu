@@ -46,8 +46,12 @@ public sealed partial class MainForm
     /// <summary>Um arquivo já aceito: conectando, confirmando o relay ou transferindo. Oferta à espera de resposta não conta.</summary>
     bool TransferindoArquivo => _pedidosArquivo.Values.Any(p => p.Fase is FaseArquivo.Conectando or FaseArquivo.ConfirmandoRelay or FaseArquivo.Transferindo);
 
-    /// <summary>A pessoa clicou em instalar e o cartão está no meio disso: a atualização automática espera, para não reabrir o app com o instalador rodando.</summary>
-    bool InstalandoWebView2 => _conviteInterface is CartaoDoWebView2 { Trabalhando: true };
+    /// <summary>A pessoa clicou em instalar e o cartão está no meio disso: os botões de instalar e a recuperação da casca esperam.</summary>
+    bool CartaoInstalandoWebView2 => _conviteInterface is CartaoDoWebView2 { Trabalhando: true };
+    /// <summary>
+    /// Para a atualização automática, que reabre o app: além do cartão, o instalador (ou o pedido de administrador) que segue depois de o cartão sair. Os botões não usam esta: clicar de novo espera o mesmo pedido.
+    /// </summary>
+    bool InstalandoWebView2 => CartaoInstalandoWebView2 || _instaladorWebView2 is { SeguraAtualizacao: true };
 
     /// <summary>Instalar o WebView2 termina em reinício: além de live e filme, um arquivo no meio da transferência também segura (spec 053, 4.10).</summary>
     bool ParadoParaInstalar => AppParadoParaTrocar && !TransferindoArquivo;
@@ -55,7 +59,11 @@ public sealed partial class MainForm
     /// <summary>O "parado" do convite: sem o WebView2 o cartão instala, e vale a regra da instalação. O cartão abre sozinho e aceitar reinicia o app: com um link da live em espera, ele viria por cima da pergunta e perderia o link.</summary>
     bool ParadoParaConvidar => !LinkDaLiveEmEspera && (AmbienteWeb.Disponivel() ? AppParadoParaTrocar : ParadoParaInstalar);
 
-    bool OfertaDoWebView2Adiada => DateTime.UtcNow < _state.OfertaWebView2AdiadaAte;
+    /// <summary>Com os arquivos do WebView2 sumidos, o adiamento é ignorado uma vez (spec 053, 4.14).</summary>
+    bool OfertaDoWebView2Adiada => OfertaDoConserto.Adiada(DateTime.UtcNow,
+        () => RegistroOrfaoDoWebView2.DoApp.Conhecido() != ChaveDoWebView2.Nenhuma); // lido uma vez e guardado: não pesa no tique
+    ConviteInterfaceNova.OfertaDoConserto? _ofertaDoConserto;
+    ConviteInterfaceNova.OfertaDoConserto OfertaDoConserto => _ofertaDoConserto ??= new(_state);
 
     bool PodeConvidarInterfaceNova() => ConviteInterfaceNova.PodeConvidar(ChaveInterfaceWeb.InterfaceNova, Environment.GetEnvironmentVariable("STREEMU_UI"),
         FalhasDaCasca.PcDesistiu, ParadoParaConvidar, ChaveInterfaceWeb.Ligada, !AmbienteWeb.Disponivel(), OfertaDoWebView2Adiada);
@@ -67,6 +75,10 @@ public sealed partial class MainForm
     RegistroWebView2 RegistroDoWebView2 => _registroWebView2 ??= new((tipo, dados) => _teleSessao?.Evento(tipo, dados));
     InstaladorDoWebView2? _instaladorWebView2;
     volatile bool _relerWebView2; // a instalação acabou, ou o instalador que o app deixou de esperar terminou: perguntar ao PC de novo quando estiver parado
+    ConfirmacaoDaFalta? _confirmacaoDaFalta;
+    ConfirmacaoDaFalta ConfirmacaoDaFalta => _confirmacaoDaFalta ??= new(AmbienteWeb.Perguntar, ConfirmacaoDaFalta.AtualizadorDaMicrosoft, () => AmbienteWeb.Agora,
+        aoConfirmar: RegistroOrfaoDoWebView2.DoApp.Esquecer);
+    bool _faltaDesmentida; // a segunda leitura achou o runtime: reler quando o app parar
 
     /// <summary>Chamado a cada segundo pelo timer da telemetria: abre o cartão na hora certa, fecha sem escolher se a live começou e mantém a opção de Sistema em dia.</summary>
     void TalvezConvidarInterfaceNova()
@@ -74,7 +86,13 @@ public sealed partial class MainForm
         if (Automated) return;
         bool parado = AppParadoParaTrocar;
         ChaveInterfaceWeb.DefinirParado(parado); // spec 053, 4.6: a casca aceita durante a live só liga quando ela acabar
-        if (_relerWebView2 && ParadoParaInstalar) { _relerWebView2 = false; AmbienteWeb.Reler(); }
+        if (_relerWebView2 && ParadoParaInstalar) { _relerWebView2 = false; if (AmbienteWeb.Reler()) AFaltaDoRuntimeNaoSeConfirmou(); }
+        if (_faltaDesmentida && ParadoParaInstalar)
+        {
+            _faltaDesmentida = false;
+            if (AmbienteWeb.Reler()) AFaltaDoRuntimeNaoSeConfirmou();
+            else _confirmacaoDaFalta?.Recomecar(); // voltou a faltar: confirma do começo
+        }
         AtualizarOpcaoInterfaceNova();
         if (_conviteInterface is CartaoDoWebView2 instalacao)
         {
@@ -90,9 +108,18 @@ public sealed partial class MainForm
         // a espera recomeça quando a janela some ou durante a live: o cartão só aparece 4 s depois da tela parada à vista
         bool livre = ParadoParaConvidar;
         _telaInicialDesde = ConviteInterfaceNova.MarcoDaTelaInicial(_telaInicialDesde, Visible && WindowState != FormWindowState.Minimized && _convitePesquisa == null, livre, DateTime.Now);
-        if (_telaInicialDesde is not { } desde) return;
+        if (_telaInicialDesde is not { } desde) { _confirmacaoDaFalta?.Recomecar(); return; }
+        // o cartão que instala só abre sozinho com a falta confirmada, e a segunda leitura corre durante a espera da tela inicial (spec 053, 4.10)
+        bool semRuntime = !AmbienteWeb.Disponivel();
+        var falta = SituacaoDaFalta.Aguardando;
+        if (semRuntime && !_conviteInterfaceRespondido && !AmbienteWeb.SemRespostaConhecida && PodeConvidarInterfaceNova())
+        {
+            falta = ConfirmacaoDaFalta.Avancar(AmbienteWeb.PerguntadoEm);
+            if (falta == SituacaoDaFalta.Desmentida) _faltaDesmentida = true;
+        }
         if (!ConviteInterfaceNova.Deve(ChaveInterfaceWeb.InterfaceNova, Environment.GetEnvironmentVariable("STREEMU_UI"), FalhasDaCasca.PcDesistiu,
-                livre, DateTime.Now - desde, _conviteInterfaceRespondido, ChaveInterfaceWeb.Ligada, !AmbienteWeb.Disponivel(), OfertaDoWebView2Adiada)) return;
+                livre, DateTime.Now - desde, _conviteInterfaceRespondido, ChaveInterfaceWeb.Ligada, semRuntime, OfertaDoWebView2Adiada)) return;
+        if (semRuntime && falta != SituacaoDaFalta.Confirmada) return;
         MostrarConviteInterface();
     }
 
@@ -161,7 +188,12 @@ public sealed partial class MainForm
         var instalador = _instaladorWebView2 ??= InstaladorDoWebView2.DeVerdade(); // um por sessão: se o anterior ainda roda, o cartão novo espera por ele
         bool liberada = origem == OrigemWebView2.Convite && ChaveInterfaceWeb.InterfaceNova.Aceita;
         var fluxo = new FluxoDoWebView2(instalador, origem, () => liberada ? ReiniciarDepoisDeInstalar() : GravarEReiniciarDepoisDeInstalar(origem), () => ParadoParaInstalar,
-            liberada ? AdiarCartaoDoWebView2 : GravarRecusaDaInterfaceNova, (acao, motivo, duracao) => RegistroDoWebView2.Registrar(acao, origem, motivo, duracao), () => _conta?.ContaId);
+            liberada ? AdiarCartaoDoWebView2 : GravarRecusaDaInterfaceNova,
+            (acao, motivo, duracao) =>
+            {
+                OfertaDoConserto.DoCartao(acao, origem, _state.Save);
+                RegistroDoWebView2.Registrar(acao, origem, motivo, duracao, instalador.OrfaDetectada, instalador.ConsertoElevado);
+            }, () => _conta?.ContaId);
         var f = new CartaoDoWebView2(fluxo, UiScale.Dp(this, 360), () => _exiting, CartaoDoWebView2.AbrirNoNavegador);
         f.FormClosed += (_, _) =>
         {
@@ -173,7 +205,9 @@ public sealed partial class MainForm
         };
         _conviteInterface = f;
         MostrarSemFocoNoCentro(f);
-        RegistroDoWebView2.Registrar(AcaoWebView2.Oferecido, origem);
+        bool orfa = instalador.OrfaConhecida != ChaveDoWebView2.Nenhuma;
+        OfertaDoConserto.Mostrada(orfa && ChaveInterfaceWeb.InterfaceNova.Aceita);
+        RegistroDoWebView2.Registrar(AcaoWebView2.Oferecido, origem, orfa: orfa);
     }
 
     Task<string?> ReiniciarDepoisDeInstalar()
@@ -185,6 +219,7 @@ public sealed partial class MainForm
 
     void AdiarCartaoDoWebView2()
     {
+        OfertaDoConserto.Respondida(); // respondeu: vale o adiamento, e o conserto não é oferecido por cima dele
         _state.OfertaWebView2AdiadaAte = DateTime.UtcNow + ConviteInterfaceNova.Adiamento;
         _state.Save();
     }
@@ -262,7 +297,7 @@ public sealed partial class MainForm
         if (instalar)
         {
             _interfaceNovaTentar.Text = ConviteInterfaceNova.Instalar;
-            _interfaceNovaTentar.Enabled = livre && !arquivo && !InstalandoWebView2;
+            _interfaceNovaTentar.Enabled = livre && !arquivo && !CartaoInstalandoWebView2;
         }
         else if (tentar)
         {
@@ -290,7 +325,7 @@ public sealed partial class MainForm
         if (Updater.MotivoDeNaoReiniciar(!Idle, _updating) is { } motivo) { AvisarInterfaceNova(motivo); return; }
         bool instalar = nova && !AmbienteWeb.Disponivel(); // sem o runtime, ligar abre o cartão que instala: nada é gravado agora
         if (instalar && TransferindoArquivo) { AvisarInterfaceNova(ConviteInterfaceNova.BloqueadaPorArquivo); return; }
-        if (instalar && (InstalandoWebView2 || _conviteInterface is CartaoDoWebView2 { Origem: OrigemWebView2.Sistema })) { AtualizarOpcaoInterfaceNova(); return; } // o cartão aberto já faz isso
+        if (instalar && (CartaoInstalandoWebView2 || _conviteInterface is CartaoDoWebView2 { Origem: OrigemWebView2.Sistema })) { AtualizarOpcaoInterfaceNova(); return; } // o cartão aberto já faz isso
         _conviteInterfaceRespondido = true;
         if (_conviteInterface is CartaoDoWebView2 aberto) aberto.FecharSemGravar(); // Close() contaria como a pessoa recusando
         else _conviteInterface?.Close();

@@ -46,6 +46,8 @@ static class CascaWebBehavior
         Pump(300);
         Recuperacao(peloBotao: true);
         Pump(300);
+        FaltaPassageira();
+        Pump(300);
         SegundaQueda();
         Pump(300);
         PaginaReal(escondida: true);
@@ -485,6 +487,75 @@ static class CascaWebBehavior
             Environment.SetEnvironmentVariable("STREEMU_TEST_BARRA_WEB", null);
             Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
         }
+    }
+
+    /// <summary>A abertura achou que faltava o WebView2 e não faltava (ele se atualizava): a casca volta pela recuperação, e se a volta falhar o aviso aparece.</summary>
+    static void FaltaPassageira()
+    {
+        Environment.SetEnvironmentVariable("STREEMU_UI", "web");
+        Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", "1");
+        CascaWeb.ReiniciarParaTeste();
+        ChaveInterfaceWeb.ReiniciarParaTeste();
+        AmbienteWeb.ReiniciarParaTeste();
+        AmbienteWeb.LerVersao = () => throw new WebView2RuntimeNotFoundException();
+        using var form = NovaJanela();
+        Exception? falha = null;
+        form.Shown += async (_, _) =>
+        {
+            try { await PassosDaFaltaPassageira(form); }
+            catch (Exception e) { falha = e; }
+            finally { form.Close(); }
+        };
+        try
+        {
+            Application.Run(form);
+            if (falha != null) throw falha;
+        }
+        finally
+        {
+            AmbienteWeb.ReiniciarParaTeste();
+            ChaveInterfaceWeb.ReiniciarParaTeste();
+            FalhasDaCasca.ZerarParaTeste();
+            Environment.SetEnvironmentVariable("STREEMU_TEST_CASCA_PAGINA", null);
+        }
+    }
+
+    static async Task PassosDaFaltaPassageira(MainForm form)
+    {
+        object? Chamar(string metodo, params object?[] args) => form.GetType().GetMethod(metodo, Hidden)!.Invoke(form, args);
+        T Ler<T>(string campo) => Campo<T>(form, campo);
+        var relogio = TimeSpan.Zero;
+        var tentativas = new TentativasDaCasca(() => relogio);
+        form.GetType().GetField("_tentativasDaCasca", Hidden)!.SetValue(form, tentativas);
+
+        await Ate(() => CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.RuntimeAusente && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") != null, 20_000, "sem o runtime a casca deveria ficar na WinForms"); // a janela só anota a falha num passo seguinte da fila dela
+        AmbienteWeb.LerVersao = () => "159.0.4402.78";
+        Check(AmbienteWeb.Reler(), "a releitura deveria achar o runtime");
+        Chamar("AFaltaDoRuntimeNaoSeConfirmou");
+        Check(CascaWeb.Sessao.Fallback == MotivoDoFallbackWeb.CriarFalhou && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") == null && FalhasDaCasca.Seguidas == 0,
+            "vira criação que falhou, sem aviso e sem contar no PC");
+
+        bool primeira = true;
+        AmbienteWeb.Criador = async pasta =>
+        {
+            if (primeira) { primeira = false; await Task.Delay(6000); }
+            return await CriarAmbiente(pasta);
+        };
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(3);
+        relogio = TimeSpan.FromSeconds(31);
+        Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") != null, "a recuperação deveria tentar");
+        await Ate(() => Ler<CascaWeb?>("_cascaEmProva") == null, 40_000, "a tentativa que passa do prazo não acabou");
+        Check(Ler<CascaWeb?>("_cascaWeb") == null && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") == MotivoDoFallbackWeb.CriarDemorou, "a volta que falha avisa a pessoa");
+
+        CascaWeb.LimiteDeCriacao = TimeSpan.FromSeconds(30);
+        relogio += TimeSpan.FromMinutes(6);
+        Chamar("AvancarRecuperacao");
+        Check(Ler<CascaWeb?>("_cascaEmProva") != null, "a segunda tentativa deveria começar");
+        await Ate(() => Ler<CascaWeb?>("_cascaEmProva") == null, 60_000, "a segunda tentativa não acabou");
+        Check(Ler<CascaWeb?>("_cascaWeb") != null && CascaWeb.Sessao.Fallback == null && Ler<MotivoDoFallbackWeb?>("_avisoDaCasca") == null && FalhasDaCasca.Seguidas == 0,
+            $"a casca deveria voltar: {CascaWeb.Sessao.Fallback}");
+        Console.WriteLine("  falta passageira do runtime: a casca voltou pela recuperação.");
     }
 
     /// <summary>Uma queda na sessão e outra na tentativa: ela fica pronta e não é promovida (seria escondida na hora, por pegajosa).</summary>

@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "2c8d5170bcf2fdf6c7b2a14ebe4b711ff1fedb42",
-    "notas":  "- Lança a versão 1.0.2: o app abre no Windows 10 sem atualizações",
+    "privado":  "69de75a5a019675fbfbe59898724ff09702a1613",
+    "notas":  "- Abre o Diagnóstico das Configurações sem refazer o layout a cada linha\n- Confere no instalador se o app copiado abre antes de dizer que deu certo",
     "obrigatoria":  false
 }

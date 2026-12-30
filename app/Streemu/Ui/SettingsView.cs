@@ -223,7 +223,10 @@ internal static class SettingsLayout
         else if (control.Controls.Count == 0) return;
         else control.Width = width;
         int inner = Math.Max(1, width - control.Padding.Horizontal);
-        foreach (Control child in control.Controls) Constrain(child, Math.Max(1, inner - child.Margin.Horizontal));
-        if (control.AutoSize) control.PerformLayout();
+        // Sem segurar, cada filho ajustado refazia a conta deste painel e de todos os de cima: com 14 envios no histórico, o Diagnóstico levava 2,6 s para abrir (2026-12-29).
+        control.SuspendLayout();
+        try { foreach (Control child in control.Controls) Constrain(child, Math.Max(1, inner - child.Margin.Horizontal)); }
+        finally { control.ResumeLayout(performLayout: false); }
+        control.PerformLayout(); // uma vez por painel, de dentro para fora
     }
 }

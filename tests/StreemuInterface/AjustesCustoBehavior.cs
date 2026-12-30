@@ -7,8 +7,8 @@ using Streemu.Util;
 
 /// <summary>
 /// Linha de base do custo das Configurações (plano de correção das Configurações, F0): abre e fecha as Configurações N vezes, abre cada categoria em
-/// cada volta e imprime os objetos GDI/USER, a memória, os handles e os tempos. <b>Só imprime</b>: sem limite e sem falha (as fatias seguintes
-/// acrescentam o limite a partir destes números). O MainForm abre com a janela Normal fora da tela (x=-8000), sem rede, sem estado pessoal e sem player.
+/// cada volta e imprime os objetos GDI/USER, a memória, os handles e os tempos. Os tempos <b>só são impressos</b>, sem limite (as fatias seguintes
+/// o acrescentam a partir destes números); só falha a conta de recálculos do histórico, no fim (<c>ConferirHistorico</c>). O MainForm abre com a janela Normal fora da tela (x=-8000), sem rede, sem estado pessoal e sem player.
 /// Uso: <c>StreemuInterface.exe --ajustes-custo [voltas]</c> (padrão 30). As voltas rodam SEM <c>GC.Collect</c> (é a situação real do app);
 /// o resumo mostra os objetos antes e depois de uma coleta para separar "vazou" de "ainda não coletado".
 /// Fixa <c>STREEMU_UI=winforms</c> (a casca web contamina a medida). Depois da passada principal (linhas <c>categoria X:</c>, intactas para comparar com a F0),
@@ -80,7 +80,47 @@ static class AjustesCustoBehavior
             Console.WriteLine($"categoria {c}: primeira={t[0]:F1} mediana={Mediana(t):F1} p95={P95(t):F1} max={t.Max():F1} ms");
         }
         MedirPartes(form, pagina, categorias, voltas, tempos);
-        Console.WriteLine("OK: so mediu (sem limite).");
+        ConferirHistorico(form, pagina);
+        Console.WriteLine("OK: tempos so medidos (sem limite); recalculos do historico dentro do limite.");
+    }
+
+    /// <summary>
+    /// Cada envio do histórico não pode voltar a custar uma conta de layout em todos os painéis acima dele: com 14 envios o Diagnóstico levava 2,6 s para abrir (2026-12-29).
+    /// Conta eventos <c>Layout</c>, e não tempo, para não depender do PC: eram 20 por envio e passaram a 8. Fictício, na pasta temporária do teste (<c>Program.IsolarTelemetria</c>).
+    /// </summary>
+    static void ConferirHistorico(MainForm form, SettingsView pagina)
+    {
+        const int envios = 14, limite = 12;
+        // N contra 2N, não contra zero: a parte fixa da página (e a rolagem, que aparece nos dois) se cancela
+        int[] contas = new int[2];
+        Streemu.Telemetria.HistoricoEnvios.Apagar();
+        for (int i = 0; i < envios * 2; i++)
+        {
+            Streemu.Telemetria.HistoricoEnvios.Registrar($"pacote-{i}", "FalhaGrave", "Completo", "sessao", "sincronia-1.csv", 40_000 + i);
+            if ((i + 1) % envios == 0) contas[i / envios] = Recalculos(form, pagina);
+        }
+        Streemu.Telemetria.HistoricoEnvios.Apagar();
+        double porEnvio = (contas[1] - contas[0]) / (double)envios;
+        Console.WriteLine($"historico: recalculos com_{envios}={contas[0]} com_{envios * 2}={contas[1]} por_envio={porEnvio:F1} (limite {limite})");
+        if (porEnvio <= 0) throw new InvalidOperationException("histórico: os envios fictícios não apareceram na página Diagnóstico, a conta não provou nada");
+        if (porEnvio > limite) throw new InvalidOperationException($"histórico: {porEnvio:F1} recálculos de layout por envio (limite {limite}); o Diagnóstico volta a demorar para abrir com histórico (SettingsLayout.Constrain)");
+    }
+
+    /// <summary>Quantas contas de layout a troca para o Diagnóstico dispara, com as linhas do histórico já montadas por uma abertura anterior.</summary>
+    static int Recalculos(MainForm form, SettingsView pagina)
+    {
+        Call(form, "ShowSettings");
+        pagina.SelectCategory("Perfil");
+        pagina.SelectCategory("Diagnóstico");
+        pagina.SelectCategory("Perfil");
+        int total = 0;
+        LayoutEventHandler contar = (_, _) => total++;
+        var controles = Descendentes(Field<Panel>(pagina, "_body")).ToList();
+        foreach (var c in controles) c.Layout += contar;
+        pagina.SelectCategory("Diagnóstico");
+        foreach (var c in controles) c.Layout -= contar;
+        Call(form, "ShowView", false);
+        return total;
     }
 
     /// <summary>

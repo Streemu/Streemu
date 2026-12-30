@@ -9,6 +9,9 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ## Não lançado
 
+### Correções
+- **Configurações mais rápidas na interface antiga:** a página Diagnóstico podia levar segundos para abrir. Agora abre bem mais rápido, e Perfil e Aparência também.
+
 ## 1.0.2 — 2026-12-29
 O Streemu agora abre também em PCs com o Windows 10 desatualizado.
 

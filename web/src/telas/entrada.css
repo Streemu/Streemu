@@ -20,6 +20,7 @@
 .entrada-botao { width: 100%; }
 .entrada-conta { margin: 0; color: var(--text-muted); }
 .entrada-link { min-height: 32px; padding: 0 4px; border: 0; border-radius: var(--ui-small-radius); background: none; color: var(--accent-soft); font: inherit; font-weight: 600; cursor: pointer; }
+a.entrada-link { display: inline-flex; align-items: center; text-decoration: none; } /* o link fica na mesma linha dos botões vizinhos */
 .entrada-link:hover { text-decoration: underline; }
 .entrada-rodape { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 16px; margin-top: 16px; color: var(--text-muted); font-size: var(--tipo-caption); }
 

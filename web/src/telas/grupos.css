@@ -50,4 +50,11 @@
   .grupos-pessoa { grid-template-columns: 36px minmax(0, 1fr) minmax(0, 10rem) 48px 32px 32px; grid-template-areas: "foto nome papel nivel arte acao"; }
   .grupos-pessoa:not(:has(.grupos-papel)) .grupos-quem { grid-area: 1 / 2 / 2 / 4; }
 }
+/* no celular as colunas que ninguém do grupo usa (insígnia, remover) dão o lugar delas ao nome (só no navegador) */
+@container grupo (max-width: 499.98px) {
+  .casca-navegador .grupos-pessoas { --col-arte: 32px; --col-acao: 32px; }
+  .casca-navegador .grupos-pessoas:not(:has(.grupos-insignia)) { --col-arte: 0px; }
+  .casca-navegador .grupos-pessoas:not(:has(.grupos-icone)) { --col-acao: 0px; }
+  .casca-navegador .grupos-pessoa { grid-template-columns: 36px minmax(0, 1fr) 48px var(--col-arte) var(--col-acao); }
+}
 .grupos-cartao .pg-esqueleto-bloco { height: 44px; }

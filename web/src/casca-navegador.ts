@@ -69,7 +69,7 @@ function montarBarra(aoIr: (tela: TelaDoNavegador) => void, aoSair: () => void):
     com(el("aside", "barra", undefined, [el("div", "barra-topo", undefined, [logo]), nav, el("div", "barra-rodape", undefined, [eu])]), { "aria-label": "Barra lateral" }),
   ]);
   barra.hidden = true;
-  const estreita = window.matchMedia("(max-width: 640px)");
+  const estreita = window.matchMedia("(max-width: 640px), (max-height: 500px) and (pointer: coarse)"); // celular em pé e deitado: a barra aberta tomaria um terço da tela
   const acertar = (): void => { barra.dataset["estado"] = estreita.matches ? "recolhida" : "aberta"; };
   estreita.addEventListener("change", acertar);
   acertar();

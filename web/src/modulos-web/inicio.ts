@@ -3,9 +3,10 @@
 import { MAXIMO_DE_LIVES, type AlvoDaGrade, type Grade } from "../assistir-grade";
 import { PROTO_WEB, recusaPrevia } from "../assistir-web";
 import { ErroDaPonte } from "../ponte";
+import type { Anfitriao } from "../transmitir-web";
 import type { PreferenciasWeb } from "../preferencias-web";
 import type { MembroDaSala } from "../sala-web";
-import type { EstadoDoInicio, LiveNoInicio } from "../telas/inicio-modelo";
+import type { EstadoDoInicio, LiveNoInicio, MinhaLive } from "../telas/inicio-modelo";
 import { FRASE_SO_NO_APP, type CanalWeb, type ModuloWeb } from "./canal";
 import type { ContaESalas } from "./conta-e-salas";
 import { visualSeguro } from "./visual";
@@ -33,6 +34,10 @@ export interface DependenciasDoInicio {
   /** A opção local "Animações leves". */
   readonly leve: () => boolean;
   readonly preferencias: (conta: string) => Pick<PreferenciasWeb, "nome">;
+  /** A minha transmissão por este navegador. */
+  readonly anfitriao: Pick<Anfitriao, "estado" | "encerrar" | "aoMudar">;
+  readonly podeTransmitir: () => boolean;
+  readonly copiarLinkDaLive: () => Promise<void>;
 }
 
 export function criarInicioWeb(deps: DependenciasDoInicio): ModuloWeb & { atualizar(): void } {
@@ -66,14 +71,26 @@ export function criarInicioWeb(deps: DependenciasDoInicio): ModuloWeb & { atuali
     };
   }
 
+  /** O cartão "Sua transmissão", só da live desta página (a do app em outro aparelho não aparece aqui). */
+  function minha(): MinhaLive | null {
+    const e = deps.anfitriao.estado;
+    if (e.tipo !== "noAr") return null;
+    return {
+      jogo: e.mostra.charAt(0).toUpperCase() + e.mostra.slice(1), qualidade: `${e.qualidade.altura}p ${e.qualidade.fps} FPS`, tempo: tempoNoAr(e.desde, agora()),
+      assistindo: e.espectadores.length, previa: false, privada: false, linkDaLive: true,
+      semPrevia: true, // a prévia daqui fica na tela Transmitir ("Ajustar")
+    };
+  }
+
   function estado(): EstadoDoInicio {
     const nomes = deps.preferencias(conta());
     const aviso = salas.aviso();
     const lives = aoVivo().map((m) => live(m, nomes));
-    if (lives.length > 0) ligarRelogio();
+    const meu = minha();
+    if (lives.length > 0 || meu !== null) ligarRelogio();
     return {
       sala: salas.situacaoDaSala(), aviso: aviso === null ? null : { texto: aviso, atencao: true }, lives,
-      minha: null, convites: [], assistirTodos: cabemTodas(lives) , palcoCheio: grade.quantas() >= MAXIMO_DE_LIVES, leve: deps.leve(),
+      minha: meu, convites: [], assistirTodos: cabemTodas(lives) , palcoCheio: grade.quantas() >= MAXIMO_DE_LIVES, leve: deps.leve(), podeTransmitir: deps.podeTransmitir(),
     };
   }
 
@@ -99,11 +116,12 @@ export function criarInicioWeb(deps: DependenciasDoInicio): ModuloWeb & { atuali
   function ligarRelogio(): void {
     if (relogio) return;
     relogio = true;
-    agendar(() => { relogio = false; if (aoVivo().length > 0) atualizar(); }, RENOVAR_TEMPO_MS);
+    agendar(() => { relogio = false; if (aoVivo().length > 0 || minha() !== null) atualizar(); }, RENOVAR_TEMPO_MS);
   }
 
   salas.aoMudar(atualizar);
   grade.aoMudar(atualizar);
+  deps.anfitriao.aoMudar(atualizar);
   const soNoApp = (): never => { throw new ErroDaPonte("indisponivel", FRASE_SO_NO_APP); };
 
   return {
@@ -133,7 +151,9 @@ export function criarInicioWeb(deps: DependenciasDoInicio): ModuloWeb & { atuali
       parar: (dados) => grade.parar(String(dados["id"] ?? "")),
       miniatura: () => ({ versao: null }),
       cliqueIgnorado: () => {},
-      aceitar: soNoApp, recusar: soNoApp, previa: soNoApp, copiarLink: soNoApp, encerrar: soNoApp,
+      encerrar: () => deps.anfitriao.encerrar(),
+      copiarLink: () => deps.copiarLinkDaLive(),
+      aceitar: soNoApp, recusar: soNoApp, previa: soNoApp,
     },
   };
 }

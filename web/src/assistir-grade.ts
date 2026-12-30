@@ -42,6 +42,8 @@ export interface SalasDaGrade {
   liveDe(conta: string): string | null | undefined;
   /** Alguma sala minha está ligada: sem a pessoa nela, é ela que saiu, não a minha conexão. */
   temSalaLigada(): boolean;
+  /** Quem está ao vivo por essa conta é um navegador (o app diz a versão dele). */
+  peloNavegador(conta: string): boolean;
 }
 
 export interface DependenciasDaGrade {
@@ -82,6 +84,8 @@ interface Peca {
   podeTentar: boolean;
   /** Saiu do ar há pouco: se voltar, abre sozinho. */
   voltando: boolean;
+  /** Quem transmite é um navegador: fica guardado ao ligar, porque a pessoa pode sumir da sala com o vídeo no ar. */
+  doNavegador: boolean;
   /** Quantas tentativas seguidas já falharam. */
   tentativas: number;
   cancelar: () => void;
@@ -176,6 +180,7 @@ export function criarGrade(deps: DependenciasDaGrade): Grade {
     if (estado.tipo === "parado") return;
     if (estado.tipo === "assistindo") {
       p.fase = "assistindo"; p.frase = ""; p.midia = estado.midia; p.podeTentar = false; p.bytes = 0; p.parado = 0; p.ligado = 0;
+      p.doNavegador = !p.alvo.codigoConvite && deps.salas.peloNavegador(p.alvo.conta); // a privada é sempre do app
       vigiar();
     } else if (estado.tipo === "encerrado") {
       p.assistir = null;
@@ -246,7 +251,15 @@ export function criarGrade(deps: DependenciasDaGrade): Grade {
     if (pecas.get(p.alvo.conta) !== p || p.par !== par || p.fase !== "assistindo") return;
     p.ligado += PASSO_DO_VIGIA_MS;
     if (p.ligado >= ESTAVEL_MS) p.tentativas = 0;
+    // O navegador de quem transmite pode passar minutos sem quadro novo (a janela mostrada foi minimizada) com a ligação viva: derrubar aí tiraria quem
+    // assiste por nada. A ligação que cai de verdade é vista pelo ICE (`aoFalhar`). A live do app manda sem parar, e o vigia dela fica como está.
     if (bytes === undefined) return;
+    if (p.doNavegador) {
+      // quem ENTRA com a fonte já parada pode não receber quadro nenhum: a tela preta diz o motivo provável, sem derrubar
+      const frase = !bytes && p.ligado >= CONGELADO_MS ? `Sem imagem de ${p.alvo.apelido} por enquanto: a janela mostrada pode estar minimizada.` : "";
+      if (p.frase !== frase) { p.frase = frase; avisar(); }
+      return;
+    }
     const chegou = bytes !== null && bytes > p.bytes;
     p.parado = chegou ? 0 : p.parado + PASSO_DO_VIGIA_MS;
     if (bytes !== null) p.bytes = bytes;
@@ -280,7 +293,7 @@ export function criarGrade(deps: DependenciasDaGrade): Grade {
       if (!deps.salas.salaDe(alvo.conta)) return "sem_sala";
       if (ja) fechar(ja);
       const p: Peca = {
-        alvo, fase: "pedindo", frase: "", midia: null, assistir: null, podeTentar: false, voltando: false,
+        alvo, fase: "pedindo", frase: "", midia: null, assistir: null, podeTentar: false, voltando: false, doNavegador: false,
         tentativas: 0, cancelar: () => {}, cancelarFolga: null, semSalaMs: 0, ausenteMs: 0, par: null, bytes: 0, parado: 0, ligado: 0,
       };
       pecas.set(alvo.conta, p);

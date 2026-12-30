@@ -1,8 +1,8 @@
 // As decisões da casca do navegador, sem DOM (testáveis em Node): qual tela abrir, o que o endereço pede e a live do link.
 
-export type TelaDoNavegador = "inicio" | "palco" | "grupos" | "perfil" | "novidades" | "configuracoes";
+export type TelaDoNavegador = "inicio" | "palco" | "transmitir" | "grupos" | "perfil" | "novidades" | "configuracoes";
 
-export const TELAS_DO_NAVEGADOR: readonly TelaDoNavegador[] = ["inicio", "palco", "grupos", "perfil", "novidades", "configuracoes"];
+export const TELAS_DO_NAVEGADOR: readonly TelaDoNavegador[] = ["inicio", "palco", "transmitir", "grupos", "perfil", "novidades", "configuracoes"];
 
 export const ehTelaDoNavegador = (nome: string): nome is TelaDoNavegador => (TELAS_DO_NAVEGADOR as readonly string[]).includes(nome);
 

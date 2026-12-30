@@ -1,0 +1,5 @@
+/* Transmitir pelo navegador (telas/transmitir-web.ts). A cara é a da tela do app (transmitir.css): só entra o que o navegador muda. */
+.tx-web-preparar { width: 100%; max-width: 420px; display: flex; flex-direction: column; }
+.tx-web-preparar p { margin: 0; }
+.tx-web-previa { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.tx-web .tx-no-ar-texto { flex: 1; }

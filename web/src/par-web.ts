@@ -1,8 +1,10 @@
-// A conexão WebRTC de verdade do espectador (plano 045, B5). É o único arquivo que usa o `RTCPeerConnection`.
+// A conexão WebRTC de verdade de quem assiste (plano 045, B5) e de quem transmite (P3). É o único arquivo que usa o `RTCPeerConnection`.
 
 import type { EventosDoPar, ParDeMidia } from "./assistir-web";
+import type { Qualidade } from "./captura-web";
 import { SemH264, ofertaSemH264 } from "./player-modelo";
 import { chamarWeb, type Buscar } from "./sessao-web";
+import type { EventosDoAnfitriao, FonteDeMidia, ParDoAnfitriao } from "./transmitir-web";
 
 /** "disconnected" costuma voltar sozinho (troca de Wi-Fi); depois disto, sem voltar, a ligação é refeita. */
 const FOLGA_DESCONECTADO_MS = 5_000;
@@ -61,6 +63,109 @@ export function criarParWeb(servidores: ServidoresIce, eventos: EventosDoPar): P
     async medir() {
       for (const s of (await pc.getStats()).values()) if (s.type === "inbound-rtp" && s.kind === "video") return Number(s.bytesReceived);
       return null;
+    },
+    fechar: () => { pc.onconnectionstatechange = null; pc.close(); },
+  };
+}
+
+/** O teto do vídeo para cada espectador, em kbps. */
+export function tetoDeVideo({ altura, fps }: Qualidade): number {
+  if (altura >= 1080) return fps >= 60 ? 8_000 : 5_000;
+  return fps >= 60 ? 4_000 : 2_500;
+}
+const SOM_BPS = 128_000;
+
+/**
+ * A oferta de quem assiste manda no jeito de o Chrome codificar. O Chrome manda no PRIMEIRO codec da oferta que conhece, qualquer que seja a
+ * ordem da resposta (medido em 2026-12-30: só `setCodecPreferences` saía VP8): o H264 com `packetization-mode=1` vai para a frente. Sem
+ * `transport-cc` nem REMB confiável (o app do Windows), ele fica preso no início baixo dele: o `x-google-start-bitrate` começa na metade do teto.
+ * No Opus, o padrão é voz em mono; o som de um jogo pede estéreo.
+ */
+export function ajustarOferta(sdp: string, inicioKbps: number): string {
+  const linhas = sdp.split(/\r?\n/);
+  const extras = new Map<string, string>();
+  for (const linha of linhas) {
+    const m = /^a=rtpmap:(\d+) (H264|opus)\//i.exec(linha);
+    if (m) extras.set(m[1]!, m[2]!.toLowerCase() === "opus" ? `stereo=1;sprop-stereo=1;maxaveragebitrate=${SOM_BPS}` : `x-google-start-bitrate=${inicioKbps}`);
+  }
+  const comParametros = new Set(linhas.flatMap((l) => /^a=fmtp:(\d+) /.exec(l)?.[1] ?? []));
+  const h264 = new Set(linhas.flatMap((l) => /^a=fmtp:(\d+) .*packetization-mode=1/.exec(l)?.[1] ?? []).filter((n) => extras.get(n)?.startsWith("x-google")));
+  return linhas.flatMap((linha) => {
+    if (linha.startsWith("m=video ")) {
+      const campos = linha.split(" "), tipos = campos.slice(3);
+      return [[...campos.slice(0, 3), ...tipos.filter((n) => h264.has(n)), ...tipos.filter((n) => !h264.has(n))].join(" ")];
+    }
+    const fmtp = /^a=fmtp:(\d+) (.*)$/.exec(linha);
+    if (fmtp) {
+      const extra = extras.get(fmtp[1]!);
+      return extra ? [`${linha};${extra}`] : [linha];
+    }
+    const mapa = /^a=rtpmap:(\d+) /.exec(linha);
+    const extra = mapa ? extras.get(mapa[1]!) : undefined;
+    return extra && !comParametros.has(mapa![1]!) ? [linha, `a=fmtp:${mapa![1]} ${extra}`] : [linha];
+  }).join("\r\n");
+}
+
+/** H264 com `packetization-mode=1` primeiro: é o que todo espectador decodifica e o que mais PCs codificam na placa de vídeo. */
+function preferirH264(transceptor: RTCRtpTransceiver): void {
+  const codecs = RTCRtpReceiver.getCapabilities?.("video")?.codecs ?? [];
+  const peso = (c: { mimeType: string; sdpFmtpLine?: string | undefined }): number => (c.mimeType.toLowerCase() !== "video/h264" ? 2 : c.sdpFmtpLine?.includes("packetization-mode=1") ? 0 : 1);
+  try { transceptor.setCodecPreferences?.([...codecs].sort((a, b) => peso(a) - peso(b))); }
+  catch { /* sem a preferência, vale a ordem da oferta */ }
+}
+
+async function regular(remetente: RTCRtpSender, ajustar: (p: RTCRtpSendParameters & { degradationPreference?: string }, e: RTCRtpEncodingParameters) => void): Promise<void> {
+  const parametros = remetente.getParameters();
+  const codificacao = parametros.encodings?.[0];
+  if (!codificacao) return;
+  ajustar(parametros, codificacao);
+  await remetente.setParameters(parametros).catch(() => {}); // navegador que não aceita um dos limites segue com os dele
+}
+
+/** Só manda, para UM espectador: o navegador dele oferta e este responde. Ex.: `criarParAnfitriaoWeb(await servidoresIce(fetch), eventos)`. */
+export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: EventosDoAnfitriao): ParDoAnfitriao {
+  const pc = new RTCPeerConnection({ iceServers: servidores.lista });
+  ligarEventos(pc, { aoCandidato: (c) => eventos.aoCandidato(c), aoConectar: () => eventos.aoConectar(), aoFalhar: () => eventos.aoFalhar() });
+  let video: RTCRtpSender | null = null, audio: RTCRtpSender | null = null;
+
+  async function limites(fonte: FonteDeMidia): Promise<void> {
+    const altura = fonte.video.getSettings().height ?? 0;
+    if (video) {
+      await regular(video, (p, e) => {
+        p.degradationPreference = "maintain-framerate"; // num jogo, perder quadro é pior do que perder nitidez
+        e.maxBitrate = tetoDeVideo(fonte.qualidade) * 1_000;
+        e.maxFramerate = fonte.qualidade.fps;
+        e.scaleResolutionDownBy = Math.max(1, altura / fonte.qualidade.altura);
+      });
+    }
+    if (audio) await regular(audio, (_p, e) => { e.maxBitrate = SOM_BPS; });
+  }
+
+  return {
+    async responder(oferta, fonte) {
+      await pc.setRemoteDescription({ type: "offer", sdp: ajustarOferta(oferta, tetoDeVideo(fonte.qualidade) / 2) });
+      const fluxo = new MediaStream(); // o mesmo nos dois: é o que mantém som e imagem em sincronia
+      const usados = new Set<string>();
+      for (const t of pc.getTransceivers()) {
+        const tipo = t.receiver.track.kind;
+        // um vídeo e um som por espectador: cada linha a mais na oferta abriria outro codificador e furaria o teto de espectadores
+        if (usados.has(tipo)) { t.direction = "inactive"; continue; }
+        usados.add(tipo);
+        // o remetente de áudio é preparado mesmo sem som: trocar para uma aba com som não pede renegociação
+        t.direction = "sendonly";
+        t.sender.setStreams?.(fluxo);
+        if (tipo === "video") { video = t.sender; preferirH264(t); await t.sender.replaceTrack(fonte.video); }
+        else { audio = t.sender; await t.sender.replaceTrack(fonte.audio); }
+      }
+      await pc.setLocalDescription();
+      await limites(fonte);
+      return pc.localDescription?.sdp ?? "";
+    },
+    candidato: (c) => pc.addIceCandidate({ candidate: c.candidato, sdpMid: c.sdpMid, sdpMLineIndex: c.linha }),
+    async trocar(fonte) {
+      await video?.replaceTrack(fonte.video);
+      await audio?.replaceTrack(fonte.audio);
+      await limites(fonte);
     },
     fechar: () => { pc.onconnectionstatechange = null; pc.close(); },
   };

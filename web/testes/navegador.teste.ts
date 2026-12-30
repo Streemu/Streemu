@@ -121,7 +121,11 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     arquivo: null as Blob | null,
     responder: (p: PedidoDeDialogo): RespostaDeDialogo | Promise<RespostaDeDialogo> => ({ botao: p.botoes.at(-1)!.id }),
     copiar: async (texto: string): Promise<void> => { copiados.push(texto); },
+    podeTransmitir: false,
+    /** O grupo escolhido no menu "Link para qual grupo?". */
+    grupoDoLink: "GRUPOBBB" as string | null,
   };
+  let capturaParada = false;
   const armazem = armazemEmMemoria();
   const modulos = criarModulosDoNavegador({
     buscar, origem: ORIGEM, armazem,
@@ -130,6 +134,14 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     agora: () => AGORA,
     abrirPar: async () => ({ ofertar: async () => "v=0 oferta", aceitar: async () => {}, candidato: async () => {}, fechar: () => {} }),
     novaSessao: () => `s${++sessoes}`,
+    capturar: async () => ({
+      mostra: "uma aba", video: {} as MediaStreamTrack, audio: null, previa: {} as MediaStream,
+      aoAcabar: () => {}, parar: () => { capturaParada = true; },
+    }),
+    abrirParAnfitriao: async () => ({ responder: async () => "v=0 resposta", candidato: async () => {}, trocar: async () => {}, fechar: () => {} }),
+    novaSala: () => "MINHALIVE1",
+    podeTransmitir: () => cenario.podeTransmitir,
+    escolherGrupo: async () => cenario.grupoDoLink,
     irAoPalco: () => idasAoPalco.push(1),
     semSuporte: () => cenario.semSuporte,
     navegar: (url) => navegacoes.push(url),
@@ -159,6 +171,7 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
   };
   return {
     servidor, sockets, copiados, navegacoes, idasAoPalco, avisos, perguntas, agendados, cenario, armazem, modulos, motor, inicio, grupos, assentar, ligar,
+    capturaParada: () => capturaParada,
     inicioAtual: () => ultimoInicio!, gruposAtual: () => ultimoGrupos!,
   };
 }
@@ -170,7 +183,7 @@ const recusa = (codigo: string, frase?: string) => (e: unknown): boolean => e in
 test("canal: módulo ou ação que o navegador não atende recusa, e toda falha vira frase do navegador", async () => {
   const m = montar();
   await assert.rejects(m.motor.modulo("cinema").obter(), recusa("indisponivel", "Esta tela só existe no app do Streemu por enquanto. Abra pelo app do PC."));
-  await assert.rejects(m.inicio.acao("encerrar"), recusa("indisponivel", FRASE_SO_NO_APP));
+  await assert.rejects(m.inicio.acao("previa"), recusa("indisponivel", FRASE_SO_NO_APP));
   await assert.rejects(m.inicio.acao("toString"), recusa("indisponivel", FRASE_SO_NO_APP));
   m.servidor.semRede = true;
   await assert.rejects(m.inicio.obter(), recusa("servidor_indisponivel", FRASE_REDE));
@@ -506,7 +519,8 @@ test("primeiro passo da casca: entrada, live pendente, convite e tela do endere�
   assert.deepEqual(primeiroPasso({ ...nada, convite: "ABCDEFGHJKMNPQRS" }), { tipo: "tela", tela: "grupos", convite: "ABCDEFGHJKMNPQRS", live: "" });
   assert.deepEqual(primeiroPasso({ ...nada, fragmento: "#novidades" }), { tipo: "tela", tela: "novidades", convite: "", live: "" });
   assert.equal(telaDoEndereco("#palco"), "palco");
-  for (const ruim of ["#transmitir", "#live=abc", "#convite=x", ""]) assert.equal(telaDoEndereco(ruim), null);
+  assert.equal(telaDoEndereco("#transmitir"), "transmitir");
+  for (const ruim of ["#cinema", "#live=abc", "#convite=x", ""]) assert.equal(telaDoEndereco(ruim), null);
 });
 
 test("perfil no navegador: lê a foto da conta, envia a escolhida pela rota do site e remove; nunca manda sozinho", async () => {
@@ -887,4 +901,48 @@ test("link da live: o código NUNCA é aceito pelo endereço da interface web", 
   abaNova({ [CHAVE_DO_LINK_DA_LIVE]: "curto" });
   assert.equal(linkDaLivePendente(), "");
   assert.equal(livePendente(), "");
+});
+
+// ---------------------------------------------------------------- transmitir
+
+test("transmitir: a live vai a todas as salas (e à do grupo em que entro depois), aparece na Início e sai quando a sessão acaba", async () => {
+  const m = montar({ grupos: [grupoFalso("GRUPOAAA", "Turma"), grupoFalso("GRUPOBBB", "Outra", "membro")] });
+  m.cenario.podeTransmitir = true;
+  await m.ligar();
+  const eu = membro("c-eu", "Ana");
+  for (const s of m.sockets) { s.abrir(); s.membros(eu); }
+  assert.equal(m.inicioAtual().podeTransmitir, true);
+  assert.equal(m.inicioAtual().minha, null);
+  await m.modulos.anfitriao.transmitir({ altura: 720, fps: 30 });
+  const lives = (s: SocketFalso) => s.enviados.map((x) => JSON.parse(x) as { t: string; proto?: number; ao_vivo?: { sala: string; jogo: string; qualidade: string } | null }).filter((x) => x.t === "estado");
+  for (const s of m.sockets) assert.deepEqual(lives(s).map((x) => [x.ao_vivo?.sala, x.ao_vivo?.jogo, x.ao_vivo?.qualidade]), [["MINHALIVE1", "uma aba", "720p 30 FPS"]]);
+  const minha = m.inicioAtual().minha!;
+  assert.deepEqual([minha.jogo, minha.qualidade, minha.assistindo, minha.linkDaLive, minha.semPrevia], ["Uma aba", "720p 30 FPS", 0, true, true]);
+
+  m.servidor.grupos.push(grupoFalso("GRUPONOVO", "Novo"));
+  await m.modulos.salas.recarregar();
+  const nova = m.sockets.at(-1)!;
+  nova.abrir();
+  assert.equal((JSON.parse(nova.enviados[0]!) as { proto?: number }).proto, 1);
+  assert.equal(lives(nova).at(-1)!.ao_vivo!.sala, "MINHALIVE1");
+
+  m.servidor.logada = false;
+  await m.modulos.salas.recarregar();
+  assert.equal(m.modulos.anfitriao.estado.tipo, "parada");
+  assert.equal(m.capturaParada(), true);
+});
+
+test("transmitir: \"Parar transmissão\" e \"Copiar link\" da Início", async () => {
+  const m = montar();
+  await m.ligar();
+  for (const s of m.sockets) { s.abrir(); s.membros(membro("c-eu", "Ana")); }
+  await m.modulos.anfitriao.transmitir({ altura: 1080, fps: 60 });
+  await assert.rejects(m.inicio.acao("previa"), recusa("indisponivel", FRASE_SO_NO_APP));
+  await m.inicio.acao("copiarLink");
+  await m.assentar();
+  assert.ok(m.servidor.pedidos.includes("POST /web/api/grupos/GRUPOBBB/link-live"));
+  await m.inicio.acao("encerrar");
+  assert.equal(m.modulos.anfitriao.estado.tipo, "parada");
+  assert.equal(m.capturaParada(), true);
+  assert.equal(m.inicioAtual().minha, null);
 });

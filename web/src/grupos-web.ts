@@ -18,6 +18,8 @@ export interface GruposWeb {
   criar(nome: string, apelido: string): Promise<GrupoCriado>;
   entrar(convite: string, apelido: string): Promise<{ readonly id: string; readonly nome: string }>;
   sair(id: string): Promise<{ readonly acabou: boolean }>;
+  /** O link da minha live neste grupo (spec 059): a sala já tem de estar vendo a live. */
+  criarLinkDaLive(id: string): Promise<{ readonly link: string }>;
   /** Entra no grupo pelo link da live (spec 059) e devolve a live de quem o criou. */
   entrarPeloLink(codigo: string): Promise<EntradaPeloLink>;
   /** Só o dono. */
@@ -37,6 +39,7 @@ export function criarGruposWeb(buscar: Buscar): GruposWeb {
     obter: (id) => ler(doGrupo(id)),
     criar: (nome, apelido) => mandar("/grupos", { nome, apelido }),
     entrar: (convite, apelido) => mandar("/grupos/entrar", { convite, apelido }),
+    criarLinkDaLive: (id) => mandar(doGrupo(id, "/link-live"), {}),
     entrarPeloLink: (codigo) => mandar("/link-live/entrar", { codigo }),
     sair: (id) => mandar(doGrupo(id, "/sair"), {}),
     renomear: (id, nome) => mandar(doGrupo(id, "/nome"), { nome }),

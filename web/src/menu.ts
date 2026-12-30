@@ -125,7 +125,7 @@ export function desenharMenu({ titulo, itens, aoEscolher, aoFechar }: OpcoesDoMe
 }
 
 /** Um menu preso a um botão da tela. Fecha com Esc, clique fora ou escolha, e o foco volta ao botão. Devolve como fechá-lo. */
-export function abrirMenuSuspenso(ancora: HTMLElement, o: Omit<OpcoesDoMenu, "aoFechar">): () => void {
+export function abrirMenuSuspenso(ancora: HTMLElement, o: Omit<OpcoesDoMenu, "aoFechar"> & { readonly aoDesistir?: () => void }): () => void {
   let fechado = false;
   const fechar = (devolverFoco: boolean): void => {
     if (fechado) return;
@@ -135,9 +135,11 @@ export function abrirMenuSuspenso(ancora: HTMLElement, o: Omit<OpcoesDoMenu, "ao
     caixa.remove();
     if (devolverFoco && ancora.isConnected) ancora.focus();
   };
-  const menu = desenharMenu({ ...o, aoEscolher: (id) => { fechar(true); o.aoEscolher(id); }, aoFechar: () => fechar(true) });
+  // `aoDesistir`: fechou sem escolher (Esc ou clique fora); quem fecha pela função devolvida já sabe
+  const desistir = (devolverFoco: boolean): void => { const aberto = !fechado; fechar(devolverFoco); if (aberto) o.aoDesistir?.(); };
+  const menu = desenharMenu({ ...o, aoEscolher: (id) => { fechar(true); o.aoEscolher(id); }, aoFechar: () => desistir(true) });
   const caixa = el("div", "menu-suspenso", undefined, [menu.elemento]);
-  const fora = (e: Event): void => { if (!caixa.contains(e.target as Node) && !ancora.contains(e.target as Node)) fechar(false); };
+  const fora = (e: Event): void => { if (!caixa.contains(e.target as Node) && !ancora.contains(e.target as Node)) desistir(false); };
   ancora.after(caixa);
   ancora.setAttribute("aria-expanded", "true");
   document.addEventListener("pointerdown", fora, true);

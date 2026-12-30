@@ -310,7 +310,7 @@ export const telaInicio: TelaWeb = {
       chaveDaMinha = chave;
       const acoes = el("div", "ini-acoes", undefined, [
         // sem `data-alvo` de propósito: refeito, ele faz o contrário, e o clique duplo abriria e fecharia a prévia
-        botaoDeAcao(m.previa ? "Fechar sua prévia" : "Ver sua prévia", "suave", () => modulo!.acao("previa"), podeClicar),
+        ...(m.semPrevia ? [] : [botaoDeAcao(m.previa ? "Fechar sua prévia" : "Ver sua prévia", "suave", () => modulo!.acao("previa"), podeClicar)]),
         ...(m.linkDaLive ? [copiarLink()] : []),
         comAlvo(botaoDeAcao("Ajustar", "neutro", () => motor.irParaTela("transmitir"), podeClicar), "minha:ajustar"),
         comAlvo(botaoDeAcao("Parar transmissão", "perigo", () => modulo!.acao("encerrar"), podeClicar), "minha:parar"),
@@ -330,16 +330,16 @@ export const telaInicio: TelaWeb = {
     let vazioFeito = "";
     function desenharVazio(e: EstadoDoInicio): void {
       const tipo = vazioDoInicio(e) ?? "";
-      const chave = tipo === "semGrupo" ? `${tipo}|${e.sala.frase}` : `${tipo}|${painel !== null}`;
+      const chave = tipo === "semGrupo" ? `${tipo}|${e.sala.frase}` : `${tipo}|${painel !== null}|${e.podeTransmitir === true}`;
       if (chave === vazioFeito) return;
       vazioFeito = chave;
       if (tipo === "semGrupo") {
         resto.replaceChildren(estadoVazio({ frase: e.sala.frase, ilustracao: mumuDorminhoca("ini-mumu"), botao: { texto: "Abrir Grupos", aoClicar: () => { if (podeClicar()) void motor.irParaTela("grupos"); } } }));
       } else if (tipo === "mumu") {
         const mumu = mumuDorminhoca("ini-mumu");
-        // o botão some com o painel à vista, que já faz isso (spec 014), e no navegador, de onde não dá para transmitir
+        // o botão some com o painel à vista, que já faz isso (spec 014), e no navegador que não transmite (celular)
         const botaoDoVazio = { texto: "Transmitir", aoClicar: () => void motor.irParaTela("transmitir") };
-        resto.replaceChildren(estadoVazio({ frase: "Ninguém está transmitindo", ilustracao: mumu, ...(painel === null && motor.temApp() ? { botao: botaoDoVazio } : {}) }));
+        resto.replaceChildren(estadoVazio({ frase: "Ninguém está transmitindo", ilustracao: mumu, ...(painel === null && (motor.temApp() || e.podeTransmitir === true) ? { botao: botaoDoVazio } : {}) }));
       } else if (tipo === "so") resto.replaceChildren(el("p", "ini-so", "Só você está ao vivo agora."));
       else resto.replaceChildren();
     }

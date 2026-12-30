@@ -5,6 +5,7 @@ import "./barra.css";
 import "./casca-navegador.css";
 import { naVez, type Travas } from "./aba-unica";
 import { armazemDoNavegador } from "./armazem-web";
+import { capturarTela, podeCapturarTela, type Aparelho } from "./captura-web";
 import { abrirImagemDoNavegador, escolherImagem } from "./canvas-web";
 import { ehTelaDoNavegador, fotoDaBarra, primeiroPasso, telaDoEndereco, type TelaDoNavegador } from "./casca-navegador-modelo";
 import type { Motor, VersaoNovidades } from "./contrato";
@@ -14,13 +15,15 @@ import { FRASE_LINK_SEM_LIVE, abrirLiveDoLink } from "./assistir-grade";
 import { convitePendente, esquecerConvitePendente, esquecerLinkDaLive, esquecerLivePendente, guardarConviteDoEndereco, guardarLiveDoEndereco, linkDaLivePendente, livePendente } from "./entrada-convite";
 import { icone, type NomeDeIcone } from "./icones";
 import { FRASE_SO_NO_APP } from "./modulos-web/canal";
+import { abrirMenuSuspenso } from "./menu";
 import { criarModulosDoNavegador, type ModulosDoNavegador } from "./modulos-web/navegador";
 import { fotoVista } from "./modulos-web/visual";
 import { criarMotorWeb } from "./motor-web";
-import { aquecerWebRtc, criarParWeb, servidoresIce } from "./par-web";
+import { aquecerWebRtc, criarParAnfitriaoWeb, criarParWeb, servidoresIce } from "./par-web";
 import { semSuporte, type Capacidades } from "./player-modelo";
 import { preferenciasWeb } from "./preferencias-web";
 import { criarTelaDoPalcoWeb } from "./telas/palco-web";
+import { criarTelaDeTransmitirWeb } from "./telas/transmitir-web";
 import type { SocketDaSala } from "./sala-web";
 import { ErroDeSessao } from "./sessao-web";
 import { montarTelasDaCasca, type TelasDaCasca } from "./telas-casca";
@@ -31,6 +34,7 @@ import { telaPerfilWeb } from "./telas/perfil-web";
 const ITENS: readonly { readonly tela: TelaDoNavegador; readonly rotulo: string; readonly icone: NomeDeIcone }[] = [
   { tela: "inicio", rotulo: "Início", icone: "inicio" },
   { tela: "palco", rotulo: "Assistindo", icone: "olho" },
+  { tela: "transmitir", rotulo: "Transmitir", icone: "transmitir" },
   { tela: "grupos", rotulo: "Grupos", icone: "grupos" },
   { tela: "perfil", rotulo: "Perfil", icone: "pessoa" },
   { tela: "novidades", rotulo: "Novidades", icone: "novidades" },
@@ -158,8 +162,28 @@ function ligarEnderecos(c: Casca): void {
   });
 }
 
+/** O menu "Link para qual grupo?", no botão "Copiar link" que está à vista (o da Início ou o da tela Transmitir). */
+function escolherGrupo(grupos: readonly { readonly id: string; readonly nome: string }[]): Promise<string | null> {
+  const ancora = [...document.querySelectorAll<HTMLElement>("[data-alvo='minha:link']")].find((b) => b.offsetParent !== null);
+  if (!ancora) return Promise.resolve(null);
+  return new Promise((resolver) => {
+    abrirMenuSuspenso(ancora, { titulo: "Link para qual grupo?", itens: grupos.map((g) => ({ id: g.id, rotulo: g.nome || "(sem nome)" })), aoEscolher: resolver, aoDesistir: () => resolver(null) });
+    // preso à janela, como nos emotes do grupo: o botão pode estar num cartão sem posição própria
+    const caixa = ancora.nextElementSibling as HTMLElement;
+    const a = ancora.getBoundingClientRect(), m = caixa.getBoundingClientRect();
+    Object.assign(caixa.style, { position: "fixed", right: "auto", left: `${Math.max(8, Math.min(a.left, innerWidth - m.width - 8))}px`, top: `${a.bottom + 4 + m.height > innerHeight ? Math.max(8, a.top - m.height - 4) : a.bottom + 4}px` });
+  });
+}
+
+/** O id de uma live, como o do app: 10 letras e números. */
+function idDeLive(): string {
+  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  return Array.from(crypto.getRandomValues(new Uint8Array(10)), (n) => letras[n % letras.length]).join("");
+}
+
 async function sairDaConta(c: Casca): Promise<void> {
   esquecerLinkDaLive(); // sair é desistir: o código não pode valer para a próxima conta desta aba
+  c.modulos.anfitriao.encerrar(); // antes: o aviso a quem assiste ainda precisa da sala
   try { await c.modulos.salas.sair(); }
   catch (e) { avisar(e instanceof ErroDeSessao ? e.frase : "Não consegui sair. Tente de novo.", "erro"); }
 }
@@ -182,6 +206,11 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
     navegar: (url) => location.assign(url),
     copiar: (texto) => navigator.clipboard.writeText(texto),
     perguntar, avisar, armazem, abrirImagem: abrirImagemDoNavegador, escolherArquivo: escolherImagem,
+    capturar: (qualidade) => capturarTela((opcoes) => navigator.mediaDevices.getDisplayMedia(opcoes), qualidade),
+    abrirParAnfitriao: async (eventos) => criarParAnfitriaoWeb(await servidoresIce((url, inicio) => fetch(url, inicio)), eventos),
+    novaSala: idDeLive,
+    podeTransmitir: () => podeCapturarTela(navigator as unknown as Aparelho),
+    escolherGrupo,
   });
   const motor: Motor = criarMotorWeb({ armazem, versoes, canal: modulos.canal });
   document.documentElement.dataset["tema"] = motor.tema();
@@ -212,7 +241,13 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
     fotoDe: (quem) => fotoVista(modulos.salas.visDe(quem)),
     aoMudarAsFotos: (ouvinte) => { modulos.salas.aoMudar(ouvinte); },
   });
-  const montada: Casca = (casca = { modulos, telas: montarTelasDaCasca(area, motor, versaoApp, undefined, { trocadas: [palco], extras: [telaPerfilWeb] }), barra, botoes });
+  const transmitir = criarTelaDeTransmitirWeb({
+    anfitriao: modulos.anfitriao, armazem, avisar,
+    podeTransmitir: podeCapturarTela(navigator as unknown as Aparelho),
+    copiarLink: () => { void modulos.copiarLinkDaLive(); },
+    fotoDe: (quem) => fotoVista(modulos.salas.visDe(quem)),
+  });
+  const montada: Casca = (casca = { modulos, telas: montarTelasDaCasca(area, motor, versaoApp, undefined, { trocadas: [palco, transmitir], extras: [telaPerfilWeb] }), barra, botoes });
   irAoPalco = () => { void mostrar(montada, "palco", "novo"); };
   // "Assistindo (N)": a volta à live de qualquer tela
   const assistindo = botoes.get("palco")!;
@@ -226,6 +261,13 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
   };
   modulos.grade.aoMudar(contar);
   contar();
+  const item = botoes.get("transmitir")!;
+  modulos.anfitriao.aoMudar(() => {
+    const rotulo = modulos.anfitriao.estado.tipo === "noAr" ? "Transmitindo" : "Transmitir";
+    item.querySelector(".barra-rotulo")!.textContent = rotulo;
+    item.setAttribute("aria-label", rotulo);
+    item.title = rotulo;
+  });
 
   motor.aoAbrirTela((nome) => {
     if (ehTelaDoNavegador(nome)) void mostrar(montada, nome, "novo");
@@ -238,7 +280,9 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") modulos.grade.agora(); });
 
   const soltar = naVez(navigator.locks as unknown as Travas | undefined, () => modulos.salas.ativar(), () => {});
-  window.addEventListener("pagehide", () => { modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o `web_parar` sai antes de a sala fechar
+  // fechar ou recarregar com a live no ar derruba quem assiste: o navegador pergunta antes
+  window.addEventListener("beforeunload", (e) => { if (modulos.anfitriao.estado.tipo === "noAr") { e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("pagehide", () => { modulos.anfitriao.encerrar(); modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o `web_parar` e o fim da live saem antes de a sala fechar
   window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
   await comecar(montada);

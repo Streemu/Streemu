@@ -35,7 +35,12 @@ export interface OuvintesDaSala {
   aoNaoEntregar(para: string, cx?: string): void;
   /** A moderação encerrou a live dessa conta: quem assiste fecha o player. */
   aoEncerrarLive(conta: string): void;
+  /** A moderação mandou parar a MINHA live (`encerrar_live`). */
+  aoEncerrarMinhaLive?(): void;
 }
+
+/** A minha live pelo navegador. `proto` é a versão das mensagens `web_*` que a página atende, mandada no `ola` só enquanto transmite. */
+export interface AnuncioDeLive { readonly proto: number; readonly live: LiveDeMembro }
 
 export interface OpcoesDaSala {
   readonly abrirSocket: () => SocketDaSala;
@@ -49,6 +54,8 @@ export interface SalaWeb {
   enviar(para: string, msg: Record<string, unknown>, cx?: string): boolean;
   /** Registra que abri a live de `alvo`; com `privada` (o id da transmissão), o aviso que o grupo não vê. */
   avisarQueAssiste(alvo: string, privada?: string): boolean;
+  /** Põe, atualiza ou tira (`null`) a minha live. Fica guardada: a sala repete sozinha quando conecta ou reconecta. */
+  anunciar(anuncio: AnuncioDeLive | null): void;
   parar(): void;
 }
 
@@ -79,6 +86,7 @@ function entregar(ouvintes: OuvintesDaSala, m: Record<string, unknown>): void {
   else if (m.t === "erro" && m.motivo === "offline" && typeof m.para === "string") ouvintes.aoNaoEntregar(m.para);
   else if (m.t === "erro" && m.motivo === "conexao" && typeof m.para === "string") ouvintes.aoNaoEntregar(m.para, String(m.cx ?? ""));
   else if (m.t === "live_encerrada" && typeof m.conta === "string") ouvintes.aoEncerrarLive(m.conta);
+  else if (m.t === "encerrar_live") ouvintes.aoEncerrarMinhaLive?.();
 }
 
 /** Abre a sala e a mantém aberta até `parar()` ou um fecho final. Ex.: `criarSalaWeb({ abrirSocket: () => new WebSocket(url), apelido, ouvintes, agendar })`. */
@@ -87,6 +95,7 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
   let aberta = false, parada = false, espera = ESPERA_MINIMA_MS;
   let cancelar: () => void = () => {};
   let cancelarAbertura: () => void = () => {};
+  let anuncio: AnuncioDeLive | null = null;
 
   const bater = (): void => { cancelar = agendar(() => { socket?.send("ping"); bater(); }, PING_MS); };
 
@@ -94,7 +103,8 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
     cancelarAbertura();
     aberta = true;
     espera = ESPERA_MINIMA_MS;
-    socket?.send(JSON.stringify({ t: "ola", apelido, versao: "web" }));
+    dizerOla();
+    if (anuncio) dizerEstado(); // o relay zera a live no `ola`: quem reconecta transmitindo tem de dizer de novo
     bater();
     ouvintes.aoMudarEstado({ tipo: "conectada" });
   }
@@ -131,10 +141,25 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
     return true;
   }
 
+  // repetir o `ola` na mesma conexão é o jeito de pôr e tirar o `proto`: o relay mantém o `cx`, por onde a sinalização em curso segue
+  const dizerOla = (): boolean => mandar({ t: "ola", apelido, versao: "web", ...(anuncio ? { proto: anuncio.proto } : {}) });
+  const dizerEstado = (): boolean => mandar({ t: "estado", ao_vivo: anuncio?.live ?? null });
+
   conectar();
   return {
     enviar: (para, msg, cx) => mandar({ t: "para", para, ...(cx ? { cx } : {}), msg }),
     avisarQueAssiste: (alvo, privada) => mandar(privada ? { t: "assistindo_privada", alvo, id: privada } : { t: "atividade", tipo: "assistindo", alvo }),
+    anunciar(novo) {
+      const antes = anuncio;
+      anuncio = novo;
+      if (novo) {
+        if (!antes) dizerOla();
+        dizerEstado();
+      } else if (antes) {
+        dizerEstado();
+        dizerOla();
+      }
+    },
     parar() {
       if (parada) return;
       parada = true;

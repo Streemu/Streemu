@@ -67,7 +67,7 @@ export function recusaPrevia({ apelido, proto }: Pick<LiveAlvo, "apelido" | "pro
   return proto > PROTO_WEB ? "Esta página está desatualizada. Recarregue e tente de novo." : null;
 }
 
-function lerCandidato(msg: Record<string, unknown>): CandidatoIce | null {
+export function lerCandidato(msg: Record<string, unknown>): CandidatoIce | null {
   if (typeof msg.candidato !== "string" || typeof msg.linha !== "number") return null;
   return { candidato: msg.candidato, sdpMid: typeof msg.sdpMid === "string" ? msg.sdpMid : null, linha: msg.linha };
 }
@@ -128,6 +128,8 @@ class Espectador implements Assistir {
     if (msg.tipo === "web_resposta" && typeof msg.sdp === "string") this.respondeu(msg.sdp, cx);
     else if (msg.tipo === "web_candidato") this.candidatoDele(lerCandidato(msg));
     else if (msg.tipo === "web_recusado") this.encerrar(typeof msg.motivo === "string" && msg.motivo ? msg.motivo : `${apelido} recusou o pedido.`, false, "recusa");
+    // `live_acabou`: a live terminou de vez (o navegador manda), e não há o que reconectar; sem ele, foi só esta ligação
+    else if (msg.tipo === "web_parar" && msg.live_acabou === true) this.encerrar(`${apelido} parou de transmitir.`, false, "parou");
     else if (msg.tipo === "web_parar") this.encerrar(`${apelido} encerrou a transmissão para você.`, false, "falha");
   }
 

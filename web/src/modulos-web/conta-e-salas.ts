@@ -2,7 +2,7 @@
 // O relay tem uma Sala por grupo e só troca a conexão do MESMO dispositivo na mesma sala (fecho 4000): várias salas ao mesmo tempo, e o app do PC junto, não se derrubam.
 // A página nunca registra convite, e nada aqui vai a log.
 
-import { criarSalaWeb, urlDaSala, type EstadoDaSala, type MembroDaSala, type RetratoDaSala, type SalaWeb, type SocketDaSala } from "../sala-web";
+import { criarSalaWeb, urlDaSala, type AnuncioDeLive, type EstadoDaSala, type MembroDaSala, type RetratoDaSala, type SalaWeb, type SocketDaSala } from "../sala-web";
 import type { SessaoWeb } from "../sessao-web";
 
 export interface GrupoDaLista { readonly id: string; readonly nome: string }
@@ -32,14 +32,17 @@ export interface DependenciasDaConta {
   readonly agendar: (acao: () => void, ms: number) => () => void;
 }
 
-/** O que chega das salas e interessa a quem está assistindo (assistir-grade.ts). */
+/** O que chega das salas e interessa a quem está assistindo (assistir-grade.ts) ou transmitindo (transmitir-web.ts). */
 export interface SinalDaSala {
-  receberDe(de: string, msg: Record<string, unknown>, cx: string): void;
+  /** `sala` é a sala por onde a mensagem chegou: quem transmite responde por ela. */
+  receberDe(de: string, msg: Record<string, unknown>, cx: string, sala: SalaWeb): void;
   naoEntregue(para: string, cx?: string): void;
   liveEncerrada(conta: string): void;
   membros(retrato: RetratoDaSala): void;
   /** Contas que estavam num grupo meu e não estão mais em nenhum. */
   perdeuOGrupo(contas: ReadonlySet<string>): void;
+  /** A moderação mandou parar a minha live. */
+  encerrarMinhaLive?(): void;
 }
 
 export interface ContaESalas {
@@ -50,6 +53,10 @@ export interface ContaESalas {
   liveDe(conta: string): string | null | undefined;
   /** Alguma sala tem retrato agora. */
   temSalaLigada(): boolean;
+  /** A live dessa pessoa é de um navegador: o membro ao vivo diz a versão `web`. */
+  peloNavegador(conta: string): boolean;
+  /** Põe, atualiza ou tira (`null`) a minha live em TODAS as salas, inclusive as de grupos em que eu entrar depois. */
+  anunciar(anuncio: AnuncioDeLive | null): void;
   /** O `vis` dessa pessoa agora, esteja ela ligada ou não; `undefined` se nenhum retrato a tem. Quem está numa sala vale mais que a lista de ausentes de outra. */
   visDe(conta: string): { readonly vis: unknown } | undefined;
   readonly situacao: Situacao;
@@ -94,6 +101,7 @@ export function criarContaESalas({ sessao, origem, abrirSocket, agendar }: Depen
   let ativa = false;
   let aviso: string | null = null;
   const salas = new Map<string, Ligada>();
+  let anuncio: AnuncioDeLive | null = null;
   // grupos de que a sala me tirou: o índice do servidor pode demorar a saber, e reabrir entraria em laço
   const fora = new Set<string>();
   const ouvintes = new Set<() => void>();
@@ -168,11 +176,13 @@ export function criarContaESalas({ sessao, origem, abrirSocket, agendar }: Depen
           cadaSinal((s) => s.membros(r));
           avisarTodos();
         },
-        aoReceberDe: (de, _apelido, msg, cx) => { if (salas.get(id) === ligada) cadaSinal((s) => s.receberDe(de, msg, cx)); },
+        aoReceberDe: (de, _apelido, msg, cx) => { const sala = ligada.sala; if (salas.get(id) === ligada && sala) cadaSinal((s) => s.receberDe(de, msg, cx, sala)); },
         aoNaoEntregar: (para, cx) => { if (salas.get(id) === ligada) cadaSinal((s) => s.naoEntregue(para, cx)); },
         aoEncerrarLive: (conta) => { if (salas.get(id) === ligada) cadaSinal((s) => s.liveEncerrada(conta)); }, // o retrato seguinte já vem sem a live
+        aoEncerrarMinhaLive: () => { if (salas.get(id) === ligada) cadaSinal((s) => s.encerrarMinhaLive?.()); },
       },
     });
+    if (anuncio) ligada.sala.anunciar(anuncio); // grupo em que entrei durante a live
   }
 
   function sincronizar(): void {
@@ -265,6 +275,11 @@ export function criarContaESalas({ sessao, origem, abrirSocket, agendar }: Depen
       return qualquer;
     },
     temSalaLigada: () => [...salas.values()].some((l) => l.retrato !== null),
+    peloNavegador: (conta) => [...salas.values()].some(({ retrato }) => retrato?.membros.some((m) => m.id === conta && !!m.ao_vivo && m.versao === "web") === true),
+    anunciar(novo) {
+      anuncio = novo;
+      for (const { sala } of salas.values()) sala?.anunciar(novo);
+    },
     visDe(conta) {
       let ausente: { vis: unknown } | undefined;
       for (const ligada of salas.values()) {

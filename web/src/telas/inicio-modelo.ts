@@ -34,6 +34,8 @@ export interface MinhaLive {
   readonly privada: boolean;
   /** Dá para copiar o link da live agora (spec 059). Quem decide é o app. */
   readonly linkDaLive: boolean;
+  /** A live pelo navegador: a prévia dela fica na tela Transmitir, sem o botão daqui. */
+  readonly semPrevia?: boolean;
 }
 
 export interface Convite {
@@ -48,6 +50,8 @@ export interface EstadoDoInicio {
   readonly aviso: { readonly texto: string; readonly atencao: boolean } | null;
   readonly lives: readonly LiveNoInicio[];
   readonly minha: MinhaLive | null;
+  /** Este navegador transmite (o app sempre transmite, e não manda). */
+  readonly podeTransmitir?: boolean;
   readonly convites: readonly Convite[];
   readonly assistirTodos: boolean;
   readonly palcoCheio: boolean;

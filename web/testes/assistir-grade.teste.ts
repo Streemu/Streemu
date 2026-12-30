@@ -13,6 +13,7 @@ function montar() {
   const enviados: { para: string; msg: Record<string, unknown> }[] = [];
   const pares: { eventos: EventosDoPar; fechado: boolean }[] = [];
   const lives = new Map<string, string | null>(); // conta -> sala no ar
+  const navegadores = new Set<string>(); // quem transmite pelo navegador
   const rede = { sala: true, ligada: false, bytes: 1_000, andando: true, semVideo: false };
   let n = 0;
   const grade = criarGrade({
@@ -20,6 +21,7 @@ function montar() {
       salaDe: () => (rede.sala ? { enviar: (para, msg) => { enviados.push({ para, msg }); return true; }, avisarQueAssiste: () => true } : null),
       liveDe: (conta) => (lives.has(conta) ? lives.get(conta) : undefined),
       temSalaLigada: () => rede.ligada,
+      peloNavegador: (conta) => navegadores.has(conta),
     },
     abrirPar: async (eventos) => {
       const par = { eventos, fechado: false };
@@ -56,7 +58,7 @@ function montar() {
   };
   const peca = (conta: string) => grade.pecas().find((p) => p.conta === conta)!;
   const ofertas = (): number => enviados.filter((e) => e.msg.tipo === "web_oferta").length;
-  return { grade, enviados, pares, lives, rede, passar, alvo, ligar, peca, ofertas };
+  return { grade, enviados, pares, lives, navegadores, rede, passar, alvo, ligar, peca, ofertas };
 }
 
 test("grade: até 4 lives, a quinta não entra e pedir a mesma não repete", async () => {
@@ -122,6 +124,62 @@ test("grade: imagem congelada com a conexão de pé refaz a ligação e solta a 
   await m.passar(CONGELADO_MS);
   assert.equal(m.peca("a").fase, "reconectando");
   assert.equal(m.enviados.at(-1)!.msg.tipo, "web_parar");
+});
+
+test("grade: live de navegador sem byte novo (janela minimizada) não cai; a queda da ligação continua valendo", async () => {
+  const m = montar();
+  m.navegadores.add("a");
+  m.grade.assistir(m.alvo("a"));
+  await m.ligar("a");
+  await m.passar(30_000);
+  m.rede.andando = false;
+  await m.passar(10 * 60_000);
+  assert.deepEqual([m.peca("a").fase, m.peca("a").frase, m.ofertas(), m.pares[0]!.fechado], ["assistindo", "", 1, false]);
+  assert.ok(m.enviados.every((e) => e.msg.tipo !== "web_parar"));
+  m.pares.at(-1)!.eventos.aoFalhar();
+  assert.equal(m.peca("a").fase, "reconectando");
+});
+
+test("grade: quem entra com a fonte do navegador parada fica esperando, com o motivo na tela, que some quando a imagem chega", async () => {
+  const m = montar();
+  m.navegadores.add("a");
+  m.rede.semVideo = true;
+  m.grade.assistir(m.alvo("a"));
+  await m.ligar("a");
+  await m.passar(CONGELADO_MS - 1);
+  assert.equal(m.peca("a").frase, "");
+  await m.passar(120_000);
+  assert.equal(m.peca("a").fase, "assistindo");
+  assert.ok(m.peca("a").frase.includes("minimizada"));
+  assert.equal(m.ofertas(), 1);
+  m.rede.semVideo = false;
+  await m.passar(4_000);
+  assert.deepEqual([m.peca("a").fase, m.peca("a").frase], ["assistindo", ""]);
+});
+
+test("grade: o navegador diz que a live acabou: para na hora, sem reconectar, e a volta abre sozinha", async () => {
+  const m = montar();
+  m.grade.assistir(m.alvo("a"));
+  await m.ligar("a");
+  const sid = m.enviados.find((e) => e.msg.tipo === "web_oferta")!.msg.sessao;
+  m.grade.receberDe("a", { tipo: "web_parar", sessao: sid, live_acabou: true }, "CX1");
+  assert.deepEqual([m.peca("a").fase, m.peca("a").frase], ["encerrada", "A parou de transmitir."]);
+  await m.passar(20_000); // o retrato ainda não mudou: nada de tentar a live que acabou
+  assert.equal(m.ofertas(), 1);
+  m.grade.membros(retratoDe(null));
+  m.grade.membros(retratoDe("sala2"));
+  await assentar();
+  assert.equal(m.ofertas(), 2);
+});
+
+test("grade: web_parar sem o campo é a queda deste espectador: reconecta", async () => {
+  const m = montar();
+  m.grade.assistir(m.alvo("a"));
+  await m.ligar("a");
+  m.grade.receberDe("a", { tipo: "web_parar", sessao: m.enviados.find((e) => e.msg.tipo === "web_oferta")!.msg.sessao }, "CX1");
+  assert.equal(m.peca("a").fase, "reconectando");
+  await m.passar(2_000);
+  assert.equal(m.ofertas(), 2);
 });
 
 test("grade: a rede voltou, reconecta na hora; sem a minha sala, espera sem gastar tentativa", async () => {

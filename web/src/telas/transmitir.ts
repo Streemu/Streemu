@@ -72,7 +72,7 @@ export function montarPainelDeTransmitir(raiz: HTMLElement, motor: Motor, podeCl
 interface OpcaoSegmentada { readonly valor: number; readonly rotulo: string; readonly selo?: string }
 
 /** Um `radiogroup` de botões: setas escolhem, como o resto do sistema. Os botões são reaproveitados (o foco não se perde a cada estado). */
-function segmentado(rotulo: string, aoEscolher: (valor: number) => void) {
+export function segmentado(rotulo: string, aoEscolher: (valor: number) => void) {
   const grupo = com(el("div", "segmentos tx-segmentos"), { role: "radiogroup", "aria-label": rotulo });
   const botoes = new Map<number, HTMLButtonElement>();
   const elemento = el("div", "tx-opcao", undefined, [el("span", "rotulo", rotulo), grupo]);

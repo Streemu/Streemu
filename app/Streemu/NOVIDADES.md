@@ -15,6 +15,8 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ### Correções
 - **Instalar o WebView2 conserta sozinho uma instalação quebrada:** se os arquivos dele sumiram do PC, clique em Consertar e instalar e depois em Sim. O cartão mostra cada etapa. Se faltar espaço em disco, o app diz quanto.
 - **Configurações mais rápidas na interface antiga:** a página Diagnóstico podia levar segundos para abrir. Agora abre bem mais rápido, e Perfil e Aparência também.
+- **Live pelo navegador abre mais firme:** em alguns PCs o player fechava sozinho nos primeiros segundos e a imagem demorava a voltar. Essas lives passaram a abrir de outro jeito.
+- **Imagem mais estável em live pelo navegador:** depois de um tropeço da internet, a imagem não fica mais pequena por vários segundos.
 
 ## 1.0.2 — 2026-12-29
 O Streemu agora abre também em PCs com o Windows 10 desatualizado.

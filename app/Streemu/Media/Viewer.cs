@@ -499,9 +499,16 @@ public sealed class Viewer
     /// se o Direct3D 11 faltar ou falhar, volta ao ffplay com Vulkan em vez da CPU, que não decodifica 3440x1440 a 120 FPS.
     /// </summary>
     public bool PreferDirect3D { get; init; }
+    /// <summary>
+    /// Live de quem transmite pelo navegador (spec 045, 13.3): sempre o ffplay, decodificando na placa pelo d3d11va; se falhar, vai direto para a CPU, sem mpv. O H.264 do navegador
+    /// troca de tamanho e perde quadros de referência nas rajadas de perda: com o decodificador Vulkan o ffplay caiu com 0xC0000005 (2026-12-30), e o d3d11va e a CPU passaram.
+    /// Também não dispara <see cref="VulkanFailed"/> nem <see cref="VulkanWorked"/>: o que acontece aqui não diz nada sobre o Vulkan das lives de app. O desenho segue no
+    /// renderizador Vulkan, que o ffplay liga sozinho para qualquer <c>-hwaccel</c>.
+    /// </summary>
+    public bool DeNavegador { get; init; }
     public Func<Task<string?>>? PrepareDirect3D { get; init; }
     string? _direct3DExecutable;
-    public string Decoder => _direct3DActive ? (UsingHardware ? "d3d11va" : "inicializando_d3d11") : (UsingHardware ? "vulkan_solicitado" : "cpu");
+    public string Decoder => _direct3DActive ? (UsingHardware ? "d3d11va" : "inicializando_d3d11") : (UsingHardware ? (DeNavegador ? "d3d11va" : "vulkan_solicitado") : "cpu");
     /// <summary>
     /// O ffplay com Vulkan falhou de forma explícita (também na prévia da própria live). Leva o motivo (quem decide lembrar a falha só conta memória e
     /// Vulkan, não janela) e se a falha tem a assinatura da decodificação: falta de memória seguida de <c>get_buffer() failed</c> no mesmo ffplay. VRAM cheia
@@ -592,7 +599,7 @@ public sealed class Viewer
         Volatile.Write(ref _vigiaAguardaImagem, 0);
         _tentativaDaTrava = null;
         // o ffplay não aceita ser filho: preferir o mpv na peça é preferir o Direct3D 11; se o mpv faltar ou falhar, volta ao ffplay (janela seguida)
-        if (UseHardware && (AvoidVulkan || PreferDirect3D || Hospedeiro != null && PreferirMpvNoPalco()) && PrepareDirect3D != null)
+        if (!DeNavegador && UseHardware && (AvoidVulkan || PreferDirect3D || Hospedeiro != null && PreferirMpvNoPalco()) && PrepareDirect3D != null)
         {
             _direct3DOnlyPreferred = !AvoidVulkan;
             if (_direct3DOnlyPreferred) Log.Info(PreferDirect3D ? "Player: live acima de 60 FPS; abrindo pelo Direct3D 11 (o ffplay só mostra cerca de 60 quadros por segundo)."
@@ -600,7 +607,11 @@ public sealed class Viewer
             _ = TryDirect3DAsync(null, restartSender: false);
         }
         else
+        {
+            // na live de navegador o ffplay ainda DESENHA pelo Vulkan: onde ele é evitado (RTX 50, placa que já falhou), abre direto na CPU, que dá conta de 1080p60
+            if (DeNavegador && UseHardware) Log.Info(AvoidVulkan ? "Player: live de navegador; decodificando na CPU, porque o Vulkan está evitado neste PC." : "Player: live de navegador; decodificando na placa pelo d3d11va.");
             Launch(UseHardware && !AvoidVulkan);
+        }
     }
 
     /// <summary>
@@ -750,7 +761,9 @@ public sealed class Viewer
         };
         args.AddRange(WindowArgs(OpenAt));
         if (Borderless) args.Add("-noborder");
-        if (hardware) args.AddRange(new[] { "-enable_vulkan", "-hwaccel", "vulkan" });
+        // o codificador da placa do Chrome marca o H.264 como Baseline puro (sem o constraint_set1), e o ffplay recusava o d3d11va e seguia calado na CPU. O navegador não usa o
+        // que separa os dois perfis (FMO/ASO), então a diferença pode ser ignorada (medido em 2026-12-31 com o vídeo da página real)
+        if (hardware) args.AddRange(DeNavegador ? new[] { "-hwaccel", "d3d11va", "-hwaccel_flags", "+allow_profile_mismatch" } : new[] { "-enable_vulkan", "-hwaccel", "vulkan" });
         if (_localTap != null) args.Add("-an");
         // O que chega do amigo é só MPEG-TS com H.264 + Opus (o que o StreamSender gera). Um app adulterado no PC dele poderia mandar bytes
         // de outro formato para explorar demuxer/decodificador do ffmpeg (o build tem centenas, incluindo hls/concat/image2, que abrem outros
@@ -767,7 +780,7 @@ public sealed class Viewer
         PlayerFailure? fallback = null;
         Process? p = null;
         var tentativa = _midia.Comecar(Telemetria.GatilhoMidia.Outro,
-            Caminho(hardware ? "vulkan" : "cpu", hardware ? "vulkan" : "sdl", false)); // o ffplay nunca é hospedado
+            Caminho(!hardware ? "cpu" : DeNavegador ? "d3d11va" : "vulkan", hardware ? "vulkan" : "sdl", false)); // o ffplay nunca é hospedado
         Size? achado = null;
         // Duas marcas deste ffplay com hardware, lidas só depois do WaitForExitAsync (que drena o stderr): o ffplay é encerrado na primeira falha e as
         // linhas seguintes ainda chegam a tempo (ver MemoryFailureKillDelay).
@@ -812,7 +825,7 @@ public sealed class Viewer
                 {
                     _videoSeen = true;
                     tentativa.VideoOk(() => new JsonObject { ["resolucao"] = Telemetria.CaminhoMidia.Resolucao(t.Width, t.Height) });
-                    if (hardware) _ = ConfirmVulkanWorkedAsync();
+                    if (hardware && !DeNavegador) _ = ConfirmVulkanWorkedAsync();
                 }
             }
             if (hardware)
@@ -856,7 +869,9 @@ public sealed class Viewer
             {
                 string[] fim; lock (ultimasLinhas) fim = ultimasLinhas.ToArray();
                 Log.Info($"Player: o ffplay caiu com o código 0x{unchecked((uint)code):X8} depois de {lifetime.Elapsed.TotalSeconds:0.0} s. Últimas linhas: {(fim.Length == 0 ? "(nenhuma)" : string.Join(" | ", fim))}");
-                Interlocked.CompareExchange(ref fallback, new PlayerFailure("o player da placa de vídeo fechou por erro", Telemetria.MotivoMidia.VulkanFalhou), null);
+                // na live de navegador a queda não é atribuída ao Vulkan (quem decodifica é o d3d11va): "saiu_cedo" com o codigo_saida
+                Interlocked.CompareExchange(ref fallback, new PlayerFailure("o player da placa de vídeo fechou por erro",
+                    DeNavegador ? Telemetria.MotivoMidia.SaiuCedo : Telemetria.MotivoMidia.VulkanFalhou), null);
             }
             if (hardware && !_stopRequested && (fallback != null || lifetime.Elapsed.TotalSeconds < 4 && code != 0))
             {
@@ -869,7 +884,7 @@ public sealed class Viewer
                         if (queda) m["codigo_saida"] = $"0x{unchecked((uint)code):x8}"; // minúsculo: o painel só aceita código fechado [a-z0-9_]
                         return m;
                     });
-                if (fallback != null)
+                if (fallback != null && !DeNavegador) // navegador: direto para a CPU, sem contar contra o Vulkan e sem tentar o mpv
                 {
                     // também na prévia da própria live: a falha dela vale como a de uma live de amigo (mesma placa, mesmo driver)
                     // lido aqui, depois do WaitForExitAsync: o get_buffer() failed chega logo depois da linha da falta de memória

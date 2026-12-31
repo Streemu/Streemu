@@ -196,7 +196,7 @@ public sealed partial class MainForm
         if (!AindaAssisto(a) || a.Ponte is not { } ponte || _linkViewers.ContainsKey(a.Sid)) return;
         a.ImagemChegou = true;
         if (Environment.GetEnvironmentVariable("STREEMU_TEST_NOSTREAM") == "1") return;
-        var v = NovoPlayerDeAmigo(a.PeerId); // MainForm.Grupo.cs
+        var v = NovoPlayerDeAmigo(a.PeerId, deNavegador: true); // MainForm.Grupo.cs
         v.Exited += () => Ui(() => EncerrarAssistirWeb(a.Sid, tellPeer: true, why: v.Drop?.Notice()));
         v.Restarting += ponte.Reabrir; // o repasse para o player é deste PC: o navegador não precisa saber
         _linkViewers[a.Sid] = v;

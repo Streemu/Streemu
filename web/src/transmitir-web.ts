@@ -13,6 +13,8 @@ export const PRAZO_PARA_LIGAR_MS = 30_000;
 export const FOLGA_SEM_SALA_MS = 20_000;
 // o par da sessão substituída só fecha depois: fechando já, a queda chegaria antes da recusa e a página antiga reconectaria, derrubando a nova
 export const ESPERA_DA_RECUSA_MS = 2_000;
+/** O aviso do fim vai pela sala e a ligação é direta: fechando as duas juntas, o app via a queda antes do aviso e dizia "a conexão caiu". */
+export const ESPERA_DO_FIM_MS = 1_000;
 const SESSAO_VALIDA = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const FRASE_OUTRO_NAVEGADOR = "Você abriu esta live em outro navegador.";
@@ -257,7 +259,7 @@ class AnfitriaoWeb implements Anfitriao {
     const live = this.live;
     if (live) {
       // antes de tirar a live: o aviso sai com a sala ainda de pé. `live_acabou` separa o fim de verdade da queda de UM espectador, que tenta de novo
-      for (const s of [...this.sessoes.values()]) this.soltar(s, "web_parar", 0, { live_acabou: true });
+      for (const s of [...this.sessoes.values()]) this.soltar(s, "web_parar", ESPERA_DO_FIM_MS, { live_acabou: true });
       this.live = null;
       this.anunciado = "";
       this.deps.salas.anunciar(null);

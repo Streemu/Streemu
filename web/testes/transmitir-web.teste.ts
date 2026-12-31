@@ -7,12 +7,12 @@ import { CapturaNegadaPeloSistema, capturarTela, guardarQualidade, lerQualidade,
 import { armazemEmMemoria } from "../src/armazem-web";
 import type { PedidoDeDialogo } from "../src/contrato";
 import { copiarLinkDaMinhaLive } from "../src/link-da-minha-live";
-import { ajustarOferta, criarParAnfitriaoWeb, tetoDeVideo } from "../src/par-web";
+import { RitmoDaImagem, ajustarOferta, criarParAnfitriaoWeb, tetoDeVideo } from "../src/par-web";
 import { ofereceBaixarOApp } from "../src/player-modelo";
 import { criarSalaWeb, type AnuncioDeLive, type MembroDaSala, type SalaWeb, type SocketDaSala } from "../src/sala-web";
 import { ErroDeSessao } from "../src/sessao-web";
 import {
-  ESPERA_DA_RECUSA_MS, FOLGA_SEM_SALA_MS, FRASE_CAPTURA_BLOQUEADA, FRASE_ENCERRADA, FRASE_JA_AO_VIVO, FRASE_NAO_CAPTUROU, FRASE_OUTRO_NAVEGADOR, FRASE_PAROU_DE_COMPARTILHAR, FRASE_SEM_CONEXAO,
+  ESPERA_DA_RECUSA_MS, ESPERA_DO_FIM_MS, FOLGA_SEM_SALA_MS, FRASE_CAPTURA_BLOQUEADA, FRASE_ENCERRADA, FRASE_JA_AO_VIVO, FRASE_NAO_CAPTUROU, FRASE_OUTRO_NAVEGADOR, FRASE_PAROU_DE_COMPARTILHAR, FRASE_SEM_CONEXAO,
   MAXIMO_DE_ESPECTADORES, PRAZO_PARA_LIGAR_MS, criarAnfitriao, type EventosDoAnfitriao, type FonteDeMidia, type ParDoAnfitriao,
 } from "../src/transmitir-web";
 
@@ -271,6 +271,8 @@ test("encerrar: avisa cada um (com cx e, se ligou, também sem), tira a live e p
   assert.ok(m.do("web_parar").every((e) => e.msg.live_acabou === true)); // o fim de verdade: quem assiste não fica reconectando
   assert.equal(m.anuncios.at(-1), null);
   assert.equal(m.cena.capturas[0]!.parada, true);
+  assert.ok(m.pares.every((p) => !p.fechado), "o aviso chega antes de a ligação cair");
+  m.passar(ESPERA_DO_FIM_MS);
   assert.ok(m.pares.every((p) => p.fechado));
   assert.equal(m.estado().tipo, "parada");
 });
@@ -395,6 +397,7 @@ test("par do anfitrião: oferta com várias linhas de vídeo e de som abre um re
     getTransceivers() { return linhas; }
     async setRemoteDescription() {}
     async setLocalDescription() {}
+    close() {}
     addEventListener(tipo: string, ouvir: () => void) { if (tipo === "connectionstatechange") ligar = () => { this.connectionState = "connected"; ouvir(); }; }
   };
   g.MediaStream = class {};
@@ -411,6 +414,7 @@ test("par do anfitrião: oferta com várias linhas de vídeo e de som abre um re
     await assentar();
     ligar();
     assert.deepEqual(linhas[1]!.faixas.map((f) => (f as { id: string }).id), ["v2"]);
+    par.fechar(); // sem isto a leitura do envio, a cada 2 s, segura o processo do teste
   } finally {
     [g.RTCPeerConnection, g.MediaStream, g.RTCRtpReceiver] = antes;
   }
@@ -482,7 +486,7 @@ test("captura: o pedido ao navegador, o seletor fechado e os erros", async () =>
   const o = opcoesDaCaptura({ altura: 720, fps: 30 }) as Record<string, unknown>;
   assert.deepEqual(o.video, { frameRate: { ideal: 30 }, width: { ideal: 1280, max: 1280 }, height: { ideal: 720, max: 720 } });
   assert.deepEqual(o.audio, { echoCancellation: false, noiseSuppression: false, autoGainControl: false });
-  assert.deepEqual([o.systemAudio, o.selfBrowserSurface, o.surfaceSwitching, o.monitorTypeSurfaces], ["exclude", "exclude", "exclude", "include"]);
+  assert.deepEqual([o.systemAudio, o.windowAudio, o.selfBrowserSurface, o.surfaceSwitching, o.monitorTypeSurfaces], ["exclude", "exclude", "exclude", "exclude", "include"]);
   const falha = (nome: string) => async (): Promise<MediaStream> => { throw Object.assign(new Error("x"), { name: nome }); };
   assert.equal(await capturarTela(falha("NotAllowedError"), Q), null);
   await assert.rejects(capturarTela(falha("NotReadableError"), Q));
@@ -592,4 +596,21 @@ test("copiar link: recusa do servidor vira frase, e sem área de transferência 
   m.cena.semCopia = true;
   await m.copiar();
   assert.equal(m.perguntas[0]!.campo!.valor, "https://x/l/A");
+});
+
+test("a imagem segura o tamanho; com a subida apertada por ~6 s passa a segurar os quadros, e volta quando a banda volta", () => {
+  const r = new RitmoDaImagem();
+  assert.equal(r.modo, "maintain-resolution");
+  assert.deepEqual([900, 900, 3_200, 900, 900].map((k) => r.ler(k, 8_000)), [false, false, false, false, false], "queda curta não muda nada");
+  assert.equal(r.ler(900, 8_000), true);
+  assert.equal(r.modo, "maintain-framerate");
+  assert.deepEqual([3_300, 3_700, 3_300, 3_700].map((k) => r.ler(k, 8_000)), [false, false, false, false], "perto do limite não fica trocando");
+  assert.equal(r.ler(3_700, 8_000), true);
+  assert.equal(r.modo, "maintain-resolution");
+  assert.deepEqual([0, 0, 0, Number.NaN].map((k) => r.ler(k, 8_000)), [false, false, false, false], "sem quadro ainda não conta como banda ruim");
+  assert.equal([1_600, 1_600, 1_600].some((k) => r.ler(k, 4_000)), false, "o limite acompanha o teto da qualidade");
+  const fraco = new RitmoDaImagem();
+  assert.deepEqual([8_000, 8_000, 8_000].map((k) => fraco.ler(k, 8_000, true)), [false, false, true], "processador no limite: segura os quadros mesmo com banda");
+  assert.equal(fraco.modo, "maintain-framerate");
+  assert.equal([8_000, 8_000, 8_000].some((k) => fraco.ler(k, 8_000, false)), false, "não volta ao tamanho que sobrecarregou");
 });

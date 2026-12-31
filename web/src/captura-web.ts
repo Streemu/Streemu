@@ -30,7 +30,7 @@ export function opcoesDaCaptura({ altura, fps }: Qualidade): DisplayMediaStreamO
     // o som de um jogo ou vídeo não é voz: os três tratamentos de microfone o estragariam
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
     // o que o navegador já esconde do seletor: som do sistema, esta própria aba e a troca de fonte por fora da nossa regra
-    ...({ systemAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include" } as object),
+    ...({ systemAudio: "exclude", windowAudio: "exclude", selfBrowserSurface: "exclude", surfaceSwitching: "exclude", monitorTypeSurfaces: "include" } as object),
   };
 }
 

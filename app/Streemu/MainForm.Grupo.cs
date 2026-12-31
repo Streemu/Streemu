@@ -687,11 +687,12 @@ public sealed partial class MainForm
     IPalcoDeLives? _playerStage { get => _sessao.PlayerStage; set => _sessao.PlayerStage = value; }
 
     /// <summary>O player de uma live de amigo (app ou navegador), antes dos eventos que dependem de como ela chega.</summary>
-    Viewer NovoPlayerDeAmigo(string amigoId)
+    Viewer NovoPlayerDeAmigo(string amigoId, bool deNavegador = false)
     {
         var v = new Viewer
         {
             UseHardware = _hwDecode.Checked,
+            DeNavegador = deNavegador, // o Viewer decide o player destas lives (d3d11va no ffplay, ou CPU)
             // O Vulkan já deixou a imagem borrada na RTX série 50. Tentamos Direct3D 11 nesse caso.
             AvoidVulkan = EvitarVulkan(),
             // acima de 60 FPS o ffplay só mostra ~60 quadros/s (Media/PlayerPorFps.cs): abre pelo Direct3D 11 e, se ele falhar, volta ao Vulkan

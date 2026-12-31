@@ -75,6 +75,35 @@ export function tetoDeVideo({ altura, fps }: Qualidade): number {
 }
 const SOM_BPS = 128_000;
 
+export type PreferenciaDeImagem = "maintain-resolution" | "maintain-framerate";
+const LER_ENVIO_MS = 2_000;
+
+/**
+ * O que o Chrome sacrifica quando a banda aperta. Só com "maintain-framerate", uma rajada curta de perda encolhia a imagem e ela levava de 20 a 50 s para
+ * voltar, mesmo com a banda já de volta (live real e bancada, 2026-12-30). Só com "maintain-resolution", uma subida de 1 Mbps caía para 15 quadros por
+ * segundo. Por isso: segura o tamanho, e só passa a segurar os quadros quando o alvo do codificador fica baixo por 3 leituras (~6 s).
+ * Se quem limita é o processador, a banda não diz nada (o alvo segue alto): também passa a segurar os quadros, e fica assim até o fim da ligação,
+ * porque voltar ao tamanho cheio traria a sobrecarga de novo.
+ */
+export class RitmoDaImagem {
+  modo: PreferenciaDeImagem = "maintain-resolution";
+  private seguidas = 0;
+  private pcFraco = false;
+
+  /** Uma leitura do codificador: o alvo e se o limite é o processador. Devolve verdadeiro se o modo mudou. Ex.: `ritmo.ler(900, 8_000, false)`. */
+  ler(alvoKbps: number, tetoKbps: number, limiteNoProcessador = false): boolean {
+    if (this.pcFraco || !(alvoKbps > 0)) return false; // sem quadro ainda: não diz nada da banda
+    const segurandoTamanho = this.modo === "maintain-resolution";
+    const contra = segurandoTamanho ? limiteNoProcessador || alvoKbps < tetoKbps * 0.375 : alvoKbps > tetoKbps * 0.45;
+    this.seguidas = contra ? this.seguidas + 1 : 0;
+    if (this.seguidas < (segurandoTamanho ? 3 : 2)) return false;
+    this.seguidas = 0;
+    this.pcFraco = segurandoTamanho && limiteNoProcessador;
+    this.modo = segurandoTamanho ? "maintain-framerate" : "maintain-resolution";
+    return true;
+  }
+}
+
 /**
  * A oferta de quem assiste manda no jeito de o Chrome codificar. O Chrome manda no PRIMEIRO codec da oferta que conhece, qualquer que seja a
  * ordem da resposta (medido em 2026-12-30: só `setCodecPreferences` saía VP8): o H264 com `packetization-mode=1` vai para a frente. Com
@@ -114,7 +143,17 @@ function preferirH264(transceptor: RTCRtpTransceiver): void {
   catch { /* sem a preferência, vale a ordem da oferta */ }
 }
 
-async function regular(remetente: RTCRtpSender, ajustar: (p: RTCRtpSendParameters & { degradationPreference?: string }, e: RTCRtpEncodingParameters) => void): Promise<void> {
+type Ajuste = (p: RTCRtpSendParameters & { degradationPreference?: string }, e: RTCRtpEncodingParameters) => void;
+const filas = new WeakMap<RTCRtpSender, Promise<void>>();
+
+/** Um ajuste por vez em cada remetente: com dois ao mesmo tempo o navegador pode recusar um, e o limite novo ou o modo se perderia. */
+function regular(remetente: RTCRtpSender, ajustar: Ajuste): Promise<void> {
+  const vez = (filas.get(remetente) ?? Promise.resolve()).then(() => regularAgora(remetente, ajustar));
+  filas.set(remetente, vez.catch(() => {}));
+  return vez;
+}
+
+async function regularAgora(remetente: RTCRtpSender, ajustar: Ajuste): Promise<void> {
   const parametros = remetente.getParameters();
   const codificacao = parametros.encodings?.[0];
   if (!codificacao) return;
@@ -131,21 +170,35 @@ export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: Eventos
   // primeiros quadros por "grandes demais" e encolhe a captura; numa aba ela passa a alternar entre dois tamanhos e a imagem não volta mais (medido em
   // 2026-12-30: 666x342 por 90 s para o app do Windows, que fecha o DTLS 230 ms depois do primeiro quadro).
   let guardado: MediaStreamTrack | null = null;
+  const ritmo = new RitmoDaImagem();
+  let teto = 0, leitura = 0;
+
+  async function lerEnvio(): Promise<void> {
+    if (!video) return;
+    for (const s of (await video.getStats()).values()) {
+      if (s.type !== "outbound-rtp") continue;
+      const semAlvo = s.targetBitrate === undefined && Number(s.framesEncoded ?? 0) > 0; // navegador que não informa: não dá para saber da banda, fica como era antes
+      if (!ritmo.ler(semAlvo ? teto : Number(s.targetBitrate ?? 0) / 1_000, teto, semAlvo || s.qualityLimitationReason === "cpu")) continue;
+      await regular(video, (p) => { p.degradationPreference = ritmo.modo; });
+    }
+  }
 
   async function ligarVideo(): Promise<void> {
     if (!video || !guardado || pc.connectionState !== "connected") return;
     const faixa = guardado;
     guardado = null;
     await video.replaceTrack(faixa);
+    if (!leitura && pc.connectionState === "connected") leitura = setInterval(() => { void lerEnvio().catch(() => {}); }, LER_ENVIO_MS) as unknown as number;
   }
   pc.addEventListener("connectionstatechange", () => { void ligarVideo().catch(() => {}); }); // a fonte pode ter acabado no meio: a troca ou o fim resolvem
 
   async function limites(fonte: FonteDeMidia): Promise<void> {
     const altura = fonte.video.getSettings().height ?? 0;
+    teto = tetoDeVideo(fonte.qualidade);
     if (video) {
       await regular(video, (p, e) => {
-        p.degradationPreference = "maintain-framerate"; // num jogo, perder quadro é pior do que perder nitidez
-        e.maxBitrate = tetoDeVideo(fonte.qualidade) * 1_000;
+        p.degradationPreference = ritmo.modo;
+        e.maxBitrate = teto * 1_000;
         e.maxFramerate = fonte.qualidade.fps;
         e.scaleResolutionDownBy = Math.max(1, altura / fonte.qualidade.altura);
       });
@@ -181,6 +234,6 @@ export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: Eventos
       await audio?.replaceTrack(fonte.audio);
       await limites(fonte);
     },
-    fechar: () => { pc.onconnectionstatechange = null; pc.close(); },
+    fechar: () => { clearInterval(leitura); pc.onconnectionstatechange = null; pc.close(); },
   };
 }

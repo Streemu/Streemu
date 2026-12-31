@@ -383,6 +383,8 @@ public sealed partial class MainForm
         if (_streamId != null) arr.Add(new JsonObject { ["transmissao"] = _streamId, ["papel"] = "transmite", ["espectadores"] = _links.Values.Count(l => l.IAmSender) });
         foreach (var l in _links.Values.Where(l => !l.IAmSender))
             arr.Add(new JsonObject { ["transmissao"] = _teleLiveDaLigacao.GetValueOrDefault(l.SessionId), ["papel"] = "assiste", ["ligacao"] = l.SessionId, ["de"] = AmigoParaTelemetria(l) });
+        foreach (var a in _assistindoWeb.Values)
+            arr.Add(new JsonObject { ["transmissao"] = a.StreamId, ["papel"] = "assiste", ["ligacao"] = a.Sid, ["via"] = "navegador" });
         return arr;
     }
 

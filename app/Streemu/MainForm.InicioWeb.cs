@@ -70,7 +70,11 @@ public sealed partial class MainForm
         IReadOnlyList<PessoaNoInicio> pessoas = link == null ? [] : WatchersRoster(link)
             .Where(e => e.Id != f.Id)
             .Select(e => new PessoaNoInicio(e.Id, e.IsMe ? "Você" : e.Nick, e.Visual?.Cor, ArteParaAPagina.DoAvatar(e.Avatar))).ToList();
-        var (vendo, abrindo, podeDesistir) = InicioDaPonte.Abertura(link != null, link != null && _linkViewers.ContainsKey(link.SessionId), AbrindoPelaCasca(f.Id));
+        var web = AssistirWebDe(f.Id); // live de navegador: não tem ligação, só a sessão (MainForm.NavegadorAssistir.cs)
+        if (web != null) pessoas = RosterEntry.FromWatchers(_room, f.Id, new HashSet<string>(), AvatarOfMember, NomeNaTela).Where(e => e.Id != f.Id)
+            .Select(e => new PessoaNoInicio(e.Id, e.IsMe ? "Você" : e.Nick, e.Visual?.Cor, ArteParaAPagina.DoAvatar(e.Avatar))).ToList();
+        var (vendo, abrindo, podeDesistir) = InicioDaPonte.Abertura(link != null || web != null,
+            link != null && _linkViewers.ContainsKey(link.SessionId) || web != null && _linkViewers.ContainsKey(web.Sid), AbrindoPelaCasca(f.Id));
         var quem = new PessoaNoInicio(f.Id, NomeNaTela(f), f.Visual?.Cor, ArteParaAPagina.DoAvatar(_friendAvatars?.ImageOf(f.Id)));
         return new LiveNoInicio(quem, f.Live!.Game, f.Live.Quality, f.Live.SinceUnixMs, f.Live.Watching, vendo, abrindo,
             _liveThumbs.Jpeg(f.Live.StreamId)?.Versao, pessoas, podeDesistir);
@@ -91,7 +95,8 @@ public sealed partial class MainForm
         var lives = _room.Friends.Where(f => f.Live != null).OrderBy(f => f.Nick).Select(f =>
         {
             var link = _links.Values.FirstOrDefault(l => !l.IAmSender && l.PeerId == f.Id);
-            return (f.Id, link != null, link != null && _linkViewers.ContainsKey(link.SessionId), AbrindoPelaCasca(f.Id));
+            var web = AssistirWebDe(f.Id);
+            return (f.Id, link != null || web != null, link != null && _linkViewers.ContainsKey(link.SessionId) || web != null && _linkViewers.ContainsKey(web.Sid), AbrindoPelaCasca(f.Id));
         }).ToList();
         foreach (var id in InicioDaPonte.QuemAbrirJuntos(lives, _playerStage?.Count ?? 0, PlayerStage.MaxStreams))
             _ = AssistirDoInicioAsync(id, "botão Assistir todos juntos");

@@ -64,7 +64,7 @@ public sealed partial class MainForm
     }
 
     /// <summary>Transmitindo ou assistindo: nada de decodificar GIF nem de enviar ou baixar a foto sozinho.</summary>
-    bool FotoAoVivo => _streamId != null || _links.Count > 0;
+    bool FotoAoVivo => _streamId != null || _links.Count > 0 || _assistindoWeb.Count > 0;
 
     Task SincronizarFotoAsync() => _sincroniaDaFoto?.SincronizarAsync() ?? Task.CompletedTask;
 

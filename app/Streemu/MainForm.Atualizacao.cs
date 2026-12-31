@@ -276,7 +276,7 @@ public sealed partial class MainForm
 
     // filme aberto, baixando ou servindo o arquivo também: a atualização reinicia o app e derrubaria o filme de todos
     bool Busy => _streamAbrindo || _streamTela is { IsDisposed: false }
-        || _sender.Running || _links.Count > 0 || _filmeForm is { Ocupado: true } || _filmeEnvios.Count > 0;
+        || _sender.Running || _links.Count > 0 || _assistindoWeb.Count > 0 || _filmeForm is { Ocupado: true } || _filmeEnvios.Count > 0;
 
     /// <summary>Botão "Procurar atualização": confere agora e diz o resultado, seja qual for.</summary>
     async Task CheckUpdateNowAsync()

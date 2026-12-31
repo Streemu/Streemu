@@ -4,7 +4,7 @@ using SIPSorcery.Net;
 namespace Streemu.Media;
 
 /// <summary>
-/// <see cref="IParDoNavegador"/> com a SIPSorcery. É o único arquivo que a importa (licença: BSD-3 com restrição de uso; ver TERCEIROS.md).
+/// <see cref="IParDoNavegador"/> com a SIPSorcery. Só ele e o <c>PonteEntradaSipSorcery.cs</c> (quem assiste) a importam (licença: BSD-3 com restrição de uso; ver TERCEIROS.md).
 /// A biblioteca guarda os pacotes enviados e os reenvia quando o navegador manda NACK. Sem <c>transport-cc</c>/REMB: nada muda o bitrate do encoder.
 /// Ex.: <c>var par = new ParSipSorcery(servidoresIce); var resposta = par.Responder(oferta);</c>
 /// </summary>

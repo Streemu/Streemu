@@ -91,7 +91,7 @@ public sealed partial class MainForm
     /// anfitrião precisa dizer que ele transmite, senão a pessoa teria de ter o arquivo, e isso não se decide sozinho.
     /// </summary>
     bool EstouAssistindoAmigo(string amigoId) =>
-        _links.Values.Any(l => !l.IAmSender && l.PeerId == amigoId) || EstouNoFilmeDe(amigoId);
+        IsWatching(amigoId) || EstouNoFilmeDe(amigoId);
 
     bool EstouNoFilmeDe(string amigoId) =>
         _streamTela is { IsDisposed: false } && _streamSid != null && _filmeLinks.TryGetValue(_streamSid, out var l) && l.PeerId == amigoId;
@@ -101,7 +101,7 @@ public sealed partial class MainForm
         _filmeAbertos.TryGetValue(amigoId, out var aberto) && aberto.Msg["stream"]?.GetValue<bool>() == true ? aberto.Msg : null;
 
     /// <summary>Não troca o que a pessoa está fazendo (spec 038, D3): assistindo outra live ou transmitindo (jogando) não deixa a entrada automática acontecer.</summary>
-    bool PossoEntrarSozinho() => !_links.Values.Any(l => !l.IAmSender) && !(_sender.Running || _fakeLive) && !(_playerStage is { Full: true }) && !(_streamTela is { IsDisposed: false });
+    bool PossoEntrarSozinho() => !_links.Values.Any(l => !l.IAmSender) && _assistindoWeb.Count == 0 && !(_sender.Running || _fakeLive) && !(_playerStage is { Full: true }) && !(_streamTela is { IsDisposed: false });
 
     void ExecutarAcaoDeAcompanhar(AcaoAcompanhar acao, ISala room)
     {

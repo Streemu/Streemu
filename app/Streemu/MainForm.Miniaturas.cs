@@ -60,7 +60,7 @@ public sealed partial class MainForm
     void AskThumbnails(bool on)
     {
         if (_room is not { Connected: true }) return;
-        foreach (var friend in _room.Friends.Where(f => f.Live != null))
+        foreach (var friend in _room.Friends.Where(f => f.Live != null && f.Version != VersaoDoMembroWeb)) // o navegador não manda miniatura
             _ = _room.SendTo(friend.Id, ThumbnailMessage.Ask(on));
     }
 
@@ -69,7 +69,7 @@ public sealed partial class MainForm
     {
         if (_room == null || InicioMudouAgora()) return;
         int room = PlayerStage.MaxStreams - (_playerStage?.Count ?? 0);
-        foreach (var friend in _room.Friends.Where(f => f.Live != null && !_links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id)).Take(Math.Max(0, room)))
+        foreach (var friend in _room.Friends.Where(f => f.Live != null && !IsWatching(f.Id)).Take(Math.Max(0, room)))
             _ = WatchAsync(friend, "botão Assistir todos juntos");
     }
 
@@ -78,7 +78,7 @@ public sealed partial class MainForm
         if (_room == null) return Array.Empty<LiveCard>();
         return _room.Friends.Where(f => f.Live != null).OrderBy(f => f.Nick)
             .Select(f => new LiveCard(f.Id, NomeNaTela(f), f.Live!.Game, f.Live.Quality, _liveThumbs.Get(f.Live.StreamId),
-                                      _links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id), _friendAvatars?.ImageOf(f.Id), f.Visual)).ToList();
+                                      IsWatching(f.Id), _friendAvatars?.ImageOf(f.Id), f.Visual)).ToList();
     }
 
     /// <summary>

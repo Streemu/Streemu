@@ -327,7 +327,7 @@ public partial class MainForm
         if (!_filmeEnvios.TryGetValue(t, out var e))
         {
             // 4.2: com live saindo deste PC, a transferência fica só com a sobra do upload
-            _filmeEnvios[t] = e = new Envio(t, arq, s.Filme, s.Nome, () => _sender.Running || _links.Count > 0);
+            _filmeEnvios[t] = e = new Envio(t, arq, s.Filme, s.Nome, () => _sender.Running || _links.Count > 0 || _assistindoWeb.Count > 0);
             Log.Info("[filme] um amigo pediu o arquivo; preparando para mandar.");
         }
         e.Responder();

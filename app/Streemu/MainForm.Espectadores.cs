@@ -82,6 +82,7 @@ public sealed partial class MainForm
     void TestLeaveStream()
     {
         foreach (var link in _links.Values.Where(l => !l.IAmSender).ToList()) EndLink(link.SessionId, tellPeer: true, why: null);
+        EncerrarTudoQueAssistoNoNavegador(tellPeer: true);
     }
 
     // ------------------------------------------------------------------ teste da sala com vários transmissores (spec 006, MS20)

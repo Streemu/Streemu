@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "0dbbff4331ad650c92a372264fd7cb5cf153383a",
-    "notas":  "- Ajusta o diagnóstico do WebView2 depois da terceira revisão\n- Confirma a falta do WebView2 antes de oferecer ou consertar\n- Mostra no cartão do WebView2 cada etapa da instalação\n- Corrige o conserto do WebView2 nos pontos da revisão\n- Conserta sozinho o WebView2 com arquivos sumidos e confere o disco antes",
+    "privado":  "89407e3eab923bd22d7884b219f4e68176af8e62",
+    "notas":  "- Troca o SSRC do RTCP antes de o contador da biblioteca dar a volta\n- Corrige o que a revisão final apontou em quem assiste a um navegador\n- Esvazia só o pacote RTP que é inteiro enchimento\n- Dá ao navegador o retorno de banda e a placa de vídeo ao assistir pelo app\n- Entrega o vídeo no navegador só com a ligação fechada\n- Diz que a conexão caiu quando o web_parar não traz live_acabou\n- Põe o player no relatório do fim de assistir a um navegador e acaba com o ciclo do som atrasado\n- Mantém a live de navegador com a imagem parada quando o player reabre\n- Atualiza os documentos e comentários de quem assiste a um navegador\n- Corrige os prazos, o diagnóstico e o TURN de quem assiste a um navegador\n- Corrige o som e o repasse de quem assiste a um navegador (spec 045, 13)\n- Faz o app do Windows assistir a quem transmite pelo navegador (spec 045, 13)\n- Corrige os achados das revisões no transmitir pelo navegador\n- Põe o H264 na frente da oferta e prova a transmissão no Chrome e no Edge\n- Transmite a tela pelo navegador (spec 045, P3)",
     "obrigatoria":  false
 }

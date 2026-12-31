@@ -19,11 +19,14 @@ public sealed partial class MainForm
     /// Grupo e live da ligação, ou nulo se não dá para saber (sem conta, live sem dono na sala, ou dois grupos em comum e nenhum mostra a live). A live é o <c>sala</c> do
     /// <c>ao_vivo</c> do membro (guardado na ligação como <c>StreamId</c>) e o grupo é o da sala em que esse membro aparece transmitindo essa live.
     /// </summary>
-    DenunciaAlvo? AlvoDaDenuncia(PeerLink link)
+    DenunciaAlvo? AlvoDaDenuncia(PeerLink link) => link.IAmSender ? null : AlvoDaDenuncia(link.PeerId, link.PeerNick, link.StreamId);
+
+    /// <summary>O mesmo para uma live que eu assisto sem ligação do app (a de navegador, MainForm.NavegadorAssistir.cs).</summary>
+    DenunciaAlvo? AlvoDaDenuncia(string donoId, string donoNick, string? streamId)
     {
-        if (link.IAmSender || link.StreamId is not { Length: > 0 } live || _salaUnida is not { } sala || _conta is not { TemConta: true }) return null;
-        if (sala.GrupoDaLive(link.PeerId, live) is not { Length: > 0 } grupo) return null;
-        string apelido = sala.Find(link.PeerId) is { } membro ? NomeNaTela(membro) : NomeNaTela(link.PeerId, link.PeerNick);
+        if (streamId is not { Length: > 0 } live || _salaUnida is not { } sala || _conta is not { TemConta: true }) return null;
+        if (sala.GrupoDaLive(donoId, live) is not { Length: > 0 } grupo) return null;
+        string apelido = sala.Find(donoId) is { } membro ? NomeNaTela(membro) : NomeNaTela(donoId, donoNick);
         return new DenunciaAlvo(grupo, live, apelido);
     }
 

@@ -77,8 +77,8 @@ const SOM_BPS = 128_000;
 
 /**
  * A oferta de quem assiste manda no jeito de o Chrome codificar. O Chrome manda no PRIMEIRO codec da oferta que conhece, qualquer que seja a
- * ordem da resposta (medido em 2026-12-30: só `setCodecPreferences` saía VP8): o H264 com `packetization-mode=1` vai para a frente. Sem
- * `transport-cc` nem REMB confiável (o app do Windows), ele fica preso no início baixo dele: o `x-google-start-bitrate` começa na metade do teto.
+ * ordem da resposta (medido em 2026-12-30: só `setCodecPreferences` saía VP8): o H264 com `packetization-mode=1` vai para a frente. Com
+ * um espectador que não devolve `transport-cc`, ele fica preso no início baixo dele: o `x-google-start-bitrate` começa na metade do teto.
  * No Opus, o padrão é voz em mono; o som de um jogo pede estéreo.
  */
 export function ajustarOferta(sdp: string, inicioKbps: number): string {
@@ -127,6 +127,18 @@ export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: Eventos
   const pc = new RTCPeerConnection({ iceServers: servidores.lista });
   ligarEventos(pc, { aoCandidato: (c) => eventos.aoCandidato(c), aoConectar: () => eventos.aoConectar(), aoFalhar: () => eventos.aoFalhar() });
   let video: RTCRtpSender | null = null, audio: RTCRtpSender | null = null;
+  // O vídeo só entra no remetente com a ligação fechada (ICE e DTLS). Antes disso o Chrome cria o codificador com 300 kbps de partida, joga fora os
+  // primeiros quadros por "grandes demais" e encolhe a captura; numa aba ela passa a alternar entre dois tamanhos e a imagem não volta mais (medido em
+  // 2026-12-30: 666x342 por 90 s para o app do Windows, que fecha o DTLS 230 ms depois do primeiro quadro).
+  let guardado: MediaStreamTrack | null = null;
+
+  async function ligarVideo(): Promise<void> {
+    if (!video || !guardado || pc.connectionState !== "connected") return;
+    const faixa = guardado;
+    guardado = null;
+    await video.replaceTrack(faixa);
+  }
+  pc.addEventListener("connectionstatechange", () => { void ligarVideo().catch(() => {}); }); // a fonte pode ter acabado no meio: a troca ou o fim resolvem
 
   async function limites(fonte: FonteDeMidia): Promise<void> {
     const altura = fonte.video.getSettings().height ?? 0;
@@ -154,16 +166,18 @@ export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: Eventos
         // o remetente de áudio é preparado mesmo sem som: trocar para uma aba com som não pede renegociação
         t.direction = "sendonly";
         t.sender.setStreams?.(fluxo);
-        if (tipo === "video") { video = t.sender; preferirH264(t); await t.sender.replaceTrack(fonte.video); }
+        if (tipo === "video") { video = t.sender; preferirH264(t); guardado = fonte.video; }
         else { audio = t.sender; await t.sender.replaceTrack(fonte.audio); }
       }
       await pc.setLocalDescription();
       await limites(fonte);
+      await ligarVideo();
       return pc.localDescription?.sdp ?? "";
     },
     candidato: (c) => pc.addIceCandidate({ candidate: c.candidato, sdpMid: c.sdpMid, sdpMLineIndex: c.linha }),
     async trocar(fonte) {
-      await video?.replaceTrack(fonte.video);
+      if (guardado) guardado = fonte.video; // ainda ligando: entra a nova quando fechar
+      else await video?.replaceTrack(fonte.video);
       await audio?.replaceTrack(fonte.audio);
       await limites(fonte);
     },

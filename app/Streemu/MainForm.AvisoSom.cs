@@ -15,7 +15,7 @@ public sealed partial class MainForm
     /// <summary>Verdadeiro se o som de quem eu assisto vai parar na minha live (live no ar nesse modo + pelo menos uma live sendo assistida).</summary>
     internal static bool SomDoAmigoVazaNaLive(AudioMode? modoDaLive, int livesAssistidas) => modoDaLive == AudioMode.AllExceptDiscord && livesAssistidas > 0;
 
-    int LivesAssistidas => _links.Values.Count(l => !l.IAmSender);
+    int LivesAssistidas => _links.Values.Count(l => !l.IAmSender) + _assistindoWeb.Count;
 
     bool SomDoAmigoVazaAgora => !_sender.AppAudioRemoved && SomDoAmigoVazaNaLive(_sender.Running ? _sender.Current?.Audio : null, LivesAssistidas);
 

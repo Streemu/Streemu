@@ -211,6 +211,11 @@ public sealed partial class MainForm
             Log.Info("Sala: live encerrada pelo servidor.");
             EndLink(sid, tellPeer: false, why: $"{link.PeerNick} parou de transmitir.");
         }
+        foreach (var a in _assistindoWeb.Values.Where(a => a.PeerId == conta).ToList())
+        {
+            Log.Info("Sala: live encerrada pelo servidor.");
+            EncerrarAssistirWeb(a.Sid, tellPeer: false, why: $"{a.PeerNick} parou de transmitir.");
+        }
     }
 
     /// <summary>"Ver minha live" / "Fechar a prévia" (linha da barra lateral).</summary>

@@ -33,11 +33,13 @@
     <InternalsVisibleTo Include="Streemu" />
     <!-- a prova da ponte do navegador (provas/045/ponte-no-app) usa o TsSplitter, o TsPipe e a PonteSaida de verdade -->
     <InternalsVisibleTo Include="PonteNoApp" />
+    <!-- tests/PonteEntrada: a ponte de quem assiste a um navegador, com par e remuxador de mentira -->
+    <InternalsVisibleTo Include="PonteEntrada" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
-    <!-- WebRTC da ponte do navegador (spec 045); só o Media/PonteSaidaSipSorcery.cs a importa. Licença: ver publico/TERCEIROS.md -->
+    <!-- WebRTC da ponte do navegador (spec 045); só o Media/PonteSaidaSipSorcery.cs (envio) e o Media/PonteEntradaSipSorcery.cs (recebimento) a importam. Licença: ver publico/TERCEIROS.md -->
     <PackageReference Include="SIPSorcery" Version="10.0.21" />
   </ItemGroup>
 

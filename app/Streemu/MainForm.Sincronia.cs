@@ -94,7 +94,8 @@ public sealed partial class MainForm
             if (!viewer.Running || viewer.IsPreview) continue;
             var link = _links.Values.FirstOrDefault(l => l.SessionId == id);
             var v = viewer;
-            fontes.Add(new FontePlayer(id, link == null ? null : AmigoParaTelemetria(link), _teleLiveDaLigacao.GetValueOrDefault(id), () => v.Running, v.PlaybackSnapshot,
+            var web = link == null && _assistindoWeb.TryGetValue(id, out var a) ? a : null; // live de navegador: sem ligação do app
+            fontes.Add(new FontePlayer(id, link != null ? AmigoParaTelemetria(link) : web != null ? AmigoWebParaTelemetria(web) : null, _teleLiveDaLigacao.GetValueOrDefault(id), () => v.Running, v.PlaybackSnapshot,
                 // PlayerWindow.Resolve agora também roda no timer do SeriePlayer (revalida com IsWindow/OwnerIs; ler o IntPtr sem lock é inofensivo)
                 () => v.Window.Handle is var h && h != IntPtr.Zero ? Display.RefreshHz(Display.MonitorOf(h)) : null)); // janela ainda sem handle: nulo e tenta de novo (não grava o Hz do monitor principal)
         }

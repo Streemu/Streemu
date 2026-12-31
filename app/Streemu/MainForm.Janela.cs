@@ -493,13 +493,15 @@ public sealed partial class MainForm : IStageHost
         AtualizarBarraWeb(); // MainForm.BarraWeb.cs: só manda à página o que mudou
     }
 
-    bool IsWatching(string friendId) => _links.Values.Any(l => !l.IAmSender && l.PeerId == friendId);
+    /// <summary>Assisto a live dele, pela ligação do app ou pelo navegador dele (ou estou abrindo).</summary>
+    bool IsWatching(string friendId) => _links.Values.Any(l => !l.IAmSender && l.PeerId == friendId) || AssistirWebDe(friendId) != null;
 
     /// <summary>Clique num amigo ao vivo (na barra, no trilho ou num cartão): coloca a stream no palco; se já está, tira.</summary>
     void ToggleWatchFriend(string friendId)
     {
         var existing = _links.Values.FirstOrDefault(l => !l.IAmSender && l.PeerId == friendId);
         if (existing != null) { Acompanhando.Parar(friendId); EndLink(existing.SessionId, tellPeer: true, why: null); return; } // fechei eu: não esperar de volta (spec 038)
+        if (AssistirWebDe(friendId) is { } web) { Acompanhando.Parar(friendId); EncerrarAssistirWeb(web.Sid, tellPeer: true, why: null); return; }
         if (PalcoCheioAvisou()) return;
         if (_room?.Find(friendId) is { Live: not null } member) _ = WatchAsync(member, "clique no amigo ao vivo (barra ou menu)");
     }

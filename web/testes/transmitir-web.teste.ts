@@ -388,12 +388,14 @@ test("par do anfitrião: oferta com várias linhas de vídeo e de som abre um re
   for (const l of linhas) l.sender.replaceTrack = async (f: unknown) => { l.faixas.push(f); };
   const g = globalThis as unknown as Record<string, unknown>;
   const antes = [g.RTCPeerConnection, g.MediaStream, g.RTCRtpReceiver];
+  let ligar = (): void => {};
   g.RTCPeerConnection = class {
     localDescription = { sdp: "resposta" };
+    connectionState = "new";
     getTransceivers() { return linhas; }
     async setRemoteDescription() {}
     async setLocalDescription() {}
-    addEventListener() {}
+    addEventListener(tipo: string, ouvir: () => void) { if (tipo === "connectionstatechange") ligar = () => { this.connectionState = "connected"; ouvir(); }; }
   };
   g.MediaStream = class {};
   g.RTCRtpReceiver = { getCapabilities: () => ({ codecs: [] }) };
@@ -401,7 +403,14 @@ test("par do anfitrião: oferta com várias linhas de vídeo e de som abre um re
     const par = criarParAnfitriaoWeb({ lista: [] } as unknown as Parameters<typeof criarParAnfitriaoWeb>[0], { aoCandidato() {}, aoConectar() {}, aoFalhar() {} });
     const fonte = { video: { id: "v", getSettings: () => ({ height: 1080 }) }, audio: { id: "a" }, qualidade: Q } as unknown as FonteDeMidia;
     assert.equal(await par.responder("v=0", fonte), "resposta");
-    assert.deepEqual(linhas.map((l) => [l.direction, l.faixas.length]), [["sendonly", 1], ["sendonly", 1], ["inactive", 0], ["inactive", 0], ["inactive", 0]]);
+    assert.deepEqual(linhas.map((l) => [l.direction, l.faixas.length]), [["sendonly", 1], ["sendonly", 0], ["inactive", 0], ["inactive", 0], ["inactive", 0]]);
+    // o vídeo só entra com a ligação fechada (antes, o Chrome começa a codificar com 300 kbps e encolhe a captura); trocada a fonte no meio, entra a nova
+    await par.trocar({ ...fonte, video: { id: "v2", getSettings: () => ({ height: 1080 }) } } as unknown as FonteDeMidia);
+    assert.equal(linhas[1]!.faixas.length, 0);
+    ligar();
+    await assentar();
+    ligar();
+    assert.deepEqual(linhas[1]!.faixas.map((f) => (f as { id: string }).id), ["v2"]);
   } finally {
     [g.RTCPeerConnection, g.MediaStream, g.RTCRtpReceiver] = antes;
   }

@@ -9,6 +9,9 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 
 ## Não lançado
 
+### Novo
+- **Assista a quem transmite pelo navegador:** quando um amigo começar uma live pelo navegador, clique em Assistir. Ela abre no mesmo player das outras, com volume e tela cheia.
+
 ### Correções
 - **Instalar o WebView2 conserta sozinho uma instalação quebrada:** se os arquivos dele sumiram do PC, clique em Consertar e instalar e depois em Sim. O cartão mostra cada etapa. Se faltar espaço em disco, o app diz quanto.
 - **Configurações mais rápidas na interface antiga:** a página Diagnóstico podia levar segundos para abrir. Agora abre bem mais rápido, e Perfil e Aparência também.

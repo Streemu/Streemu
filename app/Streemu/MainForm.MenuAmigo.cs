@@ -50,7 +50,7 @@ public sealed partial class MainForm
 
     ItemDeMenu ItemAssistir(SideFriend amigo)
     {
-        bool assistindo = _links.Values.Any(l => !l.IAmSender && l.PeerId == amigo.Id);
+        bool assistindo = IsWatching(amigo.Id);
         // ids diferentes: um "Assistir" escolhido depois de a live já estar aberta não pode fechá-la
         return new(assistindo ? "fechar" : "assistir", assistindo ? "Fechar a live" : "Assistir", () => ToggleWatchFriend(amigo.Id));
     }

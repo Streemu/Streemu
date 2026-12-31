@@ -61,6 +61,8 @@ public sealed partial class MainForm
         if (_links.Count > 0)
             foreach (var l in _links.Values)
                 if (!l.IAmSender && _linkViewers.TryGetValue(l.SessionId, out var v) && v.Running) (assiste ??= new()).Add(l.PeerId);
+        foreach (var a in _assistindoWeb.Values)
+            if (_linkViewers.TryGetValue(a.Sid, out var v) && v.Running) (assiste ??= new()).Add(a.PeerId);
         if (_filmeLinks.Count > 0)
             foreach (var l in _filmeLinks.Values)
                 if (l.Connected) (filme ??= new()).Add(l.PeerId);

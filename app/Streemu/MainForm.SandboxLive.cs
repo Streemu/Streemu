@@ -91,7 +91,7 @@ public sealed partial class MainForm
         await EsperarAsync(() => _salaDeConta && _room is { Connected: true }, 60);
         foreach (var dono in lista)
         {
-            if (SandboxLigacoesDe(dono).Count > 0) continue;
+            if (SandboxAssistidas(dono).Count > 0) continue;
             Member? m = null;
             var ate = System.Diagnostics.Stopwatch.StartNew();
             while (m == null && ate.Elapsed.TotalSeconds < 60)
@@ -104,10 +104,11 @@ public sealed partial class MainForm
             else await WatchAsync(m, "sandbox (botão Assistir)");
         }
         var prazo = System.Diagnostics.Stopwatch.StartNew();
-        while (prazo.Elapsed.TotalSeconds < 90 && !lista.All(d => SandboxLigacoesDe(d).Any(l => _linkViewers.TryGetValue(l.SessionId, out var v) && v.VideoSeen)))
+        bool ComImagem(string d) => SandboxAssistidas(d).Any(sid => _linkViewers.TryGetValue(sid, out var v) && v.VideoSeen);
+        while (prazo.Elapsed.TotalSeconds < 90 && !lista.All(ComImagem))
             await Task.Delay(250);
         var r = SandboxEstadoAssistir();
-        var sem = lista.Where(d => !SandboxLigacoesDe(d).Any(l => _linkViewers.TryGetValue(l.SessionId, out var v) && v.VideoSeen)).ToList();
+        var sem = lista.Where(d => !ComImagem(d)).ToList();
         if (sem.Count > 0) r["erro"] = "sem imagem em 90 s de: " + string.Join(", ", sem) + "; ultimo aviso: " + _groupStatus.Text;
         return r;
     }
@@ -116,16 +117,19 @@ public sealed partial class MainForm
     async Task<JsonObject> SandboxPararAssistirAsync(string? donos)
     {
         var lista = SandboxDonos(donos);
-        var alvos = _links.Values.Where(l => !l.IAmSender && (lista.Count == 0 || lista.Contains(l.PeerNick, StringComparer.OrdinalIgnoreCase))).ToList();
-        foreach (var l in alvos)
+        var alvos = _links.Values.Where(l => !l.IAmSender && (lista.Count == 0 || lista.Contains(l.PeerNick, StringComparer.OrdinalIgnoreCase))).Select(l => l.SessionId)
+            .Concat(_assistindoWeb.Values.Where(a => lista.Count == 0 || lista.Contains(a.PeerNick, StringComparer.OrdinalIgnoreCase)).Select(a => a.Sid)).ToList();
+        foreach (var sid in alvos)
         {
-            if (_linkViewers.TryGetValue(l.SessionId, out var v)) v.Stop();
-            else EndLink(l.SessionId, tellPeer: true, why: null);
+            if (_linkViewers.TryGetValue(sid, out var v)) v.Stop();
+            else if (_assistindoWeb.ContainsKey(sid)) EncerrarAssistirWeb(sid, tellPeer: true, why: null);
+            else EndLink(sid, tellPeer: true, why: null);
         }
+        bool Sobrou() => alvos.Any(sid => _links.ContainsKey(sid) || _assistindoWeb.ContainsKey(sid));
         var ate = System.Diagnostics.Stopwatch.StartNew();
-        while (ate.Elapsed.TotalSeconds < 10 && alvos.Any(l => _links.ContainsKey(l.SessionId))) await Task.Delay(150);
+        while (ate.Elapsed.TotalSeconds < 10 && Sobrou()) await Task.Delay(150);
         var r = SandboxEstadoAssistir();
-        if (alvos.Any(l => _links.ContainsKey(l.SessionId))) r["erro"] = "a ligacao nao saiu em 10 s depois de parar";
+        if (Sobrou()) r["erro"] = "a ligacao nao saiu em 10 s depois de parar";
         return r;
     }
 
@@ -133,20 +137,39 @@ public sealed partial class MainForm
 
     List<PeerLink> SandboxLigacoesDe(string dono) => _links.Values.Where(l => !l.IAmSender && string.Equals(l.PeerNick, dono, StringComparison.OrdinalIgnoreCase)).ToList();
 
+    /// <summary>As sessões em que assisto este dono: a ligação do app ou a do navegador dele.</summary>
+    List<string> SandboxAssistidas(string dono) => _links.Values.Where(l => !l.IAmSender && string.Equals(l.PeerNick, dono, StringComparison.OrdinalIgnoreCase)).Select(l => l.SessionId)
+        .Concat(_assistindoWeb.Values.Where(a => string.Equals(a.PeerNick, dono, StringComparison.OrdinalIgnoreCase)).Select(a => a.Sid)).ToList();
+
     JsonObject SandboxEstadoAssistir()
     {
         var lives = new JsonArray();
-        foreach (var l in _links.Values.Where(l => !l.IAmSender).ToList())
+        JsonObject Live(string dono, string sid, string ligacao)
         {
-            _linkViewers.TryGetValue(l.SessionId, out var v);
+            _linkViewers.TryGetValue(sid, out var v);
             var tela = v is { Running: true, VideoSeen: true } ? SandboxLerPlayer(v) : default;
-            lives.Add(new JsonObject
+            return new JsonObject
             {
-                ["dono"] = l.PeerNick, ["ligacao"] = l.Tunnel.State.ToString(), ["rodando"] = v?.Running ?? false, ["video"] = v?.VideoSeen ?? false,
+                ["dono"] = dono, ["ligacao"] = ligacao, ["rodando"] = v?.Running ?? false, ["video"] = v?.VideoSeen ?? false,
                 ["hospedado"] = v?.Hospedado ?? false, ["largura"] = v?.VideoSize?.Width, ["altura"] = v?.VideoSize?.Height,
                 // lidos dos pixels do player: o contador que a janela sintética desenha e a cor de fundo dela (nulo = não deu para ler)
                 ["quadro"] = tela.Quadro, ["cor"] = tela.Cor,
-            });
+                // o que o próprio player diz dos quadros e do desvio entre som e imagem (onde a fotografia da janela não lê, é o que vale)
+                ["player"] = v?.PlaybackSnapshot(),
+            };
+        }
+        foreach (var l in _links.Values.Where(l => !l.IAmSender).ToList()) lives.Add(Live(l.PeerNick, l.SessionId, l.Tunnel.State.ToString()));
+        foreach (var a in _assistindoWeb.Values.ToList())
+        {
+            var live = Live(a.PeerNick, a.Sid, a.Ponte?.Ligada == true ? "Connected" : "Connecting");
+            if (a.Ponte?.Estatisticas is { } s)
+                live["navegador"] = new JsonObject
+                {
+                    ["quadros"] = s.Quadros, ["chaves"] = s.Chaves, ["descartados"] = s.Descartados, ["recebidos"] = s.Recebidos, ["perdidos"] = s.Perdidos,
+                    ["recuperados"] = s.Recuperados, ["pli"] = s.PedidosDeChave, ["nack"] = s.ReenviosPedidos, ["som"] = s.PacotesDeSom, ["silencios"] = s.Silencios,
+                    ["kbps"] = s.Kbps, ["banda_kbps"] = s.BandaKbps, ["acerto_som_ms"] = s.CorrecaoDoSomMs, ["reaberturas"] = s.Reaberturas,
+                };
+            lives.Add(live);
         }
         return new JsonObject { ["pessoa"] = TestRole, ["sala"] = _room is { Connected: true }, ["lives"] = lives, ["peca_no_palco"] = _playerStage?.Count ?? 0 };
     }

@@ -27,7 +27,11 @@ public sealed partial class MainForm
     static readonly TimeSpan ValidadeDoTurnGuardado = TimeSpan.FromHours(6);
     ServidorIce? _turnDoNavegador;
     DateTime _turnDoNavegadorEm;
-    bool _buscandoTurnWeb;
+    string? _turnDoNavegadorConta, _turnWebEmBuscaDaConta; // de quem é a credencial: ela gasta a cota do grupo dessa conta
+    Task? _turnWebEmBusca;
+
+    /// <summary>A credencial guardada, só se for da conta de agora e ainda nova; trocar de conta ou sair a descarta sem ninguém precisar avisar.</summary>
+    ServidorIce? TurnGuardado => _turnDoNavegadorConta == _conta?.ContaId && DateTime.Now - _turnDoNavegadorEm < ValidadeDoTurnGuardado ? _turnDoNavegador : null;
 
     static bool NavegadorLigado => ChaveNavegador.Ligada;
 
@@ -54,24 +58,34 @@ public sealed partial class MainForm
     /// </summary>
     ServidorIce[] ServidoresDoNavegador()
     {
-        var turn = _turnDoNavegador is { } t && DateTime.Now - _turnDoNavegadorEm < ValidadeDoTurnGuardado ? t : null;
+        var turn = TurnGuardado;
         if (turn == null) _ = PrepararTurnDoNavegadorAsync();
         return turn == null ? StunDoNavegador : [.. StunDoNavegador, turn];
     }
 
-    /// <summary>Busca o TURN no relay (o mesmo <c>/turn</c> do túnel). Chamado ao começar a live e quando falta. Usuário e senha nunca vão para o log.</summary>
-    async Task PrepararTurnDoNavegadorAsync()
+    /// <summary>
+    /// Busca o TURN no relay (o mesmo <c>/turn</c> do túnel). Chamado ao começar a live, quando falta e antes de assistir a um navegador
+    /// (<paramref name="paraAssistir"/>, que não depende da chave de transmitir para navegador). Usuário e senha nunca vão para o log.
+    /// </summary>
+    Task PrepararTurnDoNavegadorAsync(bool paraAssistir = false)
     {
-        if (_buscandoTurnWeb || !NavegadorLigado || LinkRelay is not { } cfg) return;
-        _buscandoTurnWeb = true;
+        if (!(paraAssistir || NavegadorLigado) || LinkRelay is not { } cfg) return Task.CompletedTask;
+        if (_turnWebEmBusca is { IsCompleted: false } emBusca && _turnWebEmBuscaDaConta == _conta?.ContaId) return emBusca;
+        _turnWebEmBuscaDaConta = _conta?.ContaId;
+        return _turnWebEmBusca = BuscarTurnDoNavegadorAsync(cfg);
+    }
+
+    async Task BuscarTurnDoNavegadorAsync(RelayConfig.Settings cfg)
+    {
+        string? conta = _conta?.ContaId; // antes da espera: a conta pode mudar no meio
         try
         {
             var c = await RelayConfig.FetchAsync(cfg);
             _turnDoNavegador = new ServidorIce($"turn:{c.Server.Address}:{c.Server.Port}?transport=udp", c.Username, c.Password);
             _turnDoNavegadorEm = DateTime.Now;
+            _turnDoNavegadorConta = conta;
         }
         catch (Exception e) { Log.Info($"O TURN do navegador não veio ({e.GetType().Name}); fica só o STUN até o próximo pedido."); }
-        finally { _buscandoTurnWeb = false; }
     }
 
     static string? TextoDe(JsonObject msg, string chave) => msg[chave] is JsonValue v && v.TryGetValue(out string? s) ? s : null;

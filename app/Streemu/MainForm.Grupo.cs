@@ -230,6 +230,7 @@ public sealed partial class MainForm
     {
         EnviarUsoAoSair(); // MainForm.Uso.cs: antes de as ligações caírem, para o último bloco de uso ainda saber o que estava em uso
         foreach (var sid in _links.Keys.ToList()) EndLink(sid, tellPeer: true, why: null, wait: true);
+        EncerrarTudoQueAssistoNoNavegador(tellPeer: true); // MainForm.NavegadorAssistir.cs
         PalcoDaCasca?.Dispose(); // antes do último envio: o resumo do palco vai nele (o FormClosed chama de novo e não faz nada)
         (_conviteInterface as Ui.Web.CartaoDoWebView2)?.FecharSemGravar(); // antes da telemetria: o "cancelado" da instalação não pode vir depois do sessao_fim
         FecharTelemetria(); // MainForm.Telemetria.cs: depois das ligações (os relatórios delas entram no último envio)
@@ -307,6 +308,7 @@ public sealed partial class MainForm
         ForgetEndedThumbnails();
         TryPendingWatch();
         EndLinksOfPeersGoneFromRoom();
+        ConferirAssistirWeb(DateTime.Now); // MainForm.NavegadorAssistir.cs
     }
 
     /// <summary>
@@ -340,6 +342,7 @@ public sealed partial class MainForm
     {
         string tipo = msg["tipo"]?.GetValue<string>() ?? "", sid = msg["sessao"]?.GetValue<string>() ?? "";
         _links.TryGetValue(sid, out var link);
+        if (tipo.StartsWith("web_", StringComparison.Ordinal) && MensagemDaLiveDoNavegador(tipo, from, sid, msg)) return; // MainForm.NavegadorAssistir.cs
         // A sala carimba o remetente (from), mas o "sessao" é escrito pelo app do amigo: um membro mal-intencionado poderia mandar "aceito"/"parar"
         // com a sessão de outra pessoa. Só quem é o outro lado da ligação pode mexer nela.
         if (link != null && link.PeerId != from)
@@ -451,7 +454,7 @@ public sealed partial class MainForm
     void OnUndeliverable(string to, JsonObject? msg)
     {
         string sid = msg?["sessao"]?.GetValue<string>() ?? "", tipo = msg?["tipo"]?.GetValue<string>() ?? "";
-        if (tipo.StartsWith("web_", StringComparison.Ordinal)) { OnWebNaoEntregue(msg); return; } // MainForm.Navegador.cs
+        if (tipo.StartsWith("web_", StringComparison.Ordinal)) { if (!NavegadorNaoEntregue(sid)) OnWebNaoEntregue(msg); return; } // MainForm.NavegadorAssistir.cs e MainForm.Navegador.cs
         if (!_links.TryGetValue(sid, out var link)) return;
         if (tipo is "travou_aqui" or "conserto_host") return; // spec 049: um aviso perdido (sem resposta em 5 s, ou pedido sem host) nunca encerra a ligação nem vira linha de log
         if (tipo == TaxaDoEspectador.Tipo) return; // repete a cada 30 s: o amigo fora da sala por um instante não vira linha de log nem fim de ligação
@@ -488,11 +491,12 @@ public sealed partial class MainForm
     {
         if (m.Live == null || _room == null) return;
         if (ContaBloqueia()) return;
-        if (_links.Values.Any(l => !l.IAmSender && l.PeerId == m.Id))
+        if (IsWatching(m.Id))
         {
             Notify($"Você já está assistindo {NomeNaTela(m)}.");
             return;
         }
+        if (m.Version == VersaoDoMembroWeb) { await AssistirNavegadorAsync(m, origem); return; } // MainForm.NavegadorAssistir.cs
         string sid = RandomId(12);
         _groupStatus.Text = $"Preparando a conexão com {NomeNaTela(m)}...";
         PeerLink link;
@@ -682,7 +686,8 @@ public sealed partial class MainForm
     /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste (mora na <see cref="_sessao"/>).</summary>
     IPalcoDeLives? _playerStage { get => _sessao.PlayerStage; set => _sessao.PlayerStage = value; }
 
-    void StartLinkViewer(PeerLink link)
+    /// <summary>O player de uma live de amigo (app ou navegador), antes dos eventos que dependem de como ela chega.</summary>
+    Viewer NovoPlayerDeAmigo(string amigoId)
     {
         var v = new Viewer
         {
@@ -690,21 +695,27 @@ public sealed partial class MainForm
             // O Vulkan já deixou a imagem borrada na RTX série 50. Tentamos Direct3D 11 nesse caso.
             AvoidVulkan = EvitarVulkan(),
             // acima de 60 FPS o ffplay só mostra ~60 quadros/s (Media/PlayerPorFps.cs): abre pelo Direct3D 11 e, se ele falhar, volta ao Vulkan
-            PreferDirect3D = PlayerPorFps.AbrePeloDirect3D(_room?.Members.FirstOrDefault(m => m.Id == link.PeerId)?.Live?.Quality),
+            PreferDirect3D = PlayerPorFps.AbrePeloDirect3D(_room?.Members.FirstOrDefault(m => m.Id == amigoId)?.Live?.Quality),
             // no sandbox de dev o mpv só entra se já estiver no PC (nada é baixado): sem ele o palco da casca não teria o que hospedar
             PrepareDirect3D = !_hwDecode.Checked ? null : !Automated ? PrepararPlayerDirect3D : TesteSandbox ? () => Task.FromResult(Filme.Mpv.Find()) : null,
         };
         if (TestDir != null) v.ExtraArgs = new[] { "-volume", "0" };
         // spec 038, D5: a live de cada amigo abre no último volume usado com ele; sem lembrança, vale o do app
-        v.Audio.Restore(_state.VolumePorAmigo.TryGetValue(link.PeerId, out int volumeDele) ? volumeDele : _state.PlayerVolumePercent, _state.PlayerMuted);
+        v.Audio.Restore(_state.VolumePorAmigo.TryGetValue(amigoId, out int volumeDele) ? volumeDele : _state.PlayerVolumePercent, _state.PlayerMuted);
         if (!Automated)
-            v.Audio.Changed += () => { _state.PlayerVolumePercent = v.Audio.Percent; _state.VolumePorAmigo[link.PeerId] = v.Audio.Percent; _state.PlayerMuted = v.Audio.Muted; _state.Save(); };
-        string sid = link.SessionId;
-        // Drop só existe se o mpv saiu sozinho no meio da live (LIV-178: a janela sumia sem aviso); fechar a janela, o Stop() e o fim avisado pelo transmissor seguem sem aviso
-        v.Exited += () => Ui(() => EndLink(sid, tellPeer: true, why: v.Drop?.Notice()));
+            v.Audio.Changed += () => { _state.PlayerVolumePercent = v.Audio.Percent; _state.VolumePorAmigo[amigoId] = v.Audio.Percent; _state.PlayerMuted = v.Audio.Muted; _state.Save(); };
         v.VulkanFailed += VulkanFalhou;
         v.VulkanWorked += VulkanFuncionou;
         v.Direct3DRejected += () => Interlocked.Exchange(ref _direct3DRetryAt, Environment.TickCount64 + 2 * 60_000);
+        return v;
+    }
+
+    void StartLinkViewer(PeerLink link)
+    {
+        var v = NovoPlayerDeAmigo(link.PeerId);
+        string sid = link.SessionId;
+        // Drop só existe se o mpv saiu sozinho no meio da live (LIV-178: a janela sumia sem aviso); fechar a janela, o Stop() e o fim avisado pelo transmissor seguem sem aviso
+        v.Exited += () => Ui(() => EndLink(sid, tellPeer: true, why: v.Drop?.Notice()));
         v.Restarting += () =>
         {
             _ = _room?.SendTo(link.PeerId, new JsonObject { ["tipo"] = "reabrir_player", ["sessao"] = sid });
@@ -991,7 +1002,7 @@ public sealed partial class MainForm
             menu.Items.Add(new ToolStripSeparator());
             foreach (var f in liveFriends)
             {
-                bool watching = _links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id);
+                bool watching = IsWatching(f.Id);
                 var m = f;
                 menu.Items.Add(new ToolStripMenuItem($"Assistir {NomeNaTela(f)} — {f.Live!.Game}", null, (_, _) => _ = WatchAsync(m, "menu da bandeja")) { Checked = watching, Enabled = !watching });
             }
@@ -1026,7 +1037,7 @@ public sealed partial class MainForm
     void UpdateLiveSummary(IReadOnlyList<Member> friends)
     {
         int live = friends.Count(f => f.Live != null);
-        int notWatched = friends.Count(f => f.Live != null && !_links.Values.Any(l => !l.IAmSender && l.PeerId == f.Id));
+        int notWatched = friends.Count(f => f.Live != null && !IsWatching(f.Id));
         _liveSummaryText.Text = live > 0 ? $"Ao vivo agora · {live}" : "Ao vivo agora";
         _liveSummaryText.Visible = live > 0; // sem ninguém ao vivo a tela fica sem o título (pedido de 14/11)
         _emptyLive.Visible = live == 0;
@@ -1039,7 +1050,8 @@ public sealed partial class MainForm
     string DefaultStatus()
     {
         if (SomDoAmigoVazaAgora) return AvisoSomDoAmigo; // fica na linha de status e na barra lateral enquanto durar
-        var watching = _links.Values.Where(l => !l.IAmSender && _linkViewers.TryGetValue(l.SessionId, out var v) && v.Running).Select(l => l.PeerNick).ToList();
+        var watching = _links.Values.Where(l => !l.IAmSender && _linkViewers.TryGetValue(l.SessionId, out var v) && v.Running).Select(l => l.PeerNick)
+            .Concat(_assistindoWeb.Values.Where(a => _linkViewers.TryGetValue(a.Sid, out var v) && v.Running).Select(a => a.PeerNick)).ToList();
         if (watching.Count > 0) return $"Assistindo {string.Join(" e ", watching)}.";
         if (_sender.Running) return $"Transmitindo {_liveGame}.";
         return $"Na sala do grupo como {Nick}." + (_discord?.Connected == true ? " Discord conectado." : _discord != null ? " Discord não encontrado (o card do perfil aparece quando ele abrir)." : "");
@@ -1062,6 +1074,7 @@ public sealed partial class MainForm
         AtualizarIconeAtividade(); // rede de segurança de 1 s: Cinema, player que fecha sozinho e falhas não têm um gancho só
         var now = DateTime.Now;
         ConferirWeb(now); // MainForm.Navegador.cs
+        ConferirAssistirWeb(now); // MainForm.NavegadorAssistir.cs
         foreach (var (sid, link) in _links.ToList())
         {
             if (link.Connected) { _linkLastGood[sid] = now; continue; }
@@ -1099,7 +1112,7 @@ public sealed partial class MainForm
         ["acompanhar"] = RelatorioDoAcompanhar(), // MainForm.AcompanharTeste.cs (spec 038)
         ["foto"] = RelatorioDaFoto(), // MainForm.Foto.cs (spec 058)
         ["avatares_recebidos"] = new JsonArray((_friendAvatars?.FriendsWithAvatar() ?? Array.Empty<string>()).Select(id => (JsonNode)JsonValue.Create(_room?.Find(id)?.Nick ?? "?")!).ToArray()),
-        ["ligacoes"] = new JsonArray(_links.Values.Select(l => (JsonNode)new JsonObject
+        ["ligacoes"] = new JsonArray([.. _links.Values.Select(l => (JsonNode)new JsonObject
         {
             ["amigo"] = l.PeerNick,
             ["ligacao"] = l.SessionId, // o id da ligação (não identifica a pessoa): o Worker junta as duas pontas por ele, não pelo apelido
@@ -1111,20 +1124,22 @@ public sealed partial class MainForm
             ["perda_recebendo_pct"] = Math.Round(l.Tunnel.RxViewer.TotalLossPct, 2),
             ["player_aberto"] = _linkViewers.TryGetValue(l.SessionId, out var v) && v.Running,
             // o player de cada live que eu assisto fica aqui, dentro da ligação (o bloco "player" de cima do relatório acabou com o modo por código)
-            ["player"] = v == null ? null : new JsonObject
-            {
-                ["aberto_desde"] = v.StartedAt?.ToString("HH:mm:ss"),
-                ["decodificando_na_gpu"] = v.UsingHardware,
-                ["decodificador"] = v.Decoder,
-                ["caiu_para_cpu"] = v.FellBackToCpu,
-                ["erros"] = v.ErrorCounts(),
-                ["sincronia"] = v.PlaybackSnapshot(),
-            },
+            ["player"] = PlayerDaLigacaoNoRelatorio(v),
             ["bytes_recebidos"] = l.Tunnel.RxBytes,
             ["faixa"] = l.IAmSender ? null : new JsonArray(WatchersRoster(l, paraRelatorio: true).Select(e => (JsonNode)JsonValue.Create(e.Nick)!).ToArray()),
             ["faixa_com_avatar"] = l.IAmSender ? null : new JsonArray(WatchersRoster(l, paraRelatorio: true).Where(e => e.Avatar != null).Select(e => (JsonNode)JsonValue.Create(e.Nick)!).ToArray()),
             ["contadores"] = l.Tunnel.Counters
-        }).ToArray())
+        }), .. _assistindoWeb.Values.Select(a => (JsonNode)LigacaoWebDoRelatorio(a))])
+    };
+
+    static JsonObject? PlayerDaLigacaoNoRelatorio(Viewer? v) => v == null ? null : new JsonObject
+    {
+        ["aberto_desde"] = v.StartedAt?.ToString("HH:mm:ss"),
+        ["decodificando_na_gpu"] = v.UsingHardware,
+        ["decodificador"] = v.Decoder,
+        ["caiu_para_cpu"] = v.FellBackToCpu,
+        ["erros"] = v.ErrorCounts(),
+        ["sincronia"] = v.PlaybackSnapshot(),
     };
 
     // ------------------------------------------------------------------ teste automático da sala (STREEMU_TEST_ROOM=1)

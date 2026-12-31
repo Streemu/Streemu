@@ -21,7 +21,8 @@ public sealed partial class MainForm
     }
 
     bool AssistindoLiveDe(string anfitriaoId) =>
-        _links.Values.Any(l => !l.IAmSender && l.PeerId == anfitriaoId && _linkEverConnected.Contains(l.SessionId));
+        _links.Values.Any(l => !l.IAmSender && l.PeerId == anfitriaoId && _linkEverConnected.Contains(l.SessionId))
+        || AssistirWebDe(anfitriaoId) is { LigadaEm: not null };
 
     // ------------------------------------------------------------------ anfitrião: quando mandar
 

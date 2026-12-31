@@ -181,7 +181,7 @@ public sealed partial class MainForm
         return null;
     }
 
-    Viewer? SandboxViewerDe(string dono) => SandboxLigacoesDe(dono).Select(l => _linkViewers.TryGetValue(l.SessionId, out var v) ? v : null).FirstOrDefault(v => v != null);
+    Viewer? SandboxViewerDe(string dono) => SandboxAssistidas(dono).Select(sid => _linkViewers.TryGetValue(sid, out var v) ? v : null).FirstOrDefault(v => v != null);
 
     /// <summary>O que o Windows entrega ao mouse no meio do vídeo desta live: <c>peca</c> (a dela, com a janela devolvida), <c>nada</c>, <c>outro programa</c> (a instância sem foco atrás dele) ou a classe de quem está na frente.</summary>
     (string Quem, IntPtr Janela) SandboxSobOMouse(LiveNoApp live)
@@ -227,7 +227,10 @@ public sealed partial class MainForm
     {
         var lives = new JsonArray();
         var situacao = PalcoSituacao().ToDictionary(l => l.Nome, StringComparer.OrdinalIgnoreCase);
-        foreach (var l in _links.Values.Where(l => !l.IAmSender).ToList())
+        // as ligações do app e as lives de navegador (spec 045, seção 13): o palco é o mesmo
+        var vistas = _links.Values.Where(l => !l.IAmSender).Select(l => (l.SessionId, l.PeerId, l.PeerNick))
+            .Concat(_assistindoWeb.Values.Select(a => (SessionId: a.Sid, a.PeerId, a.PeerNick))).ToList();
+        foreach (var l in vistas)
         {
             _linkViewers.TryGetValue(l.SessionId, out var v);
             var s = situacao.GetValueOrDefault(_room?.Find(l.PeerId) is { } m ? NomeNaTela(m) : l.PeerNick);

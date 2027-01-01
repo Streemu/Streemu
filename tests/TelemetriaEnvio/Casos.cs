@@ -85,6 +85,7 @@ static partial class Casos
         Caso("discord-nao-sobe-em-nenhum-envio-nem-no-cabecalho-nem-no-log", DiscordNaoSobe);
         Caso("amigo-vira-amigo-n-no-log-e-nos-eventos-e-o-desligado-nao-aparece-no-envio-do-ligado", AmigoViraAmigoN);
         Caso("amigo-eventos-das-duas-pontas-continuam-ligados-por-transmissao-e-ligacao", AmigoDuasPontasLigadas);
+        Caso("navegador-a-live-de-quem-assiste-sobe-com-via-navegador-e-os-mesmos-campos-da-de-app", NavegadorViaNaLive);
         Caso("privada-sobe-igual-a-live-normal-com-os-amigos-como-amigo-n-e-a-marca-privada", PrivadaSobeComoALiveNormal);
         Caso("conta-token-no-envio-normal-e-conta-no-pacote", ContaTokenNormal);
         Caso("conta-bilhete-no-anonimo-e-token-nunca-sai", ContaBilheteAnonimo);
@@ -2993,6 +2994,37 @@ static partial class Casos
         Pseudonimos.Reiniciar();
         Exigir(vistos[0]["transmissao"]?.ToString() == vistos[1]["transmissao"]?.ToString() && vistos[0]["ligacao"]?.ToString() == vistos[1]["ligacao"]?.ToString(), "as duas pontas não têm a mesma transmissão e ligação: " + vistos[0] + " | " + vistos[1]);
         Exigir(vistos[0]["papel"]?.ToString() == "envia" && vistos[1]["papel"]?.ToString() == "assiste", "os papéis das pontas não bateram");
+    }
+
+    /// <summary>
+    /// Quem assiste a uma live de navegador diz <c>via: "navegador"</c> (spec 045, 13): o evento passa pela gravação, pela Higiene e pelos pseudônimos
+    /// como qualquer outro, e os demais campos são os de quem assiste pelo app.
+    /// </summary>
+    static void NavegadorViaNaLive()
+    {
+        Anonimizador.Reiniciar(); Pseudonimos.Reiniciar();
+        const string id = "id-do-amigo-0123456789", nick = "BrunoDoFundo";
+        Pseudonimos.Registrar(id, nick);
+        string amigo = Pseudonimos.Para(id, nick)!;
+        foreach (var salaDeConta in new[] { true, false })
+        {
+            using var srv = new ServidorFalso();
+            var s = SessaoComLog("12:00:00.000 linha neutra\n", reduzida: false);
+            s.Evento("live", Streemu.LiveDoNavegadorNaTelemetria.Assistindo("AbCdEfGhJk", "L-9", amigo, salaDeConta));
+            Gravador.Descarregar(TimeSpan.FromSeconds(5));
+            using var envio = new Envio($"http://127.0.0.1:{srv.Porta}", s, () => new Identidade(null, null, "Alice", "instalacao-de-Alice", "c-abcdefghijkl"), "id-anonimo-de-teste") { Token = _ => ServidorFalso.TokenPadrao };
+            envio.Ativo = true; envio.Iniciar(Array.Empty<SessaoLocal>()); envio.Agora();
+            Exigir(Esperar(() => srv.VeioEvento("live"), 20_000), "o evento da live não chegou");
+            envio.Fechar(TimeSpan.FromSeconds(2));
+            var live = srv.UltimoEvento("live")!;
+            Exigir(live["via"]?.ToString() == "navegador", "a live de navegador subiu sem via: " + live.ToJsonString());
+            var campos = live.Select(p => p.Key).Except(new[] { "tipo", "eid", "hora", "hora_utc", "sessao" }).OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            var esperados = new[] { "ligacao", "outro_apelido", "outro_install", "papel", "transmissao", "via" }.Concat(salaDeConta ? new[] { "outro_conta" } : Array.Empty<string>())
+                .OrderBy(k => k, StringComparer.Ordinal).ToArray();
+            Exigir(campos.SequenceEqual(esperados), "campos da live de navegador: " + string.Join(",", campos));
+            Exigir(!live.ToJsonString().Contains(nick, StringComparison.OrdinalIgnoreCase) && !live.ToJsonString().Contains(id), "mandou o nome ou o id do amigo: " + live.ToJsonString());
+        }
+        Pseudonimos.Reiniciar();
     }
 
     /// <summary>

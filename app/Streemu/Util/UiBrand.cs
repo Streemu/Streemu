@@ -31,6 +31,9 @@ public static partial class UiBrand
     public const string TituloDaTelaMumu = "Cantinho da Mumu";
     /// <summary>A página de apoio voluntário no site (plano 035): o app só leva até ela, sem valor nem forma de pagamento.</summary>
     public const string UrlApoio = "https://www.streemu.com.br/apoie";
+    /// <summary>Os destinos de "Em outros aparelhos" (spec 063): a versão do navegador e o download do Android (o mesmo endereço do QR da interface web).</summary>
+    public const string UrlNavegador = "https://www.streemu.com.br/app";
+    public const string UrlBaixarAndroid = "https://www.streemu.com.br/baixar/android";
     public const string Mark = "gato.png", SleepingMumu = "mumu-dormindo.png", PopcornMumu = "mumu-pipoca.png", NewsMumu = "mumu-novidades.png";
     /// <summary>O quarto da Mumu (ilustração larga), fundo da aba dela; não tem versão clara.</summary>
     public const string RoomMumu = "mumu-quarto.png";

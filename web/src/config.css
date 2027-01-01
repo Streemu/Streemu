@@ -56,6 +56,19 @@
 .config-cartao:has(.config-estado) { flex-wrap: wrap; row-gap: 2px; }
 .config-estado { order: 3; flex-basis: 100%; margin-top: -6px; }
 
+/* "Em outros aparelhos" (spec 063): ícone, nome com uma frase, botão; o QR abre embaixo, alinhado ao nome */
+/* a classe repetida vence o `:has(.config-estado)` de cima, que apertaria o QR contra o texto */
+.config-cartao.config-cartao-aparelho { flex-wrap: wrap; row-gap: 8px; }
+.aparelho-icone { display: grid; flex: none; color: var(--accent-soft); }
+.aparelho-frase { display: block; margin-top: 1px; color: var(--text-muted); font-size: var(--tipo-caption); }
+.aparelho-baixar { display: inline-flex; flex: none; align-items: center; text-decoration: none; }
+.aparelho-qr { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 0 0 4px 38px; color: var(--text-muted); }
+.aparelho-qr[hidden] { display: none; }
+.aparelho-qr svg { flex: none; width: 132px; height: 132px; border-radius: 10px; background: #fff; }
+.aparelho-qr p { margin: 0 0 10px; }
+.config-cartao-aparelho .config-estado { margin-top: 0; }
+.config-cartao-aparelho .config-estado[hidden] { display: none; }
+
 /* Escolha com poucas opções: botões lado a lado (rádios de verdade, escondidos atrás do rótulo) */
 .config-cartao-escolha { flex-wrap: wrap; }
 .config-cartao-escolha .config-rotulo { min-width: 120px; }

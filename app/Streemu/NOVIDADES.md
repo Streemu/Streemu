@@ -10,6 +10,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **O Streemu nos outros aparelhos:** em Configurações, Sistema, veja as outras versões, como a do celular Android. Há QR code, download ou link, conforme o aparelho que você está usando. Só na interface nova.
 - **Assista a quem transmite pelo navegador:** quando um amigo começar uma live pelo navegador, clique em Assistir. Ela abre no mesmo player das outras, com volume e tela cheia.
 
 ### Correções

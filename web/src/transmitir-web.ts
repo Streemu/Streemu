@@ -37,6 +37,8 @@ export interface ParDoAnfitriao {
   /** Outra fonte nos mesmos remetentes, sem renegociar. */
   trocar(fonte: FonteDeMidia): Promise<void>;
   fechar(): void;
+  /** `getStats` desta ligação, só para a telemetria. */
+  estatisticas?(): Promise<RTCStatsReport>;
 }
 
 export interface Espectador { readonly conta: string; readonly nome: string }
@@ -71,9 +73,21 @@ export interface Anfitriao extends SinalDaSala {
   encerrar(): void;
   encerrarMinhaLive(): void;
   aoMudar(ouvinte: () => void): () => void;
+  /** Retrato para a telemetria (telemetria-web.ts): a live no ar e um leitor de estatísticas por espectador ligado, sem conta nem nome. Nulo fora do ar. */
+  medir(): MedidaDaLive | null;
+}
+
+export interface MedidaDaLive {
+  readonly sala: string;
+  readonly desde: number;
+  readonly qualidade: Qualidade;
+  readonly mostra: OQueMostra;
+  /** `numero` é a ordem de chegada nesta live. */
+  readonly pares: readonly { readonly numero: number; estatisticas(): Promise<RTCStatsReport> }[];
 }
 
 interface Sessao {
+  readonly numero: number;
   readonly conta: string;
   readonly sid: string;
   readonly cx: string;
@@ -97,6 +111,7 @@ class AnfitriaoWeb implements Anfitriao {
   escolhendo = false;
   private live: Live | null = null;
   private anunciado = "";
+  private numeros = 0;
   /** Cada fim muda a geração: o que estava esperando o seletor é jogado fora. */
   private geracao = 0;
   /** As lives que esta página já abriu: um retrato atrasado com uma delas não é "outro aparelho". */
@@ -124,6 +139,7 @@ class AnfitriaoWeb implements Anfitriao {
     if (depois) { captura.parar(); return this.mudar({ tipo: "encerrada", motivo: depois }); }
     const sala = this.deps.novaSala();
     this.minhas.add(sala);
+    this.numeros = 0;
     this.live = { sala, desde: this.deps.agora(), qualidade, captura };
     this.vigiar(captura);
     this.publicar();
@@ -147,6 +163,16 @@ class AnfitriaoWeb implements Anfitriao {
     velha.parar();
     this.publicar();
     return null;
+  }
+
+  medir(): MedidaDaLive | null {
+    const live = this.live;
+    if (!live) return null;
+    const pares = [...this.sessoes.values()].flatMap((s) => {
+      const par = s.par;
+      return s.ligado && par?.estatisticas ? [{ numero: s.numero, estatisticas: () => par.estatisticas!() }] : [];
+    });
+    return { sala: live.sala, desde: live.desde, qualidade: live.qualidade, mostra: live.captura.mostra, pares };
   }
 
   encerrar(): void {
@@ -299,7 +325,7 @@ class AnfitriaoWeb implements Anfitriao {
       if (outraPagina) this.avisarFim(velha, "web_recusado", { motivo: FRASE_OUTRO_NAVEGADOR });
       this.soltar(velha, null, outraPagina ? ESPERA_DA_RECUSA_MS : 0);
     }
-    const s: Sessao = { conta: de, sid, cx, sala, par: null, respondida: false, ligado: false, meus: [], dele: [], prazo: () => {}, ausente: null };
+    const s: Sessao = { numero: ++this.numeros, conta: de, sid, cx, sala, par: null, respondida: false, ligado: false, meus: [], dele: [], prazo: () => {}, ausente: null };
     this.sessoes.set(de, s); // já conta na lotação e guarda os candidatos, que chegam colados na oferta
     s.prazo = this.deps.agendar(() => { if (this.soltar(s, "web_parar")) this.publicar(); }, PRAZO_PARA_LIGAR_MS);
     void this.negociar(s, sdp, live);

@@ -118,7 +118,7 @@ test("as opções saem agrupadas na ordem, e a opção que o app não manda some
   assert.ok(opcoesDaCategoria(live, completa).some((o) => o.id === "selo-centro"));
   assert.ok(!opcoesDaCategoria(live, semMonitorLargo).some((o) => o.id === "selo-centro"));
   const sistema = categoriaPorId("sistema")!;
-  assert.deepEqual(emGrupos(opcoesDaCategoria(sistema, completa)).map((g) => g.titulo), ["Streemu", "Janela", "Rede e vídeo"]);
+  assert.deepEqual(emGrupos(opcoesDaCategoria(sistema, completa)).map((g) => g.titulo), ["Streemu", "Em outros aparelhos", "Janela", "Rede e vídeo"]);
 });
 
 test("encoder e latência ficam à vista e desabilitados ao vivo, com o motivo", () => {

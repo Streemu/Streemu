@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "7051af36a7cb96385d9bb8c12c8cdbac363b9cd0",
-    "notas":  "- Fecha a ligação depois do aviso de fim da live do navegador\n- Faz a placa aceitar o H.264 que o navegador marca como Baseline puro\n- Faz um ajuste de envio por vez e corrige os registros da live de navegador\n- Mantém os quadros quando o processador limita a live do navegador\n- Abre na CPU a live de navegador onde o Vulkan é evitado\n- Abre a live de navegador pelo d3d11va e, se falhar, pela CPU\n- Segura o tamanho da imagem na live feita pelo navegador",
+    "privado":  "5579150be3c63b3e39e560358f58a229936e528f",
+    "notas":  "- Corrige os ajustes da revisão de \"Em outros aparelhos\"\n- Reconhece a live de navegador por quem assiste, sem a página mandar nada\n- Adiciona \"Em outros aparelhos\" às Configurações (spec 063, F3)\n- Prepara a telemetria de quem transmite pelo navegador (desligada)",
     "obrigatoria":  false
 }

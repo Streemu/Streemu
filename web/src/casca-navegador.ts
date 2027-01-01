@@ -27,6 +27,7 @@ import { criarTelaDeTransmitirWeb } from "./telas/transmitir-web";
 import type { SocketDaSala } from "./sala-web";
 import { ErroDeSessao } from "./sessao-web";
 import { montarTelasDaCasca, type TelasDaCasca } from "./telas-casca";
+import { ligarTelemetriaDoNavegador, type DescricaoDoAparelho } from "./telemetria-web";
 import type { EstadoDaMinhaConta } from "./perfil-conta-modelo";
 import { avatarComMoldura } from "./perfil-pecas";
 import { telaPerfilWeb } from "./telas/perfil-web";
@@ -282,6 +283,11 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
   const soltar = naVez(navigator.locks as unknown as Travas | undefined, () => modulos.salas.ativar(), () => {});
   // fechar ou recarregar com a live no ar derruba quem assiste: o navegador pergunta antes
   window.addEventListener("beforeunload", (e) => { if (modulos.anfitriao.estado.tipo === "noAr") { e.preventDefault(); e.returnValue = ""; } });
+  // desligada por uma constante (telemetria-web.ts). Registrada antes do `pagehide`: o `encerrar` de lá avisa na hora e o fim da live sai com `keepalive`
+  ligarTelemetriaDoNavegador({
+    anfitriao: modulos.anfitriao, buscar: (url, inicio) => fetch(url, inicio), armazem, aparelho: navigator as unknown as DescricaoDoAparelho,
+    agora: () => Date.now(), agendar: (acao, ms) => { const id = window.setTimeout(acao, ms); return () => window.clearTimeout(id); },
+  });
   window.addEventListener("pagehide", () => { modulos.anfitriao.encerrar(); modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o `web_parar` e o fim da live saem antes de a sala fechar
   window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 

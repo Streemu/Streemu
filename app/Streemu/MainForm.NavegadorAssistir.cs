@@ -10,6 +10,22 @@ using Streemu.Util;
 namespace Streemu;
 
 /// <summary>
+/// O evento <c>live</c> de quem assiste a uma live de navegador (spec 045, 13). <c>via</c> é fechado ("navegador") e só existe neste caminho: a página
+/// que transmite não manda telemetria, e sem ele o painel não sabe de onde veio a live. O evento de app para app não leva o campo.
+/// </summary>
+public static class LiveDoNavegadorNaTelemetria
+{
+    public const string Via = "navegador";
+
+    public static JsonObject Assistindo(string transmissao, string ligacao, string amigo, bool salaDeConta)
+    {
+        var evento = new JsonObject { ["transmissao"] = transmissao, ["ligacao"] = ligacao, ["papel"] = "assiste", ["outro_install"] = amigo, ["outro_apelido"] = amigo, ["via"] = Via };
+        if (salaDeConta) evento["outro_conta"] = amigo;
+        return evento;
+    }
+}
+
+/// <summary>
 /// Assistir a quem transmite pelo navegador (spec 045, seção 13): o membro ao vivo com <c>versao</c> "web". O app oferta (<c>web_oferta</c>), a
 /// <see cref="PonteEntrada"/> recebe por WebRTC e entrega ao player de sempre por SRT em 127.0.0.1, e a live entra no mesmo palco. Não usa
 /// <see cref="PeerLink"/> nem o túnel: o caminho de app para app fica como estava. O player vai em <c>_linkViewers</c> (ícone, sincronia e status já olham lá);
@@ -276,9 +292,7 @@ public sealed partial class MainForm
             ResumoLive.Viewer.Iniciar(a.Sid);
             EssencialDaLive(a.Sid, "live_comecou", "assiste");
             _gravador?.LiveComecou(a.Sid);
-            var evento = new JsonObject { ["transmissao"] = a.StreamId, ["ligacao"] = a.Sid, ["papel"] = "assiste", ["outro_install"] = amigo, ["outro_apelido"] = amigo };
-            if (_salaDeConta) evento["outro_conta"] = amigo;
-            _teleSessao.Evento("live", evento);
+            _teleSessao.Evento("live", LiveDoNavegadorNaTelemetria.Assistindo(a.StreamId, a.Sid, amigo, _salaDeConta));
             return;
         }
         if (!_teleLiveDaLigacao.ContainsKey(a.Sid)) return; // não chegou a conectar: não contou o começo

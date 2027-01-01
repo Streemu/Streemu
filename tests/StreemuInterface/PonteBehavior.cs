@@ -184,6 +184,10 @@ static class PonteBehavior
         await Js("[...document.querySelectorAll('.config-categoria')].find(b => b.textContent === 'Sistema').click(); 'ok'");
         const string Firewall = "document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"firewall\"]')";
         await EsperaJs(Firewall + " !== null && !" + Firewall + ".disabled", "o Firewall não leu o estado (módulo ajustes)", 60_000);
+        // "Em outros aparelhos": o pedido chega ao app, que numa instância de teste recusa em vez de abrir o navegador, e a frase dele volta à página
+        await Js("document.querySelector('.config-pagina:not([hidden]) [data-opcao=\"aparelho-web\"]').click(); 'ok'");
+        await EsperaJs("document.querySelector('.config-pagina:not([hidden]) .config-erro')?.textContent?.includes('não abre o navegador') === true", "o Abrir do Navegador não trouxe a recusa da instância de teste");
+        Console.WriteLine("  Em outros aparelhos > Navegador > Abrir: recusado na instância de teste, com a frase na página.");
         await Js("document.querySelector('[data-opcao=\"novidades\"]').click(); 'ok'");
         await Ate(() => Campo<bool>(form, "_novidadesView"), 5_000, "o botão Ver novidades não abriu a tela Novidades do app");
         await Ate(() => Streemu.Telemetria.UiSinais.PaginaAtual == "", 5_000, "ao sair das Configurações a página da telemetria deveria zerar (não ficar em assistir)");

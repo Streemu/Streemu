@@ -1,9 +1,12 @@
 import { CATEGORIAS, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis, comPendentes, emGrupos, interruptorLigado, motivoDoBloqueio, opcoesDaCategoria, previaDoSelo, semUsoAqui, valorParaEnviar } from "./config-modelo";
-import type { CategoriaDaTela, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
+import type { Aparelho } from "./captura-web";
+import type { CategoriaDaTela, Controle, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
 import type { ChaveEditavel, EstadoDosAjustes, Motor, RespostaConfig, ValorDeConfig } from "./contrato";
 import { com, el } from "./dom";
 import { icone } from "./icones";
 import { criarTelaDeDiagnostico } from "./diag-tela";
+import { LINK_DO_ANDROID, linhasDeOutrosAparelhos } from "./outros-aparelhos-modelo";
+import { criarLinhaDeAparelho } from "./outros-aparelhos-tela";
 import type { EstadoDaMinhaConta } from "./perfil-conta-modelo";
 import type { ArmazemDoPerfil } from "./perfil-estado";
 import { criarTelaDePerfil } from "./perfil-tela";
@@ -60,6 +63,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   const diagnostico = criarTelaDeDiagnostico(motor); // F9: a categoria Diagnóstico tem tela própria (diag-tela.ts)
   const perfil = motor.perfil === undefined ? null : criarTelaDePerfil(motor.perfil, { conta: motor.modulo<EstadoDaMinhaConta>("minhaconta"), ...(armazemDoPerfil === undefined ? {} : { armazem: armazemDoPerfil }) }); // F7: a categoria Perfil também (perfil-tela.ts); o motor do navegador não tem e fica a frase
   const ajustes = motor.modulo<EstadoDosAjustes>("ajustes"); // Firewall e selo de exemplo
+  const aparelhos = linhasDeOutrosAparelhos(motor.temApp(), navigator as Aparelho); // o aparelho não muda com a página aberta
 
   for (const c of categoriasVisiveis(motor.temApp())) {
     const opcao = el("option", "", c.rotulo);
@@ -123,7 +127,7 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   /** O painel só é remontado quando muda o conjunto de cartões; no resto, cada um se atualiza no lugar. */
   function desenharPainel(categoria: CategoriaDaTela): void {
     const r = atual;
-    const lista = r === null || categoria.telaPropria !== undefined ? [] : opcoesDaCategoria(categoria, r).filter((o) => !semUsoAqui(o, motor));
+    const lista = r === null || categoria.telaPropria !== undefined ? [] : opcoesDaCategoria(categoria, r).filter((o) => !semUsoAqui(o, motor, aparelhos));
     const assinatura = r === null ? "lendo" : `${categoria.id}:${lista.map((o) => o.id).join(",")}`;
     if (assinatura !== desenhado) {
       desenhado = assinatura;
@@ -165,13 +169,24 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
   }
 
   function criarCartao(o: OpcaoDeConfig): Cartao {
+    if (o.controle.tipo === "aparelho") {
+      const versao = o.controle.versao;
+      const no = criarLinhaDeAparelho(aparelhos.find((l) => l.versao === versao)!, {
+        abrirNavegador: () => void pedir(() => ajustes.acao("abrirNavegador")),
+        copiarLinkDoAndroid: async () => {
+          if (motor.temApp()) await ajustes.acao("copiarLinkAndroid");
+          else await navigator.clipboard.writeText(LINK_DO_ANDROID);
+        },
+      });
+      return { no, atualizar: () => undefined };
+    }
     const idRotulo = `config-${o.id}-rotulo`;
     const idDica = `config-${o.id}-dica`;
     const rotulo = el("span", "config-rotulo", o.rotulo);
     rotulo.id = idRotulo;
     const estado = com(el("span", "config-estado t-apoio"), { role: "status" }); // o que bloqueia ou o que está acontecendo fica à vista, não só no tooltip
     estado.hidden = true;
-    const controle = criarControle(o, idRotulo, o.dica ? idDica : undefined);
+    const controle = criarControle(o, o.controle, idRotulo, o.dica ? idDica : undefined);
     const no = el("div", `config-cartao config-cartao-${o.controle.tipo}`, undefined, [rotulo, controle.no, estado]);
     if (o.dica) {
       const dica = el("span", "somente-leitor", o.dica); // o tooltip é do mouse; o leitor de tela lê a dica por aqui
@@ -193,8 +208,8 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
     };
   }
 
-  function criarControle(o: OpcaoDeConfig, idRotulo: string, idDica: string | undefined): Controlado {
-    const c = o.controle;
+  /** `c` é o controle da opção sem o "aparelho", que é uma linha inteira (`criarCartao`). */
+  function criarControle(o: OpcaoDeConfig, c: Exclude<Controle, { readonly tipo: "aparelho" }>, idRotulo: string, idDica: string | undefined): Controlado {
     const descrito: Record<string, string> = idDica === undefined ? {} : { "aria-describedby": idDica };
     if (c.tipo === "versao") return { no: el("span", "config-valor mono", versaoApp), atualizar: () => undefined };
     if (c.tipo === "interruptor") {

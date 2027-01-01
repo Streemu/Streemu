@@ -10,6 +10,8 @@ export const ajustesFalso: ModuloFalso<Mutavel> = {
     verSelo: () => ({}),
     verReacoes: () => ({}),
     conferirFirewall: () => ({}),
+    abrirNavegador: () => ({}),
+    copiarLinkAndroid: () => ({}),
     firewall: (e) => { e.firewall = { estado: "liberado", frase: "Liberado: os amigos conseguem chegar até você.", ocupado: false }; },
   },
 };

@@ -195,13 +195,15 @@ public sealed partial class MainForm
         BeginInvoke(() => { _pedidoDeTelaPendente = false; if (IsDisposed) return; if (tela == "apoiar") MostrarApoiar(); else MostrarNovidades(); });
     }
 
-    // ---- o módulo "ajustes" (Configurações): o que é ação, não valor. O Firewall e o selo de exemplo.
+    // ---- o módulo "ajustes" (Configurações): o que é ação, não valor. O Firewall, o selo de exemplo e "Em outros aparelhos".
 
     bool _firewallOcupado;
 
     ModuloDaPonte ModuloDeAjustesDaCasca() => new ModuloDaPonte("ajustes", () => AjustesDaPonte.Estado(_fw, _firewallOcupado))
         .Acao("verSelo", _ => { VerOSeloDaCasca(); return null; })
         .Acao("verReacoes", _ => { MostrarExemploDeReacoes(); return null; })
+        .AcaoAsync("abrirNavegador", async (_, _) => { await AbrirOStreemuNoNavegadorAsync(); return null; })
+        .Acao("copiarLinkAndroid", _ => { CopiarLinkDoAndroid(); return null; })
         .AcaoAsync("conferirFirewall", async (_, _) => { await ConferirFirewallAsync(); return null; })
         .AcaoAsync("firewall", async (_, _) => { await FirewallPelaPaginaAsync(); return null; }, TimeSpan.FromMinutes(5)); // a pessoa lê a pergunta e ainda responde ao administrador do Windows
 
@@ -210,6 +212,25 @@ public sealed partial class MainForm
     {
         if (_badge == null) throw new RecusaDaPonte(Ponte.Motivo.Falhou, "O sinal de exemplo não aparece nesta instância de teste.");
         _badge.ShowSample();
+    }
+
+    /// <summary>
+    /// "Em outros aparelhos" (spec 063): o endereço é daqui, nunca da página. Fora da thread da tela porque abrir o navegador pode girar o laço de mensagens
+    /// dentro da chamada da WebView2, e ainda assim a falha volta para a página dizer o que fazer.
+    /// </summary>
+    async Task AbrirOStreemuNoNavegadorAsync()
+    {
+        if (Automated) throw new RecusaDaPonte(Ponte.Motivo.Falhou, "Esta instância de teste não abre o navegador.");
+        if (!await Task.Run(() => Net.Conta.AbrirNavegador(UiBrand.UrlNavegador)))
+            throw new RecusaDaPonte(Ponte.Motivo.Falhou, "Não deu para abrir o navegador. Entre em www.streemu.com.br/app pelo navegador que você usa.");
+    }
+
+    /// <summary>"Copiar link" do QR: pelo app, como os outros "copiar" da casca (a WebView2 pode negar a área de transferência à página).</summary>
+    void CopiarLinkDoAndroid()
+    {
+        if (Automated) throw new RecusaDaPonte(Ponte.Motivo.Falhou, "Esta instância de teste não mexe na área de transferência.");
+        if (!CopiarEndereco(UiBrand.UrlBaixarAndroid))
+            throw new RecusaDaPonte(Ponte.Motivo.Falhou, "Não deu para copiar. Feche o que estiver usando a área de transferência e tente de novo.");
     }
 
     async Task ConferirFirewallAsync()

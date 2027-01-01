@@ -3,6 +3,7 @@
 
 import type { ChaveDeConfig, ChaveEditavel, NomeDeTela, RespostaConfig } from "./contrato";
 import type { NomeDeIcone } from "./icones";
+import type { LinhaDeAparelho, VersaoDoStreemu } from "./outros-aparelhos-modelo";
 
 /** As sete categorias da 047, seção 4, na ordem da tela. */
 export type IdDaCategoria = "perfil" | "aparencia" | "live" | "assistir" | "avisos" | "sistema" | "diagnostico";
@@ -40,7 +41,9 @@ export type Controle =
   /** A maquete do selo "AO VIVO" desenhada com as escolhas de agora; só existe onde o selo existe. */
   | { readonly tipo: "previaSelo"; readonly chave: "seloEstilo" }
   /** O Firewall do Windows: o estado vem do módulo `ajustes`. */
-  | { readonly tipo: "firewall" };
+  | { readonly tipo: "firewall" }
+  /** Uma outra versão do Streemu (spec 063, seção 3): a linha só existe se `linhasDeOutrosAparelhos` a incluir para este aparelho, que também diz o botão. */
+  | { readonly tipo: "aparelho"; readonly versao: VersaoDoStreemu };
 
 export interface OpcaoDeConfig {
   readonly id: string;
@@ -73,7 +76,7 @@ export interface CategoriaDaTela {
 }
 
 const SINAL = "Sinal de ao vivo", SUA_LIVE = "Sua live", DESEMPENHO = "Desempenho";
-const REACOES = "Reações", STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo";
+const REACOES = "Reações", STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo", APARELHOS = "Em outros aparelhos";
 
 const comSinal = (r: RespostaConfig): boolean => r.valores.liveBadgeHidden !== true;
 const escolhas = (...pares: readonly (readonly [string, string])[]): readonly Escolha[] => pares.map(([valor, rotulo]) => ({ valor, rotulo }));
@@ -215,6 +218,9 @@ export const CATEGORIAS: readonly CategoriaDaTela[] = [
       },
       { id: "novidades", grupo: STREEMU, rotulo: "Novidades", controle: { tipo: "botao", rotulo: "Ver novidades", acao: { tela: "novidades" } } },
       { id: "apoiar", grupo: STREEMU, rotulo: "Apoiar o Streemu", dica: "Abre a tela do Apoiar. O apoio é anônimo e não pede conta.", controle: { tipo: "botao", rotulo: "Apoiar", acao: { tela: "apoiar" } } },
+      { id: "aparelho-android", grupo: APARELHOS, rotulo: "Android", controle: { tipo: "aparelho", versao: "android" } },
+      { id: "aparelho-windows", grupo: APARELHOS, rotulo: "Windows", controle: { tipo: "aparelho", versao: "windows" } },
+      { id: "aparelho-web", grupo: APARELHOS, rotulo: "Navegador", controle: { tipo: "aparelho", versao: "web" } },
       {
         id: "tema", grupo: JANELA, rotulo: "Tema", dica: "Automático segue o modo dos aplicativos do Windows.",
         controle: { tipo: "escolha", chave: "tema", opcoes: escolhas(["escuro", "Escuro"], ["claro", "Claro"], ["automatico", "Automático"]) }, soComValor: true,
@@ -268,7 +274,8 @@ export function categoriasVisiveis(temApp: boolean): readonly CategoriaDaTela[] 
 }
 
 /** O cartão só existe para pedir algo ao app (procurar atualização, Firewall, selo de exemplo) e este motor não tem como: ele nem aparece (um botão morto só confunde). */
-export function semUsoAqui(o: OpcaoDeConfig, motor: { temApp(): boolean; podeProcurarAtualizacao(): boolean }): boolean {
+export function semUsoAqui(o: OpcaoDeConfig, motor: { temApp(): boolean; podeProcurarAtualizacao(): boolean }, aparelhos: readonly LinhaDeAparelho[] = []): boolean {
+  if (o.controle.tipo === "aparelho") { const versao = o.controle.versao; return !aparelhos.some((l) => l.versao === versao); }
   if (o.controle.tipo === "firewall" || o.controle.tipo === "versao") return !motor.temApp(); // o navegador não tem versão instalada
   if (o.controle.tipo !== "botao") return false;
   if ("procurarAtualizacao" in o.controle.acao) return !motor.podeProcurarAtualizacao();

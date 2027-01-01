@@ -82,6 +82,8 @@ export const ICONES = {
   telaCheia: [linha("M4 9 V4 H9"), linha("M15 4 H20 V9"), linha("M20 15 V20 H15"), linha("M9 20 H4 V15")],
   janela: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M3 8 H21")],
   monitor: [["rect", { x: 3, y: 4, width: 18, height: 14 }], linha("M12 18 V21 M8 21 H16")],
+  celular: [["rect", { x: 6, y: 2.5, width: 12, height: 19, rx: 2 }], linha("M10.5 18.5 H13.5")],
+  globo: [["circle", { cx: 12, cy: 12, r: 9 }], linha("M3 12 H21"), linha("M12 3 C7 8 7 16 12 21"), linha("M12 3 C17 8 17 16 12 21")],
 } as const satisfies Record<string, readonly Parte[]>;
 
 export type NomeDeIcone = keyof typeof ICONES;

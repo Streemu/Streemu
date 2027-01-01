@@ -234,6 +234,7 @@ export function criarParAnfitriaoWeb(servidores: ServidoresIce, eventos: Eventos
       await audio?.replaceTrack(fonte.audio);
       await limites(fonte);
     },
+    estatisticas: () => pc.getStats(),
     fechar: () => { clearInterval(leitura); pc.onconnectionstatechange = null; pc.close(); },
   };
 }

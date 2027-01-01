@@ -38,7 +38,7 @@ function montar() {
   const agendados: { acao: () => void; ms: number; vivo: boolean }[] = [];
   const sala: SalaWeb = {
     enviar: (para, msg, cx) => { enviados.push({ para, msg, cx }); return true; },
-    avisarQueAssiste: () => true, anunciar: () => {}, parar: () => {},
+    enviarUso: () => true, avisarQueAssiste: () => true, anunciar: () => {}, parar: () => {},
   };
   const membro = (id: string, apelido: string): MembroDaSala => ({ id, apelido, versao: "web", ao_vivo: null });
   const cena = {

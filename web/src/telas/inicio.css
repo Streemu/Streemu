@@ -143,3 +143,25 @@
 .ini-pg .botao[aria-disabled="true"] { opacity: .5; cursor: default; }
 .ini-pg .botao[aria-disabled="true"]:active { transform: none; }
 .pg[data-leve="1"] .botao:active:not(:disabled) { transform: none; }
+
+/* o cartão "outras versões" (spec 063, 4): baixo, no fim do palco, sem competir com as lives */
+.ini-outras-lugar { flex: none; }
+.ini-outras-lugar:empty { display: none; }
+.ini-outras.pg-cartao { position: relative; flex-direction: row; align-items: center; gap: 14px; width: 100%; max-width: 560px; margin: 0 auto; padding-right: 48px; box-sizing: border-box; }
+/* com lives, na mesma margem dos cartões; sem lives fica no meio, sob a Mumu */
+.ini-grade:not([hidden]) ~ .ini-outras-lugar > .ini-outras.pg-cartao { margin-left: 0; }
+.ini-outras p { margin: 0; }
+.ini-outras-icone { display: grid; flex: none; color: var(--accent-soft); }
+.ini-outras-textos { flex: 1; min-width: 0; }
+.ini-outras-titulo { font-weight: 600; }
+.ini-outras-apoio { color: var(--text-muted); font-size: var(--tipo-caption); }
+.ini-outras .botao { flex: none; }
+.ini-outras-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--raio-controle); background: none; color: var(--text-muted); cursor: pointer; }
+.ini-outras-x:hover { background: var(--selection-soft); color: var(--text); }
+/* estreito (celular): o botão desce para debaixo do texto, alinhado a ele */
+@container raiz (max-width: 599.98px) {
+  .ini-outras.pg-cartao { flex-wrap: wrap; }
+  .ini-outras-textos { flex: 1 1 calc(100% - 38px); }
+  .ini-outras .botao { margin-left: 38px; min-height: 44px; }
+  .ini-outras-x { width: 44px; height: 44px; top: 0; right: 0; }
+}

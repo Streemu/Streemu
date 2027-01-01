@@ -2,6 +2,7 @@
 // O relay tem uma Sala por grupo e só troca a conexão do MESMO dispositivo na mesma sala (fecho 4000): várias salas ao mesmo tempo, e o app do PC junto, não se derrubam.
 // A página nunca registra convite, e nada aqui vai a log.
 
+import type { MensagemDeUso } from "../pulso-de-uso";
 import { criarSalaWeb, urlDaSala, type AnuncioDeLive, type EstadoDaSala, type MembroDaSala, type RetratoDaSala, type SalaWeb, type SocketDaSala } from "../sala-web";
 import type { SessaoWeb } from "../sessao-web";
 
@@ -57,6 +58,8 @@ export interface ContaESalas {
   peloNavegador(conta: string): boolean;
   /** Põe, atualiza ou tira (`null`) a minha live em TODAS as salas, inclusive as de grupos em que eu entrar depois. */
   anunciar(anuncio: AnuncioDeLive | null): void;
+  /** O uso é da conta, não do grupo: sai por UMA sala conectada (o servidor junta os minutos), como no app. `false` sem nenhuma. */
+  enviarUso(mensagem: MensagemDeUso): boolean;
   /** O `vis` dessa pessoa agora, esteja ela ligada ou não; `undefined` se nenhum retrato a tem. Quem está numa sala vale mais que a lista de ausentes de outra. */
   visDe(conta: string): { readonly vis: unknown } | undefined;
   readonly situacao: Situacao;
@@ -280,6 +283,7 @@ export function criarContaESalas({ sessao, origem, abrirSocket, agendar }: Depen
       anuncio = novo;
       for (const { sala } of salas.values()) sala?.anunciar(novo);
     },
+    enviarUso: (mensagem) => [...salas.values()].some(({ sala }) => sala?.enviarUso(mensagem) === true),
     visDe(conta) {
       let ausente: { vis: unknown } | undefined;
       for (const ligada of salas.values()) {

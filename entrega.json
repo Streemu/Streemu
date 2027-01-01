@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "5579150be3c63b3e39e560358f58a229936e528f",
-    "notas":  "- Corrige os ajustes da revisão de \"Em outros aparelhos\"\n- Reconhece a live de navegador por quem assiste, sem a página mandar nada\n- Adiciona \"Em outros aparelhos\" às Configurações (spec 063, F3)\n- Prepara a telemetria de quem transmite pelo navegador (desligada)",
+    "privado":  "e4223bfb5c7d67ed9df96ff7aa62ad4db9e098dc",
+    "notas":  "- Segura o cartão das outras versões nos casos que a revisão achou (spec 063, F4)\n- Alinha o cartão das outras versões com as lives do Início\n- Rola só o painel em \"Ver como\" e mantém o texto do cartão ao lado do ícone\n- Adiciona no Windows a ponte do cartão das outras versões (spec 063, F4)\n- Adiciona o cartão das outras versões no Início da interface web (spec 063, F4)\n- Ajusta o pulso de uso da web depois da revisão (spec 063, F2)\n- Inclui no pulso de uso do Windows quem assiste pelo navegador\n- Manda o pulso de uso pela versão navegador (spec 063, F2)",
     "obrigatoria":  false
 }

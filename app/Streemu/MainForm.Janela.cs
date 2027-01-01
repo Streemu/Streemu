@@ -530,6 +530,7 @@ public sealed partial class MainForm : IStageHost
         ConferirReacoesAnunciadas(); // MainForm.Reacoes.cs
         TiqueDosEmotes(); // MainForm.Emotes.cs
         TickDosModulosWeb(); // MainForm.ModulosWeb.cs: só os módulos que dependem do tempo, com a tela à vista
+        TiqueDasOutrasVersoes(); // MainForm.OutrasVersoesWeb.cs
         // na casca o host do WinForms fica escondido atrás dela: quem diz se a Início está à vista é a própria casca (MainForm.InicioWeb.cs)
         bool want = QuerMiniaturas(Visible && WindowState != FormWindowState.Minimized && _homeHost.Visible && _liveCards.Visible);
         if (want && DateTime.Now >= _nextThumbAsk) { _nextThumbAsk = DateTime.Now.AddSeconds(30); _thumbsAsked = true; AskThumbnails(true); }

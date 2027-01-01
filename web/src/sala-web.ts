@@ -1,6 +1,8 @@
 // Cliente da sala do grupo no navegador (plano 045, B3; docs/PROTOCOLO-SALA.md). Sem tela: quem desenha é a página que usa.
 // A conexão vai ao Worker do site (/web/sala/<grupo>), que troca o cookie pelo Authorization. A página não vê credencial nenhuma.
 
+import type { MensagemDeUso } from "./pulso-de-uso";
+
 export interface LiveDeMembro { readonly sala: string; readonly jogo: string; readonly qualidade: string; readonly desde: number; readonly assistindo: number }
 /** `proto` é a versão da sinalização do navegador que o app daquela conta atende; sem ele, o app não atende quem assiste pelo navegador. */
 export interface MembroDaSala { readonly id: string; readonly apelido: string; readonly versao: string; readonly ao_vivo: LiveDeMembro | null; readonly proto?: number; readonly vis?: unknown }
@@ -52,6 +54,8 @@ export interface OpcoesDaSala {
 export interface SalaWeb {
   /** `false` quando não há conexão aberta: nada é guardado para depois. */
   enviar(para: string, msg: Record<string, unknown>, cx?: string): boolean;
+  /** O pulso de uso da conta (pulso-de-uso.ts). `false` sem conexão aberta: nada é guardado. */
+  enviarUso(mensagem: MensagemDeUso): boolean;
   /** Registra que abri a live de `alvo`; com `privada` (o id da transmissão), o aviso que o grupo não vê. */
   avisarQueAssiste(alvo: string, privada?: string): boolean;
   /** Põe, atualiza ou tira (`null`) a minha live. Fica guardada: a sala repete sozinha quando conecta ou reconecta. */
@@ -148,6 +152,7 @@ export function criarSalaWeb({ abrirSocket, apelido, ouvintes, agendar }: Opcoes
   conectar();
   return {
     enviar: (para, msg, cx) => mandar({ t: "para", para, ...(cx ? { cx } : {}), msg }),
+    enviarUso: (mensagem) => mandar(mensagem),
     avisarQueAssiste: (alvo, privada) => mandar(privada ? { t: "assistindo_privada", alvo, id: privada } : { t: "atividade", tipo: "assistindo", alvo }),
     anunciar(novo) {
       const antes = anuncio;

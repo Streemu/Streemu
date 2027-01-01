@@ -23,6 +23,7 @@ public sealed partial class MainForm
         new(RotasDaCasca.Configuracoes, ModuloDeAjustesDaCasca), // Firewall e selo de exemplo (MainForm.ConfigWeb.cs)
         new(RotasDaCasca.Configuracoes, ModuloDeDetalhesDaCasca, PrecisaDeTique: true), // envios, detalhes técnicos e registro (MainForm.DiagnosticoWeb.cs); o tique acompanha o log
         new(RotasDaCasca.Inicio, ModuloDoInicio, PrecisaDeTique: true), // MainForm.InicioWeb.cs (o tique: o tempo no ar e o que não avisa)
+        new(null, ModuloDasOutrasVersoes), // o cartão das outras versões no Início (MainForm.OutrasVersoesWeb.cs; o tique dele é o TiqueDasOutrasVersoes)
         new(RotasDaCasca.Arquivos, () => ArquivosWeb.Modulo()), // fatia E (MainForm.ArquivosWeb.cs)
         new(RotasDaCasca.Arquivos, () => ArquivosWeb.ModuloDosAmigos()),
         new(RotasDaCasca.Arquivos, () => ArquivosWeb.ModuloDoHistorico()),

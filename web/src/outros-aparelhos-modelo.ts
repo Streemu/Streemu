@@ -33,12 +33,16 @@ export const CAMINHO_DE_BAIXAR: Readonly<Partial<Record<VersaoDoStreemu, string>
 
 const qr: LinhaDeAparelho = { versao: "android", acao: "qr" };
 
+/** O iPad se anuncia como Mac, mas tem vários toques. */
+export const ehIphoneOuIpad = ({ userAgent, maxTouchPoints = 0 }: Aparelho): boolean => /iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
+/** O tablet que pede o "site para computador" se anuncia como Linux; a plataforma, quando o navegador a diz, ainda é Android. */
+export const ehAndroid = ({ userAgent, userAgentData }: Aparelho & { readonly userAgentData?: { readonly platform?: string } }): boolean => /Android/i.test(userAgent) || userAgentData?.platform === "Android";
+
 /** @param temApp a página está dentro do app do Windows. */
-export function linhasDeOutrosAparelhos(temApp: boolean, { userAgent, maxTouchPoints = 0, userAgentData }: Aparelho & { readonly userAgentData?: { readonly platform?: string } }): readonly LinhaDeAparelho[] {
+export function linhasDeOutrosAparelhos(temApp: boolean, aparelho: Aparelho & { readonly userAgentData?: { readonly platform?: string } }): readonly LinhaDeAparelho[] {
   if (temApp) return [qr, { versao: "web", acao: "abrir" }];
-  // o iPad se anuncia como Mac, mas tem vários toques; o Streemu não tem versão para iPhone nem iPad, então só o Windows
-  if (/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return [{ versao: "windows", acao: "enviar" }];
-  // o tablet que pede o "site para computador" se anuncia como Linux; a plataforma, quando o navegador a diz, ainda é Android
-  if (/Android/i.test(userAgent) || userAgentData?.platform === "Android") return [{ versao: "android", acao: "baixar" }, { versao: "windows", acao: "enviar" }];
-  return [qr, { versao: "windows", acao: /Windows/.test(userAgent) ? "baixar" : "enviar" }];
+  // o Streemu não tem versão para iPhone nem iPad, então só o Windows
+  if (ehIphoneOuIpad(aparelho)) return [{ versao: "windows", acao: "enviar" }];
+  if (ehAndroid(aparelho)) return [{ versao: "android", acao: "baixar" }, { versao: "windows", acao: "enviar" }];
+  return [qr, { versao: "windows", acao: /Windows/.test(aparelho.userAgent) ? "baixar" : "enviar" }];
 }

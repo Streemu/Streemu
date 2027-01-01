@@ -19,6 +19,8 @@ import { criarEntradaWeb } from "./entrada";
 import { criarGruposDoNavegador, type GruposDoNavegador } from "./grupos";
 import { criarInicioWeb } from "./inicio";
 import { criarMinhaContaWeb } from "./minhaconta";
+import { criarOutrasVersoesWeb } from "./outras-versoes";
+import { ligarUsoWeb, type UsoWeb } from "./uso";
 import type { AbrirImagem } from "../foto-web";
 
 export interface DependenciasDoNavegador {
@@ -58,12 +60,18 @@ export interface ModulosDoNavegador {
   readonly grade: Grade;
   /** A minha transmissão por este navegador. */
   readonly anfitriao: Anfitriao;
+  /** O pulso de uso desta página (uso.ts). */
+  readonly uso: UsoWeb;
   /** "Copiar link" da minha live. */
   copiarLinkDaLive(): Promise<void>;
   /** Usa o código do link da live guardado nesta aba, se houver e a conta estiver carregada (spec 059). */
   entrarPeloLink(abrirTela: (tela: TelaDoLink) => void): Promise<void>;
   /** A opção local "Animações leves" mudou: a Início redesenha. */
   mudouAConfig(): void;
+  /** A página foi para o segundo plano ou voltou: depois de meia hora, é como abri-la de novo (o cartão das outras versões). */
+  visibilidade(aVista: boolean): void;
+  /** A casca trocou de tela (o cartão das outras versões só consulta com o Início à vista). */
+  telaAtual(nome: string): void;
 }
 
 export function criarModulosDoNavegador(deps: DependenciasDoNavegador): ModulosDoNavegador {
@@ -81,6 +89,7 @@ export function criarModulosDoNavegador(deps: DependenciasDoNavegador): ModulosD
   const entrarPeloLink = criarEntradaPeloLink({ salas, grade, entrar: (codigo) => api.entrarPeloLink(codigo), agendar: deps.agendar, perguntar: deps.perguntar, avisar: deps.avisar });
   const anfitriao = criarAnfitriao({ salas, capturar: deps.capturar, abrirPar: deps.abrirParAnfitriao, novaSala: deps.novaSala, agora: deps.agora, agendar: deps.agendar });
   salas.aoSinal(anfitriao);
+  const uso = ligarUsoWeb({ salas, grade, anfitriao, agora: deps.agora, agendar: deps.agendar });
   const copiarLinkDaLive = (): Promise<void> => copiarLinkDaMinhaLive({
     grupos: () => (salas.situacao.tipo === "logada" ? salas.situacao.grupos : []),
     noAr: () => anfitriao.estado.tipo === "noAr",
@@ -97,9 +106,11 @@ export function criarModulosDoNavegador(deps: DependenciasDoNavegador): ModulosD
     leve: () => deps.armazem.ler("streemu.config.animacoesLeves") === "1",
     anfitriao, podeTransmitir: deps.podeTransmitir, copiarLinkDaLive,
   });
+  const outrasVersoes = criarOutrasVersoesWeb({ buscar: deps.buscar, armazem: deps.armazem, salas, canal, agora: deps.agora, agendar: deps.agendar });
+  canal.registrar("outrasversoes", outrasVersoes);
   canal.registrar("entrada", criarEntradaWeb(deps.navegar));
   canal.registrar("grupos", grupos);
   canal.registrar("inicio", inicio);
   canal.registrar("minhaconta", criarMinhaContaWeb({ buscar: deps.buscar, salas, canal, abrirImagem: deps.abrirImagem, escolherArquivo: deps.escolherArquivo, navegar: deps.navegar }));
-  return { canal, salas, grupos, grade, anfitriao, copiarLinkDaLive, entrarPeloLink, mudouAConfig: () => inicio.atualizar() };
+  return { canal, salas, grupos, grade, anfitriao, uso, copiarLinkDaLive, entrarPeloLink, mudouAConfig: () => inicio.atualizar(), visibilidade: outrasVersoes.visibilidade, telaAtual: (nome) => outrasVersoes.naInicio(nome === "inicio") };
 }

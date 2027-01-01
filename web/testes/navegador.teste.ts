@@ -19,6 +19,7 @@ import { confirmaRemover, detalheDoGrupo, TEXTOS } from "../src/modulos-web/grup
 import { FRASE_LIVE_ACABOU, tempoNoAr } from "../src/modulos-web/inicio";
 import { FRASE_ENVIANDO, FRASE_OCUPADO } from "../src/modulos-web/minhaconta";
 import { criarModulosDoNavegador } from "../src/modulos-web/navegador";
+import { PASSO_DO_USO_MS } from "../src/modulos-web/uso";
 import { visualSeguro } from "../src/modulos-web/visual";
 import { criarMotorWeb } from "../src/motor-web";
 import { ErroDaPonte } from "../src/ponte";
@@ -122,6 +123,8 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     responder: (p: PedidoDeDialogo): RespostaDeDialogo | Promise<RespostaDeDialogo> => ({ botao: p.botoes.at(-1)!.id }),
     copiar: async (texto: string): Promise<void> => { copiados.push(texto); },
     podeTransmitir: false,
+    /** O relógio da página (o pulso de uso). */
+    agora: AGORA,
     /** O grupo escolhido no menu "Link para qual grupo?". */
     grupoDoLink: "GRUPOBBB" as string | null,
   };
@@ -131,7 +134,7 @@ function montar(opcoes: { grupos?: GrupoFalso[]; logada?: boolean } = {}) {
     buscar, origem: ORIGEM, armazem,
     abrirSocket: (url) => { const s = new SocketFalso(url); sockets.push(s); return s; },
     agendar: (acao, ms) => { const item = { acao, ms, vivo: true }; agendados.push(item); return () => { item.vivo = false; }; },
-    agora: () => AGORA,
+    agora: () => cenario.agora,
     abrirPar: async () => ({ ofertar: async () => "v=0 oferta", aceitar: async () => {}, candidato: async () => {}, fechar: () => {} }),
     novaSessao: () => `s${++sessoes}`,
     capturar: async () => ({
@@ -945,4 +948,63 @@ test("transmitir: \"Parar transmissão\" e \"Copiar link\" da Início", async ()
   assert.equal(m.modulos.anfitriao.estado.tipo, "parada");
   assert.equal(m.capturaParada(), true);
   assert.equal(m.inicioAtual().minha, null);
+});
+
+// ---------------------------------------------------------------- pulso de uso (spec 063, F2)
+
+const usosEm = (s: SocketFalso) => s.enviados.filter((x) => x.startsWith('{"t":"uso"')).map((x) => JSON.parse(x) as { m: { min: number; r: string[]; com: string[] }[] });
+
+/** Anda o relógio da página e roda o temporizador do uso a cada passo. */
+function andarNoUso(m: ReturnType<typeof montar>, segundos: number): void {
+  for (let s = 0; s < segundos; s += 5) {
+    m.cenario.agora += 5_000;
+    for (const item of m.agendados.filter((a) => a.vivo && a.ms === PASSO_DO_USO_MS)) { item.vivo = false; item.acao(); }
+  }
+}
+
+test("uso: o bloco sai por UMA sala; caindo essa, o seguinte vai pela outra; ao sair da conta vai o que resta", async () => {
+  const m = montar();
+  m.cenario.podeTransmitir = true;
+  await m.ligar();
+  for (const s of m.sockets) { s.abrir(); s.membros(membro("c-eu", "Ana")); }
+  const [primeira, segunda] = m.sockets as [SocketFalso, SocketFalso];
+  await m.modulos.anfitriao.transmitir({ altura: 720, fps: 30 });
+  andarNoUso(m, 330);
+  assert.equal(usosEm(primeira).length, 1);
+  assert.equal(usosEm(segunda).length, 0);
+  assert.equal(usosEm(primeira)[0]!.m.length, 5);
+  assert.deepEqual(usosEm(primeira)[0]!.m[0]!.r, ["transmite"]);
+
+  primeira.cair();
+  andarNoUso(m, 300);
+  assert.equal(usosEm(primeira).length, 1);
+  assert.equal(usosEm(segunda).length, 1);
+
+  andarNoUso(m, 60);
+  m.modulos.uso.encerrar();
+  assert.equal(usosEm(segunda).length, 2);
+});
+
+test("uso: perder a vez das salas (4000) com a live no ar não manda mais nada; só a conta aberta também não", async () => {
+  const semAVez = montar();
+  semAVez.cenario.podeTransmitir = true;
+  await semAVez.ligar();
+  for (const s of semAVez.sockets) { s.abrir(); s.membros(membro("c-eu", "Ana")); }
+  await semAVez.modulos.anfitriao.transmitir({ altura: 720, fps: 30 });
+  // conta as tentativas, e não só o que chega ao socket: o socket fechado recusaria de qualquer jeito
+  let tentativas = 0;
+  Object.assign(semAVez.modulos.salas, { enviarUso: () => { tentativas++; return false; } });
+  andarNoUso(semAVez, 120);
+  for (const s of semAVez.sockets) s.cair(4000); // outra aba ficou com a vez
+  assert.equal(semAVez.modulos.anfitriao.estado.tipo, "noAr");
+  andarNoUso(semAVez, 400);
+  semAVez.modulos.uso.encerrar();
+  assert.equal(tentativas, 0);
+
+  const parada = montar();
+  await parada.ligar();
+  for (const s of parada.sockets) { s.abrir(); s.membros(membro("c-eu", "Ana")); }
+  andarNoUso(parada, 400);
+  parada.modulos.uso.encerrar();
+  assert.deepEqual(parada.sockets.flatMap(usosEm), []);
 });

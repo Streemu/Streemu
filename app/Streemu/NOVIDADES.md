@@ -10,6 +10,8 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 ## Não lançado
 
 ### Novo
+- **O Streemu passa a guardar em que versão você usa:** Windows, Android ou navegador, por dia, para a equipe saber em quais investir. O detalhe por dia é apagado depois de 190 dias. A política de privacidade, no site, explica.
+- **Usar pelo navegador também rende XP:** transmitir e assistir pelo streemu.com.br/app agora contam.
 - **O Streemu nos outros aparelhos:** em Configurações, Sistema, veja as outras versões, como a do celular Android. Há QR code, download ou link, conforme o aparelho que você está usando. Só na interface nova.
 - **Assista a quem transmite pelo navegador:** quando um amigo começar uma live pelo navegador, clique em Assistir. Ela abre no mesmo player das outras, com volume e tela cheia.
 

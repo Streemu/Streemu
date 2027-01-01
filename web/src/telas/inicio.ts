@@ -14,6 +14,7 @@ import {
 } from "./inicio-modelo";
 import { comReserva } from "../perfil-pecas";
 import { montarPedidosDeArquivo, type PedidosNaTela } from "./arquivos-pedidos";
+import { criarCartaoDasOutrasVersoes } from "./inicio-outras";
 import { COPIAR_LINK_DA_LIVE, DICA_DO_LINK, ancoraDe } from "./palco-modelo";
 import { montarPainelDeTransmitir, type Vista } from "./transmitir";
 import type { TelaWeb } from "./tipos";
@@ -153,7 +154,12 @@ export const telaInicio: TelaWeb = {
 
     const grade = el("div", "ini-grade");
     const resto = el("div", "ini-resto");
-    const palco = el("div", "ini-palco", undefined, [grade, resto]);
+    const outras = criarCartaoDasOutrasVersoes({
+      motor, podeClicar: () => podeClicar(), antesDeMexer: () => { if (estado !== null) anotarLugares(); },
+      focoDepois: () => pagina.area.focus({ preventScroll: true }), // nunca num botão
+    });
+    const ajustarOutras = (): void => outras.ajustar(estado, !pedidos.hidden && pedidos.childElementCount > 0); // um pedido de arquivo na tela: o cartão espera
+    const palco = el("div", "ini-palco", undefined, [grade, resto, outras.no]);
     // sem o painel a coluna principal não existe para o layout (`display: contents`); com ele, avisos, convites e lives ficam nela e nada que chega empurra o painel
     const principal = el("div", "ini-principal", undefined, [avisoDaSala, lado, palco]);
     const lugarDoPainel = el("div", "ini-painel");
@@ -384,6 +390,7 @@ export const telaInicio: TelaWeb = {
       grade.hidden = lives.length === 0;
       desenharVazio(e);
       ajustarPainel();
+      ajustarOutras();
       pedirMiniaturas(e.lives);
     }
 
@@ -421,7 +428,8 @@ export const telaInicio: TelaWeb = {
           modulo = motor.modulo<EstadoDoInicio>("inicio");
           modulo.aoMudar(desenhar);
           // um pedido que chega ou sai empurra o que está embaixo, como um convite: vale a mesma guarda de clique
-          pedidosDeArquivo = montarPedidosDeArquivo(pedidos, motor, () => { if (estado !== null) anotarLugares(); });
+          // o aviso vem ANTES de a lista mudar: o cartão das outras versões se acerta logo depois
+          pedidosDeArquivo = montarPedidosDeArquivo(pedidos, motor, () => { if (estado !== null) anotarLugares(); queueMicrotask(ajustarOutras); });
         } else pedidosDeArquivo?.atualizar();
         lugares = [];
         voltouEm = performance.now();
@@ -429,6 +437,7 @@ export const telaInicio: TelaWeb = {
         naTela = true;
         if (painel !== null) void painel.abrir(); // a tela voltou (ou a página recarregou): o app precisa ouvir de novo que o painel está aqui
         else ajustarPainel();
+        outras.abrir();
         carregar();
       },
       sair() {

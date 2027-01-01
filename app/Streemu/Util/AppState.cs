@@ -155,6 +155,8 @@ public sealed class AppState
     /// <summary>Por conta, o pedido que o servidor ainda não confirmou: <c>enviar:&lt;base&gt;</c> ou <c>remover:&lt;base&gt;</c>, onde base é o id que o servidor tinha na hora do
     /// pedido (vazio = nenhuma, <c>?</c> = ainda não se sabia). Se ele mudou quando der para retomar, o pedido é abandonado.</summary>
     public Dictionary<string, string> FotosPendentes { get; set; } = new();
+    /// <summary>O cartão das outras versões (spec 063), por conta: a resposta que o servidor ainda não confirmou e o dia do último "mostrou".</summary>
+    public Dictionary<string, string> OutrasVersoesPorConta { get; set; } = new();
     /// <summary>
     /// As dicas animadas da primeira vez do fichário que a pessoa já viu (ids de <c>fichario-gestos-modelo.ts</c>) o guia do Ateliê já aberto (<c>guia-atelie</c>) e a primeira entrada em Insígnias com o Ateliê (<c>atelie-novidade</c>, apaga o NOVO da barra lateral). Só neste PC. A página da casca é entregue por <c>NavigateToString</c> (origem <c>about:blank</c>),
     /// onde o <c>localStorage</c> não existe: antes as dicas eram "gravadas" ali, a gravação falhava calada e elas voltavam a cada abertura. Agora a ponte (<c>app.iniciar</c> e <c>fichario.dicas.vistas</c>) é o armazém.
@@ -242,6 +244,7 @@ public sealed class AppState
         public Dictionary<string, string>? FotosDaConta { get; set; }
         public string? FotoDono { get; set; }
         public Dictionary<string, string>? FotosPendentes { get; set; }
+        public Dictionary<string, string>? OutrasVersoesPorConta { get; set; }
     }
 
     CamposDeIdentidade TirarIdentidade() => new()
@@ -249,26 +252,26 @@ public sealed class AppState
         Nick = Nick, ContaNome = ContaNome, DiscordNome = DiscordNome, DiscordId = DiscordId, DiscordAvatar = DiscordAvatar, AltEndpoint = AltEndpoint,
         InstallId = InstallId, ContaId = ContaId, DispositivoId = DispositivoId, TelemetriaIdAnonimo = TelemetriaIdAnonimo,
         Grupos = Grupos, ApelidosLocais = ApelidosLocais, AmigosSilenciados = AmigosSilenciados, FicharioOrdem = FicharioOrdem, FicharioOrdemPendente = FicharioOrdemPendente,
-        FotosDaConta = FotosDaConta, FotoDono = FotoDono, FotosPendentes = FotosPendentes,
+        FotosDaConta = FotosDaConta, FotoDono = FotoDono, FotosPendentes = FotosPendentes, OutrasVersoesPorConta = OutrasVersoesPorConta,
     };
 
     void ZerarIdentidade()
     {
         Nick = ContaNome = DiscordNome = DiscordId = DiscordAvatar = AltEndpoint = InstallId = ContaId = DispositivoId = TelemetriaIdAnonimo = null;
         Grupos = new(); ApelidosLocais = new(); AmigosSilenciados = new(); FicharioOrdem = new(); FicharioOrdemPendente = new();
-        FotosDaConta = new(); FotoDono = null; FotosPendentes = new();
+        FotosDaConta = new(); FotoDono = null; FotosPendentes = new(); OutrasVersoesPorConta = new();
     }
 
     bool TemIdentidadeEmClaro() =>
         new[] { Nick, ContaNome, DiscordNome, DiscordId, DiscordAvatar, AltEndpoint, InstallId, ContaId, DispositivoId, TelemetriaIdAnonimo }.Any(x => !string.IsNullOrEmpty(x))
-        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0 || FicharioOrdem.Count > 0 || FicharioOrdemPendente.Count > 0 || FotosDaConta.Count > 0 || FotoDono != null || FotosPendentes.Count > 0;
+        || Grupos.Count > 0 || ApelidosLocais.Count > 0 || AmigosSilenciados.Count > 0 || FicharioOrdem.Count > 0 || FicharioOrdemPendente.Count > 0 || FotosDaConta.Count > 0 || FotoDono != null || FotosPendentes.Count > 0 || OutrasVersoesPorConta.Count > 0;
 
     void AplicarIdentidade(CamposDeIdentidade i)
     {
         Nick = i.Nick; ContaNome = i.ContaNome; DiscordNome = i.DiscordNome; DiscordId = i.DiscordId; DiscordAvatar = i.DiscordAvatar; AltEndpoint = i.AltEndpoint;
         InstallId = i.InstallId; ContaId = i.ContaId; DispositivoId = i.DispositivoId; TelemetriaIdAnonimo = i.TelemetriaIdAnonimo;
         Grupos = i.Grupos ?? new(); ApelidosLocais = i.ApelidosLocais ?? new(); AmigosSilenciados = i.AmigosSilenciados ?? new(); FicharioOrdem = i.FicharioOrdem ?? new(); FicharioOrdemPendente = i.FicharioOrdemPendente ?? new();
-        FotosDaConta = i.FotosDaConta ?? new(); FotoDono = i.FotoDono; FotosPendentes = i.FotosPendentes ?? new();
+        FotosDaConta = i.FotosDaConta ?? new(); FotoDono = i.FotoDono; FotosPendentes = i.FotosPendentes ?? new(); OutrasVersoesPorConta = i.OutrasVersoesPorConta ?? new();
     }
 
     /// <summary>Só os testes: troca o arquivo do estado (e liga a leitura e a gravação mesmo com STREEMU_NOSTATE=1) para provar o que fica no disco sem tocar no estado.json do usuário.</summary>

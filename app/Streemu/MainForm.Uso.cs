@@ -57,7 +57,9 @@ public sealed partial class MainForm
     UsoAgora UsoDeAgora()
     {
         List<string>? transmite = null, assiste = null, filme = null, arquivo = null;
-        if (_sender.Running) transmite = _links.Values.Where(l => l.IAmSender && l.Connected).Select(l => l.PeerId).Distinct().ToList();
+        if (_sender.Running)
+            transmite = _links.Values.Where(l => l.IAmSender && l.Connected).Select(l => l.PeerId)
+                .Concat(_web.Values.Where(s => s.JaLigou).Select(s => s.PeerId)).Distinct().ToList(); // _web: quem assiste pelo navegador (MainForm.Navegador.cs); sem ele aqui, o servidor não prova o "assiste" dele
         if (_links.Count > 0)
             foreach (var l in _links.Values)
                 if (!l.IAmSender && _linkViewers.TryGetValue(l.SessionId, out var v) && v.Running) (assiste ??= new()).Add(l.PeerId);

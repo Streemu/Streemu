@@ -1,5 +1,6 @@
-import { CATEGORIAS, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis, comPendentes, emGrupos, interruptorLigado, motivoDoBloqueio, opcoesDaCategoria, previaDoSelo, semUsoAqui, valorParaEnviar } from "./config-modelo";
+import { APARELHOS, CATEGORIAS, TEXTO_REINICIANDO, categoriaPorId, categoriasVisiveis, comPendentes, emGrupos, interruptorLigado, motivoDoBloqueio, opcoesDaCategoria, previaDoSelo, semUsoAqui, valorParaEnviar } from "./config-modelo";
 import type { Aparelho } from "./captura-web";
+import { consumirPedidoDeOutrosAparelhos } from "./destino-outros-aparelhos";
 import type { CategoriaDaTela, Controle, IdDaCategoria, OpcaoDeConfig } from "./config-modelo";
 import type { ChaveEditavel, EstadoDosAjustes, Motor, RespostaConfig, ValorDeConfig } from "./contrato";
 import { com, el } from "./dom";
@@ -157,7 +158,9 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       if (g.titulo === undefined) return el("section", "config-grupo", undefined, nos);
       const h = el("h3", "t-secao config-grupo-titulo", g.titulo);
       h.id = `config-grupo-${categoria.id}-${i}`;
-      return com(el("section", "config-grupo", undefined, [h, ...nos]), { "aria-labelledby": h.id });
+      const destino = g.titulo === APARELHOS;
+      if (destino) h.tabIndex = -1; // o "Ver como" do cartão do Início põe o foco aqui
+      return com(el("section", "config-grupo", undefined, [h, ...nos]), { "aria-labelledby": h.id, ...(destino ? { "data-grupo": "outros-aparelhos" } : {}) });
     });
     return [titulo, el("div", "config-grupos", undefined, grupos), rodapeComMumu()]; // ela só se desenha se sobrarem 200 px (categoria curta)
   }
@@ -391,8 +394,26 @@ export async function montarConfiguracoes(raiz: HTMLElement, motor: Motor, versa
       // Já há um desenho bom: a falha de uma releitura não o apaga nem o cobre de erro.
       if (atual === null) erro.textContent = `Não deu para ler as configurações do app. ${frase(e)}`;
     }
+    // "Ver como" no cartão do Início (spec 063): Sistema, rolado até "Em outros aparelhos"
+    const aosAparelhos = consumirPedidoDeOutrosAparelhos();
+    if (aosAparelhos && selecionada !== "sistema") {
+      diagnostico.sair();
+      perfil?.fecharCartao();
+      selecionada = "sistema";
+    }
     desenhar();
     aoEntrarNaCategoria();
+    if (aosAparelhos) mostrarOutrosAparelhos();
+  }
+
+  function mostrarOutrosAparelhos(): void {
+    const secao = painel.querySelector<HTMLElement>('[data-grupo="outros-aparelhos"]');
+    if (secao === null) return;
+    requestAnimationFrame(() => { // depois de a tela estar à vista
+      // só o painel rola: o scrollIntoView também subiria a página inteira, que não volta sozinha
+      painel.scrollTop += secao.getBoundingClientRect().top - painel.getBoundingClientRect().top;
+      secao.querySelector<HTMLElement>("h3")?.focus({ preventScroll: true });
+    });
   }
 
   // Os ouvintes entram ANTES do primeiro await: um aviso que chegue durante a primeira leitura não se perde.

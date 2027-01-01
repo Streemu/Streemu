@@ -116,6 +116,9 @@ test("a chave dos rostos muda com o nome e com a foto", () => {
 
 // ---------------------------------------------------------------- a tela com um DOM mínimo: só o que a Início usa
 
+// o cartão das outras versões (outras-versoes.teste.ts): aqui ele não tem o que mostrar
+const semCartao = { obter: () => Promise.resolve({ faltam: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} };
+
 class No {
   children: No[] = [];
   pai: No | null = null;
@@ -203,7 +206,7 @@ test("o clique só é ignorado onde havia outro botão; o que ficou parado ou ap
   const minha = { jogo: "J", qualidade: "Q", tempo: "agora", assistindo: 2, previa: false, privada: false, linkDaLive: false };
   const comConvite: EstadoDoInicio = { ...base, minha, convites: [{ id: "c-1", nome: "Lia", conectando: false }, { id: "c-2", nome: "Bia", conectando: false }] };
   const motor = {
-    modulo: (nome: string) => nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} } : ({
+    modulo: (nome: string) => nome === "outrasversoes" ? semCartao : nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} } : ({
       obter: () => Promise.resolve(comConvite).then((e) => { ouvir(e); return e; }),
       acao: (nome: string, dados?: unknown) => { pedidos.push(nome); ultimosDados = dados; return Promise.resolve({}); },
       aoMudar: (f: (e: EstadoDoInicio) => void) => { ouvir = f; return () => {}; },
@@ -363,7 +366,7 @@ test("o painel Transmitir: convite que chega não trava o Começar; o que aparec
   let fonteDoPedido: string | undefined;
   let ouvirTransmitir: (e: typeof preparo) => void = () => {};
   const motor = {
-    modulo: (nome: string) => nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} }
+    modulo: (nome: string) => nome === "outrasversoes" ? semCartao : nome === "pedidosarquivo" ? { obter: () => Promise.resolve({ pedidos: [] }), acao: () => Promise.resolve({}), aoMudar: () => () => {} }
       : nome === "transmitir" ? { estado: preparo, obter: () => Promise.resolve(preparo), acao: (a: string, d: { aberto?: boolean; fonte?: string }) => { if (a === "comecar") fonteDoPedido = d.fonte; pedidos.push(a === "painel" ? `painel ${d.aberto}` : a); return Promise.resolve({ id: "", versao: 0, imagem: null }); }, aoMudar: (f: (e: typeof preparo) => void) => { ouvirTransmitir = f; return () => {}; } }
       : { obter: () => Promise.resolve(base).then((e) => { ouvir(e); return e; }), acao: (a: string) => { pedidos.push(a); return Promise.resolve({}); }, aoMudar: (f: (e: EstadoDoInicio) => void) => { ouvir = f; return () => {}; } },
     temApp: () => true, irParaTela: () => Promise.resolve(),

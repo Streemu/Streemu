@@ -8,6 +8,7 @@ import { gruposFalsos } from "./grupos";
 import { transmitirFalso } from "./transmitir";
 import { detalhesFalso } from "./detalhes";
 import { inicioFalso } from "./inicio";
+import { outrasVersoesFalso } from "./outras-versoes";
 import { entradaFalsa } from "./entrada";
 import { minhaContaFalsa } from "./minhaconta";
 import { apoiarFalso } from "./apoiar";
@@ -22,6 +23,7 @@ export const MODULOS_FALSOS: Readonly<Record<string, ModuloFalso<any>>> = {
   ajustes: ajustesFalso,
   detalhes: detalhesFalso,
   inicio: inicioFalso,
+  outrasversoes: outrasVersoesFalso,
   ...MODULOS_DE_ARQUIVOS,
   transmitir: transmitirFalso,
   grupos: gruposFalsos,

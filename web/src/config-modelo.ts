@@ -76,7 +76,8 @@ export interface CategoriaDaTela {
 }
 
 const SINAL = "Sinal de ao vivo", SUA_LIVE = "Sua live", DESEMPENHO = "Desempenho";
-const REACOES = "Reações", STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo", APARELHOS = "Em outros aparelhos";
+export const APARELHOS = "Em outros aparelhos";
+const REACOES = "Reações", STREEMU = "Streemu", JANELA = "Janela", REDE = "Rede e vídeo";
 
 const comSinal = (r: RespostaConfig): boolean => r.valores.liveBadgeHidden !== true;
 const escolhas = (...pares: readonly (readonly [string, string])[]): readonly Escolha[] => pares.map(([valor, rotulo]) => ({ valor, rotulo }));

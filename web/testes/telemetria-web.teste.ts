@@ -34,7 +34,7 @@ function montar(opcoes: { ligada?: boolean; falha?: "rejeita" | "lanca"; semEsta
   const armazem = armazemEmMemoria();
   let agora = 1_000_000, leituras = 0;
   let eventos: EventosDoAnfitriao | null = null;
-  const sala: SalaWeb = { enviar: () => true, avisarQueAssiste: () => true, anunciar: () => {}, parar: () => {} };
+  const sala: SalaWeb = { enviar: () => true, enviarUso: () => true, avisarQueAssiste: () => true, anunciar: () => {}, parar: () => {} };
   const captura: Captura = {
     mostra: "uma janela", video: { id: "v" } as unknown as MediaStreamTrack, audio: null, previa: { id: "p" } as unknown as MediaStream,
     aoAcabar() {}, parar() {},

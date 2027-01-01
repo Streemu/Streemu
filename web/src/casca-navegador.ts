@@ -106,12 +106,14 @@ async function mostrar(c: Casca, tela: TelaDoNavegador, historico: "novo" | "atu
     if (nome === tela) botao.setAttribute("aria-current", "page");
     else botao.removeAttribute("aria-current");
   }
+  c.modulos.telaAtual(tela);
   await c.telas.abrir(tela);
 }
 
 async function mostrarEntrada(c: Casca): Promise<void> {
   c.barra.hidden = true;
   history.replaceState(null, "", location.pathname + location.search);
+  c.modulos.telaAtual("entrada");
   await c.telas.abrir("entrada");
 }
 
@@ -184,6 +186,7 @@ function idDeLive(): string {
 
 async function sairDaConta(c: Casca): Promise<void> {
   esquecerLinkDaLive(); // sair é desistir: o código não pode valer para a próxima conta desta aba
+  c.modulos.uso.encerrar(); // antes de parar a live e sair: o último bloco de uso ainda sabe o que estava em uso e tem sala
   c.modulos.anfitriao.encerrar(); // antes: o aviso a quem assiste ainda precisa da sala
   try { await c.modulos.salas.sair(); }
   catch (e) { avisar(e instanceof ErroDeSessao ? e.frase : "Não consegui sair. Tente de novo.", "erro"); }
@@ -278,7 +281,11 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
   ligarEnderecos(montada);
   // a rede voltou ou o aparelho acordou: reconecta agora, sem esperar o prazo
   window.addEventListener("online", () => modulos.grade.agora());
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") modulos.grade.agora(); });
+  document.addEventListener("visibilitychange", () => {
+    modulos.visibilidade(document.visibilityState === "visible");
+    if (document.visibilityState === "visible") modulos.grade.agora();
+  });
+  if (document.visibilityState !== "visible") modulos.visibilidade(false); // a página pode nascer numa aba em segundo plano
 
   const soltar = naVez(navigator.locks as unknown as Travas | undefined, () => modulos.salas.ativar(), () => {});
   // fechar ou recarregar com a live no ar derruba quem assiste: o navegador pergunta antes
@@ -288,7 +295,7 @@ export async function montarCascaDoNavegador(raiz: HTMLElement, versoes: readonl
     anfitriao: modulos.anfitriao, buscar: (url, inicio) => fetch(url, inicio), armazem, aparelho: navigator as unknown as DescricaoDoAparelho,
     agora: () => Date.now(), agendar: (acao, ms) => { const id = window.setTimeout(acao, ms); return () => window.clearTimeout(id); },
   });
-  window.addEventListener("pagehide", () => { modulos.anfitriao.encerrar(); modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o `web_parar` e o fim da live saem antes de a sala fechar
+  window.addEventListener("pagehide", () => { modulos.uso.encerrar(); modulos.anfitriao.encerrar(); modulos.grade.pararTodas(); modulos.salas.encerrar(); soltar(); }); // o uso, o `web_parar` e o fim da live saem antes de a sala fechar
   window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
   await comecar(montada);

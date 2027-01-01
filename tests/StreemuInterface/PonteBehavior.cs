@@ -19,6 +19,7 @@ static class PonteBehavior
 
     public static void Run()
     {
+        OutrasVersoesSemJanela(); // antes de tudo: não precisa da WebView2
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => Erros.Add($"exceção na thread da tela: {e.Exception.GetType().Name}: {e.Exception.Message}");
         TaskScheduler.UnobservedTaskException += (_, e) => Erros.Add($"exceção sem dono: {e.Exception.GetBaseException().Message}");
@@ -491,6 +492,105 @@ static class PonteBehavior
         }
         finally { Theme.Use(antes); }
         Console.WriteLine("  trocar o tema no app mandou o evento app.tema à página.");
+
+        // o cartão das outras versões está registrado na MainForm; sem conta não há o que mostrar, e nenhuma ação quebra
+        foreach (var (id, comando) in new[] { ("o1", "obter"), ("o2", "mostrou"), ("o3", "fechou") })
+        {
+            await Postar(casca, $"{{v:1,id:'{id}',tipo:'outrasversoes.{comando}',dados:{{}}}}");
+            await Ate(async () => await casca.ExecutarAsync($"window.mensagens.some(m => m.re === '{id}') ? 'sim' : 'nao'") == "\"sim\"", 10_000, $"outrasversoes.{comando} não respondeu");
+            var r = (JsonObject)JsonNode.Parse(JsonSerializer.Deserialize<string>(await casca.ExecutarAsync($"JSON.stringify(window.mensagens.find(m => m.re === '{id}'))"))!)!;
+            Check((bool?)r["ok"] == true, $"outrasversoes.{comando}: " + r.ToJsonString());
+            if (comando == "obter") Check(r["dados"]!["faltam"] is JsonArray { Count: 0 }, "sem conta não falta nada: " + r.ToJsonString());
+        }
+        Console.WriteLine("  outrasversoes.obter, mostrou e fechou respondem na MainForm de verdade; sem conta, faltam vazio.");
+
+        var segurar = typeof(MainForm).GetProperty("SegurarOCartao", Hidden)!;
+        var faixa = typeof(MainForm).GetField("_faixaDeAtualizacaoAberta", Hidden)!;
+        bool Segura() => (bool)segurar.GetValue(form)!;
+        Check(!Segura(), "parado e sem convite na tela, nada segura o cartão");
+        faixa.SetValue(form, true);
+        try { Check(Segura(), "com a faixa de atualização aberta o cartão espera"); }
+        finally { faixa.SetValue(form, false); }
+        Console.WriteLine("  a faixa de atualização segura o cartão.");
+    }
+
+    // ---------------------------------------------------------------- spec 063, F4: o cartão das outras versões (a regra e o módulo, sem janela e sem rede)
+
+    sealed class GuardaDeMentira : Streemu.Net.IGuardaDasOutrasVersoes
+    {
+        public readonly Dictionary<string, string> Itens = new(StringComparer.Ordinal);
+        public string? Ler(string chave) => Itens.GetValueOrDefault(chave);
+        public void Gravar(string chave, string? valor) { if (valor == null) Itens.Remove(chave); else Itens[chave] = valor; }
+    }
+
+    static void OutrasVersoesSemJanela()
+    {
+        const string a = "c-aaaaaaaaaaaa", b = "c-bbbbbbbbbbbb";
+        Check(Streemu.Net.OutrasVersoes.LerFaltam((JsonObject)JsonNode.Parse("{\"mostrar\":true,\"faltam\":[\"web\",\"windows\",\"android\",7,\"x\"],\"novo\":1}")!).SequenceEqual(["android", "web"]),
+            "faltam: só o que não é o Windows, na ordem");
+        foreach (var ruim in new[] { "{}", "{\"mostrar\":false,\"faltam\":[\"web\"]}", "{\"mostrar\":\"sim\",\"faltam\":[\"web\"]}", "{\"mostrar\":true,\"faltam\":\"web\"}" })
+            Check(Streemu.Net.OutrasVersoes.LerFaltam((JsonObject)JsonNode.Parse(ruim)!).Count == 0, "resposta que não manda mostrar: " + ruim);
+
+        var agora = new DateTimeOffset(2027, 1, 10, 15, 0, 0, TimeSpan.Zero); // 12:00 em Brasília
+        var guarda = new GuardaDeMentira();
+        var consultas = new List<string>();
+        var enviados = new List<string>();
+        bool semRede = false;
+        int mudancas = 0;
+        Streemu.Net.OutrasVersoes Nova() => new(guarda,
+            c => { consultas.Add(c); return Task.FromResult<IReadOnlyList<string>?>(semRede ? null : ["android", "web"]); },
+            (c, acao) => { enviados.Add(c + ":" + acao); return Task.FromResult(!semRede); },
+            () => mudancas++, () => agora);
+
+        var r = Nova();
+        r.ConferirAsync(a).Wait(); r.ConferirAsync(a).Wait();
+        Check(consultas.Count == 1 && r.Faltam(a).Count == 2 && mudancas == 1, "uma consulta por abertura e por conta");
+        r.MostrouAsync(a).Wait(); r.MostrouAsync(a).Wait();
+        var outraAbertura = Nova();
+        outraAbertura.ConferirAsync(a).Wait(); outraAbertura.MostrouAsync(a).Wait();
+        Check(enviados.SequenceEqual([a + ":mostrou"]), "mostrou uma vez por dia, mesmo reabrindo: " + string.Join(",", enviados));
+
+        // voltar depois de 30 min escondido, ou virar o dia de Brasília com o app aberto, é abertura nova
+        r.Tique(false); agora += Streemu.Net.OutrasVersoes.FundoQueReabre - TimeSpan.FromSeconds(1); r.Tique(true);
+        Check(r.Faltam(a).Count == 2, "voltou logo: a mesma abertura");
+        r.Tique(false); agora += Streemu.Net.OutrasVersoes.FundoQueReabre; r.Tique(true);
+        Check(r.Faltam(a).Count == 0, "depois de 30 min some até consultar de novo");
+        int antes = consultas.Count;
+        r.ConferirAsync(a).Wait();
+        Check(consultas.Count == antes + 1 && r.Faltam(a).Count == 2, "e consulta de novo");
+        agora = new DateTimeOffset(2027, 1, 11, 3, 0, 0, TimeSpan.Zero);
+        Check(r.Faltam(a).Count == 0, "a resposta de ontem não vale");
+        r.Tique(true); r.ConferirAsync(a).Wait(); enviados.Clear(); r.MostrouAsync(a).Wait();
+        Check(enviados.SequenceEqual([a + ":mostrou"]), "no dia seguinte conta de novo");
+
+        // responder sem rede: some na hora, fica pendente por conta e não aparece de novo
+        semRede = true; enviados.Clear();
+        r.ResponderAsync(a, "fechou").Wait();
+        Check(r.Faltam(a).Count == 0 && r.Pendente(a) == "fechou", "some na hora e fica pendente");
+        r.ConferirAsync(b).Wait();
+        Check(r.Pendente(b) == null, "a pendência não passa para outra conta");
+        r.ResponderAsync(a, "ver").Wait();
+        Check(r.Pendente(a) == "fechou" && enviados.SequenceEqual([a + ":fechou"]), "clique da conta que saiu não vale");
+        semRede = false; enviados.Clear(); antes = consultas.Count;
+        var depois = Nova();
+        depois.ConferirAsync(a).Wait();
+        Check(depois.Faltam(a).Count == 0 && enviados.SequenceEqual([a + ":fechou"]) && consultas.Count == antes && depois.Pendente(a) == null, "reenvia na abertura seguinte, sem mostrar");
+
+        // o módulo da ponte: o estado, as três ações e o que nunca vai à página
+        var chamadas = new List<string>();
+        IReadOnlyList<string> faltam = ["android", "web"];
+        var ponte = new Ponte("https://streemu.app", () => true, () => "escuro", "0.6.0", _ => { });
+        ponte.Registrar(OutrasVersoesDaPonte.Modulo(new FonteDasOutrasVersoes
+        {
+            Faltam = () => faltam, Conferir = () => chamadas.Add("conferir"), Mostrou = () => chamadas.Add("mostrou"), Responder = acao => chamadas.Add(acao),
+        }));
+        JsonObject Pedir(string acao) => (JsonObject)JsonNode.Parse(ponte.Receber("https://streemu.app/", $"{{\"v\":1,\"id\":\"{acao}\",\"tipo\":\"outrasversoes.{acao}\",\"dados\":{{}}}}")!)!;
+        var estado = Pedir("obter");
+        Check((bool?)estado["ok"] == true && estado["dados"]!.ToJsonString() == "{\"faltam\":[\"android\",\"web\"]}", "estado do módulo: " + estado.ToJsonString());
+        Check((bool?)Pedir("mostrou")["ok"] == true && (bool?)Pedir("ver")["ok"] == true && (bool?)Pedir("fechou")["ok"] == true, "as três ações respondem");
+        Check(chamadas.SequenceEqual(["conferir", "mostrou", "ver", "fechou"]), "cada ação chega à janela: " + string.Join(",", chamadas));
+        Check((bool?)Pedir("apagar")["ok"] == false, "ação fora da lista é recusada");
+        Console.WriteLine("  outras versões: a regra (abertura, dia, pendência, troca de conta) e o módulo outrasversoes.");
     }
 
     static string Descreve(CascaWeb casca) => string.Join(", ", casca.Ponte.Contadores.Select(p => $"{p.Key}={p.Value}"));

@@ -23,6 +23,8 @@ dotnet run --project tests/StreemuInterface -- --cinema-cost _local/streemu-inte
 dotnet run --project tests/StreemuInterface -- _local/streemu-interface/desempenho/medicao.json
 ```
 
+Desde 2026-12-31 (interface antiga com suporte limitado, spec 053), `--palco-tema-check`, `--palco-estresse-check` e `--ajustes-custo <pasta>` não são mais casos da bateria: rode à mão quando mexer no que eles cobrem. O mesmo vale para o layout das Configurações (`dotnet run --project tests/SettingsLayout`, antigo caso `ajustes-layout`).
+
 `--layout-check` verifica a compensação exclusiva QHD/125% em 15 combinações de resolução/DPI, alinhamento dos títulos/opções e três ciclos de mensagens nativas de desativação/ativação com barras aninhadas. A janela permanece minimizada; não prova a aparência após clicar fora e dentro em cada monitor físico.
 
 `--fontes-check [pasta]` confere a grade de "O que mostrar" do Transmitir na página e na coluna do Início, com seis larguras e uma altura reduzida medidas em dp no monitor de teste, escalas de interface de 100/125/150% e 1/3/9/25 fontes fictícias. Verifica de uma a quatro colunas, cartões inteiros e sem sobreposição, desenho da imagem sintética nos dois modos, reaproveitamento da imagem ao redimensionar, seleção sem iniciar transmissão, alinhamento e rodapé fixo. Também verifica que a rolagem e a fonte escolhida se mantêm quando uma janela abre ou fecha. As imagens são fictícias.

@@ -27,11 +27,13 @@ static class Program
         if (Viewer.Direct3DPreparationTimeout != TimeSpan.FromSeconds(5) || Viewer.Direct3DRecoveryPreparationTimeout != TimeSpan.FromSeconds(12)
             || Viewer.VulkanWorkedAfter != TimeSpan.FromSeconds(30) || Viewer.Direct3DPreparingNoticeAfter != TimeSpan.FromMilliseconds(300)
             || Viewer.MemoryFailureKillDelay != TimeSpan.FromMilliseconds(300)
+            || Viewer.Direct3DPlacaPreparationTimeout != TimeSpan.FromSeconds(2)
             || Viewer.Direct3DRetryDelay != TimeSpan.FromMilliseconds(1500) || Viewer.Direct3DRetryWindow != TimeSpan.FromSeconds(12)
             || Viewer.DropGrace != TimeSpan.FromSeconds(3) || Viewer.StatusLogEvery != TimeSpan.FromSeconds(10))
-        { Console.WriteLine("FALHA player-prazos: os prazos do Viewer mudaram (5 s, 12 s, 30 s, 300 ms, 300 ms, 1,5 s, 12 s, 3 s e 10 s)."); return 1; }
+        { Console.WriteLine("FALHA player-prazos: os prazos do Viewer mudaram (5 s, 12 s, 30 s, 300 ms, 300 ms, 1,5 s, 12 s, 3 s, 10 s e 2 s)."); return 1; }
         Viewer.Direct3DPreparationTimeout = TimeSpan.FromMilliseconds(300);
         Viewer.Direct3DRecoveryPreparationTimeout = TimeSpan.FromMilliseconds(1500);
+        Viewer.Direct3DPlacaPreparationTimeout = TimeSpan.FromMilliseconds(150);
         Viewer.VulkanWorkedAfter = TimeSpan.FromMilliseconds(400);
         Viewer.Direct3DPreparingNoticeAfter = TimeSpan.FromMilliseconds(100);
         Viewer.Direct3DRetryDelay = TimeSpan.FromMilliseconds(200);
@@ -43,7 +45,7 @@ static class Program
         var results = new List<string>();
         int failed = 0;
         CaminhoMidia.Ligar((tipo, dados) => { lock (Midia) Midia.Add((tipo, dados)); });
-        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-video-then-vram", "d3d11-vulkan-queda-tardia", "preview-vulkan-queda-tardia", "vulkan-queda-no-fim", "args-antigos", "hospedado-args", "hospedado-sem-peca", "hospedado-falha", "hospedado-recuperacao", "hospedado-estado", "hospedado-nulo", "antigo-ordem", "hospedado-cascata", "hospedado-parou-no-pedido", "hospedado-vid-falha", "hospedado-vid-recusado", "hospedado-sem-quadro", "hospedado-sem-linha", "navegador-args", "navegador-funciona", "navegador-reabre", "navegador-queda", "navegador-vram", "navegador-surface", "navegador-device-lost", "navegador-cpu-error" })
+        foreach (var name in new[] { "surface-zero", "surface-late", "vram-loop", "d3d11-after-vram", "d3d11-fails", "d3d11-cooldown", "d3d11-not-memory", "d3d11-resize", "d3d11-surface", "d3d11-device-lost", "d3d11-device-lost-retry", "d3d11-device-lost-twice", "d3d11-install", "d3d11-install-late", "d3d11-install-timeout", "d3d11-install-stop", "d3d11-queda-srt", "d3d11-queda-conexao", "d3d11-fim-sem-srt", "d3d11-fecha-janela", "d3d11-live-acabou", "d3d11-prefere", "d3d11-prefere-sem-mpv", "d3d11-prefere-falha", "mpv-linhas", "player-por-fps", "exit-error", "normal-close", "cpu-error", "retry-cpu-error", "network-close", "stop-early", "stop-retry", "resize", "preview", "preview-vram", "vram-get-buffer", "vram-slab", "vulkan-worked", "vulkan-no-hwaccel", "vulkan-sem-extensao", "vulkan-com-extensao", "d3d11-placa", "d3d11-placa-sem-mpv", "d3d11-placa-sem-hardware", "d3d11-placa-nao-abre", "d3d11-placa-sem-video", "d3d11-placa-caiu", "d3d11-placa-vulkan-evitado", "d3d11-placa-volta-sem-video", "d3d11-placa-volta-parada", "d3d11-placa-queda-srt", "d3d11-placa-queda-conexao", "d3d11-placa-vigia", "d3d11-placa-mpv-lento", "d3d11-placa-e-fps", "vulkan-video-then-vram", "d3d11-vulkan-queda-tardia", "preview-vulkan-queda-tardia", "vulkan-queda-no-fim", "args-antigos", "hospedado-args", "hospedado-sem-peca", "hospedado-falha", "hospedado-recuperacao", "hospedado-estado", "hospedado-nulo", "antigo-ordem", "hospedado-cascata", "hospedado-parou-no-pedido", "hospedado-vid-falha", "hospedado-vid-recusado", "hospedado-sem-quadro", "hospedado-sem-linha", "navegador-args", "navegador-funciona", "navegador-reabre", "navegador-queda", "navegador-vram", "navegador-surface", "navegador-device-lost", "navegador-cpu-error" })
         {
             if (Environment.GetEnvironmentVariable("VIEWER_CASE_FILTER") is { } filter && name != filter) continue;
             // o padrão do palco é o ffplay: os casos do mpv hospedado o pedem como a instância de teste pede (spec 056); os outros rodam sem as variáveis
@@ -132,6 +134,33 @@ static class Program
         if (name is "vulkan-worked" or "d3d11-prefere-sem-mpv" or "d3d11-prefere-falha" or "navegador-funciona" or "navegador-reabre")
         {
             // o Vulkan que funciona: confirma o vídeo e segue rodando (também a volta de uma live que preferiu o Direct3D 11 e ele não abriu)
+            Console.Error.WriteLine(VideoLine);
+            Console.Error.WriteLine(StatusLine);
+            await Task.Delay(20000);
+            return 0;
+        }
+        if (name is "d3d11-placa-volta-sem-video" or "d3d11-placa-volta-parada")
+        {
+            // a volta ao ffplay abre e não chega vídeo nenhum: rede ruim ou quem transmite parado
+            Console.Error.WriteLine("[h264 @ 000001f3] [error] Device does not support the VK_KHR_video_decode_queue extension!");
+            await Task.Delay(20000);
+            return 0;
+        }
+        // as duas linhas da placa sem a extensão (também a volta ao ffplay depois que o Direct3D 11 preferido não deu certo: a placa repete o aviso)
+        if (name == "vulkan-sem-extensao" || name.StartsWith("d3d11-placa"))
+        {
+            Console.Error.WriteLine("[h264 @ 000001f3] [error] Device does not support the VK_KHR_video_decode_queue extension!");
+            Console.Error.WriteLine("[h264 @ 000001f3] [warning] Failed setup for format vulkan: hwaccel initialisation returned error.");
+            Console.Error.WriteLine(VideoLine);
+            Console.Error.WriteLine(StatusLine);
+            await Task.Delay(20000);
+            return 0;
+        }
+        if (name == "vulkan-com-extensao")
+        {
+            // a placa TEM a extensão (no nível "verbose" o ffmpeg escreve o nome dela) e o hwaccel falhou por outro motivo: pode ser passageiro
+            Console.Error.WriteLine("[Vulkan @ 000001f3] [verbose] Using device extension VK_KHR_video_decode_queue");
+            Console.Error.WriteLine("[h264 @ 000001f3] [warning] Failed setup for format vulkan: hwaccel initialisation returned error.");
             Console.Error.WriteLine(VideoLine);
             Console.Error.WriteLine(StatusLine);
             await Task.Delay(20000);
@@ -226,15 +255,15 @@ static class Program
         GuardarArgs(args);
         File.AppendAllText(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!, "d3d11\n");
         string name = Environment.GetEnvironmentVariable("VIEWER_FAKE_CASE")!;
-        if (QuedaD3D(name))
+        if (QuedaD3D(name) || name.StartsWith("d3d11-placa-queda"))
         {
             // o que o mpv de verdade escreve (conferido com o mpv do app, 2026-11-27): a linha de estado de 5 campos, "nan" no avsync enquanto não há áudio e
             // "Exiting... (Quit)" ao fechar a janela ou "Exiting... (End of file)" quando a conexão acaba; o SRT do ffmpeg reclama no stderr.
             // Só o d3d11-queda-srt chega com o player atrasado (áudio menos vídeo de 2,6 s); nos outros o atraso é pequeno
             Console.WriteLine("STREEMU_D3D11 d3d11va 3440 1370 2.5109");
             Console.WriteLine("STREEMU_MPV_STATUS nan 0 0 0");
-            Console.WriteLine($"STREEMU_MPV_STATUS {(name == "d3d11-queda-srt" ? "2.600" : "-0.250")} 3 1 120.000000");
-            if (name is "d3d11-queda-srt" or "d3d11-queda-conexao")
+            Console.WriteLine($"STREEMU_MPV_STATUS {(name.EndsWith("queda-srt") ? "2.600" : "-0.250")} 3 1 120.000000");
+            if (name.EndsWith("queda-srt") || name.EndsWith("queda-conexao"))
             {
                 Console.Error.WriteLine("[ffmpeg] srt: No room to store incoming packet: offset=1234 avail=0");
                 Console.Error.WriteLine("[ffmpeg] srt: SEQUENCE DISCREPANCY. BREAKING CONNECTION");
@@ -264,7 +293,14 @@ static class Program
             return 0;
         }
         int abertura = LerLinhas(Environment.GetEnvironmentVariable("VIEWER_FAKE_TRACE")!).Count(l => l == "d3d11");
-        bool semHardware = name is "d3d11-fails" or "antigo-ordem" or "d3d11-device-lost-twice" or "d3d11-prefere-falha" || name == "d3d11-device-lost-retry" && abertura == 1;
+        if (name is "d3d11-placa-sem-video" or "d3d11-placa-volta-sem-video" or "d3d11-placa-volta-parada") return 1;
+        if (name == "d3d11-placa-caiu")
+        {
+            Console.WriteLine("STREEMU_D3D11 d3d11va 1280 720 1.7778");
+            await Task.Delay(300);
+            return 1;
+        }
+        bool semHardware = name is "d3d11-fails" or "antigo-ordem" or "d3d11-device-lost-twice" or "d3d11-prefere-falha" or "d3d11-placa-sem-hardware" or "d3d11-placa-vulkan-evitado" || name == "d3d11-device-lost-retry" && abertura == 1;
         Console.WriteLine(semHardware ? "STREEMU_D3D11 no 1280 720 1.7778" : "STREEMU_D3D11 d3d11va 1280 720 1.7778");
         Console.WriteLine("STREEMU_MPV_STATUS -0.012 9 2");
         await Task.Delay(20000);
@@ -343,7 +379,7 @@ static class Program
         {
             var v = new Viewer
             {
-                UseHardware = placa, DeNavegador = true, AvoidVulkan = evitarVulkan, PreferDirect3D = true,
+                UseHardware = placa, DeNavegador = true, AvoidVulkan = evitarVulkan, PreferDirect3D = true, PlacaSemDecodificacaoVulkan = true,
                 PrepareDirect3D = () => { Interlocked.Increment(ref preparos); return Task.FromResult<string?>(mpv); },
             };
             v.VulkanFailed += (_, _) => Interlocked.Increment(ref falhas);
@@ -699,13 +735,18 @@ static class Program
         var viewer = new Viewer
         {
             UseHardware = name != "cpu-error",
-            AvoidVulkan = name == "d3d11-cooldown" || QuedaD3D(name),
+            AvoidVulkan = name is "d3d11-cooldown" or "d3d11-placa-vulkan-evitado" || QuedaD3D(name),
+            PlacaSemDecodificacaoVulkan = name.StartsWith("d3d11-placa"),
             // live acima de 60 FPS: o Direct3D 11 é só preferido, e a volta é o ffplay com Vulkan (não a CPU)
-            PreferDirect3D = name.StartsWith("d3d11-prefere"),
+            PreferDirect3D = name.StartsWith("d3d11-prefere") || name == "d3d11-placa-e-fps",
             PrepareDirect3D = direct3D ? () =>
             {
                 Interlocked.Increment(ref preparations);
-                return name.StartsWith("d3d11-install") ? installation.Task : Task.FromResult<string?>(name == "d3d11-prefere-sem-mpv" ? null : mpv);
+                // mpv que demora: mais que o prazo curto da placa e menos que o de sempre
+                if (name is "d3d11-placa-mpv-lento" or "d3d11-placa-e-fps") return Task.Delay(800).ContinueWith(_ => (string?)mpv, TaskScheduler.Default);
+                // "nao-abre": o executável some entre o preparo e a abertura, e o Windows não inicia o processo
+                return name.StartsWith("d3d11-install") ? installation.Task
+                    : Task.FromResult<string?>(name is "d3d11-prefere-sem-mpv" or "d3d11-placa-sem-mpv" ? null : name == "d3d11-placa-nao-abre" ? mpv + ".nao-existe" : mpv);
             } : null,
         };
         int vulkanFailures = 0, rejected = 0, worked = 0;
@@ -715,6 +756,11 @@ static class Program
         viewer.VulkanFailed += (motivo, decodificacao) => { lock (motivos) { motivos.Add(motivo); decodificacoes.Add(decodificacao); } Interlocked.Increment(ref vulkanFailures); };
         viewer.PreparingDirect3D += ligado => { lock (preparando) preparando.Add(ligado); };
         viewer.VulkanWorked += () => Interlocked.Increment(ref worked);
+        int naoDecodifica = 0;
+        var preferidoFalhou = new List<bool>();
+        viewer.VulkanNaoDecodifica += () => Interlocked.Increment(ref naoDecodifica);
+        viewer.Direct3DPreferidoFalhou += definitiva => { lock (preferidoFalhou) preferidoFalhou.Add(definitiva); };
+        string Preferido() { lock (preferidoFalhou) return string.Join(",", preferidoFalhou); }
         viewer.Direct3DRejected += () => Interlocked.Increment(ref rejected);
         int restarts = 0, exits = 0;
         using var exited = new ManualResetEventSlim();
@@ -726,6 +772,10 @@ static class Program
         viewer.Exited += () => { Interlocked.Increment(ref exits); exited.Set(); };
         // a queda tardia passa dos 4 s; com os 400 ms dos testes o Vulkan já valeria como "funcionou" antes dela (no app são 30 s)
         var workedAfter = Viewer.VulkanWorkedAfter;
+        var prazoDeSempre = Viewer.Direct3DPreparationTimeout;
+        if (name is "d3d11-placa-mpv-lento" or "d3d11-placa-e-fps") Viewer.Direct3DPreparationTimeout = TimeSpan.FromSeconds(3);
+        // o desistir da vigia é entregue direto (as amostras que a levariam até lá passam de 30 s; a regra dela é do tests/VigiaDoPlayer)
+        var desistiu = new DecisaoDaVigia(AcaoDaVigia.Desistiu, false, 30_000, null, 80, 30, 69, 90, 60, null, "descartes", null, 2);
         if (name.EndsWith("vulkan-queda-tardia") || name == "vulkan-queda-no-fim") Viewer.VulkanWorkedAfter = TimeSpan.FromSeconds(30);
         try
         {
@@ -740,6 +790,58 @@ static class Program
                         "Erro genérico disparou a recuperação do Vulkan.");
                     return;
                 }
+                if (name.StartsWith("d3d11-placa-queda"))
+                {
+                    // o mpv preferido sai sozinho no meio da live: só conta contra ele quando não acompanhou (SRT estourado com atraso), não na conexão caída
+                    bool atrasou = name == "d3d11-placa-queda-srt";
+                    await Until(() => Volatile.Read(ref exits) == 1);
+                    Require(viewer.Drop is { } d && d.PlayerBehind == atrasou && ReadTrace(trace) == "d3d11", $"{name}: a queda não chegou classificada ou abriu outro player.");
+                    Require(Preferido() == (atrasou ? "False" : ""), $"{name}: Direct3DPreferidoFalhou veio \"{Preferido()}\".");
+                    return;
+                }
+                if (name == "d3d11-placa-vigia")
+                {
+                    await Until(() => viewer.UsingHardware && viewer.Decoder == "d3d11va");
+                    Require(Preferido() == "", "Contou falha com o mpv funcionando.");
+                    viewer.OnVigia(desistiu);
+                    Require(Preferido() == "False", $"A vigia desistiu e Direct3DPreferidoFalhou veio \"{Preferido()}\".");
+                    await Task.Delay(300);
+                    Require(viewer.Running && ReadTrace(trace) == "d3d11" && restarts == 0 && exits == 0, "Desistir trocou ou encerrou a live em andamento.");
+                    return;
+                }
+                if (name is "d3d11-placa-volta-sem-video" or "d3d11-placa-volta-parada")
+                {
+                    await Until(() => ReadTrace(trace) == "d3d11,gpu" && viewer.Running);
+                    await Task.Delay(900);
+                    Require(Preferido() == "", $"{name}: contou a falha sem a volta mostrar vídeo (\"{Preferido()}\").");
+                    if (name == "d3d11-placa-volta-sem-video") return;
+                    // fechada antes do vídeo: a pendência não pode passar para a abertura seguinte do mesmo player, que mostra vídeo
+                    viewer.Stop();
+                    await Until(() => !viewer.Running);
+                    viewer.UseHardware = false;
+                    viewer.Start(12345, "somente-teste", 80, "teste");
+                    await Until(() => viewer.VideoSize != null);
+                    await Task.Delay(300);
+                    Require(ReadTrace(trace) == "d3d11,gpu,cpu" && Preferido() == "", $"{name}: a falha pendente passou para a abertura seguinte (\"{Preferido()}\", {ReadTrace(trace)}).");
+                    return;
+                }
+                if (name == "d3d11-placa-mpv-lento")
+                {
+                    // só a placa pede o mpv: passado o prazo curto a live abre como sempre abriu, e o mpv que fica pronto depois não reabre nada
+                    await Until(() => ReadTrace(trace) == "gpu" && viewer.Running);
+                    await Task.Delay(1200);
+                    Require(ReadTrace(trace) == "gpu" && restarts == 0 && exits == 0 && Preferido() == "" && viewer.FellBackToCpu == null,
+                        $"{name}: esperou o mpv, reabriu ou contou falha ({ReadTrace(trace)}, \"{Preferido()}\").");
+                    return;
+                }
+                if (name == "d3d11-placa-e-fps")
+                {
+                    // acima de 60 FPS o prazo é o de sempre, mesmo numa placa sem a decodificação
+                    await Until(() => ReadTrace(trace) == "d3d11" && viewer.UsingHardware);
+                    Require(Log.Lines.Any(l => l.Contains("live acima de 60 FPS")) && !Log.Lines.Any(l => l.Contains("não decodifica o vídeo")) && Preferido() == "",
+                        $"{name}: o log ou o aviso de falha não batem.");
+                    return;
+                }
                 if (QuedaD3D(name))
                 {
                     await Until(() => viewer.VideoSize != null);
@@ -751,6 +853,7 @@ static class Program
                     }
                     await Until(() => Volatile.Read(ref exits) == 1);
                     Require(restarts == 0 && vulkanFailures == 0 && ReadTrace(trace) == "d3d11", "A saída do mpv disparou recuperação ou reabertura.");
+                    Require(Preferido() == "", $"{name}: sem ser preferido, o Direct3D 11 avisou falha de preferência.");
                     if (name is "d3d11-fecha-janela" or "d3d11-live-acabou")
                     {
                         Require(viewer.Drop == null, $"{name}: contou como queda uma saída que ninguém precisa avisar.");
@@ -794,6 +897,30 @@ static class Program
                         return;
                     }
                 }
+                if (name.StartsWith("d3d11-placa"))
+                {
+                    // abre direto pelo mpv, sem passar pelo Vulkan. Quando ele não dá certo, a volta é o ffplay com Vulkan, que repete o aviso da placa;
+                    // com o Vulkan evitado a preferência não vale e a volta é a CPU, como antes
+                    bool direto = name == "d3d11-placa", evitado = name == "d3d11-placa-vulkan-evitado";
+                    bool semAbrir = name is "d3d11-placa-sem-mpv" or "d3d11-placa-nao-abre";
+                    string trilha = direto ? "d3d11" : semAbrir ? "gpu" : evitado ? "d3d11,cpu" : "d3d11,gpu";
+                    await Until(() => ReadTrace(trace) == trilha && viewer.Running && viewer.Decoder == (direto ? "d3d11va" : evitado ? "cpu" : "vulkan_solicitado"));
+                    if (!direto && !evitado) await Until(() => Volatile.Read(ref naoDecodifica) == 1);
+                    await Task.Delay(700);
+                    Require(ReadTrace(trace) == trilha && viewer.Running && exits == 0, $"{name}: abriu player a mais, perdeu o player ou encerrou a live ({ReadTrace(trace)}).");
+                    Require(vulkanFailures == 0 && worked == 0 && naoDecodifica == (direto || evitado ? 0 : 1), $"{name}: avisos do Vulkan errados ({vulkanFailures}, {worked}, {naoDecodifica}).");
+                    string esperadoPreferido = name is "d3d11-placa-sem-hardware" or "d3d11-placa-nao-abre" ? "True"
+                        : name is "d3d11-placa-sem-video" or "d3d11-placa-caiu" ? "False" : "";
+                    Require(Preferido() == esperadoPreferido, $"{name}: Direct3DPreferidoFalhou veio \"{Preferido()}\", esperava \"{esperadoPreferido}\".");
+                    Require(Log.Lines.Any(l => l.Contains("não decodifica o vídeo; abrindo pelo Direct3D 11")) == !evitado, $"{name}: o log da escolha do Direct3D 11 não bate.");
+                    Require(!Log.Lines.Any(l => l.Contains("acima de 60 FPS")), $"{name}: o log fala de FPS.");
+                    Require((viewer.FellBackToCpu != null) == evitado, $"{name}: caiu na CPU quando não devia (ou o contrário).");
+                    viewer.Stop();
+                    await Until(() => !viewer.Running);
+                    await Task.Delay(300);
+                    Require(Preferido() == esperadoPreferido, $"{name}: fechar a live contou como falha do Direct3D 11.");
+                    return;
+                }
                 if (name.StartsWith("d3d11-prefere"))
                 {
                     // d3d11-prefere: abre direto pelo mpv, sem passar pelo Vulkan. -sem-mpv: o mpv não ficou disponível e -falha: ele abriu sem hardware;
@@ -806,6 +933,7 @@ static class Program
                     Require(vulkanFailures == 0 && exits == 0 && viewer.FellBackToCpu == null, $"{name}: tratou como falha do Vulkan, encerrou a live ou caiu na CPU.");
                     Require(restarts == (name == "d3d11-prefere-falha" ? 1 : 0), $"{name}: avisou o transmissor em uma hora errada ({restarts}).");
                     Require(rejected == (name == "d3d11-prefere-falha" ? 1 : 0), $"{name}: registro da rejeição do Direct3D 11 incorreto ({rejected}).");
+                    Require(Preferido() == (name == "d3d11-prefere-falha" ? "True" : ""), $"{name}: Direct3DPreferidoFalhou veio \"{Preferido()}\".");
                     Require(Log.Lines.Any(l => l.Contains("live acima de 60 FPS; abrindo pelo Direct3D 11")), $"{name}: faltou o log da escolha do Direct3D 11.");
                     Require(Log.Lines.Any(l => l.Contains("abrindo pelo ffplay com Vulkan")) == !direto, $"{name}: o log da volta ao Vulkan não bate.");
                     Require(!Log.Lines.Any(l => l.Contains("decodificando na CPU")), $"{name}: o log fala de CPU.");
@@ -846,6 +974,8 @@ static class Program
                 }
                 if (name == "d3d11-cooldown")
                 {
+                    viewer.OnVigia(desistiu); // Vulkan evitado: não é preferência, e a vigia desistir não conta
+                    Require(Preferido() == "", "A vigia avisou falha de preferência com o Vulkan evitado.");
                     Require(viewer.SampleCpuPerCore() == null, "A primeira leitura precisa de uma linha de base.");
                     await Task.Delay(40);
                     Require(viewer.SampleCpuPerCore() is >= 0, "O player aberto não produziu medida de CPU.");
@@ -865,6 +995,7 @@ static class Program
                     "O Vulkan que funcionou foi tratado como falha ou reaberto.");
                 await Task.Delay(900);
                 Require(Volatile.Read(ref worked) == 1, "VulkanWorked disparou mais de uma vez na mesma abertura.");
+                Require(naoDecodifica == 0, "O Vulkan que funcionou foi dado como placa sem decodificação.");
                 return;
             }
             if (name == "vulkan-no-hwaccel")
@@ -873,7 +1004,25 @@ static class Program
                 await Until(() => viewer.VideoSize != null);
                 await Task.Delay(900);
                 Require(Volatile.Read(ref worked) == 0, "VulkanWorked disparou com o hwaccel que não iniciou.");
+                Require(naoDecodifica == 0, "Só a falha do hwaccel, sem a linha da extensão, foi dada como placa sem decodificação.");
                 Require(viewer.Running && vulkanFailures == 0 && restarts == 0 && ReadTrace(trace) == "gpu", "O ffplay que caiu sozinho para a CPU foi derrubado ou reaberto.");
+                return;
+            }
+            if (name == "vulkan-sem-extensao")
+            {
+                await Until(() => Volatile.Read(ref naoDecodifica) == 1);
+                await Task.Delay(900);
+                Require(Volatile.Read(ref naoDecodifica) == 1 && worked == 0, "Aviso da placa sem decodificação errado, ou o Vulkan contou como funcionou.");
+                // a live aberta não é trocada: só o aviso
+                Require(viewer.Running && vulkanFailures == 0 && restarts == 0 && exits == 0 && ReadTrace(trace) == "gpu", "O aviso mexeu na live em andamento.");
+                return;
+            }
+            if (name == "vulkan-com-extensao")
+            {
+                await Until(() => viewer.VideoSize != null);
+                await Task.Delay(900);
+                Require(naoDecodifica == 0 && worked == 0, "A placa com a extensão foi dada como sem decodificação, ou o Vulkan contou como funcionou.");
+                Require(viewer.Running && vulkanFailures == 0 && restarts == 0 && ReadTrace(trace) == "gpu", "A falha do hwaccel derrubou ou reabriu o player.");
                 return;
             }
             if (name == "vulkan-video-then-vram")
@@ -942,6 +1091,7 @@ static class Program
         finally
         {
             Viewer.VulkanWorkedAfter = workedAfter;
+            Viewer.Direct3DPreparationTimeout = prazoDeSempre;
             await EsperarMidia(name);
             viewer.Stop();
             await Until(() => !viewer.Running);
@@ -1026,6 +1176,18 @@ static class Program
         "d3d11-prefere" => "tentativa:d3d11va/d3d11/inicio video",
         "d3d11-prefere-sem-mpv" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_indisponivel tentativa:vulkan/vulkan/recuperacao video recuperada",
         "d3d11-prefere-falha" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_sem_hardware tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa" => "tentativa:d3d11va/d3d11/inicio video",
+        "d3d11-placa-sem-mpv" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_indisponivel tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa-sem-hardware" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_sem_hardware tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa-nao-abre" => "tentativa:d3d11va/d3d11/inicio falha:renderizacao/d3d11_nao_abriu tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa-sem-video" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_nao_manteve tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa-caiu" => "tentativa:d3d11va/d3d11/inicio video falha:renderizacao/d3d11_nao_manteve tentativa:vulkan/vulkan/recuperacao video recuperada",
+        "d3d11-placa-vulkan-evitado" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_sem_hardware tentativa:cpu/sdl/recuperacao video recuperada",
+        "d3d11-placa-volta-sem-video" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_nao_manteve tentativa:vulkan/vulkan/recuperacao",
+        "d3d11-placa-queda-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/srt_estourou",
+        "d3d11-placa-queda-conexao" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/conexao_caiu",
+        "d3d11-placa-vigia" or "d3d11-placa-e-fps" => "tentativa:d3d11va/d3d11/inicio video",
+        "d3d11-placa-mpv-lento" => "tentativa:d3d11va/d3d11/inicio falha:decodificacao/d3d11_indisponivel tentativa:vulkan/vulkan/recuperacao video recuperada",
         "d3d11-queda-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/srt_estourou",
         "d3d11-queda-conexao" or "d3d11-fim-sem-srt" => "tentativa:d3d11va/d3d11/inicio video falha:recepcao/conexao_caiu",
         "d3d11-fecha-janela" or "d3d11-live-acabou" => "tentativa:d3d11va/d3d11/inicio video",

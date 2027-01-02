@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Streemu.Media;
 using Streemu.Telemetria;
+using Streemu.Util;
 
 static class Program
 {
@@ -35,6 +36,16 @@ static class Program
             ("decisao-registro-igual-nao-salva", DecisaoRegistroIgual),
             ("decisao-vram-cheia-sem-assinatura-pede-duas", DecisaoVramCheia),
             ("decisao-placa-reiniciou-nao-vai-para-o-disco", DecisaoPlacaReiniciou),
+            ("sem-decodificacao-prefere-so-a-mesma-placa-no-prazo", SemDecodificacaoPrefere),
+            ("sem-decodificacao-aviso-repetido-nao-muda-nada", SemDecodificacaoAvisoRepetido),
+            ("sem-decodificacao-placa-nova-ou-prazo-vencido-recomeca", SemDecodificacaoRecomeca),
+            ("sem-decodificacao-falha-definitiva-desiste", SemDecodificacaoDefinitiva),
+            ("sem-decodificacao-segunda-falha-desiste", SemDecodificacaoSegundaFalha),
+            ("sem-decodificacao-mesmo-episodio-conta-uma-vez", SemDecodificacaoMesmoEpisodio),
+            ("sem-decodificacao-falha-de-mais-de-7-dias-recomeca", SemDecodificacaoFalhaEsquecida),
+            ("sem-decodificacao-relogio-para-tras-nao-trava", SemDecodificacaoRelogioParaTras),
+            ("sem-decodificacao-falha-sem-registro-ou-de-outra-placa", SemDecodificacaoFalhaAlheia),
+            ("sem-decodificacao-serializacao-ida-e-volta", SemDecodificacaoSerializacao),
         };
         var linhas = new List<string>();
         foreach (var (nome, corpo) in casos)
@@ -267,6 +278,127 @@ static class Program
         var umaFalha = VulkanMemoria.RegistrarFalha(null, Rx7800, Hoje);
         var b = Decidir(0, t, MotivoMidia.DispositivoRemovido, false, umaFalha);
         Exigir(!b.Registrou && b.Registro == umaFalha, "reset do driver não vira a segunda falha de quem já tinha uma");
+    }
+
+    // ---- a placa que abre o Vulkan mas não decodifica por ele (PlacaSemVulkan): o Direct3D 11 é preferido, nunca obrigatório
+
+    static VulkanSemDecodificacao Avisado() => PlacaSemVulkan.RegistrarAviso(null, Rx7800, Hoje)!;
+
+    static void SemDecodificacaoPrefere()
+    {
+        Exigir(!PlacaSemVulkan.Preferir(null, Rx7800, Hoje), "sem registro não prefere");
+        var r = Avisado();
+        Exigir(r is { FalhasDirect3D: 0, Direct3DNaoServe: false } && r.Placas == Rx7800 && r.DesdeUnixMs == Hoje.ToUnixTimeMilliseconds(), "o primeiro aviso grava a placa e o instante");
+        Exigir(PlacaSemVulkan.Preferir(r, Rx7800, Hoje), "o primeiro aviso já faz preferir");
+        Exigir(PlacaSemVulkan.Preferir(r, Rx7800, Hoje + VulkanMemoria.Reteste - TimeSpan.FromMinutes(1)), "um minuto antes dos 30 dias ainda prefere");
+        Exigir(!PlacaSemVulkan.Preferir(r, Rx7800, Hoje + VulkanMemoria.Reteste), "aos 30 dias testa o Vulkan de novo");
+        Exigir(!PlacaSemVulkan.Preferir(r, Rx7800Novo, Hoje), "driver novo testa o Vulkan de novo");
+        Exigir(!PlacaSemVulkan.Preferir(r, "", Hoje), "sem chave não prefere");
+        Exigir(PlacaSemVulkan.RegistrarAviso(null, "", Hoje) == null && PlacaSemVulkan.RegistrarAviso(r, "", Hoje) == r, "sem chave nada é gravado");
+        Exigir(!PlacaSemVulkan.Preferir(r with { Placas = "" }, "", Hoje), "registro sem chave não vale");
+    }
+
+    static void SemDecodificacaoAvisoRepetido()
+    {
+        var r = Avisado();
+        Exigir(PlacaSemVulkan.RegistrarAviso(r, Rx7800, Hoje.AddDays(5)) == r, "aviso repetido não prolonga o prazo");
+        var umaFalha = r with { FalhasDirect3D = 1 };
+        Exigir(PlacaSemVulkan.RegistrarAviso(umaFalha, Rx7800, Hoje.AddDays(5)) == umaFalha, "aviso repetido não zera as falhas do Direct3D 11");
+        // o Direct3D 11 não serve: a volta ao ffplay dá o mesmo aviso, e recomeçar o registro abriria o Direct3D 11 de novo, em laço
+        var desistiu = PlacaSemVulkan.RegistrarFalhaDirect3D(r, Rx7800, Hoje, definitiva: true)!;
+        var depois = PlacaSemVulkan.RegistrarAviso(desistiu, Rx7800, Hoje.AddMinutes(1));
+        Exigir(depois == desistiu && !PlacaSemVulkan.Preferir(depois, Rx7800, Hoje.AddMinutes(1)), "aviso depois de desistir não volta a preferir");
+    }
+
+    static void SemDecodificacaoRecomeca()
+    {
+        var desistiu = PlacaSemVulkan.RegistrarFalhaDirect3D(Avisado(), Rx7800, Hoje, definitiva: true)!;
+        var nova = PlacaSemVulkan.RegistrarAviso(desistiu, Rx7800Novo, Hoje.AddDays(1));
+        Exigir(nova is { FalhasDirect3D: 0, Direct3DNaoServe: false } && nova.Placas == Rx7800Novo, "driver novo recomeça");
+        var vencido = PlacaSemVulkan.RegistrarAviso(desistiu, Rx7800, Hoje + VulkanMemoria.Reteste);
+        Exigir(vencido is { FalhasDirect3D: 0, Direct3DNaoServe: false } && PlacaSemVulkan.Preferir(vencido, Rx7800, Hoje + VulkanMemoria.Reteste), "prazo vencido recomeça");
+    }
+
+    static void SemDecodificacaoDefinitiva()
+    {
+        var quando = Hoje.AddDays(3);
+        var r = PlacaSemVulkan.RegistrarFalhaDirect3D(Avisado(), Rx7800, quando, definitiva: true);
+        Exigir(r is { FalhasDirect3D: 1, Direct3DNaoServe: true } && r.DesdeUnixMs == quando.ToUnixTimeMilliseconds(), "a definitiva desiste já, com o prazo contando de agora");
+        Exigir(!PlacaSemVulkan.Preferir(r, Rx7800, quando), "desistiu: não prefere mais");
+        Exigir(PlacaSemVulkan.RegistrarFalhaDirect3D(r, Rx7800, quando.AddDays(1), definitiva: true) == r, "já desistido, outra falha não prolonga o prazo");
+    }
+
+    static void SemDecodificacaoSegundaFalha()
+    {
+        var avisado = Avisado();
+        var uma = PlacaSemVulkan.RegistrarFalhaDirect3D(avisado, Rx7800, Hoje.AddDays(1), definitiva: false);
+        Exigir(uma is { FalhasDirect3D: 1, Direct3DNaoServe: false } && uma.DesdeUnixMs == avisado.DesdeUnixMs && PlacaSemVulkan.Preferir(uma, Rx7800, Hoje.AddDays(1)),
+            "uma falha passageira ainda não desiste nem muda o prazo");
+        var duas = PlacaSemVulkan.RegistrarFalhaDirect3D(uma, Rx7800, Hoje.AddDays(2), definitiva: false);
+        Exigir(duas is { FalhasDirect3D: 2, Direct3DNaoServe: true } && duas.DesdeUnixMs == Hoje.AddDays(2).ToUnixTimeMilliseconds(), "a segunda desiste, com o prazo contando de agora");
+        Exigir(PlacaSemVulkan.FalhasDirect3DParaDesistir == 2, "a regra é de duas falhas");
+    }
+
+    static VulkanSemDecodificacao Comum(VulkanSemDecodificacao r, DateTimeOffset quando)
+        => PlacaSemVulkan.RegistrarFalhaDirect3D(r, Rx7800, quando, definitiva: false)!;
+
+    static void SemDecodificacaoMesmoEpisodio()
+    {
+        var uma = Comum(Avisado(), Hoje);
+        Exigir(uma is { FalhasDirect3D: 1, Direct3DNaoServe: false } && uma.UltimaFalhaUnixMs == Hoje.ToUnixTimeMilliseconds(), "a primeira conta e guarda o instante");
+        Exigir(Comum(uma, Hoje) == uma && Comum(uma, Hoje.AddMinutes(1)) == uma, "várias lives no mesmo episódio contam uma vez");
+        var repetida = Comum(uma, Hoje.AddMinutes(9));
+        Exigir(repetida == uma, "a falha não contada não pode mudar o instante");
+        Exigir(Comum(repetida, Hoje.AddMinutes(10)) is { FalhasDirect3D: 2, Direct3DNaoServe: true }, "aos 10 min da contada é outro episódio: a janela não se prolonga sozinha");
+        Exigir(PlacaSemVulkan.MesmoEpisodio == TimeSpan.FromMinutes(10), "o episódio é de 10 min");
+        var definitiva = PlacaSemVulkan.RegistrarFalhaDirect3D(uma, Rx7800, Hoje.AddMinutes(1), definitiva: true);
+        Exigir(definitiva is { Direct3DNaoServe: true }, "a definitiva desiste mesmo dentro do episódio de uma comum");
+    }
+
+    static void SemDecodificacaoFalhaEsquecida()
+    {
+        var uma = Comum(Avisado(), Hoje);
+        Exigir(Comum(uma, Hoje.AddDays(7)) is { FalhasDirect3D: 2, Direct3DNaoServe: true }, "aos 7 dias exatos ainda soma");
+        var depois = Hoje.AddDays(7).AddMinutes(1);
+        var recomeco = Comum(uma, depois);
+        Exigir(recomeco is { FalhasDirect3D: 1, Direct3DNaoServe: false } && recomeco.UltimaFalhaUnixMs == depois.ToUnixTimeMilliseconds(), "falha mais de 7 dias depois recomeça a conta em 1");
+        Exigir(Comum(recomeco, depois.AddDays(1)) is { FalhasDirect3D: 2, Direct3DNaoServe: true }, "e a seguinte, de perto, desiste");
+        Exigir(PlacaSemVulkan.FalhaEsquecida == TimeSpan.FromDays(7), "a falha é esquecida em 7 dias");
+    }
+
+    static void SemDecodificacaoRelogioParaTras()
+    {
+        var uma = Comum(Avisado(), Hoje);
+        Exigir(Comum(uma, Hoje.AddDays(-1)) is { FalhasDirect3D: 2, Direct3DNaoServe: true }, "relógio um dia atrás: a falha conta");
+        var antigo = Comum(uma, Hoje.AddDays(-30));
+        Exigir(antigo is { FalhasDirect3D: 1 } && antigo.UltimaFalhaUnixMs == Hoje.AddDays(-30).ToUnixTimeMilliseconds(), "relógio um mês atrás: recomeça, já no instante novo");
+        Exigir(Comum(antigo, Hoje.AddDays(-30).AddMinutes(10)) is { Direct3DNaoServe: true }, "e a conta anda a partir dele");
+        Exigir(Comum(uma, Hoje.AddSeconds(-5)) == uma, "ajuste pequeno do relógio continua sendo o mesmo episódio");
+    }
+
+    static void SemDecodificacaoFalhaAlheia()
+    {
+        Exigir(PlacaSemVulkan.RegistrarFalhaDirect3D(null, Rx7800, Hoje, definitiva: true) == null, "sem registro não muda nada");
+        var r = Avisado();
+        Exigir(PlacaSemVulkan.RegistrarFalhaDirect3D(r, Rx7600, Hoje, definitiva: true) == r, "de outra placa não muda nada");
+        Exigir(PlacaSemVulkan.RegistrarFalhaDirect3D(r, "", Hoje, definitiva: true) == r, "sem chave não muda nada");
+    }
+
+    static void SemDecodificacaoSerializacao()
+    {
+        // o AppState de verdade, gravando e lendo o arquivo: num temporário, nunca no estado.json de quem roda o teste
+        var pasta = Directory.CreateTempSubdirectory("streemu-teste-estado-");
+        AppState.ArquivoParaTeste = Path.Combine(pasta.FullName, "estado.json");
+        try
+        {
+            var original = Comum(Avisado(), Hoje.AddDays(1));
+            new AppState { VulkanSemDecodificacao = original }.Save();
+            var volta = AppState.Load().VulkanSemDecodificacao;
+            Exigir(volta == original && volta is { FalhasDirect3D: 1, UltimaFalhaUnixMs: > 0 }, "o registro não voltou igual do estado.json");
+            File.WriteAllText(AppState.ArquivoParaTeste, "{\"outroCampo\":1}");
+            Exigir(AppState.Load() is { VulkanSemDecodificacao: null }, "estado antigo, sem o campo, abre sem registro");
+        }
+        finally { AppState.ArquivoParaTeste = null; pasta.Delete(recursive: true); }
     }
 
     sealed class Estado { public VulkanBloqueio? VulkanBloqueio { get; set; } }

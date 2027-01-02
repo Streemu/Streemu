@@ -1,6 +1,6 @@
 {
     "versao":  "1.0.2",
-    "privado":  "e4223bfb5c7d67ed9df96ff7aa62ad4db9e098dc",
-    "notas":  "- Segura o cartão das outras versões nos casos que a revisão achou (spec 063, F4)\n- Alinha o cartão das outras versões com as lives do Início\n- Rola só o painel em \"Ver como\" e mantém o texto do cartão ao lado do ícone\n- Adiciona no Windows a ponte do cartão das outras versões (spec 063, F4)\n- Adiciona o cartão das outras versões no Início da interface web (spec 063, F4)\n- Ajusta o pulso de uso da web depois da revisão (spec 063, F2)\n- Inclui no pulso de uso do Windows quem assiste pelo navegador\n- Manda o pulso de uso pela versão navegador (spec 063, F2)",
+    "privado":  "ee4199f538a5d1f4394b2f3805b6e2131c3aa98e",
+    "notas":  "- Ajusta quando o app desiste do Direct3D 11 preferido na placa\n- Abre pelo Direct3D 11 as lives em placa que não decodifica pelo Vulkan",
     "obrigatoria":  false
 }

@@ -18,6 +18,11 @@ public sealed class Viewer
     /// custa mais que esperar: num PC AMD RDNA3 (2026-11-19) o mpv ainda baixava, terminou 1 s depois dos 5 s e a live inteira ficou na CPU.
     /// </summary>
     internal static TimeSpan Direct3DRecoveryPreparationTimeout = TimeSpan.FromSeconds(12);
+    /// <summary>
+    /// Quanto esperar pelo mpv quando só a placa o pede (<see cref="PlacaSemDecodificacaoVulkan"/>, sem outro motivo): sem ele a live abre como sempre abriu,
+    /// então não vale fazer quem assiste esperar. O download segue em segundo plano e serve à próxima live.
+    /// </summary>
+    internal static TimeSpan Direct3DPlacaPreparationTimeout = TimeSpan.FromSeconds(2);
     /// <summary>Quanto o ffplay com hardware precisa rodar sem falha, depois do vídeo confirmado, para <see cref="VulkanWorked"/> valer (o teste troca por um valor curto).</summary>
     internal static TimeSpan VulkanWorkedAfter = TimeSpan.FromSeconds(30);
     /// <summary>Quanto a espera pelo mpv precisa passar para o palco avisar "Ajustando o player..." (esperas curtas, com o mpv já instalado, não piscam texto).</summary>
@@ -53,9 +58,13 @@ public sealed class Viewer
     int _retryDirect3DAfterReset;
     long _deviceLostAtMs;
     bool _direct3DActive;
-    // O Direct3D 11 foi só PREFERIDO nesta abertura (live acima de 60 FPS, PreferDirect3D) e ainda não houve falha do Vulkan: se ele não ficar disponível
-    // ou falhar, a volta é o ffplay com Vulkan (o que a live usaria hoje), não a CPU. Vale uma vez: depois da volta, o caminho de recuperação é o normal.
+    // O Direct3D 11 foi só PREFERIDO nesta abertura (live acima de 60 FPS, placa que não decodifica pelo Vulkan ou palco da casca) e ainda não houve falha do
+    // Vulkan: se ele não ficar disponível ou falhar, a volta é o ffplay com Vulkan (o que a live usaria sem a preferência), não a CPU. Vale uma vez: depois da
+    // volta, o caminho de recuperação é o normal.
     bool _direct3DOnlyPreferred;
+    // 1 = o Direct3D 11 preferido ficou sem vídeo ou caiu, e a falha espera o ffplay da volta mostrar vídeo para contar: sem vídeo nele, a culpa era da rede
+    // ou de quem transmite
+    int _falhaPreferidoPendente;
     sealed record PlayerFailure(string Reason, Telemetria.MotivoMidia Motivo);
     /// <summary>A última linha de estado do mpv (<c>--term-status-msg</c>): áudio menos vídeo, descartes e os FPS que o mpv lê do fluxo (nulo se não disse).
     /// <paramref name="VfFps"/>: o fps que o mpv MEDE na saída do decodificador (<c>estimated-vf-fps</c>); é o que a <see cref="VigiaDoPlayer"/> usa, porque o <c>container-fps</c> (<paramref name="Fps"/>) veio 0 a live inteira no campo.</summary>
@@ -500,6 +509,11 @@ public sealed class Viewer
     /// </summary>
     public bool PreferDirect3D { get; init; }
     /// <summary>
+    /// Numa abertura anterior o ffplay disse que esta placa não decodifica pelo Vulkan (<see cref="PlacaSemVulkan"/>) e seguiu na CPU: abre pelo Direct3D 11,
+    /// que decodifica na placa. Como o <see cref="PreferDirect3D"/>, é só preferência: se faltar ou falhar, volta ao ffplay com Vulkan.
+    /// </summary>
+    public bool PlacaSemDecodificacaoVulkan { get; init; }
+    /// <summary>
     /// Live de quem transmite pelo navegador (spec 045, 13.3): sempre o ffplay, decodificando na placa pelo d3d11va; se falhar, vai direto para a CPU, sem mpv. O H.264 do navegador
     /// troca de tamanho e perde quadros de referência nas rajadas de perda: com o decodificador Vulkan o ffplay caiu com 0xC0000005 (2026-12-30), e o d3d11va e a CPU passaram.
     /// Também não dispara <see cref="VulkanFailed"/> nem <see cref="VulkanWorked"/>: o que acontece aqui não diz nada sobre o Vulkan das lives de app. O desenho segue no
@@ -531,6 +545,17 @@ public sealed class Viewer
     }
     /// <summary>O Vulkan deu vídeo e seguiu rodando sem falha por <see cref="VulkanWorkedAfter"/>: nesta placa ele funciona. Dispara uma vez por abertura do ffplay.</summary>
     public event Action? VulkanWorked;
+    /// <summary>
+    /// O ffplay com Vulkan mostrou vídeo, mas decodificando na CPU porque a placa não tem a extensão de decodificação. Sai no mesmo momento em que sairia o
+    /// <see cref="VulkanWorked"/>, uma vez por abertura do ffplay. Nada é trocado nesta live: quem ouve lembra para as próximas.
+    /// </summary>
+    public event Action? VulkanNaoDecodifica;
+    /// <summary>
+    /// O Direct3D 11 que era só preferido falhou de verdade (não vale o mpv ainda não estar pronto, nem depois do <see cref="Stop"/>). Verdadeiro: definitiva
+    /// (não abriu, ou não decodifica por hardware), na hora. Falso, falha comum: ficou sem vídeo ou caiu, e o ffplay da volta mostrou vídeo (só então dispara);
+    /// não acompanhou a live (<see cref="PlayerFellBehind"/>); ou a <see cref="VigiaDoPlayer"/> desistiu de destravar a imagem.
+    /// </summary>
+    public event Action<bool>? Direct3DPreferidoFalhou;
     public event Action? Direct3DRejected;
     /// <summary>Janela do ffplay para mover e fixar no topo.</summary>
     public PlayerWindow Window { get; }
@@ -593,16 +618,18 @@ public sealed class Viewer
         _midia.NovaLive();
         _midia.Preparar(Telemetria.GatilhoMidia.Inicio);
         _direct3DOnlyPreferred = false;
+        Volatile.Write(ref _falhaPreferidoPendente, 0);
         _vigia.Reiniciar();
         _conserto.Reiniciar();
         FecharEsperaDoHost(_hostEspera.Encerrar()); // live nova: quem ainda esperava a resposta do host fecha como sem_resposta
         Volatile.Write(ref _vigiaAguardaImagem, 0);
         _tentativaDaTrava = null;
         // o ffplay não aceita ser filho: preferir o mpv na peça é preferir o Direct3D 11; se o mpv faltar ou falhar, volta ao ffplay (janela seguida)
-        if (!DeNavegador && UseHardware && (AvoidVulkan || PreferDirect3D || Hospedeiro != null && PreferirMpvNoPalco()) && PrepareDirect3D != null)
+        if (!DeNavegador && UseHardware && (AvoidVulkan || PreferDirect3D || PlacaSemDecodificacaoVulkan || Hospedeiro != null && PreferirMpvNoPalco()) && PrepareDirect3D != null)
         {
             _direct3DOnlyPreferred = !AvoidVulkan;
             if (_direct3DOnlyPreferred) Log.Info(PreferDirect3D ? "Player: live acima de 60 FPS; abrindo pelo Direct3D 11 (o ffplay só mostra cerca de 60 quadros por segundo)."
+                : PlacaSemDecodificacaoVulkan ? "Player: o Vulkan desta placa de vídeo não decodifica o vídeo; abrindo pelo Direct3D 11."
                 : "Player: abrindo a live pelo Direct3D 11 para mostrar dentro da janela.");
             _ = TryDirect3DAsync(null, restartSender: false);
         }
@@ -787,7 +814,8 @@ public sealed class Viewer
         // decodificacao: "get_buffer() failed" depois da falta de memória é a assinatura das RDNA3 (alocação dos quadros da decodificação, com a VRAM
         // livre); a VRAM cheia de verdade dá falta de memória no renderizador (Failed creating LUT texture, No slab to serve), sem essa linha.
         // semHardware: o ffplay escreve que o hwaccel não iniciou e segue sozinho na CPU, sem sair; é decodificação de software, não "o Vulkan funcionou".
-        int decodificacao = 0, semHardware = 0, fimDoStream = 0;
+        // semExtensao: a placa (ou o driver) não tem a decodificação pelo Vulkan. Só a falha do hwaccel pode ser passageira; a falta da extensão não é.
+        int decodificacao = 0, semHardware = 0, semExtensao = 0, fimDoStream = 0;
         var ultimasLinhas = new Queue<string>(); // o fim do stderr, para o log quando o ffplay cai sem dizer o motivo (ver EhQuedaDoPlayer)
         // As placas AMD RDNA3 com falha mostravam o primeiro quadro e só então davam OUT_OF_DEVICE_MEMORY: o vídeo confirmado sozinho não prova nada,
         // por isso o Vulkan só vale como "funcionou" se este ffplay segue rodando, sem falha nem reabertura, depois de um tempo.
@@ -795,9 +823,14 @@ public sealed class Viewer
         {
             await Task.Delay(VulkanWorkedAfter).ConfigureAwait(false);
             var atual = p;
-            if (atual == null || _stopRequested || _reopening || fallback != null || Volatile.Read(ref semHardware) != 0 || !ReferenceEquals(_player, atual)) return;
+            if (atual == null || _stopRequested || _reopening || fallback != null || !ReferenceEquals(_player, atual)) return;
             try { if (atual.HasExited) return; }
             catch (InvalidOperationException) { return; }
+            if (Volatile.Read(ref semHardware) != 0)
+            {
+                if (Volatile.Read(ref semExtensao) != 0) VulkanNaoDecodifica?.Invoke();
+                return;
+            }
             VulkanWorked?.Invoke();
         }
         bool janelaAvisada = false; // JanelaPropriaApareceu: uma vez por processo
@@ -825,6 +858,8 @@ public sealed class Viewer
                 {
                     _videoSeen = true;
                     tentativa.VideoOk(() => new JsonObject { ["resolucao"] = Telemetria.CaminhoMidia.Resolucao(t.Width, t.Height) });
+                    // há vídeo: a falha comum do Direct3D 11 preferido que esperava esta prova passa a contar (uma vez só, mesmo com reaberturas)
+                    if (Interlocked.Exchange(ref _falhaPreferidoPendente, 0) == 1) Direct3DPreferidoFalhou?.Invoke(false);
                     if (hardware && !DeNavegador) _ = ConfirmVulkanWorkedAsync();
                 }
             }
@@ -833,6 +868,8 @@ public sealed class Viewer
                 if (l.Contains("get_buffer() failed", StringComparison.OrdinalIgnoreCase)) Volatile.Write(ref decodificacao, 1);
                 if (l.Contains("Failed setup for format vulkan", StringComparison.OrdinalIgnoreCase)
                     || l.Contains("hwaccel initialisation returned error", StringComparison.OrdinalIgnoreCase)) Volatile.Write(ref semHardware, 1);
+                // a frase inteira, e não só o nome da extensão: no nível "verbose" o ffmpeg também escreve o nome dela quando a placa TEM a extensão
+                if (l.Contains("does not support the VK_KHR_video_decode_queue", StringComparison.OrdinalIgnoreCase)) Volatile.Write(ref semExtensao, 1);
             }
             var failure = OnStderr(l);
             if (hardware && !_stopRequested && failure != null && Interlocked.CompareExchange(ref fallback, failure, null) == null)
@@ -1047,7 +1084,7 @@ public sealed class Viewer
     /// Age sobre o que a vigia decidiu: uma linha de log por decisão (nunca por amostra), um evento de telemetria na detecção e outro na recuperação ou desistência, e a
     /// ação (ressincronizar o mpv pelo IPC, ou reabrir o player no mesmo lugar). Nunca lança: um erro aqui não pode derrubar a leitura do player.
     /// </summary>
-    void OnVigia(DecisaoDaVigia d)
+    internal void OnVigia(DecisaoDaVigia d)
     {
         if (d.Acao == AcaoDaVigia.Nada || _stopRequested) return;
         try
@@ -1075,6 +1112,8 @@ public sealed class Viewer
                     Log.Info($"[aviso] Player: a imagem continua travada {d.DesdeDeteccaoMs / 1000} s depois, mesmo depois de {d.ReaberturasNoEpisodio} reabertura(s) ({medidas}); por ora desisti; tento de novo mais tarde. Fechar e abrir a live de novo costuma resolver.");
                     // sem novo midia_falha: um episódio, uma falha; a desistência vai como `desistencias` no midia_recuperada (e falha sem recuperada = não voltou)
                     if (d.Deteccao) RegistrarTrava(d, "detectado");
+                    // com o mpv só preferido, uma imagem que não destrava conta contra o Direct3D 11 nesta placa; a live aberta segue como está
+                    if (_direct3DActive) AvisarPreferidoFalhou(definitiva: false);
                     break;
             }
         }
@@ -1358,6 +1397,8 @@ public sealed class Viewer
             // A instalação pode terminar para a próxima live mesmo se esta precisar seguir na CPU.
             // na recuperação (o Vulkan acabou de falhar) a espera é maior que na abertura direta
             var timeout = vulkanFailure != null ? Direct3DRecoveryPreparationTimeout : Direct3DPreparationTimeout;
+            if (vulkanFailure == null && PlacaSemDecodificacaoVulkan && !AvoidVulkan && !PreferDirect3D && Direct3DPlacaPreparationTimeout < timeout)
+                timeout = Direct3DPlacaPreparationTimeout;
             var preparo = PrepareDirect3D!();
             // mpv já instalado: a tarefa termina na hora e nada pisca. Se a espera passa do aviso, o palco diz o que está acontecendo.
             if (!preparo.IsCompleted && Direct3DPreparingNoticeAfter < timeout
@@ -1474,6 +1515,7 @@ public sealed class Viewer
             tentativa.Falhou(Telemetria.EtapaMidia.Renderizacao, Telemetria.MotivoMidia.D3d11NaoAbriu);
             if (TryRetryDirect3DAfterReset()) return;
             Direct3DRejected?.Invoke();
+            AvisarPreferidoFalhou(definitiva: true);
             RecoverFromDirect3D("não consegui abrir o player Direct3D 11", restartSender: false);
             return;
         }
@@ -1507,7 +1549,12 @@ public sealed class Viewer
                     });
                 // só a falha de abrir (sem hardware ou sem vídeo): quem já desenhou e caiu depois não foi o driver ainda voltando
                 if (outcome != 1 && TryRetryDirect3DAfterReset()) return;
-                if (outcome == 2) Direct3DRejected?.Invoke();
+                if (outcome == 2)
+                {
+                    Direct3DRejected?.Invoke();
+                    AvisarPreferidoFalhou(definitiva: true);
+                }
+                else if (_direct3DOnlyPreferred && !_stopRequested) Volatile.Write(ref _falhaPreferidoPendente, 1); // ver VideoOk no Launch
                 RecoverFromDirect3D("o player Direct3D 11 não conseguiu manter a reprodução");
             }
             else
@@ -1538,6 +1585,8 @@ public sealed class Viewer
         int descartesRecentes = run.DropsGrowth;
         bool atrasado = PlayerFellBehind(srtFull || srtSequence, amostra, descartesRecentes);
         Drop = new PlayerDrop(atrasado, amostra?.Fps, assistiu);
+        // a live fecha aqui, sem volta ao ffplay para esperar: o player não acompanhar já é prova contra ele (conexão caída não é)
+        if (atrasado) AvisarPreferidoFalhou(definitiva: false);
         Log.Info($"[aviso] Player: o mpv terminou sozinho depois de {assistiu} s ({run.ExitReason ?? "sem motivo"}"
             + $"{(srtFull ? "; o buffer do SRT encheu" : "")}{(srtSequence ? "; o SRT perdeu a sequência" : "")}"
             + $"; {(atrasado ? "o player não acompanhou" : "tratado como conexão caída")}); a live fecha por aqui.");
@@ -1688,9 +1737,15 @@ public sealed class Viewer
         });
     }
 
+    /// <summary>Só vale antes do <see cref="RecoverFromDirect3D"/>, que gasta a marca de "só preferido".</summary>
+    void AvisarPreferidoFalhou(bool definitiva)
+    {
+        if (_direct3DOnlyPreferred && !_stopRequested) Direct3DPreferidoFalhou?.Invoke(definitiva);
+    }
+
     /// <summary>
-    /// O Direct3D 11 não ficou disponível ou não manteve a reprodução. Se ele foi só preferido (<see cref="PreferDirect3D"/>), volta ao ffplay com Vulkan,
-    /// que é o que a live usaria sem a preferência; se o Vulkan falhar depois, segue a recuperação de sempre. Nos outros casos (inclusive
+    /// O Direct3D 11 não ficou disponível ou não manteve a reprodução. Se ele foi só preferido (<see cref="PreferDirect3D"/> ou
+    /// <see cref="PlacaSemDecodificacaoVulkan"/>), volta ao ffplay com Vulkan, que é o que a live usaria sem a preferência; se o Vulkan falhar depois, segue a recuperação de sempre. Nos outros casos (inclusive
     /// <see cref="AvoidVulkan"/>), cai na CPU como antes.
     /// </summary>
     void RecoverFromDirect3D(string reason, bool restartSender = true)
@@ -1751,6 +1806,7 @@ public sealed class Viewer
     public void Stop()
     {
         _stopRequested = true;
+        Volatile.Write(ref _falhaPreferidoPendente, 0);
         _ipcPronto = null;
         DefinirHospedado(false);
         FecharEsperaDoHost(_hostEspera.Encerrar()); // fechou antes dos 5 s: grava sem_resposta na hora, uma vez só

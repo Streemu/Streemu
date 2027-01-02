@@ -681,6 +681,30 @@ public sealed partial class MainForm
         _state.VulkanBloqueio = VulkanMemoria.RegistrarSucesso(_state.VulkanBloqueio, VulkanMemoria.Chave(SystemInfo.Gpus()));
         if (!Automated) _state.Save();
     });
+
+    /// <summary>A placa não decodifica pelo Vulkan (<see cref="PlacaSemVulkan"/>): a live aberta segue como está; as próximas preferem o Direct3D 11.</summary>
+    void VulkanNaoDecodificou() => Ui(() =>
+    {
+        var depois = PlacaSemVulkan.RegistrarAviso(_state.VulkanSemDecodificacao, VulkanMemoria.Chave(SystemInfo.Gpus()), DateTimeOffset.UtcNow);
+        if (depois == _state.VulkanSemDecodificacao) return;
+        _state.VulkanSemDecodificacao = depois;
+        if (!Automated) _state.Save();
+        Log.Info("Player: o Vulkan desta placa de vídeo não decodifica o vídeo; as próximas lives abrem pelo Direct3D 11. O app testa o Vulkan de novo se o driver ou a placa mudar, ou em 30 dias.");
+        // como na falha do Vulkan: se o mpv ainda não está no PC, começar já é o que faz a próxima live abrir por ele
+        if (!Automated && _hwDecode.Checked) _ = PrepararPlayerDirect3D();
+    });
+
+    /// <summary>O Direct3D 11 preferido falhou: quando o app desiste dele nesta placa, as lives voltam a abrir como antes.</summary>
+    void Direct3DPreferidoFalhou(bool definitiva) => Ui(() =>
+    {
+        var antes = _state.VulkanSemDecodificacao;
+        var depois = PlacaSemVulkan.RegistrarFalhaDirect3D(antes, VulkanMemoria.Chave(SystemInfo.Gpus()), DateTimeOffset.UtcNow, definitiva);
+        if (depois == antes) return;
+        _state.VulkanSemDecodificacao = depois;
+        if (!Automated) _state.Save();
+        if (depois is { Direct3DNaoServe: true })
+            Log.Info("Player: o Direct3D 11 não deu certo nesta placa de vídeo; as próximas lives voltam a abrir como antes. O app tenta de novo se o driver ou a placa mudar, ou em 30 dias.");
+    });
     Task<string?>? _preparandoPlayerDirect3D;
 
     /// <summary>A janela de streams (spec 006): organiza o painel "Ao vivo agora" e os vídeos de todas as streams que o usuário assiste (mora na <see cref="_sessao"/>).</summary>
@@ -697,6 +721,8 @@ public sealed partial class MainForm
             AvoidVulkan = EvitarVulkan(),
             // acima de 60 FPS o ffplay só mostra ~60 quadros/s (Media/PlayerPorFps.cs): abre pelo Direct3D 11 e, se ele falhar, volta ao Vulkan
             PreferDirect3D = PlayerPorFps.AbrePeloDirect3D(_room?.Members.FirstOrDefault(m => m.Id == amigoId)?.Live?.Quality),
+            // placa em que o ffplay já disse que não decodifica pelo Vulkan (Media/PlacaSemVulkan.cs): mesma volta ao Vulkan se o Direct3D 11 falhar
+            PlacaSemDecodificacaoVulkan = PlacaSemVulkan.Preferir(_state.VulkanSemDecodificacao, VulkanMemoria.Chave(SystemInfo.Gpus()), DateTimeOffset.UtcNow),
             // no sandbox de dev o mpv só entra se já estiver no PC (nada é baixado): sem ele o palco da casca não teria o que hospedar
             PrepareDirect3D = !_hwDecode.Checked ? null : !Automated ? PrepararPlayerDirect3D : TesteSandbox ? () => Task.FromResult(Filme.Mpv.Find()) : null,
         };
@@ -707,6 +733,8 @@ public sealed partial class MainForm
             v.Audio.Changed += () => { _state.PlayerVolumePercent = v.Audio.Percent; _state.VolumePorAmigo[amigoId] = v.Audio.Percent; _state.PlayerMuted = v.Audio.Muted; _state.Save(); };
         v.VulkanFailed += VulkanFalhou;
         v.VulkanWorked += VulkanFuncionou;
+        v.VulkanNaoDecodifica += VulkanNaoDecodificou;
+        v.Direct3DPreferidoFalhou += Direct3DPreferidoFalhou;
         v.Direct3DRejected += () => Interlocked.Exchange(ref _direct3DRetryAt, Environment.TickCount64 + 2 * 60_000);
         return v;
     }

@@ -16,6 +16,7 @@ Atenção: mudar o título de um item faz ele reaparecer como novo (com selo) pa
 - **Assista a quem transmite pelo navegador:** quando um amigo começar uma live pelo navegador, clique em Assistir. Ela abre no mesmo player das outras, com volume e tela cheia.
 
 ### Correções
+- **Outro jeito de abrir a live em algumas placas de vídeo:** quando o app percebe que a placa não está sendo usada para mostrar a live, as próximas passam a abrir de outro jeito. A live já aberta não muda.
 - **Instalar o WebView2 conserta sozinho uma instalação quebrada:** se os arquivos dele sumiram do PC, clique em Consertar e instalar e depois em Sim. O cartão mostra cada etapa. Se faltar espaço em disco, o app diz quanto.
 - **Configurações mais rápidas na interface antiga:** a página Diagnóstico podia levar segundos para abrir. Agora abre bem mais rápido, e Perfil e Aparência também.
 - **Live pelo navegador abre mais firme:** em alguns PCs o player fechava sozinho nos primeiros segundos e a imagem demorava a voltar. Essas lives passaram a abrir de outro jeito.

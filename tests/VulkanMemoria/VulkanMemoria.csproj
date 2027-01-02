@@ -12,6 +12,11 @@
   <ItemGroup>
     <!-- Só a regra pura de quando evitar o Vulkan: sem Win32, WMI nem janela. -->
     <Compile Include="../../app/Streemu/Media/VulkanMemoria.cs" Link="VulkanMemoria.cs" />
+    <!-- A outra memória da placa (abre mas não decodifica pelo Vulkan): usa a chave e o prazo da VulkanMemoria. -->
+    <Compile Include="../../app/Streemu/Media/PlacaSemVulkan.cs" Link="PlacaSemVulkan.cs" />
+    <!-- O AppState de verdade, para o registro ir e voltar pelo estado.json (num arquivo temporário); ele só pede o Log.cs. -->
+    <Compile Include="../../app/Streemu/Util/AppState.cs" Link="AppState.cs" />
+    <Compile Include="../../app/Streemu/Util/Log.cs" Link="Log.cs" />
     <!-- O motivo da falha (MotivoMidia) entra na decisão; o CaminhoMidia.cs só precisa do CargaRecente.cs, não do resto do app. -->
     <Compile Include="../../app/Streemu/Telemetria/CaminhoMidia.cs" Link="CaminhoMidia.cs" />
     <Compile Include="../../app/Streemu/Telemetria/CargaRecente.cs" Link="CargaRecente.cs" />
